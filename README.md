@@ -131,8 +131,8 @@ starts (at most every 12 hours; turn it off in Settings → App updates), and Se
 
 **Publishing a new version** (for whoever maintains the repo):
 1. Raise `"version"` in `package.json` (e.g. `1.2.0`) and commit.
-2. `git tag v1.2.0 && git push origin v1.2.0`
-3. The **Release** workflow builds Windows and Mac installers and, if the Android signing secrets
+2. Push the commit (or merge it into `main`).
+3. The **Release** workflow notices the new version, builds Windows and Mac installers and, if the Android signing secrets
    are set, the APK, then publishes them as release `v1.2.0`. All installed apps then see it.
 
 For the APK, add two repository secrets once (Settings → Secrets and variables → Actions):
