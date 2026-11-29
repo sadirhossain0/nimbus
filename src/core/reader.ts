@@ -1,6 +1,8 @@
 /** Reads byte ranges of a (possibly split) cloud file, chunk by chunk, with a small cache. */
 import { CHUNK, MiB } from "../config";
+import { NOT_OFFLINE, hasOfflinePart, isNetworkOff, offlineChunk } from "./offline";
 import { settings } from "./settings";
+import { ctr, fileCipher } from "./vaultCrypto";
 import type { Backend, CloudFile, RawItem } from "./types";
 
 let backend: Backend | null = null;
@@ -53,6 +55,14 @@ async function chunks(item: RawItem, first: number, count: number): Promise<Uint
       out[i++] = await inflight.get(key)!;
       continue;
     }
+    if (hasOfflinePart(item)) {
+      const local = await offlineChunk(item, first + i);
+      if (local) {
+        out[i++] = local;
+        continue;
+      }
+    }
+    if (isNetworkOff()) throw new Error(NOT_OFFLINE);
     // Batch a run of consecutive misses into one request.
     let run = 1;
     while (i + run < count && run < 8 && !cache.has(ck(item, first + i + run)) && !inflight.has(ck(item, first + i + run))) run++;
@@ -83,6 +93,8 @@ export async function readRange(file: CloudFile, start: number, end: number): Pr
     throw new Error(`Part ${file.missing[0] + 1} of ${file.partCount} is missing in Telegram.`);
   }
   const out = new Uint8Array(end - start);
+  // Vault files are stored encrypted (cache and offline copies too) and decrypted here.
+  const cipher = file.vault ? await fileCipher(file.parts[0].meta!.vk!) : null;
   let partStart = 0;
   for (const part of file.parts) {
     const partEnd = partStart + part.size;
@@ -96,7 +108,7 @@ export async function readRange(file: CloudFile, start: number, end: number): Pr
       const data = await chunks(part, first, last - first + 1);
       let pos = a - start;
       for (let c = first; c <= last; c++) {
-        const chunk = data[c - first];
+        const chunk = cipher ? await ctr(cipher, partStart + c * CHUNK, data[c - first]) : data[c - first];
         const cs = c * CHUNK;
         const from = Math.max(la, cs) - cs;
         const to = Math.min(lb, cs + chunk.length) - cs;

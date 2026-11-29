@@ -1,6 +1,7 @@
 import { createStore, del, get, keys, set } from "idb-keyval";
 import { categoryOf } from "./meta";
 import { useLibrary } from "./library";
+import { isNetworkOff } from "./offline";
 import type { CloudFile } from "./types";
 
 const MAX = 320;
@@ -141,6 +142,11 @@ export function thumbUrl(file: CloudFile): Promise<string | null> {
   if (pending.has(key)) return pending.get(key)!;
   const p = (async () => {
     let blob: Blob | null = await get(key, store);
+    if (!blob && isNetworkOff()) {
+      // Try again once the connection is back; don't remember "no thumbnail".
+      pending.delete(key);
+      return null;
+    }
     if (!blob) {
       const backend = useLibrary.getState().backend;
       blob = backend ? await slot(() => backend.thumbnail(part)).catch(() => null) : null;

@@ -1,14 +1,16 @@
 import {
   AccountCircleRounded, BackupRounded, BookmarkRounded, BrightnessMediumRounded, CleaningServicesRounded, CloudQueueRounded,
   DeleteRounded, FingerprintRounded, FolderCopyRounded, InfoRounded, LockRounded, LogoutRounded, PaletteRounded, PinRounded,
-  ScienceRounded, SecurityRounded, SyncRounded, UploadRounded, WarningAmberRounded, PlayCircleRounded, StorageRounded, InsightsRounded,
+  ScienceRounded, SecurityRounded, ShieldRounded, SmartToyRounded, ContentCopyRounded, SyncRounded, UploadRounded, WarningAmberRounded, PlayCircleRounded, StorageRounded, InsightsRounded,
+  SystemUpdateRounded, GitHub,
 } from "@mui/icons-material";
 import {
   Alert, Avatar, Box, Button, Card, Divider, List, ListItem, ListItemButton, ListItemIcon, ListItemText, ListSubheader,
-  MenuItem, Select, Switch, ToggleButton, ToggleButtonGroup, Typography,
+  MenuItem, Select, Switch, TextField, ToggleButton, ToggleButtonGroup, Typography,
 } from "@mui/material";
 import { useEffect, useState } from "react";
-import { APP_NAME, MAX_PART_MB, MAX_PART_MB_PREMIUM } from "../config";
+import { APP_NAME, APP_VERSION, MAX_PART_MB, MAX_PART_MB_PREMIUM, UPDATE_REPO } from "../config";
+import { checkForUpdates, installUpdate, platformName, useUpdates } from "../core/updates";
 import { DemoBackend } from "../core/demoBackend";
 import { clearHistory as clearPlayback } from "../core/history";
 import { sync, useLibrary } from "../core/library";
@@ -22,6 +24,47 @@ import { exportIndex } from "./actions";
 import { fmtDate, fmtSize } from "./common";
 import { PinSetup } from "./Security";
 import { busy, confirm, go, notify, setUI } from "./store";
+
+/** Connect the downloader bot: it posts its downloads into the Nimbus channel. */
+function BotSection() {
+  const backend = useLibrary((s) => s.backend);
+  const [bot, setBot] = useState("");
+  const id = backend?.channelId() || null;
+  return (
+    <Section title="Downloader bot">
+      <ListItem>
+        <ListItemIcon><SmartToyRounded /></ListItemIcon>
+        <ListItemText primary="Send your bot's downloads to Nimbus"
+          secondary="Your Telegram downloader bot can post what it downloads into your Nimbus channel. Files appear in Downloads, big split files are joined back together." />
+      </ListItem>
+      {backend?.kind === "demo" ? (
+        <ListItem><ListItemText inset secondary="Available when you're logged in with Telegram." /></ListItem>
+      ) : !id ? (
+        <ListItem><ListItemText inset secondary="Needs the private channel as storage destination (above)." /></ListItem>
+      ) : (
+        <Box sx={{ pl: 7, pr: 1, pb: 1.5 }}>
+          <Typography variant="body2" fontWeight={700}>1. Make the bot an admin of your channel</Typography>
+          <Box sx={{ display: "flex", gap: 1, mt: 1 }}>
+            <TextField size="small" fullWidth placeholder="@your_downloader_bot" value={bot} onChange={(e) => setBot(e.target.value)} inputProps={{ "aria-label": "Bot username" }} />
+            <Button variant="contained" disabled={bot.replace(/[@\s]/g, "").length < 4} onClick={async () => {
+              const name = await busy("Adding the bot…", () => backend!.addBotAdmin(bot));
+              if (name) notify(`${name} can now post into your Nimbus channel`);
+            }}>Make admin</Button>
+          </Box>
+          <Typography variant="body2" fontWeight={700} sx={{ mt: 2 }}>2. Put these in the bot's .env, then restart it</Typography>
+          <Box data-testid="bot-env" sx={{ mt: 1, p: 1.5, borderRadius: 2, bgcolor: "action.hover", fontFamily: "ui-monospace, Menlo, monospace", fontSize: 13, whiteSpace: "pre" }}>
+            {`LEECH_CHAT_ID=${id}\nNIMBUS_CAPTIONS=true`}
+          </Box>
+          <Button size="small" startIcon={<ContentCopyRounded />} sx={{ mt: 0.5 }}
+            onClick={() => navigator.clipboard?.writeText(`LEECH_CHAT_ID=${id}\nNIMBUS_CAPTIONS=true\n`).then(() => notify("Copied"), () => notify(id))}>
+            Copy
+          </Button>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>New downloads show up after the next sync.</Typography>
+        </Box>
+      )}
+    </Section>
+  );
+}
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -42,9 +85,36 @@ function Toggle({ icon, primary, secondary, checked, onChange, disabled }: any) 
   );
 }
 
+function UpdateRow() {
+  const u = useUpdates();
+  const status = u.checking ? "Checking…" : u.error ? u.error
+    : u.available && u.latest ? `Version ${u.latest.version} is available`
+    : u.lastCheck ? `You're up to date (${APP_VERSION}) · checked ${fmtDate(u.lastCheck)}` : `Version ${APP_VERSION}`;
+  return (
+    <>
+      <ListItem data-testid="update-row" secondaryAction={
+        u.available && u.latest
+          ? <Button variant="contained" size="small" onClick={async () => { const m = await installUpdate(u.latest!); if (m) notify(m); }}>Update</Button>
+          : <Button size="small" disabled={u.checking} onClick={async () => { const r = await checkForUpdates(); notify(r ? `Version ${r.version} is available` : useUpdates.getState().error || "You're up to date"); }}>Check now</Button>
+      }>
+        <ListItemIcon><SystemUpdateRounded color={u.available ? "success" : "inherit"} /></ListItemIcon>
+        <ListItemText primary="Check for updates" secondary={status} />
+      </ListItem>
+      {u.available && u.latest?.notes && (
+        <ListItem><Typography variant="body2" color="text.secondary" sx={{ whiteSpace: "pre-wrap", maxHeight: 160, overflow: "auto", width: "100%" }}>{u.latest.notes}</Typography></ListItem>
+      )}
+      <ListItemButton component="a" href={`https://github.com/${UPDATE_REPO}/releases`} target="_blank" rel="noopener">
+        <ListItemIcon><GitHub /></ListItemIcon>
+        <ListItemText primary="Releases on GitHub" secondary={`github.com/${UPDATE_REPO}`} />
+      </ListItemButton>
+    </>
+  );
+}
+
 export function Settings() {
   const s = useSettings();
   const sec = useSecurity();
+  const vaultStatus = useLibrary((s) => s.vaultStatus);
   const { account, backend, files, lastSync, syncing } = useLibrary();
   const [pinSetup, setPinSetup] = useState(false);
   const [cache, setCache] = useState({ thumbs: 0, chunks: 0 });
@@ -115,6 +185,8 @@ export function Settings() {
         </ListItemButton>
       </Section>
 
+      <BotSection />
+
       <Section title="Uploads & file splitting">
         <ListItem secondaryAction={
           <Select size="small" value={s.splitMB} onChange={(e) => s.set({ splitMB: Number(e.target.value) })} inputProps={{ "aria-label": "Split size" }}>
@@ -140,6 +212,11 @@ export function Settings() {
       </Section>
 
       <Section title="Protected storage">
+        <ListItemButton onClick={() => go("files", { mode: "vault", category: "all", query: "", searchOpen: false })} data-testid="settings-vault">
+          <ListItemIcon><ShieldRounded /></ListItemIcon>
+          <ListItemText primary="Private vault"
+            secondary={vaultStatus === "none" ? "Encrypt files on this device before they're uploaded" : vaultStatus === "unlocked" ? "Unlocked · locks a minute after you leave the app" : "Locked"} />
+        </ListItemButton>
         <ListItemButton onClick={() => (hasPin() ? requireAuth("Change PIN", true).then((ok) => ok && setPinSetup(true)) : setPinSetup(true))}>
           <ListItemIcon><PinRounded /></ListItemIcon>
           <ListItemText primary={sec.pinHash ? "Change PIN" : "Set a PIN"} secondary="Needed for protected mode and app lock" />
@@ -212,10 +289,16 @@ export function Settings() {
         )}
       </Section>
 
+      <Section title="App updates">
+        <UpdateRow />
+        <Toggle icon={<SystemUpdateRounded />} primary="Check for updates automatically" secondary="Looks for a new release on GitHub when the app starts"
+          checked={s.autoUpdate} onChange={(v: boolean) => s.set({ autoUpdate: v })} />
+      </Section>
+
       <Section title="About">
         <ListItem>
           <ListItemIcon><InfoRounded /></ListItemIcon>
-          <ListItemText primary={`${APP_NAME} 1.0`} secondary={`Files live in your own Telegram account. This app talks to Telegram directly from your device — there is no server in between. ${files.length} files indexed.`} />
+          <ListItemText primary={`${APP_NAME} ${APP_VERSION} · ${platformName()}`} secondary={`Files live in your own Telegram account. This app talks to Telegram directly from your device — there is no server in between. ${files.length} files indexed.`} />
         </ListItem>
       </Section>
       <Divider sx={{ my: 1, opacity: 0 }} />

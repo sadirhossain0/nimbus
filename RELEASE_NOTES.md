@@ -1,0 +1,5 @@
+- **Offline files:** keep any file on your device and open it without internet. The app also starts without internet.
+- **Private vault:** files encrypted on your device before upload, with a password and recovery key.
+- **Send to a Telegram chat:** send files from your cloud to any chat, without re-uploading.
+- **Downloader bot:** your bot's downloads can land straight in Nimbus (Settings → Downloader bot).
+- Fixes: error messages no longer get replaced by a success message; the web app works offline from the first visit.

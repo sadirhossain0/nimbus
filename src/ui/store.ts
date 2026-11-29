@@ -3,7 +3,7 @@ import { emptyFilters, type Filters } from "../core/search";
 import type { Category, CloudFile, Src } from "../core/types";
 
 export type Tab = "home" | "files" | "media" | "transfers" | "settings";
-export type FilesMode = "browse" | "favorites" | "recent" | "trash" | "duplicates" | "missing" | "offline";
+export type FilesMode = "browse" | "favorites" | "recent" | "trash" | "duplicates" | "missing" | "offline" | "vault";
 export type ViewerKind = "photo" | "video" | "pdf" | "archive" | "text" | "info";
 
 type Dialog =
@@ -23,6 +23,8 @@ interface UIState {
   /** Full-screen pages shown over the tabs. */
   page: "insights" | null;
   tagTarget: CloudFile[] | null;
+  /** Files being sent to a Telegram chat. */
+  sendTarget: CloudFile[] | null;
   selected: string[];
   clipboard: { mode: "cut" | "copy"; keys: string[] } | null;
   viewer: { kind: ViewerKind; file: CloudFile; list?: CloudFile[] } | null;
@@ -43,6 +45,7 @@ export const useUI = create<UIState>(() => ({
   filters: emptyFilters(),
   page: null,
   tagTarget: null,
+  sendTarget: null,
   selected: [],
   clipboard: null,
   viewer: null,
@@ -99,13 +102,21 @@ export async function busy<T>(label: string, fn: () => Promise<T>): Promise<T | 
   }
 }
 
+/** Like busy(), but says whether it worked (a failure is already shown to the user). */
+export async function busyOk(label: string, fn: () => Promise<unknown>): Promise<boolean> {
+  return (await busy(label, async () => {
+    await fn();
+    return true;
+  })) === true;
+}
+
 // ---- upload picker ----------------------------------------------------------
 
-let uploadTarget: { folder: string; src: Src } = { folder: "/", src: "main" };
+let uploadTarget: { folder: string; src: Src; vault?: boolean } = { folder: "/", src: "main" };
 export const getUploadTarget = () => uploadTarget;
 
-export function pickUpload(folder: string, src: Src = "main", directory = false) {
-  uploadTarget = { folder, src };
+export function pickUpload(folder: string, src: Src = "main", directory = false, vault = false) {
+  uploadTarget = { folder, src, vault };
   setUI({ uploadMenu: false });
   document.getElementById(directory ? "nimbus-dir-input" : "nimbus-file-input")?.click();
 }

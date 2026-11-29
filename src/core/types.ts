@@ -5,8 +5,8 @@ export type Category = "photo" | "video" | "audio" | "document" | "archive" | "o
 /** Metadata stored as JSON on the last line of each Telegram caption. */
 export interface FileMeta {
   v: 1;
-  /** "folder" for empty-folder markers. */
-  k?: "folder";
+  /** "folder" for empty-folder markers, "vault" for the private vault's key message. */
+  k?: "folder" | "vault";
   /** Folder path, e.g. "/Movies/2026". */
   p: string;
   /** Display name (original name of a split file, or a renamed file). */
@@ -28,6 +28,14 @@ export interface FileMeta {
   nt?: string;
   /** When a photo was taken (ms, from its EXIF data). */
   ct?: number;
+  /** Vault file: wrapped file key + nonce, and the encrypted details (name, folder, type…). */
+  vk?: string;
+  e?: string;
+  /** Vault marker: password salt, PBKDF2 iterations, master key wrapped by password / recovery code. */
+  s?: string;
+  it?: number;
+  w?: string;
+  r?: string;
 }
 
 /** One stored message (one file, one part of a split file, or a folder marker). */
@@ -41,6 +49,8 @@ export interface RawItem {
   meta: FileMeta | null;
   hasThumb: boolean;
   folderMarker?: boolean;
+  /** Vault files: the stored message as it is in Telegram (this item shows the decrypted view). */
+  raw?: RawItem;
 }
 
 /** A logical file as the user sees it (split parts joined together). */
@@ -63,6 +73,8 @@ export interface CloudFile {
   parts: RawItem[];
   /** Duplicate copies of parts (left by an interrupted upload); never read, but moved/deleted with the file. */
   extraParts?: RawItem[];
+  /** Stored encrypted in the private vault. */
+  vault?: boolean;
   partCount: number;
   /** Indexes of parts that are expected but missing in Telegram. */
   missing: number[];
@@ -102,6 +114,13 @@ export class MissingChunkError extends Error {
 }
 
 /** Everything the app needs from a storage backend. Telegram and Demo implement it. */
+/** A chat files can be sent to. */
+export interface ChatRef {
+  id: string;
+  title: string;
+  kind: "saved" | "user" | "bot" | "group" | "channel";
+}
+
 export interface Backend {
   kind: "telegram" | "demo";
   account(): Promise<Account>;
@@ -119,5 +138,15 @@ export interface Backend {
   copy(item: RawItem, meta: FileMeta, displayName: string): Promise<RawItem>;
   remove(items: RawItem[]): Promise<void>;
   addFolder(path: string): Promise<RawItem>;
+  /** A text-only message holding metadata (the vault marker). */
+  addMarker(meta: FileMeta): Promise<RawItem>;
+  /** Recent chats you can send files to. */
+  listChats(): Promise<ChatRef[]>;
+  /** Send stored files to a chat as your own messages (no "forwarded from", no Nimbus captions). */
+  sendToChat(items: RawItem[], chatId: string): Promise<void>;
+  /** Make a bot an admin of the storage channel so it can post into it (downloader bot). */
+  addBotAdmin(username: string): Promise<string>;
+  /** The storage channel's ID as bots and tools write it (-100…), or null for Saved Messages. */
+  channelId(): string | null;
   logout(): Promise<void>;
 }

@@ -11,6 +11,7 @@ import { isAndroidApp, native } from "./core/android";
 import { createFolder, useLibrary } from "./core/library";
 import { joinPath } from "./core/meta";
 import { restore } from "./core/session";
+import { autoCheck } from "./core/updates";
 import { useSettings } from "./core/settings";
 import { initServiceWorker, takeSharedFiles } from "./core/stream";
 import { enqueueUploads, loadTransferState, useTransfers } from "./core/transfers";
@@ -27,6 +28,8 @@ import { AuthDialog, LockScreen } from "./ui/Security";
 import { Settings } from "./ui/Settings";
 import { busy, confirm, getUploadTarget, go, notify, pickUpload, prompt, setUI, ui, useUI, type Tab } from "./ui/store";
 import { Transfers } from "./ui/Transfers";
+import { useVaultLock } from "./ui/Vault";
+import { SendDialog } from "./ui/SendDialog";
 import { FullPlayer, MiniPlayer } from "./ui/viewers/AudioPlayer";
 import { useAudio } from "./ui/viewers/audio";
 import { Viewer } from "./ui/viewers/Viewer";
@@ -37,6 +40,7 @@ function boot() {
   return (bootPromise ||= (async () => {
     await initServiceWorker();
     await loadTransferState();
+    setTimeout(autoCheck, 4000);
     try {
       await restore();
     } catch (e: any) {
@@ -59,10 +63,10 @@ function currentFolder() {
   return s.tab === "files" && s.mode === "browse" ? s.folder : "/";
 }
 
-function startUploads(list: File[], folder: string, src: "main" | "saved" = "main") {
+function startUploads(list: File[], folder: string, src: "main" | "saved" = "main", vault = false) {
   if (!list.length) return;
-  enqueueUploads(list, folder, src);
-  notify(`Uploading ${list.length} file${list.length > 1 ? "s" : ""}`, { label: "View", run: () => go("transfers") });
+  enqueueUploads(list, folder, src, vault);
+  notify(`${vault ? "Encrypting and uploading" : "Uploading"} ${list.length} file${list.length > 1 ? "s" : ""}${vault ? " to your vault" : ""}`, { label: "View", run: () => go("transfers") });
 }
 
 function UploadMenu() {
@@ -103,6 +107,10 @@ function Shell() {
   const page = useUI((s) => s.page);
   const active = useTransfers((s) => s.transfers.filter((t) => t.status === "running" || t.status === "queued").length);
   const hasAudio = useAudio((s) => s.queue.length > 0);
+  const filesMode = useUI((s) => s.mode);
+  const vaultStatus = useLibrary((s) => s.vaultStatus);
+  const inVault = tab === "files" && filesMode === "vault";
+  useVaultLock();
 
   // Inside the APK: keep the screen on while files are moving, so Android doesn't freeze them.
   useEffect(() => {
@@ -145,7 +153,14 @@ function Shell() {
     const over = (e: DragEvent) => e.preventDefault();
     const drop = (e: DragEvent) => {
       e.preventDefault();
-      if (e.dataTransfer?.files.length) startUploads(Array.from(e.dataTransfer.files), currentFolder());
+      if (!e.dataTransfer?.files.length) return;
+      const s = ui();
+      if (s.tab === "files" && s.mode === "vault") {
+        // Dropped on the vault screen: encrypt them, or refuse while it's locked.
+        if (useLibrary.getState().vaultStatus !== "unlocked") return notify("Unlock the vault first to add files to it.");
+        return startUploads(Array.from(e.dataTransfer.files), "/", "main", true);
+      }
+      startUploads(Array.from(e.dataTransfer.files), currentFolder());
     };
     window.addEventListener("dragover", over);
     window.addEventListener("drop", drop);
@@ -182,9 +197,9 @@ function Shell() {
         {tab === "transfers" && <Transfers />}
         {tab === "settings" && <Settings />}
       </Box>
-      {(tab === "home" || tab === "files") && !viewer && !page && (
+      {(tab === "home" || tab === "files") && !viewer && !page && (!inVault || vaultStatus === "unlocked") && (
         <Fab color="primary" variant={tab === "home" ? "extended" : "circular"} aria-label={tab === "home" ? "New" : "Upload"}
-          onClick={() => setUI({ uploadMenu: true })} data-testid="upload-fab"
+          onClick={() => (inVault ? pickUpload("/", "main", false, true) : setUI({ uploadMenu: true }))} data-testid="upload-fab"
           sx={{ position: "fixed", right: 20, bottom: `calc(${hasAudio ? 156 : 92}px + env(safe-area-inset-bottom))`, height: 60, borderRadius: 5,
             ...(tab === "home" ? { px: 2.5, gap: 1, fontSize: 16, fontWeight: 700, textTransform: "none" } : { width: 64, height: 64 }) }}>
           {tab === "home" ? <><AddRounded />New</> : <UploadFileRounded />}
@@ -208,10 +223,11 @@ function Shell() {
       <FileSheet />
       <UploadMenu />
       <TagDialog />
+      <SendDialog />
       <Viewer />
       <input id="nimbus-file-input" type="file" multiple hidden onChange={(e) => {
         const t = getUploadTarget();
-        startUploads(Array.from(e.target.files || []), t.folder, t.src);
+        startUploads(Array.from(e.target.files || []), t.folder, t.src, !!t.vault);
         e.target.value = "";
       }} />
       <input id="nimbus-dir-input" type="file" multiple hidden {...({ webkitdirectory: "", directory: "" } as any)} onChange={(e) => {

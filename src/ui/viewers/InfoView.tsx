@@ -8,11 +8,12 @@ import { fmtSize, FileThumb } from "../common";
 import { setUI } from "../store";
 
 export function InfoView({ file: initial }: { file: CloudFile }) {
-  const file = useLibrary((s) => s.files.find((f) => f.key === initial.key)) || initial;
+  const file = useLibrary((s) => s.files.find((f) => f.key === initial.key) || s.vaultFiles.find((f) => f.key === initial.key)) || initial;
   const dest = useLibrary((s) => s.backend?.destinationLabel());
   const [verify, setVerify] = useState<{ p: number; result?: string } | null>(null);
   const rows: [string, React.ReactNode][] = [
     ["Name", file.name],
+    ...(file.vault ? [["Protection", "Private vault · encrypted on this device (AES-256)"] as [string, React.ReactNode]] : []),
     ["Type", file.mime],
     ["Size", `${fmtSize(file.size)} (${file.size.toLocaleString()} bytes)`],
     ["Folder", file.folder === "/" ? "Home" : file.folder],

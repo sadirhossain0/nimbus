@@ -13,6 +13,7 @@ interface NativeBridge {
   setBars(color: string, light: boolean): void;
   setFullscreenOrientation(orientation: "landscape" | "portrait"): void;
   keepAwake?(on: boolean): void;
+  installUpdate?(url: string, version: string): void;
   biometricAvailable(): boolean;
   authenticate(id: string, title: string): void;
 }

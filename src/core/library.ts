@@ -1,7 +1,12 @@
 import { createStore, get, set as idbSet } from "idb-keyval";
 import { create } from "zustand";
 import { assemble, isUnder, metaFits, normPath } from "./meta";
+import { loadOffline, reconcileOffline, setNetworkOff } from "./offline";
 import { setReaderBackend } from "./reader";
+import {
+  type Inner, decryptMissing, isVaultMarker, lockVaultKeys, markerCreated, newVault, rememberPlain, rewrap, sealInner,
+  tryUnlock, unlockedMarker, vaultUnlocked, vaultView,
+} from "./vaultCrypto";
 import type { Account, Backend, CloudFile, FileMeta, RawItem } from "./types";
 
 const indexStore = createStore("nimbus-index", "index");
@@ -16,6 +21,11 @@ interface LibraryState {
   syncCount: number;
   lastSync: number;
   error: string;
+  /** Started without internet: showing the saved list; only offline copies open. */
+  offline: boolean;
+  /** Private vault: decrypted files (only while unlocked). */
+  vaultFiles: CloudFile[];
+  vaultStatus: "none" | "locked" | "unlocked";
 }
 
 export const useLibrary = create<LibraryState>(() => ({
@@ -28,7 +38,21 @@ export const useLibrary = create<LibraryState>(() => ({
   syncCount: 0,
   lastSync: 0,
   error: "",
+  offline: false,
+  vaultFiles: [],
+  vaultStatus: "none",
 }));
+
+const ACCOUNT_KEY = "nimbus-account";
+export const OFFLINE_MESSAGE = "You're offline. Showing your saved file list; files kept offline still open.";
+
+export function cachedAccount(): Account | null {
+  try {
+    return JSON.parse(localStorage.getItem(ACCOUNT_KEY) || "null");
+  } catch {
+    return null;
+  }
+}
 
 const S = () => useLibrary.getState();
 const itemKey = (i: RawItem) => `${i.src}:${i.id}`;
@@ -36,34 +60,62 @@ let addedDuringSync: RawItem[] = [];
 /** Bumped on every connect, so a sync started for a previous storage is ignored. */
 let generation = 0;
 
-function setItems(items: RawItem[]) {
+function vaultState(items: RawItem[]): Pick<LibraryState, "vaultFiles" | "vaultStatus"> {
+  if (!vaultUnlocked()) return { vaultStatus: items.some(isVaultMarker) ? "locked" : "none", vaultFiles: [] };
+  const vaultFiles = assemble(vaultView(items)).files.map((f) => ({ ...f, vault: true }));
+  return { vaultStatus: "unlocked", vaultFiles };
+}
+
+/** Decrypt details of vault items that arrived (sync, other devices), then show them. */
+async function decryptVault(items: RawItem[]) {
+  if (!vaultUnlocked()) return;
+  const n = await decryptMissing(items);
+  if (n && S().items === items) useLibrary.setState(vaultState(items));
+}
+
+function applyItems(items: RawItem[]) {
   const { files, folders } = assemble(items);
-  useLibrary.setState({ items, files, folders });
+  useLibrary.setState({ items, files, folders, ...vaultState(items) });
+  decryptVault(items);
+}
+
+function setItems(items: RawItem[]) {
+  applyItems(items);
   const { backend, account } = S();
   if (backend && account) idbSet(cacheKey(backend, account), items, indexStore).catch(() => {});
 }
 
 const cacheKey = (b: Backend, a: Account) => `${b.kind}:${a.id}:${b.storageId()}`;
 
-export async function connect(backend: Backend) {
+export async function connect(backend: Backend, opts: { offline?: boolean; account?: Account } = {}) {
   setReaderBackend(backend);
+  lockVaultKeys();
   generation++;
   // Drop the previous storage's items first: message ids only mean something in their own chat.
   useLibrary.setState({ items: [], files: [], folders: ["/"], lastSync: 0, syncing: false });
-  const account = await backend.account();
-  useLibrary.setState({ backend, account, error: "" });
+  const account = opts.offline && opts.account ? opts.account : await backend.account();
+  if (!opts.offline && backend.kind === "telegram") localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account));
+  await loadOffline(`${backend.kind}:${account.id}:${backend.storageId()}`);
+  setNetworkOff(!!opts.offline);
+  useLibrary.setState({ backend, account, error: opts.offline ? OFFLINE_MESSAGE : "", offline: !!opts.offline });
   const cached: RawItem[] | undefined = await get(cacheKey(backend, account), indexStore);
-  if (cached?.length) {
-    const { files, folders } = assemble(cached);
-    useLibrary.setState({ items: cached, files, folders });
-  }
+  if (cached?.length) applyItems(cached);
+  if (!opts.offline) sync();
+}
+
+/** Connection is back after an offline start. */
+export function backOnline() {
+  if (!S().offline) return;
+  setNetworkOff(false);
+  useLibrary.setState({ offline: false, error: "" });
   sync();
 }
 
 export function disconnect() {
+  lockVaultKeys();
   generation++;
   setReaderBackend(null);
-  useLibrary.setState({ backend: null, account: null, items: [], files: [], folders: ["/"], lastSync: 0 });
+  useLibrary.setState({ backend: null, account: null, items: [], files: [], folders: ["/"], lastSync: 0, offline: false, vaultFiles: [], vaultStatus: "none" });
 }
 
 /** Full sync: re-reads every stored message, so deleted/edited messages are picked up too. */
@@ -80,6 +132,7 @@ export async function sync() {
     for (const it of addedDuringSync) if (!seen.has(itemKey(it))) items.push(it);
     setItems(items);
     useLibrary.setState({ lastSync: Date.now() });
+    reconcileOffline(S().items).catch(() => {});
   } catch (e: any) {
     if (gen === generation) useLibrary.setState({ error: `Sync failed: ${e?.errorMessage || e?.message || e}` });
   } finally {
@@ -97,10 +150,34 @@ function replaceItems(changed: RawItem[], removed: RawItem[] = []) {
   setItems([...S().items.filter((i) => !drop.has(itemKey(i))), ...changed]);
 }
 
+export const OFFLINE_EDIT = "You're offline. Connect to the internet to make changes.";
+
+/** Changes need Telegram; fail at once instead of waiting on a dead connection. */
+export function requireOnline() {
+  if (S().offline) throw new Error(OFFLINE_EDIT);
+}
+
 /** Apply a metadata change to every stored part of a file. */
 async function patchFile(file: CloudFile, patch: Partial<FileMeta>) {
+  requireOnline();
   const { backend } = S();
   const changed: RawItem[] = [];
+  if (file.vault) {
+    // Re-encrypt the details; only key, split and trash/favorite fields stay readable.
+    for (const part of [...file.parts, ...(file.extraParts || [])]) {
+      const raw = part.raw!;
+      const m = { ...part.meta!, ...patch } as FileMeta;
+      const inner: Inner = { n: m.n || file.name, m: file.mime, p: m.p, h: part.meta?.h, ct: m.ct, tg: m.tg, nt: m.nt };
+      const outer: FileMeta = { ...raw.meta!, x: m.x, f: m.f, e: await sealInner(inner) };
+      for (const k of Object.keys(outer) as (keyof FileMeta)[]) if (outer[k] === undefined) delete outer[k];
+      if (!metaFits(outer)) throw new Error("Too much text for a vault file: shorten the note or remove some tags.");
+      await backend!.updateMeta(raw, outer, "");
+      rememberPlain(raw, inner);
+      changed.push({ ...raw, meta: outer });
+    }
+    replaceItems(changed);
+    return;
+  }
   for (const part of [...file.parts, ...(file.extraParts || [])]) {
     const meta: FileMeta = { ...(part.meta || { v: 1, p: file.folder }), ...patch } as FileMeta;
     for (const k of Object.keys(meta) as (keyof FileMeta)[]) if (meta[k] === undefined) delete meta[k];
@@ -145,12 +222,16 @@ export async function restoreFiles(files: CloudFile[]) {
 }
 
 export async function deleteForever(files: CloudFile[]) {
+  requireOnline();
   const parts = files.flatMap((f) => [...f.parts, ...(f.extraParts || [])]);
   await S().backend!.remove(parts);
   replaceItems([], parts);
+  reconcileOffline(S().items).catch(() => {});
 }
 
 export async function copyFiles(files: CloudFile[], folder: string) {
+  requireOnline();
+  if (files.some((f) => f.vault)) throw new Error("Vault files can't be copied out of the vault.");
   const { backend } = S();
   const added: RawItem[] = [];
   for (const f of files) {
@@ -167,16 +248,18 @@ export async function copyFiles(files: CloudFile[], folder: string) {
 }
 
 export async function createFolder(path: string) {
+  requireOnline();
   const item = await S().backend!.addFolder(normPath(path));
   addItem(item);
 }
 
 export async function renameFolder(from: string, to: string) {
+  requireOnline();
   from = normPath(from);
   to = normPath(to);
   const files = S().files.filter((f) => isUnder(f.folder, from));
   for (const f of files) await patchFile(f, { p: to + f.folder.slice(from.length) });
-  const markers = S().items.filter((i) => i.folderMarker && i.meta && isUnder(i.meta.p, from));
+  const markers = S().items.filter((i) => i.folderMarker && i.meta?.k === "folder" && isUnder(i.meta.p, from));
   if (markers.length) await S().backend!.remove(markers);
   replaceItems([], markers);
   await createFolder(to);
@@ -184,11 +267,60 @@ export async function renameFolder(from: string, to: string) {
 
 /** Folders are virtual: deleting one moves its files to the trash. */
 export async function deleteFolder(path: string) {
+  requireOnline();
   path = normPath(path);
   await trashFiles(S().files.filter((f) => !f.trashed && isUnder(f.folder, path)));
-  const markers = S().items.filter((i) => i.folderMarker && i.meta && isUnder(i.meta.p, path));
+  const markers = S().items.filter((i) => i.folderMarker && i.meta?.k === "folder" && isUnder(i.meta.p, path));
   if (markers.length) await S().backend!.remove(markers);
   replaceItems([], markers);
+}
+
+/** Send files to a Telegram chat (parts in order; vault files never leave the vault). */
+export async function sendFilesToChat(files: CloudFile[], chatId: string) {
+  requireOnline();
+  if (files.some((f) => f.vault)) throw new Error("Vault files can't be sent: they're encrypted.");
+  if (files.some((f) => f.missing.length)) throw new Error("Some parts of this file are missing in Telegram.");
+  await S().backend!.sendToChat(files.flatMap((f) => f.parts), chatId);
+}
+
+// ---- private vault -------------------------------------------------------------------
+
+const vaultMarkers = () => S().items.filter(isVaultMarker);
+
+/** Create the vault (once per account). Returns the recovery code to show the user. */
+export async function createVault(password: string): Promise<string> {
+  requireOnline();
+  await sync(); // another device may have made one already
+  if (vaultMarkers().length) throw new Error("You already have a vault. Unlock it with its password.");
+  const { meta, code } = await newVault(password);
+  const marker = await S().backend!.addMarker(meta);
+  markerCreated(marker);
+  addItem(marker);
+  return code;
+}
+
+export async function unlockVault(secret: string, kind: "password" | "code" = "password") {
+  const markers = vaultMarkers();
+  if (!markers.length) throw new Error("There's no vault yet.");
+  if (!(await tryUnlock(markers, secret, kind))) return false;
+  useLibrary.setState(vaultState(S().items));
+  await decryptVault(S().items);
+  useLibrary.setState(vaultState(S().items));
+  return true;
+}
+
+export function lockVault() {
+  lockVaultKeys();
+  useLibrary.setState(vaultState(S().items));
+}
+
+export async function changeVaultPassword(password: string) {
+  requireOnline();
+  const marker = S().items.find((i) => isVaultMarker(i) && itemKey(i) === unlockedMarker());
+  if (!marker) throw new Error("Unlock the vault first.");
+  const meta = await rewrap(marker.meta!, password);
+  await S().backend!.updateMeta(marker, meta, "");
+  replaceItems([{ ...marker, meta }]);
 }
 
 export async function emptyTrash() {

@@ -33,6 +33,12 @@ export function buildCaption(displayName: string, meta: FileMeta): string {
   let head: string;
   if (meta.k === "folder") {
     head = `📁 ${meta.p}`;
+  } else if (meta.k === "vault") {
+    head = "🔐 Nimbus private vault key (encrypted). Don't delete this message: without it, vault files can't be opened.";
+  } else if (meta.vk) {
+    // Vault file: nothing readable about it outside the app.
+    head = "🔒 Encrypted file";
+    if ((meta.c || 1) > 1) head += ` · part ${(meta.i || 0) + 1}/${meta.c}`;
   } else {
     head = `📄 ${displayName}`;
     if ((meta.c || 1) > 1) head += ` · part ${(meta.i || 0) + 1}/${meta.c}`;
@@ -124,9 +130,11 @@ export function assemble(items: RawItem[]): { files: CloudFile[]; folders: strin
   for (const it of items) {
     const meta = it.meta;
     if (it.folderMarker) {
-      if (meta && !meta.x) addFolderChain(folders, meta.p);
+      if (meta && meta.k !== "vault" && !meta.x) addFolderChain(folders, meta.p);
       continue;
     }
+    // Encrypted vault items are only listed (decrypted) inside the vault.
+    if (meta?.vk && !it.raw) continue;
     if (meta?.g && (meta.c || 1) > 1) {
       const k = `${it.src}:${meta.g}`;
       if (!groups.has(k)) groups.set(k, []);

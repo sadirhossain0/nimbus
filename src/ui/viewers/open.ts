@@ -3,6 +3,7 @@ import { archiveType } from "../../core/archive";
 import { markOpened } from "../../core/history";
 import { useLibrary } from "../../core/library";
 import { extOf } from "../../core/meta";
+import { NOT_OFFLINE, isNetworkOff, isOffline } from "../../core/offline";
 import { readAll } from "../../core/reader";
 import { streamingAvailable, streamUrl } from "../../core/stream";
 import type { CloudFile } from "../../core/types";
@@ -12,6 +13,10 @@ import { playQueue } from "./audio";
 export const TEXT_EXT = ["txt", "md", "json", "csv", "log", "srt", "vtt", "xml", "html", "htm", "js", "ts", "css", "py", "ini", "yml", "yaml", "conf", "sh"];
 
 export function openFile(file: CloudFile, list?: CloudFile[]) {
+  if (isNetworkOff() && !isOffline(file.key)) {
+    notify(NOT_OFFLINE);
+    return;
+  }
   markOpened(file.key);
   if (file.missing.length) {
     notify(`${file.missing.length} part(s) of this file are missing in Telegram`);

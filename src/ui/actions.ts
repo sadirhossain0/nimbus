@@ -8,11 +8,12 @@ import { baseName, joinPath, parentPath } from "../core/meta";
 import { readAll, readRange } from "../core/reader";
 import { requireAuth } from "../core/security";
 import { settings } from "../core/settings";
+import { NOT_OFFLINE, isNetworkOff, isOffline, makeOffline, removeOffline } from "../core/offline";
 import { downloadFile, saveBlob, shareFile } from "../core/stream";
-import { enqueueUploads } from "../core/transfers";
+import { enqueueUploads, finishDownload, progressDownload, startDownload } from "../core/transfers";
 import type { CloudFile } from "../core/types";
 import { fmtSize } from "./common";
-import { busy, confirm, notify, pickFolder, prompt, setUI, ui } from "./store";
+import { busy, busyOk, confirm, notify, pickFolder, prompt, setUI, ui } from "./store";
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
@@ -20,7 +21,7 @@ export async function actDelete(files: CloudFile[]) {
   if (!files.length) return;
   if (settings().confirmDelete && !(await confirm("Move to trash?", `${plural(files.length, "file")} will move to Trash. You can restore them from there.`, "Move to trash", true))) return;
   if (!(await requireAuth(`Delete ${plural(files.length, "file")}`))) return;
-  await busy("Moving to trash…", () => trashFiles(files));
+  if (!(await busyOk("Moving to trash…", () => trashFiles(files)))) return;
   setUI({ selected: [] });
   notify(`${plural(files.length, "file")} moved to trash`, { label: "Undo", run: () => busy("Restoring…", () => restoreFiles(files)) });
 }
@@ -28,7 +29,7 @@ export async function actDelete(files: CloudFile[]) {
 export async function actDeleteForever(files: CloudFile[]) {
   if (!(await confirm("Delete forever?", `${plural(files.length, "file")} will be deleted from Telegram. This can't be undone.`, "Delete forever", true))) return;
   if (!(await requireAuth("Delete forever"))) return;
-  await busy("Deleting…", () => deleteForever(files));
+  if (!(await busyOk("Deleting…", () => deleteForever(files)))) return;
   setUI({ selected: [] });
 }
 
@@ -41,7 +42,7 @@ export async function actEmptyTrash() {
 }
 
 export async function actRestore(files: CloudFile[]) {
-  await busy("Restoring…", () => restoreFiles(files));
+  if (!(await busyOk("Restoring…", () => restoreFiles(files)))) return;
   setUI({ selected: [] });
   notify(`${plural(files.length, "file")} restored`);
 }
@@ -49,7 +50,7 @@ export async function actRestore(files: CloudFile[]) {
 export async function actMove(files: CloudFile[]) {
   const dest = await pickFolder(`Move ${plural(files.length, "file")}`);
   if (dest == null) return;
-  await busy("Moving…", () => moveFiles(files, dest));
+  if (!(await busyOk("Moving…", () => moveFiles(files, dest)))) return;
   setUI({ selected: [] });
   notify(`Moved to ${dest === "/" ? "Home" : dest}`);
 }
@@ -57,7 +58,7 @@ export async function actMove(files: CloudFile[]) {
 export async function actCopy(files: CloudFile[]) {
   const dest = await pickFolder(`Copy ${plural(files.length, "file")}`, "Copy here");
   if (dest == null) return;
-  await busy("Copying…", () => copyFiles(files, dest));
+  if (!(await busyOk("Copying…", () => copyFiles(files, dest)))) return;
   setUI({ selected: [] });
   notify(`Copied to ${dest === "/" ? "Home" : dest}`);
 }
@@ -71,8 +72,8 @@ export async function actPaste(folder: string) {
   const clip = ui().clipboard;
   if (!clip) return;
   const files = useLibrary.getState().files.filter((f) => clip.keys.includes(f.key));
-  if (clip.mode === "cut") await busy("Moving…", () => moveFiles(files, folder));
-  else await busy("Copying…", () => copyFiles(files, folder));
+  const ok = clip.mode === "cut" ? await busyOk("Moving…", () => moveFiles(files, folder)) : await busyOk("Copying…", () => copyFiles(files, folder));
+  if (!ok) return;
   setUI({ clipboard: null });
   notify(`Pasted ${plural(files.length, "file")}`);
 }
@@ -97,9 +98,48 @@ export async function actFavoriteMany(files: CloudFile[]) {
 }
 
 export async function actDownload(files: CloudFile[]) {
+  if (isNetworkOff()) {
+    const kept = files.filter((f) => isOffline(f.key));
+    if (!kept.length) return notify(files.length > 1 ? "You're offline, and none of these files are kept on this device." : NOT_OFFLINE);
+    files = kept;
+  }
   notify(`Downloading ${plural(files.length, "file")} — see Transfers`);
   setUI({ selected: [] });
   for (const f of files) await downloadFile(f);
+}
+
+/** Save files on this device so they open without internet. Progress shows in Transfers. */
+export async function actKeepOffline(files: CloudFile[]) {
+  setUI({ selected: [] });
+  const todo = files.filter((f) => !isOffline(f.key));
+  if (!todo.length) return notify(files.length > 1 ? "Already available offline" : "This file is already available offline");
+  const total = todo.reduce((s, f) => s + f.size, 0);
+  const free = await navigator.storage?.estimate?.().then((e) => (e.quota || 0) - (e.usage || 0)).catch(() => 0);
+  if (free && total > free) return notify(`Not enough space: needs ${fmtSize(total)}, ${fmtSize(free)} free for the app.`);
+  if (total > 2 * 1024 * 1024 * 1024 && !(await confirm("Keep offline?", `${fmtSize(total)} will be stored on this device.`, "Keep offline"))) return;
+  notify(`Saving ${plural(todo.length, "file")} for offline use — see Transfers`);
+  const backend = useLibrary.getState().backend!;
+  let ok = 0;
+  for (const f of todo) {
+    const id = startDownload(f.name, f.size, "Keeping offline", f.vault);
+    try {
+      await makeOffline(backend, f, (done) => progressDownload(id, Math.min(done, f.size - 1)));
+      progressDownload(id, f.size);
+      ok++;
+    } catch (e: any) {
+      finishDownload(id, String(e?.message || e));
+      notify(String(e?.message || e));
+      break;
+    }
+  }
+  if (ok) notify(ok === 1 ? `“${todo[0].name}” is available offline` : `${ok} files are available offline`);
+}
+
+export async function actRemoveOffline(files: CloudFile[]) {
+  setUI({ selected: [] });
+  const list = files.filter((f) => isOffline(f.key));
+  for (const f of list) await removeOffline(f.key);
+  if (list.length) notify(list.length === 1 ? "Offline copy removed" : `${list.length} offline copies removed`);
 }
 
 export async function actShare(file: CloudFile) {

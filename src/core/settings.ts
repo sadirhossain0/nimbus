@@ -23,6 +23,7 @@ export interface Settings {
   autoplayNext: boolean;
   rememberPosition: boolean;
   cacheMB: number;
+  autoUpdate: boolean;
   set: (patch: Partial<Settings>) => void;
 }
 
@@ -45,6 +46,7 @@ export const useSettings = create<Settings>()(
       autoplayNext: true,
       rememberPosition: true,
       cacheMB: 64,
+      autoUpdate: true,
       set: (patch) => set(patch),
     }),
     { name: "nimbus-settings" },

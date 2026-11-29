@@ -15,7 +15,7 @@ import { StringSession } from "telegram/sessions";
 import { getFileInfo } from "telegram/Utils";
 import { APP_NAME, CHANNEL_TITLE, CHUNK, META_TAG } from "../config";
 import { buildCaption, guessMime, parseCaption } from "./meta";
-import type { Account, Backend, FileMeta, FinishOpts, RawItem, Src, UploadSession } from "./types";
+import type { Account, Backend, ChatRef, FileMeta, FinishOpts, RawItem, Src, UploadSession } from "./types";
 import { MissingChunkError } from "./types";
 
 const resumeStore = createStore("nimbus-tg-resume", "uploads");
@@ -114,7 +114,7 @@ export class TelegramBackend implements Backend {
       );
       return { ...base, name: `photo_${msg.id}.jpg`, size, mime: "image/jpeg", hasThumb: true };
     }
-    if (!media && meta?.k === "folder") {
+    if (!media && (meta?.k === "folder" || meta?.k === "vault")) {
       return { ...base, name: "", size: 0, mime: "", hasThumb: false, folderMarker: true };
     }
     return null;
@@ -337,9 +337,90 @@ export class TelegramBackend implements Backend {
   }
 
   async addFolder(path: string): Promise<RawItem> {
-    const msg = (await this.client.sendMessage(this.peer("main"), {
-      message: buildCaption("", { v: 1, k: "folder", p: path }),
-    })) as Api.Message;
+    return this.addMarker({ v: 1, k: "folder", p: path });
+  }
+
+  private chats = new Map<string, any>();
+
+  async listChats(): Promise<ChatRef[]> {
+    const out: ChatRef[] = [{ id: "self", title: "Saved Messages", kind: "saved" }];
+    this.chats.set("self", new Api.InputPeerSelf());
+    const dialogs = await this.client.getDialogs({ limit: 80 });
+    for (const d of dialogs as any[]) {
+      const e: any = d.entity;
+      if (!e) continue;
+      let kind: ChatRef["kind"];
+      if (e instanceof Api.User) {
+        if (e.self || e.deleted) continue;
+        kind = e.bot ? "bot" : "user";
+      } else if (e instanceof Api.Chat) {
+        if (e.deactivated || e.left) continue;
+        kind = "group";
+      } else if (e instanceof Api.Channel) {
+        if (this.channel && e.id.toString() === this.channel.id) continue; // the storage channel itself
+        if (e.left) continue;
+        if (!e.megagroup && !e.creator && !e.adminRights?.postMessages) continue; // can't post there
+        kind = e.megagroup ? "group" : "channel";
+      } else continue;
+      const id = String(d.id);
+      this.chats.set(id, d.inputEntity);
+      out.push({ id, title: d.title || d.name || "Chat", kind });
+    }
+    return out;
+  }
+
+  async sendToChat(items: RawItem[], chatId: string) {
+    const toPeer = this.chats.get(chatId);
+    if (!toPeer) throw new Error("That chat isn't available any more. Open the list again.");
+    const bySrc = new Map<string, RawItem[]>();
+    for (const it of items) bySrc.set(it.src, [...(bySrc.get(it.src) || []), it]);
+    for (const [src, list] of bySrc) {
+      for (let i = 0; i < list.length; i += 100) {
+        const batch = list.slice(i, i + 100);
+        await this.client.invoke(
+          new Api.messages.ForwardMessages({
+            fromPeer: this.peer(src as Src),
+            toPeer,
+            id: batch.map((x) => x.id),
+            randomId: batch.map(() => generateRandomLong()),
+            dropAuthor: true, // arrives as your message, not "forwarded from Nimbus Cloud"
+            dropMediaCaptions: true, // without Nimbus's metadata line
+          }),
+        );
+      }
+    }
+  }
+
+  channelId() {
+    return this.dest === "channel" && this.channel ? `-100${this.channel.id}` : null;
+  }
+
+  async addBotAdmin(username: string): Promise<string> {
+    if (!this.channelId()) throw new Error("The downloader bot posts into your private channel. Switch Storage destination to the private channel first.");
+    const name = username.trim().replace(/^(https?:\/\/)?t\.me\//i, "").replace(/^@/, "").split(/[/?]/)[0];
+    if (!/^[a-z0-9_]{4,32}$/i.test(name)) throw new Error("Enter the bot's username, like @my_downloader_bot.");
+    let res: any;
+    try {
+      res = await this.client.invoke(new Api.contacts.ResolveUsername({ username: name }));
+    } catch {
+      throw new Error(`No Telegram account is called @${name}.`);
+    }
+    const user = (res.users || []).find((u: any) => u instanceof Api.User && u.username?.toLowerCase() === name.toLowerCase()) as Api.User | undefined;
+    if (!user) throw new Error(`No Telegram account is called @${name}.`);
+    if (!user.bot) throw new Error(`@${name} isn't a bot.`);
+    await this.client.invoke(
+      new Api.channels.EditAdmin({
+        channel: new Api.InputChannel({ channelId: bigInt(this.channel!.id), accessHash: bigInt(this.channel!.hash) }),
+        userId: new Api.InputUser({ userId: user.id, accessHash: user.accessHash! }),
+        adminRights: new Api.ChatAdminRights({ postMessages: true }),
+        rank: "Downloader",
+      }),
+    );
+    return user.firstName || `@${name}`;
+  }
+
+  async addMarker(meta: FileMeta): Promise<RawItem> {
+    const msg = (await this.client.sendMessage(this.peer("main"), { message: buildCaption("", meta) })) as Api.Message;
     return this.toRaw(msg, "main")!;
   }
 

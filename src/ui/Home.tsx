@@ -10,10 +10,11 @@ import { createFolder, useLibrary } from "../core/library";
 import { baseName, isUnder, joinPath, parentPath } from "../core/meta";
 import { useSettings } from "../core/settings";
 import { useTransfers } from "../core/transfers";
+import { dismissUpdate, installUpdate, useUpdates } from "../core/updates";
 import type { Category, CloudFile } from "../core/types";
 import { actDeleteFolder, actFavorite, actRenameFolder } from "./actions";
 import { CATEGORIES, CategoryIcon, FileRow, fmtDate, fmtSize, fmtTime, useCategoryColor, useThumb } from "./common";
-import { busy, go, openFolder, prompt, setUI } from "./store";
+import { busy, go, notify, openFolder, prompt, setUI } from "./store";
 import { openFile } from "./viewers/open";
 
 const QUICK_SAVE = "/Quick Save";
@@ -97,6 +98,7 @@ function FolderTile({ info, onMenu, list }: { info: FolderInfo; onMenu: (el: HTM
 export function Home() {
   const { files, folders, account, syncing, backend, error } = useLibrary();
   const pending = useTransfers((s) => s.pending);
+  const update = useUpdates();
   const { homeView: view, set } = useSettings();
   const [menu, setMenu] = useState<{ el: HTMLElement; path: string } | null>(null);
   const live = useMemo(() => files.filter((f) => !f.trashed), [files]);
@@ -179,6 +181,12 @@ export function Home() {
       </Card>
 
       {error && <Alert severity="warning" sx={{ mt: 1.5 }}>{error}</Alert>}
+      {update.available && update.latest && update.dismissed !== update.latest.version && (
+        <Alert severity="success" sx={{ mt: 1.5 }} data-testid="update-banner" onClose={() => dismissUpdate(update.latest!.version)}
+          action={<Button color="inherit" onClick={async () => { const m = await installUpdate(update.latest!); if (m) notify(m); }}>Update</Button>}>
+          Nimbus {update.latest.version} is available
+        </Alert>
+      )}
       {pending.length > 0 && (
         <Alert severity="info" icon={<RestoreRounded />} sx={{ mt: 1.5 }} action={<Button color="inherit" onClick={() => go("transfers")}>Resume</Button>}>
           {pending.length} upload{pending.length > 1 ? "s" : ""} didn't finish

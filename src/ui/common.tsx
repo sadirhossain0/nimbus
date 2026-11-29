@@ -1,7 +1,7 @@
 import {
   ArchiveRounded, AudioFileRounded, ChevronRightRounded, DescriptionRounded, FolderRounded, ImageRounded,
   InsertDriveFileRounded, MoreVertRounded, StarBorderRounded, StarRounded, VideoFileRounded, WarningAmberRounded,
-  CheckCircleRounded, RadioButtonUncheckedRounded, CreateNewFolderRounded, ArrowBackRounded, HomeRounded,
+  CheckCircleRounded, RadioButtonUncheckedRounded, OfflinePinRounded, CreateNewFolderRounded, ArrowBackRounded, HomeRounded,
 } from "@mui/icons-material";
 import {
   Backdrop, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, List,
@@ -162,6 +162,11 @@ export function FileRow({ file, onOpen, onMore, onStar, selecting, selected, onL
           ) : file.missing.length ? (
             <Box component="span" sx={{ color: "warning.main", display: "inline-flex", alignItems: "center", gap: 0.5 }}>
               <WarningAmberRounded sx={{ fontSize: 16 }} /> {file.missing.length} of {file.partCount} parts missing
+            </Box>
+          ) : (file as any).offline ? (
+            <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}>
+              <OfflinePinRounded sx={{ fontSize: 15, color: "primary.main" }} aria-label="Available offline" data-testid="offline-badge" />
+              {secondary ?? fileSecondary(file)}
             </Box>
           ) : secondary ?? fileSecondary(file)
         }
