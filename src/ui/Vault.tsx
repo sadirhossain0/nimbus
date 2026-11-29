@@ -16,11 +16,12 @@ import { busy, notify, setUI, ui } from "./store";
 import { stopAudio, current as currentTrack } from "./viewers/audio";
 import { openFile } from "./viewers/open";
 import { useTransfers } from "../core/transfers";
+import { NS } from "../config";
 
 const MIN_PASSWORD = 8;
 
 /** Lock the vault a minute after the app goes to the background, and close anything showing vault files. */
-const lockAfter = () => Number(localStorage.getItem("nimbus-vault-lock-ms")) || 60_000;
+const lockAfter = () => Number(localStorage.getItem(`${NS}-vault-lock-ms`)) || 60_000;
 const vaultUploading = () => useTransfers.getState().transfers.some((t) => t.vault && t.kind === "upload" && (t.status === "running" || t.status === "queued"));
 
 export function useVaultLock() {

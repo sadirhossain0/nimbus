@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { ChannelRef } from "./telegramBackend";
+import { NS } from "../config";
 
 export type SortKey = "date" | "name" | "size" | "type";
 
@@ -49,7 +50,7 @@ export const useSettings = create<Settings>()(
       autoUpdate: true,
       set: (patch) => set(patch),
     }),
-    { name: "nimbus-settings" },
+    { name: `${NS}-settings` },
   ),
 );
 

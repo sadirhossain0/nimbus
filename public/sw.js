@@ -1,6 +1,8 @@
 /* Nimbus service worker: offline app shell, media streaming, streamed downloads, share target. */
-const SHELL = "nimbus-shell-v1";
-const SHARED = "nimbus-shared";
+// Cache names belong to one app ("?ns=" on the worker URL), so apps on the same site never clear each other's.
+const NS = new URL(self.location.href).searchParams.get("ns") || "nimbus";
+const SHELL = `${NS}-shell-v1`;
+const SHARED = `${NS}-shared`;
 const scope = self.registration.scope;
 const STREAM = new URL("./__stream/", scope).pathname;
 const SHARE = new URL("./share-target", scope).pathname;
@@ -40,7 +42,7 @@ self.addEventListener("install", (e) =>
 self.addEventListener("activate", (e) =>
   e.waitUntil(
     (async () => {
-      for (const k of await caches.keys()) if (k !== SHELL && k !== SHARED) await caches.delete(k);
+      for (const k of await caches.keys()) if (k.startsWith(`${NS}-`) && k !== SHELL && k !== SHARED) await caches.delete(k);
       // Drop files of older versions (asset names change with every build).
       if (current) {
         const c = await caches.open(SHELL);

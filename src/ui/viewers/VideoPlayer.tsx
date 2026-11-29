@@ -12,6 +12,7 @@ import { actDownload } from "../actions";
 import { fmtTime } from "../common";
 import { setUI } from "../store";
 import { useFileUrl } from "./open";
+import { NS } from "../../config";
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const stem = (n: string) => n.replace(/\.[^.]+$/, "").toLowerCase();
@@ -27,7 +28,7 @@ export function VideoPlayer({ file, list }: { file: CloudFile; list: CloudFile[]
   const { url, progress, error } = useFileUrl(cur, 300 * 1024 * 1024);
   const ref = useRef<HTMLVideoElement>(null);
   const box = useRef<HTMLDivElement>(null);
-  const [rate, setRate] = useState(() => Number(localStorage.getItem("nimbus-rate") || 1));
+  const [rate, setRate] = useState(() => Number(localStorage.getItem(`${NS}-rate`) || 1));
   const [rateEl, setRateEl] = useState<HTMLElement | null>(null);
   const [subEl, setSubEl] = useState<HTMLElement | null>(null);
   const [sub, setSub] = useState<{ url: string; label: string } | null>(null);
@@ -128,7 +129,7 @@ export function VideoPlayer({ file, list }: { file: CloudFile; list: CloudFile[]
       </Box>
       <Menu anchorEl={rateEl} open={!!rateEl} onClose={() => setRateEl(null)}>
         {RATES.map((r) => (
-          <MenuItem key={r} selected={r === rate} onClick={() => { setRate(r); localStorage.setItem("nimbus-rate", String(r)); if (ref.current) ref.current.playbackRate = r; setRateEl(null); }}>{r}x</MenuItem>
+          <MenuItem key={r} selected={r === rate} onClick={() => { setRate(r); localStorage.setItem(`${NS}-rate`, String(r)); if (ref.current) ref.current.playbackRate = r; setRateEl(null); }}>{r}x</MenuItem>
         ))}
       </Menu>
       <Menu anchorEl={subEl} open={!!subEl} onClose={() => setSubEl(null)}>

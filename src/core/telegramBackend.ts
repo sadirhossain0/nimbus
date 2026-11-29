@@ -13,12 +13,12 @@ import { CustomFile } from "telegram/client/uploads";
 import { generateRandomBytes, generateRandomLong, readBigIntFromBuffer } from "telegram/Helpers";
 import { StringSession } from "telegram/sessions";
 import { getFileInfo } from "telegram/Utils";
-import { APP_NAME, CHANNEL_TITLE, CHUNK, META_TAG } from "../config";
+import { APP_NAME, CHANNEL_TITLE, CHUNK, META_TAG, NS } from "../config";
 import { buildCaption, guessMime, parseCaption } from "./meta";
 import type { Account, Backend, ChatRef, FileMeta, FinishOpts, RawItem, Src, UploadSession } from "./types";
 import { MissingChunkError } from "./types";
 
-const resumeStore = createStore("nimbus-tg-resume", "uploads");
+const resumeStore = createStore(`${NS}-tg-resume`, "uploads");
 /** Telegram keeps uploaded-but-unsent parts for a limited time; don't resume older uploads. */
 const RESUME_MAX_AGE = 20 * 60 * 60 * 1000;
 const BIG_FILE = 10 * 1024 * 1024;

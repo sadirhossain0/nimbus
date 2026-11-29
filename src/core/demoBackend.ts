@@ -3,11 +3,11 @@
  * without a Telegram account, and lets every feature be tested offline.
  */
 import { createStore, del, get, keys, set } from "idb-keyval";
-import { CHUNK } from "../config";
+import { CHUNK, NS } from "../config";
 import { buildCaption, parseCaption } from "./meta";
 import type { Account, Backend, ChatRef, FileMeta, FinishOpts, RawItem, Src, UploadSession } from "./types";
 
-const store = createStore("nimbus-demo", "data");
+const store = createStore(`${NS}-demo`, "data");
 
 interface DemoRecord {
   src: Src;
@@ -31,7 +31,7 @@ function locked<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 /** Artificial network delay per chunk (ms), for testing progress, cancel and resume. */
-const demoDelay = () => Number(localStorage.getItem("nimbus-demo-delay") || 0);
+const demoDelay = () => Number(localStorage.getItem(`${NS}-demo-delay`) || 0);
 
 export class DemoBackend implements Backend {
   kind = "demo" as const;

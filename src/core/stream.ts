@@ -4,6 +4,7 @@ import { useLibrary } from "./library";
 import { prefetch, readAll, readRange } from "./reader";
 import { finishDownload, progressDownload, startDownload, useTransfers } from "./transfers";
 import type { CloudFile } from "./types";
+import { NS } from "../config";
 
 let swActive = false;
 const extra = new Map<string, CloudFile>();
@@ -15,9 +16,15 @@ export function registerTempFile(file: CloudFile) {
   extra.set(file.key, file);
 }
 
+let resolver: ((key: string) => CloudFile | undefined) | null = null;
+/** Let another app (Nimbus TV) decide which file a stream key means. */
+export function setFileResolver(fn: (key: string) => CloudFile | undefined) {
+  resolver = fn;
+}
+
 function findFile(key: string): CloudFile | undefined {
   const s = useLibrary.getState();
-  return extra.get(key) || s.files.find((f) => f.key === key) || s.vaultFiles.find((f) => f.key === key);
+  return extra.get(key) || resolver?.(key) || s.files.find((f) => f.key === key) || s.vaultFiles.find((f) => f.key === key);
 }
 
 let initPromise: Promise<boolean> | null = null;
@@ -34,7 +41,8 @@ async function setupServiceWorker(): Promise<boolean> {
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       swActive = !!navigator.serviceWorker.controller;
     });
-    await navigator.serviceWorker.register("./sw.js", { scope: "./" });
+    // Nimbus keeps its original worker URL; other apps name their own caches.
+    await navigator.serviceWorker.register(NS === "nimbus" ? "./sw.js" : `./sw.js?ns=${NS}`, { scope: "./" });
     await navigator.serviceWorker.ready;
     if (!navigator.serviceWorker.controller) {
       await new Promise<void>((r) => {
@@ -151,7 +159,7 @@ export async function shareFile(file: CloudFile) {
 export async function takeSharedFiles(): Promise<File[]> {
   if (isAndroidApp) return nativeSharedFiles();
   if (!("caches" in window)) return [];
-  const cache = await caches.open("nimbus-shared");
+  const cache = await caches.open(`${NS}-shared`);
   const out: File[] = [];
   for (const req of await cache.keys()) {
     const res = await cache.match(req);

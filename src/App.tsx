@@ -34,6 +34,7 @@ import { FullPlayer, MiniPlayer } from "./ui/viewers/AudioPlayer";
 import { useAudio } from "./ui/viewers/audio";
 import { Viewer } from "./ui/viewers/Viewer";
 import { useState } from "react";
+import { NS } from "./config";
 
 let bootPromise: Promise<void> | null = null;
 function boot() {
@@ -180,8 +181,8 @@ function Shell() {
       });
     if (isAndroidApp) {
       intake();
-      window.addEventListener("nimbus-shared", intake);
-      return () => window.removeEventListener("nimbus-shared", intake);
+      window.addEventListener(`${NS}-shared`, intake);
+      return () => window.removeEventListener(`${NS}-shared`, intake);
     }
     if (!new URLSearchParams(location.search).has("shared")) return;
     history.replaceState(null, "", location.pathname);

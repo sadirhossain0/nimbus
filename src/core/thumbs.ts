@@ -3,6 +3,7 @@ import { categoryOf } from "./meta";
 import { useLibrary } from "./library";
 import { isNetworkOff } from "./offline";
 import type { CloudFile } from "./types";
+import { NS } from "../config";
 
 const MAX = 320;
 
@@ -107,7 +108,7 @@ export async function makeThumb(file: File): Promise<{ blob: Blob | null; video:
 
 // ---- cached thumbnails for the library -------------------------------------
 
-const store = createStore("nimbus-thumbs", "thumbs");
+const store = createStore(`${NS}-thumbs`, "thumbs");
 const urls = new Map<string, string | null>();
 const pending = new Map<string, Promise<string | null>>();
 let active = 0;
