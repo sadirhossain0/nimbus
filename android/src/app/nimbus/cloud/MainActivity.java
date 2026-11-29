@@ -473,6 +473,55 @@ public class MainActivity extends Activity {
             fullscreenOrientation = orientation;
         }
 
+        /**
+         * Download a new APK from GitHub Releases and hand it to Android's installer.
+         * The user still confirms the install (Android never allows silent installs).
+         */
+        @JavascriptInterface
+        public void installUpdate(final String url, final String version) {
+            runOnUiThread(() -> {
+                try {
+                    if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                        Toast.makeText(MainActivity.this, "Allow Nimbus to install updates, then tap Update again", Toast.LENGTH_LONG).show();
+                        startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+                        return;
+                    }
+                    final android.app.DownloadManager dm = getSystemService(android.app.DownloadManager.class);
+                    android.app.DownloadManager.Request req = new android.app.DownloadManager.Request(Uri.parse(url))
+                            .setTitle("Nimbus " + version)
+                            .setDescription("Downloading update")
+                            .setMimeType("application/vnd.android.package-archive")
+                            .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                            .setDestinationInExternalFilesDir(MainActivity.this, Environment.DIRECTORY_DOWNLOADS, "Nimbus-" + version.replaceAll("[^0-9A-Za-z.]", "") + ".apk");
+                    final long id = dm.enqueue(req);
+                    android.content.BroadcastReceiver done = new android.content.BroadcastReceiver() {
+                        @Override
+                        public void onReceive(android.content.Context ctx, Intent intent) {
+                            if (intent.getLongExtra(android.app.DownloadManager.EXTRA_DOWNLOAD_ID, -1) != id) return;
+                            try {
+                                unregisterReceiver(this);
+                            } catch (Exception ignored) {
+                            }
+                            Uri apk = dm.getUriForDownloadedFile(id);
+                            if (apk == null) {
+                                Toast.makeText(MainActivity.this, "Update download failed", Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            Intent install = new Intent(Intent.ACTION_VIEW);
+                            install.setDataAndType(apk, "application/vnd.android.package-archive");
+                            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(install);
+                        }
+                    };
+                    android.content.IntentFilter filter = new android.content.IntentFilter(android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+                    if (Build.VERSION.SDK_INT >= 33) registerReceiver(done, filter, android.content.Context.RECEIVER_EXPORTED);
+                    else registerReceiver(done, filter);
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "Couldn't start the update: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
         /** Keep the screen on while uploads/downloads run, so Android doesn't freeze the app. */
         @JavascriptInterface
         public void keepAwake(final boolean on) {

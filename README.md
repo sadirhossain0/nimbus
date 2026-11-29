@@ -103,6 +103,45 @@ Back up both somewhere private and never upload them publicly.
 
 ---
 
+## Windows and Mac
+
+Download the installer from the [latest release](https://github.com/sadirhossain0/nimbus/releases/latest):
+
+- **Windows:** `Nimbus-Setup-<version>.exe`. Windows SmartScreen may say "Windows protected your PC"
+  because the app isn't signed with a paid certificate: click **More info → Run anyway**.
+- **Mac:** `Nimbus-<version>-mac-arm64.dmg` for Apple Silicon (M1/M2/M3/M4) or `…-mac-x64.dmg` for
+  Intel Macs. Drag Nimbus to Applications. The first time, **right-click Nimbus → Open → Open**
+  (it isn't notarized by Apple), or allow it under System Settings → Privacy & Security.
+
+The desktop app is the same Nimbus in its own window: same login, library, streaming and features.
+Fingerprint unlock is phone-only; use the PIN on desktop.
+
+---
+
+## Updates
+
+Every Nimbus checks [GitHub Releases](https://github.com/sadirhossain0/nimbus/releases) when it
+starts (at most every 12 hours; turn it off in Settings → App updates), and Settings has a
+**Check for updates** button.
+
+- **Android:** tap **Update**: the new APK downloads and Android's installer opens. The first time,
+  Android asks you to allow Nimbus to install apps. You always confirm the install yourself.
+- **Windows / Mac:** **Update** downloads the new installer; run it.
+- **Web app:** reloads into the newest version.
+
+**Publishing a new version** (for whoever maintains the repo):
+1. Raise `"version"` in `package.json` (e.g. `1.2.0`) and commit.
+2. `git tag v1.2.0 && git push origin v1.2.0`
+3. The **Release** workflow builds Windows and Mac installers and, if the Android signing secrets
+   are set, the APK, then publishes them as release `v1.2.0`. All installed apps then see it.
+
+For the APK, add two repository secrets once (Settings → Secrets and variables → Actions):
+`ANDROID_KEYSTORE_BASE64` (output of `base64 -w0 android/nimbus-release.jks`) and
+`ANDROID_KEYSTORE_PASSWORD` (the `storePassword` in `android/keystore.properties`). They must be
+from the same key as your installed APK, or Android refuses the update.
+
+---
+
 ## Or use it as a web app (any phone or computer)
 
 ### 1. Get your Telegram API key

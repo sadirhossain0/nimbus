@@ -2,13 +2,15 @@ import {
   AccountCircleRounded, BackupRounded, BookmarkRounded, BrightnessMediumRounded, CleaningServicesRounded, CloudQueueRounded,
   DeleteRounded, FingerprintRounded, FolderCopyRounded, InfoRounded, LockRounded, LogoutRounded, PaletteRounded, PinRounded,
   ScienceRounded, SecurityRounded, SyncRounded, UploadRounded, WarningAmberRounded, PlayCircleRounded, StorageRounded, InsightsRounded,
+  SystemUpdateRounded, GitHub,
 } from "@mui/icons-material";
 import {
   Alert, Avatar, Box, Button, Card, Divider, List, ListItem, ListItemButton, ListItemIcon, ListItemText, ListSubheader,
   MenuItem, Select, Switch, ToggleButton, ToggleButtonGroup, Typography,
 } from "@mui/material";
 import { useEffect, useState } from "react";
-import { APP_NAME, MAX_PART_MB, MAX_PART_MB_PREMIUM } from "../config";
+import { APP_NAME, APP_VERSION, MAX_PART_MB, MAX_PART_MB_PREMIUM, UPDATE_REPO } from "../config";
+import { checkForUpdates, installUpdate, platformName, useUpdates } from "../core/updates";
 import { DemoBackend } from "../core/demoBackend";
 import { clearHistory as clearPlayback } from "../core/history";
 import { sync, useLibrary } from "../core/library";
@@ -39,6 +41,32 @@ function Toggle({ icon, primary, secondary, checked, onChange, disabled }: any) 
       <ListItemIcon>{icon}</ListItemIcon>
       <ListItemText primary={primary} secondary={secondary} />
     </ListItem>
+  );
+}
+
+function UpdateRow() {
+  const u = useUpdates();
+  const status = u.checking ? "Checking…" : u.error ? u.error
+    : u.available && u.latest ? `Version ${u.latest.version} is available`
+    : u.lastCheck ? `You're up to date (${APP_VERSION}) · checked ${fmtDate(u.lastCheck)}` : `Version ${APP_VERSION}`;
+  return (
+    <>
+      <ListItem data-testid="update-row" secondaryAction={
+        u.available && u.latest
+          ? <Button variant="contained" size="small" onClick={async () => { const m = await installUpdate(u.latest!); if (m) notify(m); }}>Update</Button>
+          : <Button size="small" disabled={u.checking} onClick={async () => { const r = await checkForUpdates(); notify(r ? `Version ${r.version} is available` : useUpdates.getState().error || "You're up to date"); }}>Check now</Button>
+      }>
+        <ListItemIcon><SystemUpdateRounded color={u.available ? "success" : "inherit"} /></ListItemIcon>
+        <ListItemText primary="Check for updates" secondary={status} />
+      </ListItem>
+      {u.available && u.latest?.notes && (
+        <ListItem><Typography variant="body2" color="text.secondary" sx={{ whiteSpace: "pre-wrap", maxHeight: 160, overflow: "auto", width: "100%" }}>{u.latest.notes}</Typography></ListItem>
+      )}
+      <ListItemButton component="a" href={`https://github.com/${UPDATE_REPO}/releases`} target="_blank" rel="noopener">
+        <ListItemIcon><GitHub /></ListItemIcon>
+        <ListItemText primary="Releases on GitHub" secondary={`github.com/${UPDATE_REPO}`} />
+      </ListItemButton>
+    </>
   );
 }
 
@@ -212,10 +240,16 @@ export function Settings() {
         )}
       </Section>
 
+      <Section title="App updates">
+        <UpdateRow />
+        <Toggle icon={<SystemUpdateRounded />} primary="Check for updates automatically" secondary="Looks for a new release on GitHub when the app starts"
+          checked={s.autoUpdate} onChange={(v: boolean) => s.set({ autoUpdate: v })} />
+      </Section>
+
       <Section title="About">
         <ListItem>
           <ListItemIcon><InfoRounded /></ListItemIcon>
-          <ListItemText primary={`${APP_NAME} 1.0`} secondary={`Files live in your own Telegram account. This app talks to Telegram directly from your device — there is no server in between. ${files.length} files indexed.`} />
+          <ListItemText primary={`${APP_NAME} ${APP_VERSION} · ${platformName()}`} secondary={`Files live in your own Telegram account. This app talks to Telegram directly from your device — there is no server in between. ${files.length} files indexed.`} />
         </ListItem>
       </Section>
       <Divider sx={{ my: 1, opacity: 0 }} />

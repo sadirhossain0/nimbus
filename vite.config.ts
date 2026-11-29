@@ -1,10 +1,12 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
+import pkg from "./package.json";
 
 // base "./" lets the built app run from any sub-path (e.g. GitHub Pages /repo/).
 export default defineConfig({
   base: "./",
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   plugins: [
     react(),
     // GramJS (the Telegram client) expects a few Node built-ins.

@@ -11,6 +11,7 @@ import { isAndroidApp, native } from "./core/android";
 import { createFolder, useLibrary } from "./core/library";
 import { joinPath } from "./core/meta";
 import { restore } from "./core/session";
+import { autoCheck } from "./core/updates";
 import { useSettings } from "./core/settings";
 import { initServiceWorker, takeSharedFiles } from "./core/stream";
 import { enqueueUploads, loadTransferState, useTransfers } from "./core/transfers";
@@ -37,6 +38,7 @@ function boot() {
   return (bootPromise ||= (async () => {
     await initServiceWorker();
     await loadTransferState();
+    setTimeout(autoCheck, 4000);
     try {
       await restore();
     } catch (e: any) {

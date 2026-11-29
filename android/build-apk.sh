@@ -10,8 +10,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION_NAME="1.0.0"
-VERSION_CODE="1"
+# Version comes from package.json: 1.2.3 -> versionCode 10203 (must grow with every update).
+VERSION_NAME="$(node -p "require('../package.json').version")"
+VERSION_CODE="$(node -p "const [a,b,c]=require('../package.json').version.split('.').map(Number); a*10000+b*100+c")"
 
 for d in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" /opt/android-sdk "$HOME/Android/Sdk"; do
   if [ -n "$d" ] && [ -d "$d/build-tools/35.0.0" ]; then SDK="$d"; break; fi
@@ -43,6 +44,11 @@ echo "5/6 Aligning"
 "$BT/zipalign" -p -f 4 build/unsigned.apk build/aligned.apk
 
 echo "6/6 Signing"
+if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+  # GitHub Actions: the signing key comes from repository secrets.
+  echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > nimbus-release.jks
+  printf 'storePassword=%s\nkeyAlias=nimbus\n' "$ANDROID_KEYSTORE_PASSWORD" > keystore.properties
+fi
 if [ ! -f nimbus-release.jks ]; then
   PASS="$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)"
   keytool -genkeypair -keystore nimbus-release.jks -alias nimbus -keyalg RSA -keysize 2048 -validity 10000 \
@@ -54,4 +60,4 @@ PASS="$(sed -n 's/^storePassword=//p' keystore.properties)"
 "$BT/apksigner" sign --ks nimbus-release.jks --ks-key-alias nimbus --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
   --out nimbus.apk build/aligned.apk
 "$BT/apksigner" verify nimbus.apk
-echo "Done: android/nimbus.apk ($(du -h nimbus.apk | cut -f1))"
+echo "Done: android/nimbus.apk v$VERSION_NAME (code $VERSION_CODE, $(du -h nimbus.apk | cut -f1))"

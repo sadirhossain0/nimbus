@@ -1,0 +1,129 @@
+/**
+ * Update checks against GitHub Releases (https://github.com/<UPDATE_REPO>/releases).
+ * A release is "newer" when its tag (v1.2.0) is above the version this build was made from.
+ */
+import { create } from "zustand";
+import { APP_VERSION, UPDATE_REPO } from "../config";
+import { native } from "./android";
+import { settings } from "./settings";
+
+export interface Release {
+  version: string;
+  name: string;
+  notes: string;
+  page: string;
+  published: string;
+  apk?: string;
+  windows?: string;
+  macArm?: string;
+  macIntel?: string;
+}
+
+interface UpdateState {
+  checking: boolean;
+  latest: Release | null;
+  available: boolean;
+  lastCheck: number;
+  error: string;
+  dismissed: string;
+}
+
+const LAST = "nimbus-update-check";
+export const useUpdates = create<UpdateState>(() => ({
+  checking: false,
+  latest: null,
+  available: false,
+  lastCheck: Number(localStorage.getItem(LAST) || 0),
+  error: "",
+  dismissed: localStorage.getItem("nimbus-update-dismissed") || "",
+}));
+
+const desktop: { platform: string; arch: string; openExternal(url: string): void } | undefined = (window as any).NimbusDesktop;
+
+export function platformName() {
+  if (native) return "Android app";
+  if (desktop) return desktop.platform === "darwin" ? "Mac app" : desktop.platform === "win32" ? "Windows app" : "Desktop app";
+  return "Web app";
+}
+
+/** 1 if a > b, -1 if a < b, 0 if equal ("v1.2.10" > "1.2.9"). */
+export function compareVersions(a: string, b: string) {
+  const pa = a.replace(/^v/, "").split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+  const pb = b.replace(/^v/, "").split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+export async function fetchLatest(): Promise<Release | null> {
+  const res = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, {
+    headers: { Accept: "application/vnd.github+json" },
+    cache: "no-store",
+  });
+  if (res.status === 404) return null; // no releases yet
+  if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+  const r = await res.json();
+  const assets: { name: string; browser_download_url: string }[] = r.assets || [];
+  const find = (re: RegExp) => assets.find((a) => re.test(a.name))?.browser_download_url;
+  return {
+    version: String(r.tag_name || "").replace(/^v/, ""),
+    name: r.name || r.tag_name,
+    notes: r.body || "",
+    page: r.html_url,
+    published: r.published_at,
+    apk: find(/\.apk$/i),
+    windows: find(/setup.*\.exe$/i) || find(/\.exe$/i),
+    macArm: find(/arm64.*\.dmg$/i),
+    macIntel: find(/x64.*\.dmg$/i) || find(/\.dmg$/i),
+  };
+}
+
+export async function checkForUpdates(): Promise<Release | null> {
+  useUpdates.setState({ checking: true, error: "" });
+  try {
+    const latest = await fetchLatest();
+    const available = !!latest && compareVersions(latest.version, APP_VERSION) > 0;
+    localStorage.setItem(LAST, String(Date.now()));
+    useUpdates.setState({ latest, available, lastCheck: Date.now() });
+    return available ? latest : null;
+  } catch (e: any) {
+    useUpdates.setState({ error: `Couldn't check for updates: ${e?.message || e}` });
+    return null;
+  } finally {
+    useUpdates.setState({ checking: false });
+  }
+}
+
+/** Automatic check on start, at most every 12 hours. */
+export function autoCheck() {
+  if (!settings().autoUpdate) return;
+  if (Date.now() - useUpdates.getState().lastCheck < 12 * 60 * 60 * 1000) return;
+  checkForUpdates();
+}
+
+export function dismissUpdate(version: string) {
+  localStorage.setItem("nimbus-update-dismissed", version);
+  useUpdates.setState({ dismissed: version });
+}
+
+/** Get the new version onto this device. Returns a message for the user. */
+export async function installUpdate(r: Release): Promise<string> {
+  if (native) {
+    if (!r.apk) return "This release has no Android APK yet.";
+    if (!native.installUpdate) return "Download the new APK from the release page.";
+    native.installUpdate(r.apk, r.version);
+    return "Downloading the update… Android will ask you to confirm the install.";
+  }
+  if (desktop) {
+    const url = desktop.platform === "darwin" ? (desktop.arch === "arm64" ? r.macArm || r.macIntel : r.macIntel || r.macArm) : desktop.platform === "win32" ? r.windows : undefined;
+    desktop.openExternal(url || r.page);
+    return url ? "Downloading the installer in your browser. Run it to update." : "Opened the release page.";
+  }
+  // Web app: the hosted copy is already updated; reload to pick it up.
+  const reg = await navigator.serviceWorker?.getRegistration();
+  await reg?.update().catch(() => {});
+  location.reload();
+  return "";
+}

@@ -60,6 +60,7 @@ export async function checkPin(pin: string) {
 
 export function biometricAvailable() {
   if (isAndroidApp) return native!.biometricAvailable();
+  if ((window as any).NimbusDesktop) return false; // the desktop app has no fingerprint prompt
   return typeof PublicKeyCredential !== "undefined" && window.isSecureContext;
 }
 
