@@ -1,12 +1,12 @@
 import {
   AccountCircleRounded, BackupRounded, BookmarkRounded, BrightnessMediumRounded, CleaningServicesRounded, CloudQueueRounded,
   DeleteRounded, FingerprintRounded, FolderCopyRounded, InfoRounded, LockRounded, LogoutRounded, PaletteRounded, PinRounded,
-  ScienceRounded, SecurityRounded, ShieldRounded, SyncRounded, UploadRounded, WarningAmberRounded, PlayCircleRounded, StorageRounded, InsightsRounded,
+  ScienceRounded, SecurityRounded, ShieldRounded, SmartToyRounded, ContentCopyRounded, SyncRounded, UploadRounded, WarningAmberRounded, PlayCircleRounded, StorageRounded, InsightsRounded,
   SystemUpdateRounded, GitHub,
 } from "@mui/icons-material";
 import {
   Alert, Avatar, Box, Button, Card, Divider, List, ListItem, ListItemButton, ListItemIcon, ListItemText, ListSubheader,
-  MenuItem, Select, Switch, ToggleButton, ToggleButtonGroup, Typography,
+  MenuItem, Select, Switch, TextField, ToggleButton, ToggleButtonGroup, Typography,
 } from "@mui/material";
 import { useEffect, useState } from "react";
 import { APP_NAME, APP_VERSION, MAX_PART_MB, MAX_PART_MB_PREMIUM, UPDATE_REPO } from "../config";
@@ -24,6 +24,47 @@ import { exportIndex } from "./actions";
 import { fmtDate, fmtSize } from "./common";
 import { PinSetup } from "./Security";
 import { busy, confirm, go, notify, setUI } from "./store";
+
+/** Connect the downloader bot: it posts its downloads into the Nimbus channel. */
+function BotSection() {
+  const backend = useLibrary((s) => s.backend);
+  const [bot, setBot] = useState("");
+  const id = backend?.channelId() || null;
+  return (
+    <Section title="Downloader bot">
+      <ListItem>
+        <ListItemIcon><SmartToyRounded /></ListItemIcon>
+        <ListItemText primary="Send your bot's downloads to Nimbus"
+          secondary="Your Telegram downloader bot can post what it downloads into your Nimbus channel. Files appear in Downloads, big split files are joined back together." />
+      </ListItem>
+      {backend?.kind === "demo" ? (
+        <ListItem><ListItemText inset secondary="Available when you're logged in with Telegram." /></ListItem>
+      ) : !id ? (
+        <ListItem><ListItemText inset secondary="Needs the private channel as storage destination (above)." /></ListItem>
+      ) : (
+        <Box sx={{ pl: 7, pr: 1, pb: 1.5 }}>
+          <Typography variant="body2" fontWeight={700}>1. Make the bot an admin of your channel</Typography>
+          <Box sx={{ display: "flex", gap: 1, mt: 1 }}>
+            <TextField size="small" fullWidth placeholder="@your_downloader_bot" value={bot} onChange={(e) => setBot(e.target.value)} inputProps={{ "aria-label": "Bot username" }} />
+            <Button variant="contained" disabled={bot.replace(/[@\s]/g, "").length < 4} onClick={async () => {
+              const name = await busy("Adding the bot…", () => backend!.addBotAdmin(bot));
+              if (name) notify(`${name} can now post into your Nimbus channel`);
+            }}>Make admin</Button>
+          </Box>
+          <Typography variant="body2" fontWeight={700} sx={{ mt: 2 }}>2. Put these in the bot's .env, then restart it</Typography>
+          <Box data-testid="bot-env" sx={{ mt: 1, p: 1.5, borderRadius: 2, bgcolor: "action.hover", fontFamily: "ui-monospace, Menlo, monospace", fontSize: 13, whiteSpace: "pre" }}>
+            {`LEECH_CHAT_ID=${id}\nNIMBUS_CAPTIONS=true`}
+          </Box>
+          <Button size="small" startIcon={<ContentCopyRounded />} sx={{ mt: 0.5 }}
+            onClick={() => navigator.clipboard?.writeText(`LEECH_CHAT_ID=${id}\nNIMBUS_CAPTIONS=true\n`).then(() => notify("Copied"), () => notify(id))}>
+            Copy
+          </Button>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>New downloads show up after the next sync.</Typography>
+        </Box>
+      )}
+    </Section>
+  );
+}
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -143,6 +184,8 @@ export function Settings() {
           <ListItemText primary="Trash" secondary={`${files.filter((f) => f.trashed).length} file(s) — restore or delete forever`} />
         </ListItemButton>
       </Section>
+
+      <BotSection />
 
       <Section title="Uploads & file splitting">
         <ListItem secondaryAction={

@@ -61,6 +61,28 @@ behaves like a normal app with its own icon. It also works on a computer.
 - Lock the app on open, delete confirmation, trash for recovery
 - Library backup export (JSON)
 
+**Offline files**
+- **Keep offline** any file (or many at once): it's saved on the device and opens, plays and
+  downloads without internet. Find them under Files → ⋮ → Offline files
+- The app starts without internet too: you see your library and can open files kept offline
+  (changes wait until you're back online)
+
+**Private vault** (Files → ⋮ → Private vault, or Settings)
+- Files are **encrypted on your device before they're uploaded** (AES-256). In Telegram they're
+  unreadable: random names, no previews, no folders, tags or notes
+- They still stream, seek, open and download normally once the vault is unlocked, on any device
+- Password + a **recovery key** shown once at setup. Change the password any time
+- Locks itself a minute after you leave the app
+
+**Send to a Telegram chat**
+- Send files to any chat, group or your own channel straight from Telegram's cloud (no
+  re-upload). They arrive as your own message, without Nimbus's caption
+
+**Downloader bot**
+- Your Telegram downloader bot can post its downloads into Nimbus: Settings → Downloader bot
+  makes the bot an admin of your channel and shows the two lines to put in the bot's `.env`.
+  Downloads appear under **Downloads**; files the bot had to split show as one file again
+
 **Home screen (folders first)**
 - Slim storage line with where your files live
 - Suggested files: what you were watching, what you opened, what's new
@@ -130,10 +152,11 @@ starts (at most every 12 hours; turn it off in Settings → App updates), and Se
 - **Web app:** reloads into the newest version.
 
 **Publishing a new version** (for whoever maintains the repo):
-1. Raise `"version"` in `package.json` (e.g. `1.2.0`) and commit.
+1. Raise `"version"` in `package.json` (e.g. `1.3.0`), write what's new in `RELEASE_NOTES.md`
+   (the app shows it in the update prompt) and commit.
 2. Push the commit (or merge it into `main`).
 3. The **Release** workflow notices the new version, builds Windows and Mac installers and, if the Android signing secrets
-   are set, the APK, then publishes them as release `v1.2.0`. All installed apps then see it.
+   are set, the APK, then publishes them as release `v1.3.0`. All installed apps then see it.
 
 For the APK, add two repository secrets once (Settings → Secrets and variables → Actions):
 `ANDROID_KEYSTORE_BASE64` (output of `base64 -w0 android/nimbus-release.jks`) and
@@ -198,6 +221,11 @@ The first login creates a private channel called **Nimbus Cloud** in your Telegr
 - **Resume** works for about 20 hours after an upload was interrupted. Telegram discards
   unfinished uploads after that.
 - **Downloads and streaming** run through the app, so keep it open until a download finishes.
+- **Private vault:** if you forget the vault password *and* lose the recovery key, nobody can open
+  those files, not even you. Vault files can't be sent to chats, zipped or moved out of the vault,
+  and their notes are shorter (150 characters) because encrypted details take more room.
+- **Offline copies** use the device's storage (Files → ⋮ → Offline files lists them). Logging out
+  removes all offline copies from the device.
 - Use your own account normally. Very heavy automated use can get rate-limited by Telegram.
   Only store files you have the right to store.
 
@@ -220,8 +248,7 @@ ANDROID_HOME=/path/to/Android/Sdk android/build-apk.sh
 ```
 It builds the web app, packs it into `android/nimbus.apk` with the small native shell in
 `android/src/` (file picker, Downloads, Share menu, fingerprint, full-screen video) and
-signs it. The first run creates the signing key; raise `VERSION_CODE` in the script for each
-update.
+signs it. The first run creates the signing key; the version comes from `package.json`.
 
 ```
 src/
