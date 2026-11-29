@@ -19,7 +19,7 @@ import { useSettings, type SortKey } from "../core/settings";
 import type { CloudFile } from "../core/types";
 import {
   actClipboard, actCopy, actDelete, actDeleteFolder, actDeleteForever, actDownload, actEmptyTrash, actFavorite,
-  actFavoriteMany, actMove, actPaste, actRenameFolder, actRestore, actZip,
+  actFavoriteMany, actKeepOffline, actMove, actPaste, actRemoveOffline, actRenameFolder, actRestore, actZip,
 } from "./actions";
 import { CATEGORIES, Empty, FileRow, FileThumb, FileTile, FolderRow, fileSecondary, fmtDate, fmtSize } from "./common";
 import { FilterSheet } from "./FilterSheet";
@@ -390,6 +390,8 @@ export function Files() {
         <MenuItem onClick={() => { setCopyEl(null); actClipboard(selFiles, "copy"); }}><ListItemIcon><ContentCopyRounded fontSize="small" /></ListItemIcon>Copy to clipboard</MenuItem>
         <MenuItem onClick={() => { setCopyEl(null); actClipboard(selFiles, "cut"); }}><ListItemIcon><ContentCutRounded fontSize="small" /></ListItemIcon>Cut to clipboard</MenuItem>
         <MenuItem onClick={() => { setCopyEl(null); actZip(selFiles, folder); }}><ListItemIcon><ArchiveRounded fontSize="small" /></ListItemIcon>Compress to ZIP</MenuItem>
+        {selFiles.some((f) => !offlineKeys.has(f.key)) && <MenuItem onClick={() => { setCopyEl(null); actKeepOffline(selFiles); }}><ListItemIcon><OfflinePinRounded fontSize="small" /></ListItemIcon>Keep offline</MenuItem>}
+        {selFiles.some((f) => offlineKeys.has(f.key)) && <MenuItem onClick={() => { setCopyEl(null); actRemoveOffline(selFiles); }}><ListItemIcon><OfflinePinRounded fontSize="small" /></ListItemIcon>Remove offline copies</MenuItem>}
       </Menu>
       <Menu anchorEl={folderMenu?.el} open={!!folderMenu} onClose={() => setFolderMenu(null)}>
         <MenuItem onClick={() => { const p = folderMenu!.path; setFolderMenu(null); setUI({ folder: p }); }}>Open</MenuItem>

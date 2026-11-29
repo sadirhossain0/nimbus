@@ -8,8 +8,9 @@ import { baseName, joinPath, parentPath } from "../core/meta";
 import { readAll, readRange } from "../core/reader";
 import { requireAuth } from "../core/security";
 import { settings } from "../core/settings";
+import { NOT_OFFLINE, isNetworkOff, isOffline, makeOffline, removeOffline } from "../core/offline";
 import { downloadFile, saveBlob, shareFile } from "../core/stream";
-import { enqueueUploads } from "../core/transfers";
+import { enqueueUploads, finishDownload, progressDownload, startDownload } from "../core/transfers";
 import type { CloudFile } from "../core/types";
 import { fmtSize } from "./common";
 import { busy, confirm, notify, pickFolder, prompt, setUI, ui } from "./store";
@@ -97,9 +98,48 @@ export async function actFavoriteMany(files: CloudFile[]) {
 }
 
 export async function actDownload(files: CloudFile[]) {
+  if (isNetworkOff()) {
+    const kept = files.filter((f) => isOffline(f.key));
+    if (!kept.length) return notify(files.length > 1 ? "You're offline, and none of these files are kept on this device." : NOT_OFFLINE);
+    files = kept;
+  }
   notify(`Downloading ${plural(files.length, "file")} — see Transfers`);
   setUI({ selected: [] });
   for (const f of files) await downloadFile(f);
+}
+
+/** Save files on this device so they open without internet. Progress shows in Transfers. */
+export async function actKeepOffline(files: CloudFile[]) {
+  setUI({ selected: [] });
+  const todo = files.filter((f) => !isOffline(f.key) && !f.vault);
+  if (!todo.length) return notify(files.length > 1 ? "Already available offline" : "This file is already available offline");
+  const total = todo.reduce((s, f) => s + f.size, 0);
+  const free = await navigator.storage?.estimate?.().then((e) => (e.quota || 0) - (e.usage || 0)).catch(() => 0);
+  if (free && total > free) return notify(`Not enough space: needs ${fmtSize(total)}, ${fmtSize(free)} free for the app.`);
+  if (total > 2 * 1024 * 1024 * 1024 && !(await confirm("Keep offline?", `${fmtSize(total)} will be stored on this device.`, "Keep offline"))) return;
+  notify(`Saving ${plural(todo.length, "file")} for offline use — see Transfers`);
+  const backend = useLibrary.getState().backend!;
+  let ok = 0;
+  for (const f of todo) {
+    const id = startDownload(f.name, f.size, "Keeping offline");
+    try {
+      await makeOffline(backend, f, (done) => progressDownload(id, Math.min(done, f.size - 1)));
+      progressDownload(id, f.size);
+      ok++;
+    } catch (e: any) {
+      finishDownload(id, String(e?.message || e));
+      notify(String(e?.message || e));
+      break;
+    }
+  }
+  if (ok) notify(ok === 1 ? `“${todo[0].name}” is available offline` : `${ok} files are available offline`);
+}
+
+export async function actRemoveOffline(files: CloudFile[]) {
+  setUI({ selected: [] });
+  const list = files.filter((f) => isOffline(f.key));
+  for (const f of list) await removeOffline(f.key);
+  if (list.length) notify(list.length === 1 ? "Offline copy removed" : `${list.length} offline copies removed`);
 }
 
 export async function actShare(file: CloudFile) {

@@ -1,5 +1,7 @@
 /** Telegram login session (kept in this browser) and backend start-up. */
-import { connect, disconnect, useLibrary } from "./library";
+import { Api } from "telegram";
+import { backOnline, cachedAccount, connect, disconnect, useLibrary } from "./library";
+import { wipeOffline } from "./offline";
 import { DemoBackend } from "./demoBackend";
 import { settings, useSettings } from "./settings";
 import { findOrCreateChannel, makeClient, TelegramBackend } from "./telegramBackend";
@@ -36,15 +38,45 @@ export async function startDemo() {
 }
 
 /** Connect with a logged-in client: make sure the storage channel exists, then sync. */
-export async function startTelegram(client: any) {
+export async function startTelegram(client: any, offline = false) {
   localStorage.setItem("nimbus-mode", "telegram");
   const s = settings();
   let channel = s.channel;
   if (s.dest === "channel" && !channel) {
+    if (offline) throw new Error("No internet connection.");
     channel = await findOrCreateChannel(client);
     useSettings.getState().set({ channel });
   }
-  await connect(new TelegramBackend(client, s.dest, channel));
+  const backend = new TelegramBackend(client, s.dest, channel);
+  if (offline) await connect(backend, { offline: true, account: cachedAccount()! });
+  else await connect(backend);
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
+}
+
+/** Errors that really mean "this login is no longer valid" (as opposed to no internet). */
+const AUTH_GONE = /AUTH_KEY_UNREGISTERED|AUTH_KEY_INVALID|SESSION_REVOKED|SESSION_EXPIRED|USER_DEACTIVATED/;
+
+/** Keep trying to reconnect after an offline start. */
+function watchConnection(client: any) {
+  let busy = false;
+  const attempt = async () => {
+    if (busy || !useLibrary.getState().offline) return;
+    busy = true;
+    try {
+      await withTimeout(client.connect(), 15000);
+      await withTimeout(client.invoke(new Api.updates.GetState()), 15000);
+      backOnline();
+    } catch {
+      /* still offline */
+    } finally {
+      busy = false;
+    }
+  };
+  window.addEventListener("online", attempt);
+  const timer = setInterval(() => (useLibrary.getState().offline ? attempt() : clearInterval(timer)), 30000);
 }
 
 /** Resume the previous session on app start. Returns false when the user has to log in. */
@@ -56,10 +88,24 @@ export async function restore(): Promise<boolean> {
   const s = storedSession();
   if (!s?.session) return false;
   const client = makeClient(s.apiId, s.apiHash, s.session);
-  await client.connect();
-  if (!(await client.checkAuthorization())) {
-    clearSession();
-    return false;
+  // The phone already knows it has no network: open the saved library at once.
+  let online = navigator.onLine !== false;
+  if (online) try {
+    await withTimeout(client.connect(), 12000);
+    await withTimeout(client.invoke(new Api.updates.GetState()), 12000);
+  } catch (e: any) {
+    // Only a real "login revoked" answer logs you out; no internet just means offline mode.
+    if (AUTH_GONE.test(String(e?.errorMessage || e?.message))) {
+      clearSession();
+      return false;
+    }
+    online = false;
+  }
+  if (!online) {
+    if (!cachedAccount()) throw new Error("No internet connection. Connect once to load your library.");
+    await startTelegram(client, true);
+    watchConnection(client);
+    return true;
   }
   await startTelegram(client);
   return true;
@@ -81,6 +127,8 @@ export async function logout() {
   }
   clearSession();
   localStorage.removeItem("nimbus-mode");
+  localStorage.removeItem("nimbus-account");
+  await wipeOffline().catch(() => {});
   useSettings.getState().set({ channel: undefined });
   disconnect();
 }

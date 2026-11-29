@@ -309,10 +309,10 @@ async function upload(t: Transfer, file: File, signal: AbortSignal) {
 
 const dlSpeed = new Map<string, { t: number; b: number; s: number }>();
 
-export function startDownload(name: string, size: number): string {
+export function startDownload(name: string, size: number, note?: string): string {
   const id = uid();
   useTransfers.setState({
-    transfers: [...T().transfers, { id, kind: "download", name, size, done: 0, speed: 0, status: "running", started: Date.now() }],
+    transfers: [...T().transfers, { id, kind: "download", name, size, done: 0, speed: 0, status: "running", started: Date.now(), note }],
   });
   dlSpeed.set(id, { t: performance.now(), b: 0, s: 0 });
   return id;

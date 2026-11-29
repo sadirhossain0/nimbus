@@ -1,10 +1,12 @@
 import {
   ArchiveRounded, ContentCopyRounded, ContentCutRounded, DeleteRounded, DownloadRounded, DriveFileMoveRounded,
   EditRounded, InfoRounded, OpenInNewRounded, ShareRounded, StarBorderRounded, StarRounded, LocalOfferRounded,
+  OfflinePinRounded, CloudOffRounded,
 } from "@mui/icons-material";
 import { Box, Chip, Drawer, List, ListItemButton, ListItemIcon, ListItemText, Typography } from "@mui/material";
 import { useLibrary } from "../core/library";
-import { actClipboard, actCopy, actDelete, actDownload, actFavorite, actMove, actRename, actShare, actZip } from "./actions";
+import { useOffline } from "../core/offline";
+import { actClipboard, actCopy, actDelete, actDownload, actFavorite, actKeepOffline, actMove, actRemoveOffline, actRename, actShare, actZip } from "./actions";
 import { FileThumb, fileSecondary } from "./common";
 import { setUI, useUI } from "./store";
 import { openFile } from "./viewers/open";
@@ -12,6 +14,8 @@ import { openFile } from "./viewers/open";
 export function FileSheet() {
   const key = useUI((s) => s.sheet?.key);
   const file = useLibrary((s) => s.files.find((f) => f.key === key));
+  const offline = useOffline((s) => !!key && s.keys.has(key));
+  const saving = useOffline((s) => (key ? s.saving[key] : undefined));
   const close = () => setUI({ sheet: null });
   const run = (fn: () => any) => () => {
     close();
@@ -22,6 +26,11 @@ export function FileSheet() {
     { icon: <OpenInNewRounded />, label: "Open", run: () => openFile(file) },
     { icon: <DownloadRounded />, label: "Download to device", run: () => actDownload([file]) },
     { icon: <ShareRounded />, label: "Share", run: () => actShare(file) },
+    offline
+      ? { icon: <CloudOffRounded />, label: "Remove offline copy", run: () => actRemoveOffline([file]) }
+      : saving !== undefined
+        ? { icon: <OfflinePinRounded />, label: `Saving for offline… ${Math.round(saving * 100)}%`, run: () => {}, disabled: true }
+        : { icon: <OfflinePinRounded />, label: "Keep offline", run: () => actKeepOffline([file]), disabled: !!file.vault },
     { icon: file.fav ? <StarRounded /> : <StarBorderRounded />, label: file.fav ? "Remove from favorites" : "Add to favorites", run: () => actFavorite(file) },
     { icon: <LocalOfferRounded />, label: file.tags.length || file.note ? "Edit tags & note" : "Add tags & note", run: () => setUI({ tagTarget: [file] }) },
     { icon: <EditRounded />, label: "Rename", run: () => actRename(file) },
@@ -39,7 +48,7 @@ export function FileSheet() {
         <FileThumb file={file} size={48} />
         <Box sx={{ minWidth: 0 }}>
           <Typography fontWeight={700} noWrap>{file.name}</Typography>
-          <Typography variant="body2" color="text.secondary" noWrap>{fileSecondary(file, true)}</Typography>
+          <Typography variant="body2" color="text.secondary" noWrap>{fileSecondary(file, true)}{offline ? " · Offline" : ""}</Typography>
           {file.tags.length > 0 && (
             <Box sx={{ display: "flex", gap: 0.5, flexWrap: "wrap", mt: 0.75 }}>
               {file.tags.map((t) => <Chip key={t} label={`#${t}`} size="small" variant="outlined" />)}
@@ -50,8 +59,8 @@ export function FileSheet() {
       </Box>
       <List sx={{ px: 1, pb: 2 }}>
         {items.map((it) => (
-          <ListItemButton key={it.label} onClick={run(it.run)} sx={{ color: it.danger ? "error.main" : undefined }}>
-            <ListItemIcon sx={{ minWidth: 44, color: it.danger ? "error.main" : undefined }}>{it.icon}</ListItemIcon>
+          <ListItemButton key={it.label} onClick={run(it.run)} disabled={(it as any).disabled} sx={{ color: (it as any).danger ? "error.main" : undefined }}>
+            <ListItemIcon sx={{ minWidth: 44, color: (it as any).danger ? "error.main" : undefined }}>{it.icon}</ListItemIcon>
             <ListItemText primary={it.label} />
           </ListItemButton>
         ))}

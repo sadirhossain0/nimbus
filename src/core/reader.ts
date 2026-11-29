@@ -1,5 +1,6 @@
 /** Reads byte ranges of a (possibly split) cloud file, chunk by chunk, with a small cache. */
 import { CHUNK, MiB } from "../config";
+import { NOT_OFFLINE, hasOfflinePart, isNetworkOff, offlineChunk } from "./offline";
 import { settings } from "./settings";
 import type { Backend, CloudFile, RawItem } from "./types";
 
@@ -53,6 +54,14 @@ async function chunks(item: RawItem, first: number, count: number): Promise<Uint
       out[i++] = await inflight.get(key)!;
       continue;
     }
+    if (hasOfflinePart(item)) {
+      const local = await offlineChunk(item, first + i);
+      if (local) {
+        out[i++] = local;
+        continue;
+      }
+    }
+    if (isNetworkOff()) throw new Error(NOT_OFFLINE);
     // Batch a run of consecutive misses into one request.
     let run = 1;
     while (i + run < count && run < 8 && !cache.has(ck(item, first + i + run)) && !inflight.has(ck(item, first + i + run))) run++;

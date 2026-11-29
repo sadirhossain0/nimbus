@@ -63,6 +63,8 @@ export interface CloudFile {
   parts: RawItem[];
   /** Duplicate copies of parts (left by an interrupted upload); never read, but moved/deleted with the file. */
   extraParts?: RawItem[];
+  /** Stored encrypted in the private vault. */
+  vault?: boolean;
   partCount: number;
   /** Indexes of parts that are expected but missing in Telegram. */
   missing: number[];

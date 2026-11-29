@@ -7,7 +7,27 @@ const SHARE = new URL("./share-target", scope).pathname;
 const SLICE = 1024 * 1024; // bytes per page round-trip for downloads
 const MEDIA_MAX = 4 * 1024 * 1024; // max bytes per media range response
 
-self.addEventListener("install", () => self.skipWaiting());
+// Cache the app itself on install, so it opens without internet from the very first visit.
+self.addEventListener("install", (e) =>
+  e.waitUntil(
+    (async () => {
+      try {
+        const c = await caches.open(SHELL);
+        const root = new URL("./", scope).href;
+        const res = await fetch(root, { cache: "no-cache" });
+        if (res.ok) {
+          const html = await res.clone().text();
+          await c.put(root, res);
+          const urls = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css|webmanifest|png|svg|ico))"/g)].map((m) => new URL(m[1], root).href);
+          await Promise.all(urls.map((u) => fetch(u).then((r) => (r.ok ? c.put(u, r) : null)).catch(() => {})));
+        }
+      } catch {
+        /* offline during install: cached on the next visit instead */
+      }
+      await self.skipWaiting();
+    })(),
+  ),
+);
 self.addEventListener("activate", (e) =>
   e.waitUntil(
     (async () => {

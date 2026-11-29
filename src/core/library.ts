@@ -1,6 +1,7 @@
 import { createStore, get, set as idbSet } from "idb-keyval";
 import { create } from "zustand";
 import { assemble, isUnder, metaFits, normPath } from "./meta";
+import { loadOffline, reconcileOffline, setNetworkOff } from "./offline";
 import { setReaderBackend } from "./reader";
 import type { Account, Backend, CloudFile, FileMeta, RawItem } from "./types";
 
@@ -16,6 +17,8 @@ interface LibraryState {
   syncCount: number;
   lastSync: number;
   error: string;
+  /** Started without internet: showing the saved list; only offline copies open. */
+  offline: boolean;
 }
 
 export const useLibrary = create<LibraryState>(() => ({
@@ -28,7 +31,19 @@ export const useLibrary = create<LibraryState>(() => ({
   syncCount: 0,
   lastSync: 0,
   error: "",
+  offline: false,
 }));
+
+const ACCOUNT_KEY = "nimbus-account";
+export const OFFLINE_MESSAGE = "You're offline. Showing your saved file list; files kept offline still open.";
+
+export function cachedAccount(): Account | null {
+  try {
+    return JSON.parse(localStorage.getItem(ACCOUNT_KEY) || "null");
+  } catch {
+    return null;
+  }
+}
 
 const S = () => useLibrary.getState();
 const itemKey = (i: RawItem) => `${i.src}:${i.id}`;
@@ -45,25 +60,36 @@ function setItems(items: RawItem[]) {
 
 const cacheKey = (b: Backend, a: Account) => `${b.kind}:${a.id}:${b.storageId()}`;
 
-export async function connect(backend: Backend) {
+export async function connect(backend: Backend, opts: { offline?: boolean; account?: Account } = {}) {
   setReaderBackend(backend);
   generation++;
   // Drop the previous storage's items first: message ids only mean something in their own chat.
   useLibrary.setState({ items: [], files: [], folders: ["/"], lastSync: 0, syncing: false });
-  const account = await backend.account();
-  useLibrary.setState({ backend, account, error: "" });
+  const account = opts.offline && opts.account ? opts.account : await backend.account();
+  if (!opts.offline && backend.kind === "telegram") localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account));
+  await loadOffline(`${backend.kind}:${account.id}:${backend.storageId()}`);
+  setNetworkOff(!!opts.offline);
+  useLibrary.setState({ backend, account, error: opts.offline ? OFFLINE_MESSAGE : "", offline: !!opts.offline });
   const cached: RawItem[] | undefined = await get(cacheKey(backend, account), indexStore);
   if (cached?.length) {
     const { files, folders } = assemble(cached);
     useLibrary.setState({ items: cached, files, folders });
   }
+  if (!opts.offline) sync();
+}
+
+/** Connection is back after an offline start. */
+export function backOnline() {
+  if (!S().offline) return;
+  setNetworkOff(false);
+  useLibrary.setState({ offline: false, error: "" });
   sync();
 }
 
 export function disconnect() {
   generation++;
   setReaderBackend(null);
-  useLibrary.setState({ backend: null, account: null, items: [], files: [], folders: ["/"], lastSync: 0 });
+  useLibrary.setState({ backend: null, account: null, items: [], files: [], folders: ["/"], lastSync: 0, offline: false });
 }
 
 /** Full sync: re-reads every stored message, so deleted/edited messages are picked up too. */
@@ -80,6 +106,7 @@ export async function sync() {
     for (const it of addedDuringSync) if (!seen.has(itemKey(it))) items.push(it);
     setItems(items);
     useLibrary.setState({ lastSync: Date.now() });
+    reconcileOffline(S().items).catch(() => {});
   } catch (e: any) {
     if (gen === generation) useLibrary.setState({ error: `Sync failed: ${e?.errorMessage || e?.message || e}` });
   } finally {
@@ -148,6 +175,7 @@ export async function deleteForever(files: CloudFile[]) {
   const parts = files.flatMap((f) => [...f.parts, ...(f.extraParts || [])]);
   await S().backend!.remove(parts);
   replaceItems([], parts);
+  reconcileOffline(S().items).catch(() => {});
 }
 
 export async function copyFiles(files: CloudFile[], folder: string) {
