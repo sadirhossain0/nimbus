@@ -7,6 +7,7 @@ import { addItem, useLibrary } from "./library";
 import { guessMime, normPath } from "./meta";
 import { settings } from "./settings";
 import { exifTaken, makeThumb } from "./thumbs";
+import { type Inner, ctr, fileCipher, newFileKey, rememberPlain, sealInner, vaultUnlocked } from "./vaultCrypto";
 import type { FileMeta, Src } from "./types";
 import { MissingChunkError } from "./types";
 
@@ -29,6 +30,8 @@ export interface Transfer {
   started: number;
   finished?: number;
   note?: string;
+  /** Upload into the private vault (encrypted on this device). */
+  vault?: boolean;
 }
 
 /** An upload that didn't finish; the same file has to be picked again to continue it. */
@@ -44,6 +47,10 @@ export interface PendingUpload {
   doneSplits: number[];
   hashState?: Uint8Array | null;
   created: number;
+  /** Vault upload: wrapped file key (the same key must be used when it resumes) and stored name. */
+  vault?: boolean;
+  vk?: string;
+  vname?: string;
 }
 
 interface TState {
@@ -67,6 +74,7 @@ function finish(id: string, p: Partial<Transfer>) {
   const t = T().transfers.find((x) => x.id === id);
   if (!t) return;
   const done = { ...t, ...p, finished: Date.now(), speed: 0 };
+  if (done.vault) done.name = "Vault file"; // the history is kept on the device: don't list vault names
   files.delete(id);
   aborts.delete(id);
   const history = [done, ...T().history].slice(0, 200);
@@ -100,14 +108,23 @@ export function fingerprint(file: File, folder: string, src: Src) {
   return `${file.name}|${file.size}|${file.lastModified}|${normPath(folder)}|${src}`;
 }
 
-export function enqueueUploads(list: File[] | FileList, folder: string, src: Src = "main") {
+/** Vault uploads are remembered by a hash, so interrupted ones don't list the file's name. */
+async function vaultFingerprint(file: File) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${file.name}|${file.size}|${file.lastModified}`));
+  return "vault|" + Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function enqueueUploads(list: File[] | FileList, folder: string, src: Src = "main", vault = false) {
   for (const file of Array.from(list)) {
     const id = uid();
     files.set(id, file);
     useTransfers.setState({
       transfers: [
         ...T().transfers,
-        { id, kind: "upload", name: file.name, size: file.size, done: 0, speed: 0, status: "queued", folder: normPath(folder), src, started: Date.now() },
+        {
+          id, kind: "upload", name: file.name, size: file.size, done: 0, speed: 0, status: "queued",
+          folder: vault ? "/" : normPath(folder), src: vault ? "main" : src, started: Date.now(), vault: vault || undefined,
+        },
       ],
     });
   }
@@ -116,8 +133,8 @@ export function enqueueUploads(list: File[] | FileList, folder: string, src: Src
 
 /** Continue an interrupted upload; the file must be the same (name, size, date). */
 export function resumePending(p: PendingUpload, file: File): boolean {
-  if (file.name !== p.name || file.size !== p.size || file.lastModified !== p.lastModified) return false;
-  enqueueUploads([file], p.folder, p.src);
+  if ((!p.vault && file.name !== p.name) || file.size !== p.size || file.lastModified !== p.lastModified) return false;
+  enqueueUploads([file], p.folder, p.src, !!p.vault);
   return true;
 }
 
@@ -191,18 +208,27 @@ async function upload(t: Transfer, file: File, signal: AbortSignal) {
   if (!backend) throw new Error("Not connected");
   if (useLibrary.getState().offline) throw new Error("You're offline. Retry the upload when you're connected.");
   const s = settings();
+  const vault = !!t.vault;
+  if (vault && !vaultUnlocked()) throw new Error("Unlock the vault to upload into it.");
   const folder = t.folder || "/";
   const src = t.src || "main";
-  const fp = fingerprint(file, folder, src);
+  const fp = vault ? await vaultFingerprint(file) : fingerprint(file, folder, src);
   const fresh: PendingUpload = {
-    fp, name: file.name, size: file.size, lastModified: file.lastModified, folder, src,
+    fp, name: vault ? "Vault file" : file.name, size: file.size, lastModified: file.lastModified, folder, src,
     splitMB: Math.max(1, Math.min(MAX_PART_MB_PREMIUM, s.splitMB)), doneSplits: [], hashState: null, created: Date.now(),
+    vault: vault || undefined,
   };
   const rec: PendingUpload = (await get(fp, uplStore)) || fresh;
   const splitBytes = rec.splitMB * MiB;
   const nSplit = file.size > splitBytes ? Math.ceil(file.size / splitBytes) : 1;
   if (nSplit > 1 && !rec.group) rec.group = randomId();
+  if (vault && !rec.vk) {
+    rec.vk = await newFileKey();
+    rec.vname = randomId();
+  }
   await set(fp, rec, uplStore);
+  // Same key for the whole file (and after a resume): parts are encrypted at their offset in the file.
+  const cipher = vault ? await fileCipher(rec.vk!) : null;
 
   const hasher = s.verifyHash ? await createSHA256() : null;
   if (hasher) {
@@ -210,7 +236,7 @@ async function upload(t: Transfer, file: File, signal: AbortSignal) {
     else hasher.init();
   }
   const mime = file.type || guessMime(file.name);
-  const thumb = s.makeThumbs && !rec.doneSplits.includes(0) ? await makeThumb(file) : { blob: null, video: null };
+  const thumb = !vault && s.makeThumbs && !rec.doneSplits.includes(0) ? await makeThumb(file) : { blob: null, video: null };
   const taken = /\.jpe?g$/i.test(file.name) || file.type === "image/jpeg" ? await exifTaken(file) : undefined;
 
   let base = rec.doneSplits.reduce((sum, k) => sum + Math.min(splitBytes, file.size - k * splitBytes), 0);
@@ -232,7 +258,10 @@ async function upload(t: Transfer, file: File, signal: AbortSignal) {
   for (let k = 0; k < nSplit; k++) {
     if (rec.doneSplits.includes(k)) continue;
     const part = file.slice(k * splitBytes, Math.min(file.size, (k + 1) * splitBytes));
-    const partName = nSplit > 1 ? `${file.name}.${String(k + 1).padStart(3, "0")}` : file.name;
+    const partOffset = k * splitBytes;
+    const partName = vault
+      ? `${rec.vname}${nSplit > 1 ? "." + String(k + 1).padStart(3, "0") : ""}.bin`
+      : nSplit > 1 ? `${file.name}.${String(k + 1).padStart(3, "0")}` : file.name;
     // The app may have closed right after this part was stored but before it was recorded.
     const stored = rec.group && useLibrary.getState().items.find(
       (it) => it.src === src && it.meta?.g === rec.group && it.meta?.i === k && it.size === part.size,
@@ -250,12 +279,14 @@ async function upload(t: Transfer, file: File, signal: AbortSignal) {
       report(base);
       continue;
     }
-    const session = await backend.beginUpload(part.size, partName, `${fp}#${k}`);
+    // A vault upload's resume key names its file key, so pieces encrypted with another key are never reused.
+    const session = await backend.beginUpload(part.size, partName, vault ? `${fp}#${k}#${rec.vk!.slice(0, 11)}` : `${fp}#${k}`);
     const workers = Math.max(1, Math.min(8, s.workers));
     const inflight = new Set<Promise<void>>();
     let partDone = 0;
     const readChunk = async (i: number) =>
       new Uint8Array(await part.slice(i * CHUNK, Math.min(part.size, (i + 1) * CHUNK)).arrayBuffer());
+    const seal = (i: number, bytes: Uint8Array) => (cipher ? ctr(cipher, partOffset + i * CHUNK, bytes) : Promise.resolve(bytes));
 
     // Read sequentially (so the hash sees bytes in order), upload in parallel.
     for (let i = 0; i < session.totalParts; i++) {
@@ -267,7 +298,7 @@ async function upload(t: Transfer, file: File, signal: AbortSignal) {
         report(base + partDone);
         continue;
       }
-      const p = backend.uploadChunk(session, i, bytes).then(() => {
+      const p = seal(i, bytes).then((data) => backend.uploadChunk(session, i, data)).then(() => {
         partDone += bytes.length;
         report(base + partDone);
       });
@@ -279,14 +310,26 @@ async function upload(t: Transfer, file: File, signal: AbortSignal) {
     if (signal.aborted) throw new Error("aborted");
 
     const last = k === nSplit - 1;
-    const meta: FileMeta = { v: 1, p: folder };
-    if (nSplit > 1) Object.assign(meta, { n: file.name, g: rec.group, i: k, c: nSplit, t: file.size });
-    if (last && hasher) meta.h = hasher.digest("hex");
-    if (taken && k === 0) meta.ct = taken;
-    const opts = {
-      src, name: partName, mime: nSplit > 1 ? "application/octet-stream" : mime, meta, displayName: file.name,
-      thumb: k === 0 ? thumb.blob : null, video: k === 0 && nSplit === 1 ? thumb.video : null,
-    };
+    let meta: FileMeta = { v: 1, p: folder };
+    let inner: Inner | null = null;
+    if (vault) {
+      // Readable: only the wrapped key and how parts fit together. Everything else is encrypted.
+      inner = { n: file.name, m: mime, p: "/" };
+      if (last && hasher) inner.h = hasher.digest("hex");
+      if (taken && k === 0) inner.ct = taken;
+      meta = { v: 1, p: "/", vk: rec.vk, e: await sealInner(inner) };
+      if (nSplit > 1) Object.assign(meta, { g: rec.group, i: k, c: nSplit, t: file.size });
+    } else {
+      if (nSplit > 1) Object.assign(meta, { n: file.name, g: rec.group, i: k, c: nSplit, t: file.size });
+      if (last && hasher) meta.h = hasher.digest("hex");
+      if (taken && k === 0) meta.ct = taken;
+    }
+    const opts = vault
+      ? { src, name: partName, mime: "application/octet-stream", meta, displayName: "", thumb: null, video: null }
+      : {
+          src, name: partName, mime: nSplit > 1 ? "application/octet-stream" : mime, meta, displayName: file.name,
+          thumb: k === 0 ? thumb.blob : null, video: k === 0 && nSplit === 1 ? thumb.video : null,
+        };
     let raw;
     for (let attempt = 0; ; attempt++) {
       try {
@@ -294,9 +337,10 @@ async function upload(t: Transfer, file: File, signal: AbortSignal) {
         break;
       } catch (e) {
         if (!(e instanceof MissingChunkError) || attempt > 5) throw e;
-        await backend.uploadChunk(session, e.index, await readChunk(e.index));
+        await backend.uploadChunk(session, e.index, await seal(e.index, await readChunk(e.index)));
       }
     }
+    if (inner) rememberPlain(raw, inner);
     addItem(raw);
     base += part.size;
     rec.doneSplits.push(k);
@@ -310,10 +354,10 @@ async function upload(t: Transfer, file: File, signal: AbortSignal) {
 
 const dlSpeed = new Map<string, { t: number; b: number; s: number }>();
 
-export function startDownload(name: string, size: number, note?: string): string {
+export function startDownload(name: string, size: number, note?: string, vault?: boolean): string {
   const id = uid();
   useTransfers.setState({
-    transfers: [...T().transfers, { id, kind: "download", name, size, done: 0, speed: 0, status: "running", started: Date.now(), note }],
+    transfers: [...T().transfers, { id, kind: "download", name, size, done: 0, speed: 0, status: "running", started: Date.now(), note, vault: vault || undefined }],
   });
   dlSpeed.set(id, { t: performance.now(), b: 0, s: 0 });
   return id;

@@ -5,7 +5,7 @@
 import { createStore, del, get, keys, set } from "idb-keyval";
 import { CHUNK } from "../config";
 import { buildCaption, parseCaption } from "./meta";
-import type { Account, Backend, FileMeta, FinishOpts, RawItem, Src, UploadSession } from "./types";
+import type { Account, Backend, ChatRef, FileMeta, FinishOpts, RawItem, Src, UploadSession } from "./types";
 
 const store = createStore("nimbus-demo", "data");
 
@@ -191,10 +191,38 @@ export class DemoBackend implements Backend {
   }
 
   async addFolder(path: string) {
+    return this.addMarker({ v: 1, k: "folder", p: path });
+  }
+
+  async listChats(): Promise<ChatRef[]> {
+    return [
+      { id: "self", title: "Saved Messages", kind: "saved" },
+      { id: "demo-alex", title: "Alex Morgan", kind: "user" },
+      { id: "demo-family", title: "Family", kind: "group" },
+      { id: "demo-work", title: "Work notes", kind: "channel" },
+    ];
+  }
+
+  /** The demo keeps a log of what was "sent", so the flow can be tried and tested. */
+  async sendToChat(items: RawItem[], chatId: string) {
+    const log: any[] = (await get("sent", store)) || [];
+    log.push({ chatId, items: items.map((i) => ({ src: i.src, id: i.id, name: i.name })), at: Date.now() });
+    await set("sent", log, store);
+  }
+
+  channelId() {
+    return null;
+  }
+
+  async addBotAdmin(): Promise<string> {
+    throw new Error("The downloader bot works with your Telegram account, not the demo.");
+  }
+
+  async addMarker(meta: FileMeta) {
     const rec = await this.mutate(async (all) => {
       const r: DemoRecord = {
         src: "main", id: await this.nextId(), date: Date.now(), name: "", size: 0, mime: "",
-        caption: buildCaption("", { v: 1, k: "folder", p: path }), hasThumb: false, folderMarker: true,
+        caption: buildCaption("", meta), hasThumb: false, folderMarker: true,
       };
       all.push(r);
       return r;

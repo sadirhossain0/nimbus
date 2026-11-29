@@ -10,7 +10,8 @@ import { useFileUrl } from "./open";
 
 export function PhotoViewer({ file, list }: { file: CloudFile; list: CloudFile[] }) {
   const liveFiles = useLibrary((s) => s.files);
-  const photos = list.map((p) => liveFiles.find((f) => f.key === p.key)).filter((f): f is CloudFile => !!f && !f.trashed);
+  const vaultFiles = useLibrary((s) => s.vaultFiles);
+  const photos = list.map((p) => (p.vault ? vaultFiles : liveFiles).find((f) => f.key === p.key)).filter((f): f is CloudFile => !!f && !f.trashed);
   const [idx, setIdx] = useState(() => Math.max(0, photos.findIndex((f) => f.key === file.key)));
   const cur = photos[Math.min(idx, photos.length - 1)];
   const { url, error } = useFileUrl(cur || null, 100 * 1024 * 1024);

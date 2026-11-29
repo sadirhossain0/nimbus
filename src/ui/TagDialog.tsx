@@ -5,14 +5,17 @@ import { normTag } from "../core/search";
 import { busy, notify, setUI, useUI } from "./store";
 
 const MAX_TAGS = 10;
-const MAX_NOTE = 300;
+const MAX_NOTE_PLAIN = 300;
 
 /** Edit tags + note of one file, or add tags to several files. */
 export function TagDialog() {
   const target = useUI((s) => s.tagTarget);
-  const files = useLibrary((s) => s.files);
+  const vault = !!target?.[0]?.vault;
+  const files = useLibrary((s) => (vault ? s.vaultFiles : s.files));
   const known = useMemo(() => [...new Set(files.flatMap((f) => f.tags))].sort(), [files]);
   const single = target?.length === 1 ? files.find((f) => f.key === target[0].key) || target[0] : null;
+  // Encrypted details take more room in Telegram's caption, so vault notes are shorter.
+  const MAX_NOTE = vault ? 150 : MAX_NOTE_PLAIN;
   const [tags, setTags] = useState<string[]>([]);
   const [note, setNote] = useState("");
   const [input, setInput] = useState("");

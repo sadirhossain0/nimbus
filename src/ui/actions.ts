@@ -111,7 +111,7 @@ export async function actDownload(files: CloudFile[]) {
 /** Save files on this device so they open without internet. Progress shows in Transfers. */
 export async function actKeepOffline(files: CloudFile[]) {
   setUI({ selected: [] });
-  const todo = files.filter((f) => !isOffline(f.key) && !f.vault);
+  const todo = files.filter((f) => !isOffline(f.key));
   if (!todo.length) return notify(files.length > 1 ? "Already available offline" : "This file is already available offline");
   const total = todo.reduce((s, f) => s + f.size, 0);
   const free = await navigator.storage?.estimate?.().then((e) => (e.quota || 0) - (e.usage || 0)).catch(() => 0);
@@ -121,7 +121,7 @@ export async function actKeepOffline(files: CloudFile[]) {
   const backend = useLibrary.getState().backend!;
   let ok = 0;
   for (const f of todo) {
-    const id = startDownload(f.name, f.size, "Keeping offline");
+    const id = startDownload(f.name, f.size, "Keeping offline", f.vault);
     try {
       await makeOffline(backend, f, (done) => progressDownload(id, Math.min(done, f.size - 1)));
       progressDownload(id, f.size);

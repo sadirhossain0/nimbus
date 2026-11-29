@@ -1,7 +1,7 @@
 import {
   AccountCircleRounded, BackupRounded, BookmarkRounded, BrightnessMediumRounded, CleaningServicesRounded, CloudQueueRounded,
   DeleteRounded, FingerprintRounded, FolderCopyRounded, InfoRounded, LockRounded, LogoutRounded, PaletteRounded, PinRounded,
-  ScienceRounded, SecurityRounded, SyncRounded, UploadRounded, WarningAmberRounded, PlayCircleRounded, StorageRounded, InsightsRounded,
+  ScienceRounded, SecurityRounded, ShieldRounded, SyncRounded, UploadRounded, WarningAmberRounded, PlayCircleRounded, StorageRounded, InsightsRounded,
   SystemUpdateRounded, GitHub,
 } from "@mui/icons-material";
 import {
@@ -73,6 +73,7 @@ function UpdateRow() {
 export function Settings() {
   const s = useSettings();
   const sec = useSecurity();
+  const vaultStatus = useLibrary((s) => s.vaultStatus);
   const { account, backend, files, lastSync, syncing } = useLibrary();
   const [pinSetup, setPinSetup] = useState(false);
   const [cache, setCache] = useState({ thumbs: 0, chunks: 0 });
@@ -168,6 +169,11 @@ export function Settings() {
       </Section>
 
       <Section title="Protected storage">
+        <ListItemButton onClick={() => go("files", { mode: "vault", category: "all", query: "", searchOpen: false })} data-testid="settings-vault">
+          <ListItemIcon><ShieldRounded /></ListItemIcon>
+          <ListItemText primary="Private vault"
+            secondary={vaultStatus === "none" ? "Encrypt files on this device before they're uploaded" : vaultStatus === "unlocked" ? "Unlocked · locks a minute after you leave the app" : "Locked"} />
+        </ListItemButton>
         <ListItemButton onClick={() => (hasPin() ? requireAuth("Change PIN", true).then((ok) => ok && setPinSetup(true)) : setPinSetup(true))}>
           <ListItemIcon><PinRounded /></ListItemIcon>
           <ListItemText primary={sec.pinHash ? "Change PIN" : "Set a PIN"} secondary="Needed for protected mode and app lock" />

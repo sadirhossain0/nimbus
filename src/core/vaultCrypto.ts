@@ -1,0 +1,278 @@
+/**
+ * Private vault crypto. Everything happens on this device; Telegram only ever sees ciphertext.
+ *
+ *  password ──PBKDF2-SHA256──▶ KEK ──AES-GCM──▶ master key (random, 256-bit)
+ *  recovery code ──HKDF──────▶ RK  ──AES-GCM──▶ same master key
+ *    Both wrapped copies live in one "vault" marker message, so any device can unlock.
+ *  master key ──AES-GCM──▶ per-file key (random, 256-bit) + 8-byte nonce   (meta "vk")
+ *  master key ──AES-GCM──▶ name, folder, type, checksum, tags, note        (meta "e")
+ *  file key ──AES-CTR, counter = nonce ‖ (absolute offset / 16)──▶ file bytes
+ *
+ * CTR keeps sizes and offsets unchanged, so encrypted files still stream, seek, split into
+ * parts and resume exactly like normal ones. The master key is only kept in memory.
+ */
+import { guessMime, normPath } from "./meta";
+import type { FileMeta, RawItem } from "./types";
+
+export const VAULT_ITERATIONS = 310_000;
+const te = new TextEncoder();
+const td = new TextDecoder();
+const subtle = () => globalThis.crypto.subtle;
+
+export function b64(u: Uint8Array) {
+  let s = "";
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+export const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const rand = (n: number) => globalThis.crypto.getRandomValues(new Uint8Array(n));
+function cat(...a: Uint8Array[]) {
+  const o = new Uint8Array(a.reduce((s, x) => s + x.length, 0));
+  let p = 0;
+  for (const x of a) {
+    o.set(x, p);
+    p += x.length;
+  }
+  return o;
+}
+
+const gcmKey = (raw: Uint8Array) => subtle().importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+
+async function seal(key: CryptoKey, data: Uint8Array, aad: string) {
+  const iv = rand(12);
+  return cat(iv, new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv, additionalData: te.encode(aad) }, key, data)));
+}
+
+async function unseal(key: CryptoKey, box: Uint8Array, aad: string) {
+  return new Uint8Array(await subtle().decrypt({ name: "AES-GCM", iv: box.subarray(0, 12), additionalData: te.encode(aad) }, key, box.subarray(12)));
+}
+
+async function passwordKey(password: string, salt: Uint8Array, iterations: number) {
+  const base = await subtle().importKey("raw", te.encode(password.normalize("NFC")), "PBKDF2", false, ["deriveKey"]);
+  return subtle().deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+
+async function recoveryKey(code: Uint8Array) {
+  const base = await subtle().importKey("raw", code, "HKDF", false, ["deriveKey"]);
+  return subtle().deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: te.encode("nimbus-vault"), info: te.encode("recovery") },
+    base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"],
+  );
+}
+
+// ---- recovery code (base32, shown in groups of four) ------------------------------------
+
+const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+export function toBase32(bytes: Uint8Array) {
+  let bits = 0;
+  let val = 0;
+  let out = "";
+  for (const b of bytes) {
+    val = ((val << 8) | b) & 0xffff;
+    bits += 8;
+    while (bits >= 5) {
+      out += B32[(val >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits) out += B32[(val << (5 - bits)) & 31];
+  return out;
+}
+
+export function fromBase32(s: string) {
+  const clean = s.toUpperCase().replace(/[^A-Z2-7]/g, "");
+  const out: number[] = [];
+  let bits = 0;
+  let val = 0;
+  for (const ch of clean) {
+    val = ((val << 5) | B32.indexOf(ch)) & 0xffff;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((val >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return new Uint8Array(out);
+}
+
+const groups = (s: string) => s.match(/.{1,4}/g)!.join("-");
+
+// ---- master key -------------------------------------------------------------------------
+
+let masterRaw: Uint8Array | null = null;
+let master: CryptoKey | null = null;
+let unlockedWith: string | null = null; // key of the marker message that unlocked the vault
+const fileCiphers = new Map<string, Promise<FileCipher>>();
+const plain = new Map<string, Inner>();
+
+export const vaultUnlocked = () => !!master;
+export const unlockedMarker = () => unlockedWith;
+export const LOCKED = "The vault is locked. Unlock it to open this file.";
+
+function need() {
+  if (!master) throw new Error(LOCKED);
+  return master;
+}
+
+async function setMaster(raw: Uint8Array, marker: string | null) {
+  masterRaw = raw;
+  master = await gcmKey(raw);
+  unlockedWith = marker;
+}
+
+export function lockVaultKeys() {
+  masterRaw?.fill(0);
+  masterRaw = null;
+  master = null;
+  unlockedWith = null;
+  fileCiphers.clear();
+  plain.clear();
+}
+
+const itemKey = (i: { src: string; id: number }) => `${i.src}:${i.id}`;
+export const isVaultMarker = (i: RawItem) => !!i.folderMarker && i.meta?.k === "vault";
+
+/** A new vault: returns the marker metadata to store and the recovery code to show once. */
+export async function newVault(password: string): Promise<{ meta: FileMeta; code: string }> {
+  const raw = rand(32);
+  const salt = rand(16);
+  const code = rand(20);
+  const w = await seal(await passwordKey(password, salt, VAULT_ITERATIONS), raw, "nimbus-vault-mk");
+  const r = await seal(await recoveryKey(code), raw, "nimbus-vault-mk");
+  await setMaster(raw, null);
+  const meta: FileMeta = { v: 1, k: "vault", p: "/", s: b64(salt), it: VAULT_ITERATIONS, w: b64(w), r: b64(r) };
+  return { meta, code: groups(toBase32(code)) };
+}
+
+export function markerCreated(marker: RawItem) {
+  unlockedWith = itemKey(marker);
+}
+
+/** Try the password (or recovery code) against every vault marker. */
+export async function tryUnlock(markers: RawItem[], secret: string, kind: "password" | "code") {
+  for (const m of markers) {
+    const meta = m.meta!;
+    try {
+      const key = kind === "password" ? await passwordKey(secret, unb64(meta.s!), meta.it || VAULT_ITERATIONS) : await recoveryKey(fromBase32(secret));
+      const box = kind === "password" ? meta.w : meta.r;
+      if (!box) continue;
+      await setMaster(await unseal(key, unb64(box), "nimbus-vault-mk"), itemKey(m));
+      return true;
+    } catch {
+      /* not this one */
+    }
+  }
+  return false;
+}
+
+/** Marker metadata with the master key wrapped under a new password (the recovery code keeps working). */
+export async function rewrap(meta: FileMeta, password: string): Promise<FileMeta> {
+  if (!masterRaw) throw new Error(LOCKED);
+  const salt = rand(16);
+  const w = await seal(await passwordKey(password, salt, VAULT_ITERATIONS), masterRaw, "nimbus-vault-mk");
+  return { ...meta, s: b64(salt), it: VAULT_ITERATIONS, w: b64(w) };
+}
+
+// ---- file contents ----------------------------------------------------------------------
+
+export interface FileCipher {
+  key: CryptoKey;
+  nonce: Uint8Array;
+}
+
+/** A fresh per-file key, wrapped for storage in the file's metadata ("vk"). */
+export async function newFileKey(): Promise<string> {
+  const fk = rand(32);
+  const nonce = rand(8);
+  const box = await seal(need(), fk, "nimbus-vault-fk");
+  fk.fill(0);
+  return b64(cat(nonce, box));
+}
+
+export function fileCipher(vk: string): Promise<FileCipher> {
+  need();
+  let p = fileCiphers.get(vk);
+  if (!p) {
+    p = (async () => {
+      const all = unb64(vk);
+      const fk = await unseal(need(), all.subarray(8), "nimbus-vault-fk");
+      const key = await subtle().importKey("raw", fk, "AES-CTR", false, ["encrypt", "decrypt"]);
+      fk.fill(0);
+      return { key, nonce: all.slice(0, 8) };
+    })();
+    p.catch(() => fileCiphers.delete(vk));
+    fileCiphers.set(vk, p);
+  }
+  return p;
+}
+
+/** Encrypt or decrypt (same operation) bytes that start at `offset` in the file. */
+export async function ctr(c: FileCipher, offset: number, data: Uint8Array): Promise<Uint8Array> {
+  if (offset % 16) throw new Error("Vault data must start on a 16-byte boundary");
+  if (!data.length) return data;
+  const counter = new Uint8Array(16);
+  counter.set(c.nonce, 0);
+  const block = offset / 16;
+  const dv = new DataView(counter.buffer);
+  dv.setUint32(8, Math.floor(block / 2 ** 32));
+  dv.setUint32(12, block >>> 0);
+  return new Uint8Array(await subtle().encrypt({ name: "AES-CTR", counter, length: 64 }, c.key, data));
+}
+
+// ---- file details (name, folder, type…) -------------------------------------------------
+
+/** What only the vault owner gets to see about a file. */
+export interface Inner {
+  n: string;
+  m?: string;
+  p?: string;
+  h?: string;
+  ct?: number;
+  tg?: string[];
+  nt?: string;
+}
+
+export const cleanInner = (i: Inner): Inner => JSON.parse(JSON.stringify(i));
+
+export async function sealInner(inner: Inner) {
+  return b64(await seal(need(), te.encode(JSON.stringify(cleanInner(inner))), "nimbus-vault-meta"));
+}
+
+async function openInner(e: string): Promise<Inner> {
+  return JSON.parse(td.decode(await unseal(need(), unb64(e), "nimbus-vault-meta")));
+}
+
+export function rememberPlain(item: { src: string; id: number }, inner: Inner) {
+  plain.set(itemKey(item), cleanInner(inner));
+}
+
+/** Decrypt the details of vault items not seen yet. Returns how many became readable. */
+export async function decryptMissing(items: RawItem[]) {
+  let n = 0;
+  for (const it of items) {
+    if (!master || !it.meta?.vk || !it.meta.e || it.folderMarker || plain.has(itemKey(it))) continue;
+    try {
+      plain.set(itemKey(it), await openInner(it.meta.e));
+      n++;
+    } catch {
+      /* made with another vault key, or damaged */
+    }
+  }
+  return n;
+}
+
+/** Vault items as the owner sees them (real name, folder, type…), ready for assemble(). */
+export function vaultView(items: RawItem[]): RawItem[] {
+  const out: RawItem[] = [];
+  if (!master) return out;
+  for (const it of items) {
+    if (!it.meta?.vk || it.folderMarker) continue;
+    const p = plain.get(itemKey(it));
+    if (!p) continue;
+    const meta: FileMeta = { ...it.meta, n: p.n, p: normPath(p.p || "/"), h: p.h, ct: p.ct, tg: p.tg, nt: p.nt };
+    for (const k of Object.keys(meta) as (keyof FileMeta)[]) if (meta[k] === undefined) delete meta[k];
+    out.push({ ...it, name: p.n, mime: p.m || guessMime(p.n), meta, hasThumb: false, raw: it });
+  }
+  return out;
+}

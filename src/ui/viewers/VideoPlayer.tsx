@@ -34,7 +34,7 @@ export function VideoPlayer({ file, list }: { file: CloudFile; list: CloudFile[]
   const [playErr, setPlayErr] = useState("");
   const [resumed, setResumed] = useState<number | null>(null);
   const lastSave = useRef(0);
-  const all = useLibrary((s) => s.files);
+  const all = useLibrary((s) => (file.vault ? s.vaultFiles : s.files));
   const subs = all
     .filter((f) => !f.trashed && f.folder === cur.folder && ["srt", "vtt"].includes(extOf(f.name)))
     .sort((a, b) => Number(stem(b.name).startsWith(stem(cur.name))) - Number(stem(a.name).startsWith(stem(cur.name))));

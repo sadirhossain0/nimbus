@@ -16,7 +16,8 @@ export function registerTempFile(file: CloudFile) {
 }
 
 function findFile(key: string): CloudFile | undefined {
-  return extra.get(key) || useLibrary.getState().files.find((f) => f.key === key);
+  const s = useLibrary.getState();
+  return extra.get(key) || s.files.find((f) => f.key === key) || s.vaultFiles.find((f) => f.key === key);
 }
 
 let initPromise: Promise<boolean> | null = null;
@@ -103,7 +104,7 @@ export function saveBlob(blob: Blob, name: string) {
 export async function downloadFile(file: CloudFile): Promise<string | undefined> {
   if (isAndroidApp) {
     // Inside the APK: write straight to Downloads/Nimbus, piece by piece.
-    const id = startDownload(file.name, file.size);
+    const id = startDownload(file.name, file.size, undefined, file.vault);
     try {
       const uri = await nativeSave(file.name, file.mime, file.size, (a, b) => readRange(file, a, b), (n) => progressDownload(id, n));
       finishDownload(id);
@@ -116,7 +117,7 @@ export async function downloadFile(file: CloudFile): Promise<string | undefined>
     }
   }
   if (swActive) {
-    const id = startDownload(file.name, file.size);
+    const id = startDownload(file.name, file.size, undefined, file.vault);
     const frame = document.createElement("iframe");
     frame.style.display = "none";
     frame.src = streamUrl(file, id);
@@ -124,7 +125,7 @@ export async function downloadFile(file: CloudFile): Promise<string | undefined>
     setTimeout(() => frame.remove(), 10 * 60 * 1000);
     return;
   }
-  const id = startDownload(file.name, file.size);
+  const id = startDownload(file.name, file.size, undefined, file.vault);
   try {
     const blob = await readAll(file, (n) => progressDownload(id, n));
     saveBlob(blob, file.name);

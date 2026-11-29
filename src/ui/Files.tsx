@@ -3,7 +3,7 @@ import {
   CreateNewFolderRounded, DeleteForeverRounded, DeleteRounded, DownloadRounded, DriveFileMoveRounded, FolderCopyRounded,
   GridViewRounded, HistoryRounded, MoreVertRounded, RestoreFromTrashRounded, SearchRounded, SelectAllRounded, SortRounded,
   StarRounded, ViewListRounded, WarningAmberRounded, StarBorderRounded, SearchOffRounded, FolderOpenRounded, DeleteSweepRounded,
-  TuneRounded, LocalOfferRounded, NorthWestRounded, FolderRounded, InsightsRounded, OfflinePinRounded,
+  TuneRounded, LocalOfferRounded, NorthWestRounded, FolderRounded, InsightsRounded, OfflinePinRounded, ShieldRounded, SendRounded,
 } from "@mui/icons-material";
 import {
   Alert, Badge, Box, Breadcrumbs, Button, Chip, Divider, IconButton, InputBase, Link, List, ListItemButton, ListItemIcon,
@@ -14,6 +14,7 @@ import { addRecentSearch, clearRecentSearches, recentKeys, recentSearches } from
 import { createFolder, useLibrary } from "../core/library";
 import { baseName, joinPath, normPath, parentPath } from "../core/meta";
 import { useOffline } from "../core/offline";
+import { Vault } from "./Vault";
 import { emptyFilters, hasFilters, matches, mergeFilters, parseQuery, removePart, type Filters } from "../core/search";
 import { useSettings, type SortKey } from "../core/settings";
 import type { CloudFile } from "../core/types";
@@ -28,7 +29,7 @@ import { openFile } from "./viewers/open";
 
 const MODE_TITLES: Record<FilesMode, string> = {
   browse: "Files", favorites: "Favorites", recent: "Recent files", trash: "Trash", duplicates: "Duplicate finder",
-  missing: "Missing parts", offline: "Offline files",
+  missing: "Missing parts", offline: "Offline files", vault: "Private vault",
 };
 const EXAMPLES = ["videos this week", "pdf from last month", "over 1 GB", "photos from 2025", "starred"];
 
@@ -133,6 +134,11 @@ function Suggestions({ query, live, folders, onPick }: { query: string; live: Cl
 }
 
 export function Files() {
+  const mode = useUI((s) => s.mode);
+  return mode === "vault" ? <Vault /> : <FileBrowser />;
+}
+
+function FileBrowser() {
   const { folder, category, mode, query, searchOpen, selected, clipboard, filters: sheetFilters } = useUI();
   const files = useLibrary((s) => s.files);
   const folders = useLibrary((s) => s.folders);
@@ -380,6 +386,7 @@ export function Files() {
         <MenuItem onClick={() => { setMoreEl(null); setUI({ mode: "favorites", category: "all", query: "" }); }}><ListItemIcon><StarRounded fontSize="small" /></ListItemIcon>Favorites</MenuItem>
         <MenuItem onClick={() => { setMoreEl(null); setUI({ mode: "recent", category: "all", query: "" }); }}><ListItemIcon><HistoryRounded fontSize="small" /></ListItemIcon>Recent</MenuItem>
         <MenuItem onClick={() => { setMoreEl(null); setUI({ mode: "offline", category: "all", query: "" }); }}><ListItemIcon><OfflinePinRounded fontSize="small" /></ListItemIcon>Offline files</MenuItem>
+        <MenuItem onClick={() => { setMoreEl(null); setUI({ mode: "vault", category: "all", query: "", searchOpen: false, selected: [] }); }} data-testid="open-vault"><ListItemIcon><ShieldRounded fontSize="small" /></ListItemIcon>Private vault</MenuItem>
         <MenuItem onClick={() => { setMoreEl(null); setUI({ mode: "duplicates", category: "all", query: "" }); }}><ListItemIcon><FolderCopyRounded fontSize="small" /></ListItemIcon>Find duplicates</MenuItem>
         <MenuItem onClick={() => { setMoreEl(null); setUI({ mode: "missing", category: "all", query: "" }); }}><ListItemIcon><WarningAmberRounded fontSize="small" /></ListItemIcon>Missing parts check</MenuItem>
         <MenuItem onClick={() => { setMoreEl(null); setUI({ page: "insights" }); }}><ListItemIcon><InsightsRounded fontSize="small" /></ListItemIcon>Storage insights</MenuItem>
@@ -390,6 +397,7 @@ export function Files() {
         <MenuItem onClick={() => { setCopyEl(null); actClipboard(selFiles, "copy"); }}><ListItemIcon><ContentCopyRounded fontSize="small" /></ListItemIcon>Copy to clipboard</MenuItem>
         <MenuItem onClick={() => { setCopyEl(null); actClipboard(selFiles, "cut"); }}><ListItemIcon><ContentCutRounded fontSize="small" /></ListItemIcon>Cut to clipboard</MenuItem>
         <MenuItem onClick={() => { setCopyEl(null); actZip(selFiles, folder); }}><ListItemIcon><ArchiveRounded fontSize="small" /></ListItemIcon>Compress to ZIP</MenuItem>
+        <MenuItem onClick={() => { setCopyEl(null); setUI({ sendTarget: selFiles }); }}><ListItemIcon><SendRounded fontSize="small" /></ListItemIcon>Send to a Telegram chat</MenuItem>
         {selFiles.some((f) => !offlineKeys.has(f.key)) && <MenuItem onClick={() => { setCopyEl(null); actKeepOffline(selFiles); }}><ListItemIcon><OfflinePinRounded fontSize="small" /></ListItemIcon>Keep offline</MenuItem>}
         {selFiles.some((f) => offlineKeys.has(f.key)) && <MenuItem onClick={() => { setCopyEl(null); actRemoveOffline(selFiles); }}><ListItemIcon><OfflinePinRounded fontSize="small" /></ListItemIcon>Remove offline copies</MenuItem>}
       </Menu>
