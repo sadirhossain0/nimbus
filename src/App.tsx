@@ -153,7 +153,14 @@ function Shell() {
     const over = (e: DragEvent) => e.preventDefault();
     const drop = (e: DragEvent) => {
       e.preventDefault();
-      if (e.dataTransfer?.files.length) startUploads(Array.from(e.dataTransfer.files), currentFolder());
+      if (!e.dataTransfer?.files.length) return;
+      const s = ui();
+      if (s.tab === "files" && s.mode === "vault") {
+        // Dropped on the vault screen: encrypt them, or refuse while it's locked.
+        if (useLibrary.getState().vaultStatus !== "unlocked") return notify("Unlock the vault first to add files to it.");
+        return startUploads(Array.from(e.dataTransfer.files), "/", "main", true);
+      }
+      startUploads(Array.from(e.dataTransfer.files), currentFolder());
     };
     window.addEventListener("dragover", over);
     window.addEventListener("drop", drop);

@@ -15,17 +15,37 @@ import { CATEGORIES, Empty, FileRow, fmtSize } from "./common";
 import { busy, notify, setUI, ui } from "./store";
 import { stopAudio, current as currentTrack } from "./viewers/audio";
 import { openFile } from "./viewers/open";
+import { useTransfers } from "../core/transfers";
 
 const MIN_PASSWORD = 8;
 
 /** Lock the vault a minute after the app goes to the background, and close anything showing vault files. */
+const lockAfter = () => Number(localStorage.getItem("nimbus-vault-lock-ms")) || 60_000;
+const vaultUploading = () => useTransfers.getState().transfers.some((t) => t.vault && t.kind === "upload" && (t.status === "running" || t.status === "queued"));
+
 export function useVaultLock() {
   const status = useLibrary((s) => s.vaultStatus);
   useEffect(() => {
     let timer: any;
+    let hiddenAt = 0;
+    // Timers can stall while a phone has the app frozen, so the time away is also checked on return.
+    const tryLock = () => {
+      if (useLibrary.getState().vaultStatus !== "unlocked") return;
+      if (vaultUploading()) {
+        timer = setTimeout(tryLock, 30_000); // finish encrypting first; lock afterwards
+        return;
+      }
+      lockVault();
+    };
     const onVis = () => {
       clearTimeout(timer);
-      if (document.visibilityState === "hidden") timer = setTimeout(() => useLibrary.getState().vaultStatus === "unlocked" && lockVault(), 60_000);
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
+        timer = setTimeout(tryLock, lockAfter());
+      } else if (hiddenAt && Date.now() - hiddenAt >= lockAfter()) {
+        hiddenAt = 0;
+        tryLock();
+      } else hiddenAt = 0;
     };
     document.addEventListener("visibilitychange", onVis);
     return () => {

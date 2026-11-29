@@ -4,7 +4,7 @@ import { createStore, del, entries, get, set } from "idb-keyval";
 import { create } from "zustand";
 import { CHUNK, MAX_PART_MB_PREMIUM, MiB } from "../config";
 import { addItem, useLibrary } from "./library";
-import { guessMime, normPath } from "./meta";
+import { guessMime, metaFits, normPath } from "./meta";
 import { settings } from "./settings";
 import { exifTaken, makeThumb } from "./thumbs";
 import { type Inner, ctr, fileCipher, newFileKey, rememberPlain, sealInner, vaultUnlocked } from "./vaultCrypto";
@@ -229,6 +229,12 @@ async function upload(t: Transfer, file: File, signal: AbortSignal) {
   await set(fp, rec, uplStore);
   // Same key for the whole file (and after a resume): parts are encrypted at their offset in the file.
   const cipher = vault ? await fileCipher(rec.vk!) : null;
+  if (vault) {
+    // The encrypted details must fit in Telegram's caption: check before uploading any data.
+    const probe: Inner = { n: file.name, m: file.type || guessMime(file.name), p: "/", h: "0".repeat(64), ct: Date.now() };
+    const m: FileMeta = { v: 1, p: "/", vk: rec.vk, e: await sealInner(probe), g: "x".repeat(10), i: 999, c: 999, t: file.size };
+    if (!metaFits(m)) throw new Error("This file's name is too long for the vault. Rename it shorter and try again.");
+  }
 
   const hasher = s.verifyHash ? await createSHA256() : null;
   if (hasher) {

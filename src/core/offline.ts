@@ -95,7 +95,8 @@ export async function makeOffline(backend: Backend, file: CloudFile, onProgress?
         useOffline.setState((s) => ({ saving: { ...s.saving, [file.key]: file.size ? done / file.size : 1 } }));
       }
     }
-    const meta: OfflineMeta = { key: file.key, name: file.name, size: file.size, parts: parts.map((p) => ({ src: p.src, id: p.id, size: p.size })), savedAt: Date.now() };
+    // Vault files: nothing readable goes to disk (the pieces stay encrypted, the name isn't kept).
+    const meta: OfflineMeta = { key: file.key, name: file.vault ? "" : file.name, size: file.size, parts: parts.map((p) => ({ src: p.src, id: p.id, size: p.size })), savedAt: Date.now() };
     await set(metaKey(file.key), meta, store);
     metas.set(file.key, meta);
     parts.forEach((p) => partSet.add(pk(p)));
