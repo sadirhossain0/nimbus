@@ -189,6 +189,7 @@ const randomId = () => Math.random().toString(36).slice(2, 12);
 async function upload(t: Transfer, file: File, signal: AbortSignal) {
   const backend = useLibrary.getState().backend;
   if (!backend) throw new Error("Not connected");
+  if (useLibrary.getState().offline) throw new Error("You're offline. Retry the upload when you're connected.");
   const s = settings();
   const folder = t.folder || "/";
   const src = t.src || "main";

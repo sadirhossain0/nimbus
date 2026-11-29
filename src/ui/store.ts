@@ -99,6 +99,14 @@ export async function busy<T>(label: string, fn: () => Promise<T>): Promise<T | 
   }
 }
 
+/** Like busy(), but says whether it worked (a failure is already shown to the user). */
+export async function busyOk(label: string, fn: () => Promise<unknown>): Promise<boolean> {
+  return (await busy(label, async () => {
+    await fn();
+    return true;
+  })) === true;
+}
+
 // ---- upload picker ----------------------------------------------------------
 
 let uploadTarget: { folder: string; src: Src } = { folder: "/", src: "main" };

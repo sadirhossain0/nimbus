@@ -124,8 +124,16 @@ function replaceItems(changed: RawItem[], removed: RawItem[] = []) {
   setItems([...S().items.filter((i) => !drop.has(itemKey(i))), ...changed]);
 }
 
+export const OFFLINE_EDIT = "You're offline. Connect to the internet to make changes.";
+
+/** Changes need Telegram; fail at once instead of waiting on a dead connection. */
+export function requireOnline() {
+  if (S().offline) throw new Error(OFFLINE_EDIT);
+}
+
 /** Apply a metadata change to every stored part of a file. */
 async function patchFile(file: CloudFile, patch: Partial<FileMeta>) {
+  requireOnline();
   const { backend } = S();
   const changed: RawItem[] = [];
   for (const part of [...file.parts, ...(file.extraParts || [])]) {
@@ -172,6 +180,7 @@ export async function restoreFiles(files: CloudFile[]) {
 }
 
 export async function deleteForever(files: CloudFile[]) {
+  requireOnline();
   const parts = files.flatMap((f) => [...f.parts, ...(f.extraParts || [])]);
   await S().backend!.remove(parts);
   replaceItems([], parts);
@@ -179,6 +188,7 @@ export async function deleteForever(files: CloudFile[]) {
 }
 
 export async function copyFiles(files: CloudFile[], folder: string) {
+  requireOnline();
   const { backend } = S();
   const added: RawItem[] = [];
   for (const f of files) {
@@ -195,11 +205,13 @@ export async function copyFiles(files: CloudFile[], folder: string) {
 }
 
 export async function createFolder(path: string) {
+  requireOnline();
   const item = await S().backend!.addFolder(normPath(path));
   addItem(item);
 }
 
 export async function renameFolder(from: string, to: string) {
+  requireOnline();
   from = normPath(from);
   to = normPath(to);
   const files = S().files.filter((f) => isUnder(f.folder, from));
@@ -212,6 +224,7 @@ export async function renameFolder(from: string, to: string) {
 
 /** Folders are virtual: deleting one moves its files to the trash. */
 export async function deleteFolder(path: string) {
+  requireOnline();
   path = normPath(path);
   await trashFiles(S().files.filter((f) => !f.trashed && isUnder(f.folder, path)));
   const markers = S().items.filter((i) => i.folderMarker && i.meta && isUnder(i.meta.p, path));

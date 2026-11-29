@@ -121,7 +121,7 @@ export async function switchDestination(dest: "channel" | "saved") {
 export async function logout() {
   const { backend } = useLibrary.getState();
   try {
-    await backend?.logout();
+    if (backend && !useLibrary.getState().offline) await withTimeout(backend.logout(), 10000);
   } catch {
     /* already logged out */
   }

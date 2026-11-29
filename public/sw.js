@@ -7,6 +7,8 @@ const SHARE = new URL("./share-target", scope).pathname;
 const SLICE = 1024 * 1024; // bytes per page round-trip for downloads
 const MEDIA_MAX = 4 * 1024 * 1024; // max bytes per media range response
 
+let current = null; // files of the version being installed
+
 // Cache the app itself on install, so it opens without internet from the very first visit.
 self.addEventListener("install", (e) =>
   e.waitUntil(
@@ -18,7 +20,14 @@ self.addEventListener("install", (e) =>
         if (res.ok) {
           const html = await res.clone().text();
           await c.put(root, res);
-          const urls = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css|webmanifest|png|svg|ico))"/g)].map((m) => new URL(m[1], root).href);
+          let list = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css|webmanifest|png|svg|ico))"/g)].map((m) => m[1]);
+          try {
+            list = list.concat(await (await fetch(new URL("precache.json", root), { cache: "no-cache" })).json());
+          } catch {
+            /* dev server: no list */
+          }
+          const urls = [...new Set(list.map((u) => new URL(u, root).href))];
+          current = urls;
           await Promise.all(urls.map((u) => fetch(u).then((r) => (r.ok ? c.put(u, r) : null)).catch(() => {})));
         }
       } catch {
@@ -32,6 +41,12 @@ self.addEventListener("activate", (e) =>
   e.waitUntil(
     (async () => {
       for (const k of await caches.keys()) if (k !== SHELL && k !== SHARED) await caches.delete(k);
+      // Drop files of older versions (asset names change with every build).
+      if (current) {
+        const c = await caches.open(SHELL);
+        const keep = new Set(current);
+        for (const req of await c.keys()) if (req.url.includes("/assets/") && !keep.has(req.url)) await c.delete(req);
+      }
       await self.clients.claim();
     })(),
   ),

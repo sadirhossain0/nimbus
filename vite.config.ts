@@ -9,6 +9,15 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   plugins: [
     react(),
+    // List every built file so the service worker can cache the whole app (lazy chunks and WASM too).
+    {
+      name: "nimbus-precache-list",
+      apply: "build",
+      generateBundle(_opts, bundle) {
+        const files = Object.keys(bundle).filter((f) => !f.endsWith(".map"));
+        this.emitFile({ type: "asset", fileName: "precache.json", source: JSON.stringify(files) });
+      },
+    },
     // GramJS (the Telegram client) expects a few Node built-ins.
     nodePolyfills({
       include: ["buffer", "util", "os", "events", "stream", "process", "path", "crypto", "net", "fs", "constants", "assert"],
