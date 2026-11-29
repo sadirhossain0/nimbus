@@ -1,0 +1,551 @@
+package app.nimbus.cloud;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.CancellationSignal;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
+import android.util.Base64;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.ServiceWorkerClient;
+import android.webkit.ServiceWorkerController;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Hosts the Nimbus web app (bundled in assets/www) in a WebView and adds what a
+ * browser tab can't do inside an app: file picking, saving downloads, full-screen
+ * video, fingerprint unlock and receiving files from Android's Share menu.
+ *
+ * The app is served from https://appassets.androidplatform.net (a reserved domain
+ * that never hits the network) so it runs as a secure origin with a service worker.
+ */
+public class MainActivity extends Activity {
+    private static final String HOST = "appassets.androidplatform.net";
+    private static final String HOME = "https://" + HOST + "/index.html";
+    private static final String SHARED_PREFIX = "/__android_shared/";
+    private static final int PICK_FILES = 1;
+
+    private WebView web;
+    private FrameLayout root;
+    private ValueCallback<Uri[]> fileCallback;
+    private View customView;
+    private WebChromeClient.CustomViewCallback customViewCallback;
+    private int orientationBefore = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+    private volatile String fullscreenOrientation = "landscape";
+    private volatile boolean lightBars = false;
+
+    private final Map<String, Uri> sharedUris = new HashMap<>();
+    private final Map<String, byte[]> sharedTexts = new HashMap<>();
+    private final List<JSONObject> pendingShares = new ArrayList<>();
+    private final Map<String, Download> downloads = new HashMap<>();
+
+    private static class Download {
+        Uri uri;
+        File file;
+        OutputStream out;
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        root = new FrameLayout(this);
+        web = new WebView(this);
+        web.setBackgroundColor(Color.parseColor("#0F1318"));
+        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setAllowFileAccess(false);
+        s.setSupportMultipleWindows(false);
+        s.setUserAgentString(s.getUserAgentString() + " NimbusAndroid/1.0");
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return serve(request.getUrl());
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri u = request.getUrl();
+                if (HOST.equals(u.getHost())) return false;
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, u)); // e.g. my.telegram.org opens in the browser
+                } catch (Exception ignored) {
+                }
+                return true;
+            }
+        });
+        if (Build.VERSION.SDK_INT >= 24) {
+            // Requests made by the service worker itself (its script, cached app files).
+            ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() {
+                @Override
+                public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
+                    return serve(request.getUrl());
+                }
+            });
+        }
+        web.setWebChromeClient(new Chrome());
+        web.addJavascriptInterface(new Bridge(), "NimbusAndroid");
+        handleShareIntent(getIntent());
+        web.loadUrl(HOME);
+    }
+
+    // ---- serving the bundled app ------------------------------------------------
+
+    private WebResourceResponse serve(Uri url) {
+        if (url == null || !HOST.equals(url.getHost())) return null;
+        String path = url.getPath();
+        if (path == null || path.isEmpty() || path.equals("/")) path = "/index.html";
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Cache-Control", "no-cache");
+        try {
+            if (path.startsWith(SHARED_PREFIX)) {
+                String token = path.substring(SHARED_PREFIX.length());
+                byte[] text;
+                Uri src;
+                synchronized (pendingShares) {
+                    text = sharedTexts.get(token);
+                    src = sharedUris.get(token);
+                }
+                if (text != null) {
+                    return new WebResourceResponse("text/plain", "utf-8", 200, "OK", headers, new ByteArrayInputStream(text));
+                }
+                if (src == null) return notFound(headers);
+                String type = getContentResolver().getType(src);
+                InputStream in = getContentResolver().openInputStream(src);
+                return new WebResourceResponse(type != null ? type : "application/octet-stream", null, 200, "OK", headers, in);
+            }
+            if (path.startsWith("/__stream/")) return null; // answered by the service worker
+            InputStream in = getAssets().open("www" + path);
+            String mime = mimeFor(path);
+            boolean text = mime.startsWith("text/") || mime.endsWith("json") || mime.endsWith("javascript") || mime.endsWith("+xml");
+            return new WebResourceResponse(mime, text ? "utf-8" : null, 200, "OK", headers, in);
+        } catch (IOException | SecurityException e) {
+            return notFound(headers);
+        }
+    }
+
+    private static WebResourceResponse notFound(Map<String, String> headers) {
+        return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", headers, new ByteArrayInputStream(new byte[0]));
+    }
+
+    private static String mimeFor(String path) {
+        String p = path.toLowerCase();
+        if (p.endsWith(".html")) return "text/html";
+        if (p.endsWith(".js") || p.endsWith(".mjs")) return "text/javascript";
+        if (p.endsWith(".css")) return "text/css";
+        if (p.endsWith(".json")) return "application/json";
+        if (p.endsWith(".webmanifest")) return "application/manifest+json";
+        if (p.endsWith(".svg")) return "image/svg+xml";
+        if (p.endsWith(".png")) return "image/png";
+        if (p.endsWith(".jpg") || p.endsWith(".jpeg")) return "image/jpeg";
+        if (p.endsWith(".wasm")) return "application/wasm";
+        if (p.endsWith(".woff2")) return "font/woff2";
+        return "application/octet-stream";
+    }
+
+    // ---- file picker, full-screen video -----------------------------------------
+
+    private class Chrome extends WebChromeClient {
+        @Override
+        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+            if (fileCallback != null) fileCallback.onReceiveValue(null);
+            fileCallback = callback;
+            Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+            pick.addCategory(Intent.CATEGORY_OPENABLE);
+            pick.setType("*/*");
+            if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            try {
+                startActivityForResult(Intent.createChooser(pick, "Choose files"), PICK_FILES);
+            } catch (Exception e) {
+                fileCallback = null;
+                return false;
+            }
+            return true;
+        }
+
+        @Override
+        public void onShowCustomView(View view, CustomViewCallback callback) {
+            if (customView != null) {
+                callback.onCustomViewHidden();
+                return;
+            }
+            customView = view;
+            customViewCallback = callback;
+            orientationBefore = getRequestedOrientation();
+            root.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            web.setVisibility(View.GONE);
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            setRequestedOrientation("portrait".equals(fullscreenOrientation)
+                    ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        }
+
+        @Override
+        public void onHideCustomView() {
+            exitFullscreen();
+        }
+    }
+
+    private void exitFullscreen() {
+        if (customView == null) return;
+        root.removeView(customView);
+        customView = null;
+        web.setVisibility(View.VISIBLE);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        applyBars();
+        setRequestedOrientation(orientationBefore);
+        if (customViewCallback != null) customViewCallback.onCustomViewHidden();
+        customViewCallback = null;
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == PICK_FILES && fileCallback != null) {
+            Uri[] result = null;
+            if (resultCode == RESULT_OK && data != null) {
+                ClipData clip = data.getClipData();
+                if (clip != null) {
+                    result = new Uri[clip.getItemCount()];
+                    for (int i = 0; i < clip.getItemCount(); i++) result[i] = clip.getItemAt(i).getUri();
+                } else if (data.getData() != null) {
+                    result = new Uri[]{data.getData()};
+                }
+            }
+            fileCallback.onReceiveValue(result);
+            fileCallback = null;
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    // ---- Share menu → Quick Save --------------------------------------------------
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (handleShareIntent(intent)) {
+            web.evaluateJavascript("window.dispatchEvent(new Event('nimbus-shared'))", null);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private boolean handleShareIntent(Intent intent) {
+        if (intent == null) return false;
+        String action = intent.getAction();
+        ArrayList<Uri> uris = new ArrayList<>();
+        if (Intent.ACTION_SEND.equals(action)) {
+            Uri u = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (u != null) uris.add(u);
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            ArrayList<Uri> list = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (list != null) uris.addAll(list);
+        } else {
+            return false;
+        }
+        intent.setAction(null); // don't handle the same share twice
+        synchronized (pendingShares) {
+            try {
+                for (Uri u : uris) {
+                    String token = UUID.randomUUID().toString();
+                    sharedUris.put(token, u);
+                    JSONObject o = new JSONObject();
+                    o.put("url", SHARED_PREFIX + token);
+                    o.put("name", displayName(u));
+                    String type = getContentResolver().getType(u);
+                    o.put("type", type != null ? type : "");
+                    pendingShares.add(o);
+                }
+                if (uris.isEmpty()) {
+                    CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+                    if (text != null) {
+                        String token = UUID.randomUUID().toString();
+                        sharedTexts.put(token, text.toString().getBytes(StandardCharsets.UTF_8));
+                        JSONObject o = new JSONObject();
+                        o.put("url", SHARED_PREFIX + token);
+                        o.put("name", "Shared note.txt");
+                        o.put("type", "text/plain");
+                        pendingShares.add(o);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            return !pendingShares.isEmpty();
+        }
+    }
+
+    private String displayName(Uri uri) {
+        String name = null;
+        if (ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
+            try (Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (c != null && c.moveToFirst()) name = c.getString(0);
+            } catch (Exception ignored) {
+            }
+        }
+        if (name == null) name = uri.getLastPathSegment();
+        return name != null ? name : "shared-file";
+    }
+
+    // ---- status / navigation bar colours ----------------------------------------
+
+    private void applyBars() {
+        int flags = 0;
+        if (lightBars && Build.VERSION.SDK_INT >= 23) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (lightBars && Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+    }
+
+    // ---- JavaScript bridge (window.NimbusAndroid) --------------------------------
+
+    private class Bridge {
+        @JavascriptInterface
+        public String takeShared() {
+            synchronized (pendingShares) {
+                JSONArray out = new JSONArray();
+                for (JSONObject o : pendingShares) out.put(o);
+                pendingShares.clear();
+                return out.toString();
+            }
+        }
+
+        /** Start saving a file to Downloads/Nimbus. Returns an id, or "" on failure. */
+        @JavascriptInterface
+        public String startDownload(String name, String mime) {
+            try {
+                Download d = new Download();
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                    v.put(MediaStore.Downloads.MIME_TYPE, mime);
+                    v.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Nimbus");
+                    v.put(MediaStore.Downloads.IS_PENDING, 1);
+                    d.uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                    if (d.uri == null) return "";
+                    d.out = getContentResolver().openOutputStream(d.uri);
+                } else {
+                    File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                    if (dir == null) return "";
+                    dir.mkdirs();
+                    d.file = new File(dir, name.replace('/', '_'));
+                    d.out = new FileOutputStream(d.file);
+                }
+                String id = UUID.randomUUID().toString();
+                synchronized (downloads) {
+                    downloads.put(id, d);
+                }
+                return id;
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean writeChunk(String id, String base64) {
+            Download d;
+            synchronized (downloads) {
+                d = downloads.get(id);
+            }
+            if (d == null) return false;
+            try {
+                d.out.write(Base64.decode(base64, Base64.NO_WRAP));
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        /** Finish (ok=true) or discard a download. Returns a content:// URI for sharing, or "". */
+        @JavascriptInterface
+        public String finishDownload(String id, boolean ok) {
+            Download d;
+            synchronized (downloads) {
+                d = downloads.remove(id);
+            }
+            if (d == null) return "";
+            try {
+                d.out.close();
+            } catch (IOException ignored) {
+            }
+            if (d.uri != null) {
+                if (!ok) {
+                    getContentResolver().delete(d.uri, null, null);
+                    return "";
+                }
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.Downloads.IS_PENDING, 0);
+                getContentResolver().update(d.uri, v, null, null);
+                return d.uri.toString();
+            }
+            if (!ok && d.file != null) d.file.delete();
+            return "";
+        }
+
+        @JavascriptInterface
+        public String downloadsLocation() {
+            if (Build.VERSION.SDK_INT >= 29) return "Downloads/Nimbus";
+            File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            return dir != null ? dir.getAbsolutePath() : "app storage";
+        }
+
+        @JavascriptInterface
+        public void share(final String uri, final String mime) {
+            runOnUiThread(() -> {
+                try {
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType(mime == null || mime.isEmpty() ? "*/*" : mime);
+                    send.putExtra(Intent.EXTRA_STREAM, Uri.parse(uri));
+                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(send, "Share"));
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "Can't share this file", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void toast(final String message) {
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show());
+        }
+
+        @JavascriptInterface
+        public void setBars(final String color, final boolean light) {
+            runOnUiThread(() -> {
+                try {
+                    int c = Color.parseColor(color);
+                    getWindow().setStatusBarColor(c);
+                    getWindow().setNavigationBarColor(c);
+                    web.setBackgroundColor(c);
+                } catch (Exception ignored) {
+                }
+                lightBars = light;
+                if (customView == null) applyBars();
+            });
+        }
+
+        @JavascriptInterface
+        public void setFullscreenOrientation(String orientation) {
+            fullscreenOrientation = orientation;
+        }
+
+        /** Keep the screen on while uploads/downloads run, so Android doesn't freeze the app. */
+        @JavascriptInterface
+        public void keepAwake(final boolean on) {
+            runOnUiThread(() -> {
+                if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else if (customView == null) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            });
+        }
+
+        @JavascriptInterface
+        @SuppressWarnings("deprecation")
+        public boolean biometricAvailable() {
+            if (Build.VERSION.SDK_INT < 29) return false;
+            BiometricManager bm = getSystemService(BiometricManager.class);
+            return bm != null && bm.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS;
+        }
+
+        /** Shows the system fingerprint/face prompt; answers window.__nimbusBio(id, ok). */
+        @JavascriptInterface
+        public void authenticate(final String id, final String title) {
+            if (Build.VERSION.SDK_INT < 28) {
+                answerBio(id, false);
+                return;
+            }
+            runOnUiThread(() -> {
+                try {
+                    BiometricPrompt prompt = new BiometricPrompt.Builder(MainActivity.this)
+                            .setTitle(title == null || title.isEmpty() ? "Unlock Nimbus" : title)
+                            .setNegativeButton("Use PIN", getMainExecutor(), (dialog, which) -> answerBio(id, false))
+                            .build();
+                    prompt.authenticate(new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                        @Override
+                        public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                            answerBio(id, true);
+                        }
+
+                        @Override
+                        public void onAuthenticationError(int code, CharSequence message) {
+                            answerBio(id, false);
+                        }
+                    });
+                } catch (Exception e) {
+                    answerBio(id, false);
+                }
+            });
+        }
+    }
+
+    private void answerBio(final String id, final boolean ok) {
+        final String safeId = id.replaceAll("[^A-Za-z0-9_-]", "");
+        runOnUiThread(() -> web.evaluateJavascript("window.__nimbusBio && window.__nimbusBio('" + safeId + "', " + ok + ")", null));
+    }
+
+    // ---- lifecycle ---------------------------------------------------------------
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (customView != null) {
+            exitFullscreen();
+        } else if (web.canGoBack()) {
+            web.goBack();
+        } else {
+            moveTaskToBack(true); // keep running (music keeps playing) instead of closing
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (web != null) {
+            root.removeView(web);
+            web.destroy();
+        }
+        super.onDestroy();
+    }
+}

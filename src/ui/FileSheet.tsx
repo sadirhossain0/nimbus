@@ -1,0 +1,61 @@
+import {
+  ArchiveRounded, ContentCopyRounded, ContentCutRounded, DeleteRounded, DownloadRounded, DriveFileMoveRounded,
+  EditRounded, InfoRounded, OpenInNewRounded, ShareRounded, StarBorderRounded, StarRounded, LocalOfferRounded,
+} from "@mui/icons-material";
+import { Box, Chip, Drawer, List, ListItemButton, ListItemIcon, ListItemText, Typography } from "@mui/material";
+import { useLibrary } from "../core/library";
+import { actClipboard, actCopy, actDelete, actDownload, actFavorite, actMove, actRename, actShare, actZip } from "./actions";
+import { FileThumb, fileSecondary } from "./common";
+import { setUI, useUI } from "./store";
+import { openFile } from "./viewers/open";
+
+export function FileSheet() {
+  const key = useUI((s) => s.sheet?.key);
+  const file = useLibrary((s) => s.files.find((f) => f.key === key));
+  const close = () => setUI({ sheet: null });
+  const run = (fn: () => any) => () => {
+    close();
+    fn();
+  };
+  if (!file) return null;
+  const items = [
+    { icon: <OpenInNewRounded />, label: "Open", run: () => openFile(file) },
+    { icon: <DownloadRounded />, label: "Download to device", run: () => actDownload([file]) },
+    { icon: <ShareRounded />, label: "Share", run: () => actShare(file) },
+    { icon: file.fav ? <StarRounded /> : <StarBorderRounded />, label: file.fav ? "Remove from favorites" : "Add to favorites", run: () => actFavorite(file) },
+    { icon: <LocalOfferRounded />, label: file.tags.length || file.note ? "Edit tags & note" : "Add tags & note", run: () => setUI({ tagTarget: [file] }) },
+    { icon: <EditRounded />, label: "Rename", run: () => actRename(file) },
+    { icon: <DriveFileMoveRounded />, label: "Move to…", run: () => actMove([file]) },
+    { icon: <ContentCopyRounded />, label: "Copy to…", run: () => actCopy([file]) },
+    { icon: <ContentCutRounded />, label: "Cut (paste in another folder)", run: () => actClipboard([file], "cut") },
+    { icon: <ArchiveRounded />, label: "Compress to ZIP", run: () => actZip([file], file.folder) },
+    { icon: <InfoRounded />, label: "File info", run: () => setUI({ viewer: { kind: "info", file } }) },
+    { icon: <DeleteRounded color="error" />, label: "Move to trash", run: () => actDelete([file]), danger: true },
+  ];
+  return (
+    <Drawer anchor="bottom" open onClose={close} PaperProps={{ sx: { borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: "85vh", maxWidth: 640, mx: "auto" } }}>
+      <Box sx={{ width: 36, height: 4, bgcolor: "divider", borderRadius: 2, mx: "auto", mt: 1.5 }} />
+      <Box sx={{ display: "flex", gap: 1.5, alignItems: "center", px: 2.5, pt: 2, pb: 1 }}>
+        <FileThumb file={file} size={48} />
+        <Box sx={{ minWidth: 0 }}>
+          <Typography fontWeight={700} noWrap>{file.name}</Typography>
+          <Typography variant="body2" color="text.secondary" noWrap>{fileSecondary(file, true)}</Typography>
+          {file.tags.length > 0 && (
+            <Box sx={{ display: "flex", gap: 0.5, flexWrap: "wrap", mt: 0.75 }}>
+              {file.tags.map((t) => <Chip key={t} label={`#${t}`} size="small" variant="outlined" />)}
+            </Box>
+          )}
+          {file.note && <Typography variant="body2" sx={{ mt: 0.75, whiteSpace: "pre-wrap" }}>{file.note}</Typography>}
+        </Box>
+      </Box>
+      <List sx={{ px: 1, pb: 2 }}>
+        {items.map((it) => (
+          <ListItemButton key={it.label} onClick={run(it.run)} sx={{ color: it.danger ? "error.main" : undefined }}>
+            <ListItemIcon sx={{ minWidth: 44, color: it.danger ? "error.main" : undefined }}>{it.icon}</ListItemIcon>
+            <ListItemText primary={it.label} />
+          </ListItemButton>
+        ))}
+      </List>
+    </Drawer>
+  );
+}

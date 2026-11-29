@@ -1,0 +1,166 @@
+/** Page side of streaming: answers the service worker's byte-range requests. */
+import { isAndroidApp, native, nativeSave, nativeSaveBlob, nativeSharedFiles } from "./android";
+import { useLibrary } from "./library";
+import { prefetch, readAll, readRange } from "./reader";
+import { finishDownload, progressDownload, startDownload, useTransfers } from "./transfers";
+import type { CloudFile } from "./types";
+
+let swActive = false;
+const extra = new Map<string, CloudFile>();
+
+export const streamingAvailable = () => swActive;
+
+/** Make a non-library file (e.g. an entry inside an archive) streamable. */
+export function registerTempFile(file: CloudFile) {
+  extra.set(file.key, file);
+}
+
+function findFile(key: string): CloudFile | undefined {
+  return extra.get(key) || useLibrary.getState().files.find((f) => f.key === key);
+}
+
+let initPromise: Promise<boolean> | null = null;
+
+export function initServiceWorker(): Promise<boolean> {
+  return (initPromise ||= setupServiceWorker());
+}
+
+async function setupServiceWorker(): Promise<boolean> {
+  if (!("serviceWorker" in navigator)) return false;
+  try {
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    // If the worker takes control late (slow first start), switch to streaming then.
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      swActive = !!navigator.serviceWorker.controller;
+    });
+    await navigator.serviceWorker.register("./sw.js", { scope: "./" });
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) {
+      await new Promise<void>((r) => {
+        navigator.serviceWorker.addEventListener("controllerchange", () => r(), { once: true });
+        setTimeout(r, 4000);
+      });
+    }
+    swActive = !!navigator.serviceWorker.controller;
+    // Keep the worker alive while transfers are running.
+    setInterval(() => {
+      if (useTransfers.getState().transfers.some((t) => t.kind === "download" && t.status === "running")) {
+        navigator.serviceWorker.controller?.postMessage({ type: "ping" });
+      }
+    }, 15000);
+  } catch (e) {
+    console.warn("Service worker unavailable", e);
+    swActive = false;
+  }
+  return swActive;
+}
+
+async function onMessage(e: MessageEvent) {
+  const d = e.data || {};
+  if (d.type === "dl-cancel") return finishDownload(d.dl, "Canceled");
+  if (d.type === "dl-error") return finishDownload(d.dl, d.error);
+  if (d.type !== "range") return;
+  const port = e.ports[0];
+  const file = findFile(d.key);
+  if (!file) {
+    port.postMessage({ ok: false, error: "File not found" });
+    return;
+  }
+  try {
+    const data = await readRange(file, d.start, d.end);
+    port.postMessage({ ok: true, data: data.buffer }, [data.buffer]);
+    if (d.dl) progressDownload(d.dl, d.end);
+    else prefetch(file, d.end);
+  } catch (err: any) {
+    port.postMessage({ ok: false, error: String(err?.message || err) });
+  }
+}
+
+export function streamUrl(file: CloudFile, download?: string) {
+  const q = new URLSearchParams({ size: String(file.size), mime: file.mime, name: file.name });
+  if (download) q.set("dl", download);
+  return new URL(`./__stream/${encodeURIComponent(file.key)}?${q}`, location.href).href;
+}
+
+export function saveBlob(blob: Blob, name: string) {
+  if (isAndroidApp) {
+    nativeSaveBlob(blob, name)
+      .then(() => native!.toast(`Saved to ${native!.downloadsLocation()}`))
+      .catch((e) => native!.toast(String(e?.message || e)));
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+/** Save a cloud file to the device. Large files stream straight to disk via the service worker. */
+export async function downloadFile(file: CloudFile): Promise<string | undefined> {
+  if (isAndroidApp) {
+    // Inside the APK: write straight to Downloads/Nimbus, piece by piece.
+    const id = startDownload(file.name, file.size);
+    try {
+      const uri = await nativeSave(file.name, file.mime, file.size, (a, b) => readRange(file, a, b), (n) => progressDownload(id, n));
+      finishDownload(id);
+      native!.toast(`Saved to ${native!.downloadsLocation()}`);
+      return uri;
+    } catch (e: any) {
+      finishDownload(id, String(e?.message || e));
+      native!.toast(`Download failed: ${e?.message || e}`);
+      return undefined;
+    }
+  }
+  if (swActive) {
+    const id = startDownload(file.name, file.size);
+    const frame = document.createElement("iframe");
+    frame.style.display = "none";
+    frame.src = streamUrl(file, id);
+    document.body.appendChild(frame);
+    setTimeout(() => frame.remove(), 10 * 60 * 1000);
+    return;
+  }
+  const id = startDownload(file.name, file.size);
+  try {
+    const blob = await readAll(file, (n) => progressDownload(id, n));
+    saveBlob(blob, file.name);
+    finishDownload(id);
+  } catch (e: any) {
+    finishDownload(id, String(e?.message || e));
+  }
+}
+
+export async function shareFile(file: CloudFile) {
+  if (isAndroidApp) {
+    const uri = await downloadFile(file);
+    if (uri) native!.share(uri, file.mime);
+    return;
+  }
+  const blob = await readAll(file);
+  const f = new File([blob], file.name, { type: file.mime });
+  if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f], title: file.name });
+  else saveBlob(blob, file.name);
+}
+
+/** Files shared to the app from Android's share sheet. */
+export async function takeSharedFiles(): Promise<File[]> {
+  if (isAndroidApp) return nativeSharedFiles();
+  if (!("caches" in window)) return [];
+  const cache = await caches.open("nimbus-shared");
+  const out: File[] = [];
+  for (const req of await cache.keys()) {
+    const res = await cache.match(req);
+    if (res) {
+      const name = decodeURIComponent(res.headers.get("X-Name") || "shared-file");
+      const type = res.headers.get("Content-Type") || "";
+      const lastModified = Number(res.headers.get("X-Modified")) || Date.now();
+      out.push(new File([await res.blob()], name, { type, lastModified }));
+    }
+    await cache.delete(req);
+  }
+  return out;
+}

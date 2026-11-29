@@ -1,0 +1,330 @@
+import {
+  ArchiveRounded, AudioFileRounded, ChevronRightRounded, DescriptionRounded, FolderRounded, ImageRounded,
+  InsertDriveFileRounded, MoreVertRounded, StarBorderRounded, StarRounded, VideoFileRounded, WarningAmberRounded,
+  CheckCircleRounded, RadioButtonUncheckedRounded, CreateNewFolderRounded, ArrowBackRounded, HomeRounded,
+} from "@mui/icons-material";
+import {
+  Backdrop, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, List,
+  ListItemButton, ListItemIcon, ListItemText, Snackbar, TextField, Typography, useTheme,
+} from "@mui/material";
+import { useEffect, useMemo, useState } from "react";
+import { createFolder, useLibrary } from "../core/library";
+import { baseName, joinPath, normPath, parentPath } from "../core/meta";
+import { cachedThumb, thumbUrl } from "../core/thumbs";
+import type { Category, CloudFile } from "../core/types";
+import { CATEGORY_COLORS } from "../theme";
+import { useTransfers } from "../core/transfers";
+import { busy, setUI, useUI } from "./store";
+
+// ---- formatting --------------------------------------------------------------
+
+export function fmtSize(n: number) {
+  if (!n) return "0 B";
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  const i = Math.min(u.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+  const v = n / 1024 ** i;
+  return `${v >= 100 || i === 0 ? v.toFixed(0) : v.toFixed(1)} ${u[i]}`;
+}
+
+export function fmtDate(ms: number) {
+  const d = new Date(ms);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleDateString([], { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+}
+
+export function fmtTime(s: number) {
+  if (!isFinite(s) || s < 0) s = 0;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = Math.floor(s % 60);
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
+}
+
+export function fmtEta(remaining: number, speed: number) {
+  if (!speed) return "";
+  const s = remaining / speed;
+  return s > 3600 ? `${Math.round(s / 3600)} h left` : s > 60 ? `${Math.round(s / 60)} min left` : `${Math.max(1, Math.round(s))} s left`;
+}
+
+// ---- categories --------------------------------------------------------------
+
+export const CATEGORIES: { key: Category; label: string; Icon: any }[] = [
+  { key: "photo", label: "Photos", Icon: ImageRounded },
+  { key: "video", label: "Videos", Icon: VideoFileRounded },
+  { key: "audio", label: "Audio", Icon: AudioFileRounded },
+  { key: "document", label: "Documents", Icon: DescriptionRounded },
+  { key: "archive", label: "Archives", Icon: ArchiveRounded },
+  { key: "other", label: "Other Files", Icon: InsertDriveFileRounded },
+];
+
+export function useCategoryColor(cat: Category) {
+  const dark = useTheme().palette.mode === "dark";
+  const c = CATEGORY_COLORS[cat];
+  const [fg, bg] = dark ? c.dark : c.light;
+  return { fg, bg, bar: c.bar };
+}
+
+export function CategoryIcon({ cat, size = 44, radius = 12 }: { cat: Category; size?: number; radius?: number }) {
+  const { fg, bg } = useCategoryColor(cat);
+  const Icon = CATEGORIES.find((c) => c.key === cat)!.Icon;
+  return (
+    <Box sx={{ width: size, height: size, borderRadius: `${radius}px`, bgcolor: bg, color: fg, display: "grid", placeItems: "center", flexShrink: 0 }}>
+      <Icon sx={{ fontSize: size * 0.52 }} />
+    </Box>
+  );
+}
+
+export function FolderIcon({ size = 44 }: { size?: number }) {
+  const dark = useTheme().palette.mode === "dark";
+  return (
+    <Box sx={{ width: size, height: size, borderRadius: "12px", bgcolor: dark ? "#2b3340" : "#e3e9f3", color: dark ? "#a9c8ff" : "#1d5aa8", display: "grid", placeItems: "center", flexShrink: 0 }}>
+      <FolderRounded sx={{ fontSize: size * 0.55 }} />
+    </Box>
+  );
+}
+
+export function useThumb(file: CloudFile | null | undefined) {
+  const [url, setUrl] = useState<string | null>(() => (file ? cachedThumb(file) ?? null : null));
+  useEffect(() => {
+    let live = true;
+    if (!file) return;
+    const hit = cachedThumb(file);
+    if (hit !== undefined) setUrl(hit);
+    else thumbUrl(file).then((u) => live && setUrl(u));
+    return () => {
+      live = false;
+    };
+  }, [file?.key, file?.parts[0]?.id]);
+  return url;
+}
+
+export function FileThumb({ file, size = 44, radius = 12 }: { file: CloudFile; size?: number; radius?: number }) {
+  const url = useThumb(file);
+  if (url) {
+    return <Box component="img" src={url} alt="" loading="lazy" sx={{ width: size, height: size, borderRadius: `${radius}px`, objectFit: "cover", flexShrink: 0, bgcolor: "action.hover" }} />;
+  }
+  return <CategoryIcon cat={file.category} size={size} radius={radius} />;
+}
+
+// ---- file rows / tiles -------------------------------------------------------
+
+interface RowProps {
+  file: CloudFile;
+  onOpen: () => void;
+  onMore?: () => void;
+  onStar?: () => void;
+  selecting?: boolean;
+  selected?: boolean;
+  onLongPress?: () => void;
+  secondary?: string;
+}
+
+function useLongPress(cb?: () => void) {
+  return useMemo(() => {
+    let timer: any;
+    const start = () => {
+      if (!cb) return;
+      timer = setTimeout(() => {
+        timer = null;
+        cb();
+      }, 500);
+    };
+    const stop = () => timer && clearTimeout(timer);
+    return { onTouchStart: start, onTouchEnd: stop, onTouchMove: stop, onContextMenu: (e: any) => { if (cb) { e.preventDefault(); cb(); } } };
+  }, [cb]);
+}
+
+export function fileSecondary(f: CloudFile, showFolder = false) {
+  const bits = [fmtSize(f.size), fmtDate(f.date)];
+  if (f.partCount > 1) bits.push(`${f.partCount} parts`);
+  if (showFolder) bits.push(f.folder === "/" ? "Home" : f.folder);
+  return bits.join(" · ");
+}
+
+export function FileRow({ file, onOpen, onMore, onStar, selecting, selected, onLongPress, secondary }: RowProps) {
+  const lp = useLongPress(onLongPress);
+  // A split file whose upload is still running isn't "missing" parts yet.
+  const uploading = useTransfers((s) =>
+    file.missing.length > 0 && s.transfers.some((t) => t.kind === "upload" && t.name === file.name && t.status !== "done"),
+  );
+  return (
+    <ListItemButton onClick={onOpen} {...lp} selected={selected} sx={{ py: 1, px: 1.5, gap: 1.5 }} data-testid="file-row">
+      {selecting && (selected ? <CheckCircleRounded color="primary" /> : <RadioButtonUncheckedRounded color="disabled" />)}
+      <FileThumb file={file} />
+      <ListItemText
+        primary={file.name}
+        secondary={
+          uploading ? (
+            <Box component="span" sx={{ color: "primary.main" }}>
+              Uploading… {file.partCount - file.missing.length} of {file.partCount} parts done
+            </Box>
+          ) : file.missing.length ? (
+            <Box component="span" sx={{ color: "warning.main", display: "inline-flex", alignItems: "center", gap: 0.5 }}>
+              <WarningAmberRounded sx={{ fontSize: 16 }} /> {file.missing.length} of {file.partCount} parts missing
+            </Box>
+          ) : secondary ?? fileSecondary(file)
+        }
+        primaryTypographyProps={{ noWrap: true, fontWeight: 600 }}
+        secondaryTypographyProps={{ noWrap: true, component: "div" } as any}
+      />
+      {!selecting && onStar && (
+        <IconButton edge="end" onClick={(e) => { e.stopPropagation(); onStar(); }} aria-label={file.fav ? "Remove from favorites" : "Add to favorites"}>
+          {file.fav ? <StarRounded sx={{ color: "warning.main" }} /> : <StarBorderRounded />}
+        </IconButton>
+      )}
+      {!selecting && onMore && (
+        <IconButton edge="end" onClick={(e) => { e.stopPropagation(); onMore(); }} aria-label="More actions">
+          <MoreVertRounded />
+        </IconButton>
+      )}
+    </ListItemButton>
+  );
+}
+
+export function FileTile({ file, onOpen, onMore, selecting, selected, onLongPress }: RowProps) {
+  const lp = useLongPress(onLongPress);
+  const url = useThumb(file);
+  return (
+    <Box onClick={onOpen} {...lp} data-testid="file-tile"
+      sx={{ cursor: "pointer", borderRadius: 4, overflow: "hidden", border: 1, borderColor: selected ? "primary.main" : "divider", bgcolor: "background.paper", position: "relative" }}>
+      <Box sx={{ aspectRatio: "1", display: "grid", placeItems: "center", bgcolor: "action.hover" }}>
+        {url ? <Box component="img" src={url} alt="" loading="lazy" sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <CategoryIcon cat={file.category} size={56} radius={16} />}
+      </Box>
+      <Box sx={{ p: 1, pr: onMore ? 4 : 1 }}>
+        <Typography variant="body2" noWrap fontWeight={600}>{file.name}</Typography>
+        <Typography variant="caption" color="text.secondary" noWrap component="div">{fmtSize(file.size)}</Typography>
+      </Box>
+      {selecting && <Box sx={{ position: "absolute", top: 6, left: 6, color: "primary.main" }}>{selected ? <CheckCircleRounded /> : <RadioButtonUncheckedRounded sx={{ color: "#fff" }} />}</Box>}
+      {!selecting && onMore && (
+        <IconButton size="small" sx={{ position: "absolute", right: 2, bottom: 6 }} onClick={(e) => { e.stopPropagation(); onMore(); }} aria-label="More actions">
+          <MoreVertRounded fontSize="small" />
+        </IconButton>
+      )}
+    </Box>
+  );
+}
+
+export function FolderRow({ path, count, onOpen, onMore }: { path: string; count: number; onOpen: () => void; onMore?: (anchor: HTMLElement) => void }) {
+  return (
+    <ListItemButton onClick={onOpen} sx={{ py: 1, px: 1.5, gap: 1.5 }} data-testid="folder-row">
+      <FolderIcon />
+      <ListItemText primary={baseName(path)} secondary={`${count} item${count === 1 ? "" : "s"}`} primaryTypographyProps={{ noWrap: true, fontWeight: 600 }} />
+      {onMore ? (
+        <IconButton edge="end" onClick={(e) => { e.stopPropagation(); onMore(e.currentTarget); }} aria-label="Folder actions"><MoreVertRounded /></IconButton>
+      ) : (
+        <ChevronRightRounded color="disabled" />
+      )}
+    </ListItemButton>
+  );
+}
+
+export function Empty({ icon, title, text, action }: { icon: React.ReactNode; title: string; text?: string; action?: React.ReactNode }) {
+  return (
+    <Box sx={{ textAlign: "center", py: 8, px: 3, color: "text.secondary" }}>
+      <Box sx={{ fontSize: 56, mb: 1, "& svg": { fontSize: 56 } }}>{icon}</Box>
+      <Typography variant="subtitle1" color="text.primary">{title}</Typography>
+      {text && <Typography variant="body2" sx={{ mt: 0.5 }}>{text}</Typography>}
+      {action && <Box sx={{ mt: 2 }}>{action}</Box>}
+    </Box>
+  );
+}
+
+// ---- global dialogs ------------------------------------------------------------
+
+function FolderPicker({ title, ok, resolve }: { title: string; ok: string; resolve: (v: string | null) => void }) {
+  const folders = useLibrary((s) => s.folders);
+  const [cur, setCur] = useState(useUI.getState().folder || "/");
+  const children = folders.filter((f) => f !== cur && parentPath(f) === cur);
+  const close = (v: string | null) => {
+    setUI({ dialog: null });
+    resolve(v);
+  };
+  return (
+    <Dialog open fullWidth maxWidth="xs" onClose={() => close(null)}>
+      <DialogTitle sx={{ pb: 1 }}>{title}</DialogTitle>
+      <DialogContent sx={{ px: 1.5 }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, px: 1, mb: 1 }}>
+          <IconButton size="small" disabled={cur === "/"} onClick={() => setCur(parentPath(cur))} aria-label="Up one folder"><ArrowBackRounded /></IconButton>
+          <HomeRounded fontSize="small" color="action" />
+          <Typography noWrap fontWeight={600}>{cur === "/" ? "Home" : cur}</Typography>
+        </Box>
+        <List dense sx={{ minHeight: 160 }}>
+          {children.map((f) => (
+            <ListItemButton key={f} onClick={() => setCur(f)}>
+              <ListItemIcon sx={{ minWidth: 40 }}><FolderRounded color="primary" /></ListItemIcon>
+              <ListItemText primary={baseName(f)} />
+              <ChevronRightRounded color="disabled" />
+            </ListItemButton>
+          ))}
+          {!children.length && <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 2 }}>No sub-folders</Typography>}
+        </List>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2, justifyContent: "space-between" }}>
+        <Button startIcon={<CreateNewFolderRounded />} onClick={async () => {
+          const name = window.prompt("New folder name");
+          if (name?.trim()) {
+            const path = joinPath(cur, name.replace(/\//g, "-"));
+            await busy("Creating folder…", () => createFolder(path));
+            setCur(path);
+          }
+        }}>New</Button>
+        <Box>
+          <Button onClick={() => close(null)}>Cancel</Button>
+          <Button variant="contained" onClick={() => close(normPath(cur))}>{ok}</Button>
+        </Box>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function PromptDialog(d: Extract<NonNullable<ReturnType<typeof useUI.getState>["dialog"]>, { type: "prompt" }>) {
+  const [v, setV] = useState(d.value);
+  const close = (val: string | null) => {
+    setUI({ dialog: null });
+    d.resolve(val);
+  };
+  return (
+    <Dialog open fullWidth maxWidth="xs" onClose={() => close(null)}>
+      <DialogTitle>{d.title}</DialogTitle>
+      <DialogContent>
+        {d.message && <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{d.message}</Typography>}
+        <TextField autoFocus fullWidth label={d.label} value={v} type={d.password ? "password" : "text"}
+          onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === "Enter" && close(v)} sx={{ mt: 1 }} />
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button onClick={() => close(null)}>Cancel</Button>
+        <Button variant="contained" onClick={() => close(v)}>{d.ok || "OK"}</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+export function GlobalDialogs() {
+  const dialog = useUI((s) => s.dialog);
+  const snack = useUI((s) => s.snack);
+  const busyMsg = useUI((s) => s.busy);
+  return (
+    <>
+      {dialog?.type === "prompt" && <PromptDialog key={dialog.title} {...dialog} />}
+      {dialog?.type === "folder" && <FolderPicker {...dialog} />}
+      {dialog?.type === "confirm" && (
+        <Dialog open fullWidth maxWidth="xs" onClose={() => { setUI({ dialog: null }); dialog.resolve(false); }}>
+          <DialogTitle>{dialog.title}</DialogTitle>
+          <DialogContent><Typography color="text.secondary">{dialog.message}</Typography></DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2 }}>
+            <Button onClick={() => { setUI({ dialog: null }); dialog.resolve(false); }}>Cancel</Button>
+            <Button variant="contained" color={dialog.danger ? "error" : "primary"} onClick={() => { setUI({ dialog: null }); dialog.resolve(true); }}>{dialog.ok}</Button>
+          </DialogActions>
+        </Dialog>
+      )}
+      <Snackbar key={snack?.id} open={!!snack} autoHideDuration={4500} onClose={(_, r) => r !== "clickaway" && setUI({ snack: null })}
+        message={snack?.msg} sx={{ bottom: { xs: 168, sm: 100 } }}
+        action={snack?.action && <Button color="primary" size="small" onClick={() => { snack.action!.run(); setUI({ snack: null }); }}>{snack.action.label}</Button>} />
+      <Backdrop open={!!busyMsg} sx={{ zIndex: 2000, color: "#fff", flexDirection: "column", gap: 2 }}>
+        <CircularProgress color="inherit" />
+        <Typography>{busyMsg}</Typography>
+      </Backdrop>
+    </>
+  );
+}

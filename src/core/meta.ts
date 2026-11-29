@@ -1,0 +1,209 @@
+import { META_TAG } from "../config";
+import type { Category, CloudFile, FileMeta, RawItem } from "./types";
+
+export function normPath(p: string | undefined): string {
+  const parts = (p || "/").split("/").map((s) => s.trim()).filter(Boolean);
+  return "/" + parts.join("/");
+}
+
+export function joinPath(a: string, b: string) {
+  return normPath(`${a}/${b}`);
+}
+
+export function parentPath(p: string) {
+  const parts = normPath(p).split("/").filter(Boolean);
+  parts.pop();
+  return "/" + parts.join("/");
+}
+
+export function baseName(p: string) {
+  const parts = normPath(p).split("/").filter(Boolean);
+  return parts[parts.length - 1] || "";
+}
+
+export function isUnder(path: string, folder: string) {
+  const a = normPath(path);
+  const b = normPath(folder);
+  return a === b || (b === "/" ? true : a.startsWith(b + "/"));
+}
+
+/** Caption = short readable lines + the JSON metadata line (always kept whole, always last). */
+export function buildCaption(displayName: string, meta: FileMeta): string {
+  const json = META_TAG + JSON.stringify(meta);
+  let head: string;
+  if (meta.k === "folder") {
+    head = `📁 ${meta.p}`;
+  } else {
+    head = `📄 ${displayName}`;
+    if ((meta.c || 1) > 1) head += ` · part ${(meta.i || 0) + 1}/${meta.c}`;
+    head += `\n📂 ${meta.p}`;
+    if (meta.tg?.length) head += `\n🏷 ${meta.tg.map((t) => "#" + t).join(" ")}`;
+  }
+  const room = 1000 - json.length - 1;
+  if (room <= 0) return json;
+  if (head.length > room) head = head.slice(0, room - 1) + "…";
+  return `${head}\n${json}`;
+}
+
+/** Telegram captions are limited to 1024 characters; the metadata line must fit whole. */
+export const CAPTION_META_MAX = 1000;
+
+export function metaFits(meta: FileMeta) {
+  return META_TAG.length + JSON.stringify(meta).length <= CAPTION_META_MAX;
+}
+
+export function parseCaption(text: string | undefined | null): FileMeta | null {
+  if (!text) return null;
+  const i = text.lastIndexOf(META_TAG);
+  if (i < 0) return null;
+  try {
+    const meta = JSON.parse(text.slice(i + META_TAG.length).trim());
+    if (meta && meta.v === 1) {
+      meta.p = normPath(meta.p);
+      return meta as FileMeta;
+    }
+  } catch {
+    /* not ours */
+  }
+  return null;
+}
+
+const EXT: Record<Category, string[]> = {
+  photo: ["jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "svg", "tif", "tiff"],
+  video: ["mp4", "mkv", "webm", "mov", "avi", "m4v", "3gp", "flv", "wmv", "ts", "mpg", "mpeg"],
+  audio: ["mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac", "wma", "amr"],
+  document: ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "csv", "rtf", "odt", "ods", "odp", "epub", "json", "xml", "html", "htm", "log", "srt", "vtt"],
+  archive: ["zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "zst"],
+  other: [],
+};
+
+export function extOf(name: string) {
+  const m = /\.([a-z0-9]{1,8})$/i.exec(name || "");
+  return m ? m[1].toLowerCase() : "";
+}
+
+export function categoryOf(name: string, mime = ""): Category {
+  const ext = extOf(name);
+  for (const cat of ["photo", "video", "audio", "archive", "document"] as Category[]) {
+    if (EXT[cat].includes(ext)) return cat;
+  }
+  if (mime.startsWith("image/")) return "photo";
+  if (mime.startsWith("video/")) return "video";
+  if (mime.startsWith("audio/")) return "audio";
+  if (mime === "application/pdf" || mime.startsWith("text/")) return "document";
+  if (/zip|rar|7z|tar|gzip|compressed/.test(mime)) return "archive";
+  return "other";
+}
+
+const MIME: Record<string, string> = {
+  jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", bmp: "image/bmp",
+  svg: "image/svg+xml", avif: "image/avif", heic: "image/heic",
+  mp4: "video/mp4", m4v: "video/mp4", webm: "video/webm", mkv: "video/x-matroska", mov: "video/quicktime",
+  avi: "video/x-msvideo", "3gp": "video/3gpp", ts: "video/mp2t",
+  mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg",
+  wav: "audio/wav", flac: "audio/flac",
+  pdf: "application/pdf", txt: "text/plain", md: "text/markdown", csv: "text/csv", json: "application/json",
+  html: "text/html", htm: "text/html", xml: "application/xml", log: "text/plain", srt: "text/plain", vtt: "text/vtt",
+  zip: "application/zip", rar: "application/vnd.rar", "7z": "application/x-7z-compressed",
+  doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls: "application/vnd.ms-excel", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ppt: "application/vnd.ms-powerpoint", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  epub: "application/epub+zip", apk: "application/vnd.android.package-archive",
+};
+
+export function guessMime(name: string, fallback = "") {
+  return MIME[extOf(name)] || fallback || "application/octet-stream";
+}
+
+/** Group raw Telegram messages into logical files + the folder list. */
+export function assemble(items: RawItem[]): { files: CloudFile[]; folders: string[] } {
+  const folders = new Set<string>(["/"]);
+  const singles: CloudFile[] = [];
+  const groups = new Map<string, RawItem[]>();
+
+  for (const it of items) {
+    const meta = it.meta;
+    if (it.folderMarker) {
+      if (meta && !meta.x) addFolderChain(folders, meta.p);
+      continue;
+    }
+    if (meta?.g && (meta.c || 1) > 1) {
+      const k = `${it.src}:${meta.g}`;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k)!.push(it);
+      continue;
+    }
+    const name = meta?.n || it.name;
+    const mime = it.mime || guessMime(name);
+    singles.push({
+      key: `m:${it.src}:${it.id}`,
+      src: it.src,
+      name,
+      size: it.size,
+      mime,
+      category: categoryOf(name, mime),
+      folder: meta?.p || (it.src === "saved" ? "/Quick Save" : "/"),
+      date: it.date,
+      hash: meta?.h,
+      fav: !!meta?.f,
+      trashed: meta?.x,
+      tags: meta?.tg || [],
+      note: meta?.nt,
+      taken: meta?.ct,
+      parts: [it],
+      partCount: 1,
+      missing: [],
+    });
+  }
+
+  const files = singles;
+  for (const [k, all] of groups) {
+    // An upload interrupted right after a part finished can leave that part stored twice.
+    // Read from one copy (the oldest) and keep the others so they move/delete with the file.
+    all.sort((a, b) => (a.meta!.i || 0) - (b.meta!.i || 0) || a.id - b.id);
+    const parts: RawItem[] = [];
+    const extra: RawItem[] = [];
+    for (const p of all) (parts.length && parts[parts.length - 1].meta!.i === p.meta!.i ? extra : parts).push(p);
+    const first = parts[0];
+    const m = first.meta!;
+    const count = m.c || parts.length;
+    const have = new Set(parts.map((p) => p.meta!.i));
+    const missing: number[] = [];
+    for (let i = 0; i < count; i++) if (!have.has(i)) missing.push(i);
+    const name = m.n || first.name.replace(/\.\d{3}$/, "");
+    const mime = guessMime(name, first.mime);
+    files.push({
+      key: `g:${k}`,
+      src: first.src,
+      name,
+      size: m.t || parts.reduce((s, p) => s + p.size, 0),
+      mime,
+      category: categoryOf(name, mime),
+      folder: m.p,
+      date: Math.min(...parts.map((p) => p.date)),
+      hash: parts.find((p) => p.meta?.h)?.meta?.h,
+      fav: !!m.f,
+      trashed: m.x,
+      tags: m.tg || [],
+      note: m.nt,
+      taken: m.ct,
+      parts,
+      extraParts: extra.length ? extra : undefined,
+      partCount: count,
+      missing,
+    });
+  }
+
+  for (const f of files) if (!f.trashed) addFolderChain(folders, f.folder);
+  files.sort((a, b) => b.date - a.date);
+  return { files, folders: [...folders].sort((a, b) => a.localeCompare(b)) };
+}
+
+function addFolderChain(set: Set<string>, path: string) {
+  let p = normPath(path);
+  while (true) {
+    set.add(p);
+    if (p === "/") break;
+    p = parentPath(p);
+  }
+}

@@ -1,0 +1,371 @@
+/**
+ * Stores files in the user's own Telegram account (private channel or Saved Messages).
+ *
+ * Uploads are done chunk by chunk (512 KB) instead of with GramJS's uploadFile, which
+ * reads the whole file into memory in the browser. Reading chunk by chunk keeps memory
+ * low for multi-GB files and lets an interrupted upload resume where it stopped.
+ */
+import bigInt from "big-integer";
+import { Buffer } from "buffer";
+import { createStore, del, get, set } from "idb-keyval";
+import { Api, TelegramClient } from "telegram";
+import { CustomFile } from "telegram/client/uploads";
+import { generateRandomBytes, generateRandomLong, readBigIntFromBuffer } from "telegram/Helpers";
+import { StringSession } from "telegram/sessions";
+import { getFileInfo } from "telegram/Utils";
+import { APP_NAME, CHANNEL_TITLE, CHUNK, META_TAG } from "../config";
+import { buildCaption, guessMime, parseCaption } from "./meta";
+import type { Account, Backend, FileMeta, FinishOpts, RawItem, Src, UploadSession } from "./types";
+import { MissingChunkError } from "./types";
+
+const resumeStore = createStore("nimbus-tg-resume", "uploads");
+/** Telegram keeps uploaded-but-unsent parts for a limited time; don't resume older uploads. */
+const RESUME_MAX_AGE = 20 * 60 * 60 * 1000;
+const BIG_FILE = 10 * 1024 * 1024;
+
+export interface ChannelRef {
+  id: string;
+  hash: string;
+  title: string;
+}
+
+export function makeClient(apiId: number, apiHash: string, session = "") {
+  return new TelegramClient(new StringSession(session), apiId, apiHash, {
+    connectionRetries: 5,
+    useWSS: true,
+    deviceModel: `${APP_NAME} Web`,
+    appVersion: "1.0",
+    systemVersion: navigator.userAgent.includes("Android") ? "Android" : "Web",
+  });
+}
+
+/** Find this app's private channel, or create it. */
+export async function findOrCreateChannel(client: TelegramClient): Promise<ChannelRef> {
+  const dialogs = await client.getDialogs({ limit: 300 });
+  for (const d of dialogs) {
+    const e: any = d.entity;
+    if (e instanceof Api.Channel && e.title === CHANNEL_TITLE && e.creator && e.broadcast) {
+      return { id: e.id.toString(), hash: e.accessHash!.toString(), title: e.title };
+    }
+  }
+  const res: any = await client.invoke(
+    new Api.channels.CreateChannel({
+      title: CHANNEL_TITLE,
+      about: `Private storage for ${APP_NAME}. Files here are managed by the app.`,
+      broadcast: true,
+    }),
+  );
+  const ch = res.chats[0] as Api.Channel;
+  return { id: ch.id.toString(), hash: ch.accessHash!.toString(), title: ch.title };
+}
+
+function errText(e: any) {
+  return String(e?.errorMessage || e?.message || e);
+}
+
+export class TelegramBackend implements Backend {
+  kind = "telegram" as const;
+  private cache = new Map<string, Api.Message>();
+
+  constructor(
+    public client: TelegramClient,
+    private dest: "channel" | "saved",
+    private channel?: ChannelRef,
+  ) {}
+
+  private peer(src: Src): any {
+    if (src === "saved" || this.dest === "saved" || !this.channel) return new Api.InputPeerSelf();
+    return new Api.InputPeerChannel({
+      channelId: bigInt(this.channel.id),
+      accessHash: bigInt(this.channel.hash),
+    });
+  }
+
+  async account(): Promise<Account> {
+    const me: any = await this.client.getMe();
+    const name = [me.firstName, me.lastName].filter(Boolean).join(" ") || me.username || "Telegram user";
+    return { id: me.id.toString(), name, username: me.username || undefined, phone: me.phone || undefined };
+  }
+
+  destinationLabel() {
+    return this.dest === "saved" ? "Saved Messages" : this.channel?.title || "Private channel";
+  }
+
+  storageId() {
+    return this.dest === "saved" || !this.channel ? "saved" : `channel-${this.channel.id}`;
+  }
+
+  private toRaw(msg: Api.Message, src: Src): RawItem | null {
+    const meta = parseCaption(msg.message);
+    const media: any = msg.media;
+    const base = { src, id: msg.id, date: msg.date * 1000, meta };
+    if (media instanceof Api.MessageMediaDocument && media.document instanceof Api.Document) {
+      const doc = media.document;
+      const fn = doc.attributes.find((a) => a instanceof Api.DocumentAttributeFilename) as any;
+      const mime = doc.mimeType || "application/octet-stream";
+      const name = fn?.fileName || `file_${msg.id}${mimeExt(mime)}`;
+      const hasThumb = !!doc.thumbs?.some((t) => t instanceof Api.PhotoSize || t instanceof Api.PhotoSizeProgressive);
+      return { ...base, name, size: Number(doc.size), mime, hasThumb };
+    }
+    if (media instanceof Api.MessageMediaPhoto && media.photo instanceof Api.Photo) {
+      const size = Math.max(
+        0,
+        ...media.photo.sizes.map((s: any) => (s.sizes ? Math.max(...s.sizes) : s.size || 0)),
+      );
+      return { ...base, name: `photo_${msg.id}.jpg`, size, mime: "image/jpeg", hasThumb: true };
+    }
+    if (!media && meta?.k === "folder") {
+      return { ...base, name: "", size: 0, mime: "", hasThumb: false, folderMarker: true };
+    }
+    return null;
+  }
+
+  async list(onProgress?: (n: number) => void): Promise<RawItem[]> {
+    const out: RawItem[] = [];
+    let n = 0;
+    const take = async (src: Src, params: any) => {
+      for await (const msg of this.client.iterMessages(this.peer(src), params)) {
+        const m = msg as Api.Message;
+        if (!(m instanceof Api.Message)) continue;
+        const raw = this.toRaw(m, src);
+        if (raw) {
+          this.cache.set(`${src}:${m.id}`, m);
+          out.push(raw);
+        }
+        if (++n % 100 === 0) onProgress?.(n);
+      }
+    };
+    await take("main", { limit: undefined });
+    // When storage is a channel, also pick up files quick-saved to Saved Messages by the app.
+    if (this.dest === "channel") await take("saved", { limit: undefined, search: META_TAG });
+    onProgress?.(n);
+    return out;
+  }
+
+  private async message(item: RawItem, refresh = false): Promise<Api.Message> {
+    const k = `${item.src}:${item.id}`;
+    if (!refresh && this.cache.has(k)) return this.cache.get(k)!;
+    const [m] = (await this.client.getMessages(this.peer(item.src), { ids: [item.id] })) as any[];
+    if (!m) throw new Error("This file no longer exists in Telegram.");
+    this.cache.set(k, m);
+    return m;
+  }
+
+  // ---- upload ------------------------------------------------------------
+
+  async beginUpload(size: number, name: string, resumeKey?: string): Promise<UploadSession> {
+    const totalParts = Math.max(1, Math.ceil(size / CHUNK));
+    let fileId = readBigIntFromBuffer(generateRandomBytes(8), true, true).toString();
+    let done: number[] = [];
+    if (resumeKey) {
+      const prev = await get(resumeKey, resumeStore);
+      if (prev && prev.size === size && Date.now() - prev.started < RESUME_MAX_AGE) {
+        fileId = prev.fileId;
+        done = prev.done;
+      } else {
+        await set(resumeKey, { size, fileId, done: [], started: Date.now() }, resumeStore);
+      }
+    }
+    return { size, totalParts, done: new Set(done), resumeKey, data: { fileId, name, saving: null } };
+  }
+
+  async uploadChunk(s: UploadSession, index: number, bytes: Uint8Array) {
+    const fileId = bigInt(s.data.fileId);
+    const req =
+      s.size > BIG_FILE
+        ? new Api.upload.SaveBigFilePart({ fileId, filePart: index, fileTotalParts: s.totalParts, bytes: Buffer.from(bytes) })
+        : new Api.upload.SaveFilePart({ fileId, filePart: index, bytes: Buffer.from(bytes) });
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const ok = await this.client.invoke(req);
+        if (!ok) throw new Error("Telegram rejected a file part");
+        break;
+      } catch (e: any) {
+        if (attempt >= 4 || /FILE_PARTS_INVALID|FILE_PART_.*INVALID|AUTH_KEY/.test(errText(e))) throw e;
+        await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+      }
+    }
+    s.done.add(index);
+    if (s.resumeKey) this.saveResume(s);
+  }
+
+  private saveResume(s: UploadSession) {
+    // Coalesce writes; parts finish in parallel.
+    if (s.data.saving) return;
+    s.data.saving = setTimeout(async () => {
+      s.data.saving = null;
+      const prev = (await get(s.resumeKey!, resumeStore)) || { started: Date.now() };
+      await set(s.resumeKey!, { ...prev, size: s.size, fileId: s.data.fileId, done: [...s.done] }, resumeStore);
+    }, 500);
+  }
+
+  async finishUpload(s: UploadSession, o: FinishOpts): Promise<RawItem> {
+    const id = bigInt(s.data.fileId);
+    const file =
+      s.size > BIG_FILE
+        ? new Api.InputFileBig({ id, parts: s.totalParts, name: o.name })
+        : new Api.InputFile({ id, parts: s.totalParts, name: o.name, md5Checksum: "" });
+    let thumb: any;
+    if (o.thumb) {
+      const buf = Buffer.from(await o.thumb.arrayBuffer());
+      thumb = await this.client.uploadFile({ file: new CustomFile("thumb.jpg", buf.length, "", buf), workers: 1 });
+    }
+    const attributes: any[] = [new Api.DocumentAttributeFilename({ fileName: o.name })];
+    if (o.video) {
+      attributes.push(
+        new Api.DocumentAttributeVideo({
+          duration: o.video.duration,
+          w: o.video.w,
+          h: o.video.h,
+          supportsStreaming: true,
+        }),
+      );
+    }
+    const peer = this.peer(o.src);
+    let result: any;
+    try {
+      result = await this.client.invoke(
+        new Api.messages.SendMedia({
+          peer,
+          media: new Api.InputMediaUploadedDocument({
+            file,
+            mimeType: o.mime || "application/octet-stream",
+            attributes,
+            thumb,
+            forceFile: true, // keep the original file, no re-compression
+          }),
+          message: buildCaption(o.displayName, o.meta),
+          randomId: generateRandomLong(),
+        }),
+      );
+    } catch (e: any) {
+      const m = /FILE_PART_(\d+)_MISSING/.exec(errText(e));
+      if (m) {
+        s.done.delete(Number(m[1]));
+        throw new MissingChunkError(Number(m[1]));
+      }
+      throw e;
+    }
+    if (s.data.saving) clearTimeout(s.data.saving);
+    if (s.resumeKey) await del(s.resumeKey, resumeStore);
+    const msg = findSentMessage(result) || ((await this.client.getMessages(peer, { limit: 1 })) as any[])[0];
+    const raw = this.toRaw(msg, o.src);
+    if (!raw) throw new Error("Upload finished but the message could not be read back.");
+    this.cache.set(`${o.src}:${msg.id}`, msg);
+    return raw;
+  }
+
+  // ---- download ----------------------------------------------------------
+
+  async readChunks(item: RawItem, first: number, count: number): Promise<Uint8Array[]> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const msg = await this.message(item, attempt > 0);
+        const info: any = getFileInfo(msg.media as any);
+        const out: Uint8Array[] = [];
+        for await (const chunk of this.client.iterDownload({
+          file: info.location,
+          dcId: info.dcId,
+          offset: bigInt(first).multiply(CHUNK),
+          requestSize: CHUNK,
+          limit: count,
+          fileSize: bigInt(item.size),
+        })) {
+          out.push(new Uint8Array(chunk as any));
+        }
+        return out;
+      } catch (e: any) {
+        // File references expire after a while; fetch the message again and retry once.
+        if (attempt === 0 && /FILE_REFERENCE/.test(errText(e))) continue;
+        throw e;
+      }
+    }
+    return [];
+  }
+
+  async thumbnail(item: RawItem): Promise<Blob | null> {
+    const msg = await this.message(item);
+    const media: any = msg.media;
+    let thumb: any;
+    if (media?.document?.thumbs) {
+      const sized = media.document.thumbs.filter(
+        (t: any) => t instanceof Api.PhotoSize || t instanceof Api.PhotoSizeProgressive,
+      );
+      thumb = sized.sort((a: any, b: any) => (a.w || 0) - (b.w || 0)).pop();
+    } else if (media?.photo?.sizes) {
+      const sized = media.photo.sizes.filter((t: any) => t instanceof Api.PhotoSize || t instanceof Api.PhotoSizeProgressive);
+      thumb = sized.find((t: any) => t.type === "m") || sized[0];
+    }
+    if (!thumb) return null;
+    const buf = (await this.client.downloadMedia(msg, { thumb })) as Buffer;
+    return buf?.length ? new Blob([new Uint8Array(buf)], { type: "image/jpeg" }) : null;
+  }
+
+  // ---- edit / delete -----------------------------------------------------
+
+  async updateMeta(item: RawItem, meta: FileMeta, displayName: string) {
+    try {
+      await this.client.editMessage(this.peer(item.src), { message: item.id, text: buildCaption(displayName, meta) });
+    } catch (e: any) {
+      const t = errText(e);
+      if (t.includes("MESSAGE_NOT_MODIFIED")) return;
+      if (t.includes("EDIT_TIME_EXPIRED")) {
+        throw new Error("Telegram no longer allows editing this message, so it can't be moved or renamed.");
+      }
+      throw e;
+    }
+    this.cache.delete(`${item.src}:${item.id}`);
+  }
+
+  async copy(item: RawItem, meta: FileMeta, displayName: string): Promise<RawItem> {
+    const peer = this.peer(item.src);
+    const [msg] = (await this.client.forwardMessages(peer, { messages: [item.id], fromPeer: peer, dropAuthor: true } as any)) as any[];
+    if (!msg) throw new Error("Copy failed");
+    await this.client.editMessage(peer, { message: msg.id, text: buildCaption(displayName, meta) });
+    const fresh = await this.message({ ...item, id: msg.id }, true);
+    return this.toRaw(fresh, item.src)!;
+  }
+
+  async remove(items: RawItem[]) {
+    for (const src of ["main", "saved"] as Src[]) {
+      const ids = items.filter((i) => i.src === src).map((i) => i.id);
+      for (let i = 0; i < ids.length; i += 100) {
+        await this.client.deleteMessages(this.peer(src), ids.slice(i, i + 100), { revoke: true });
+      }
+      ids.forEach((id) => this.cache.delete(`${src}:${id}`));
+    }
+  }
+
+  async addFolder(path: string): Promise<RawItem> {
+    const msg = (await this.client.sendMessage(this.peer("main"), {
+      message: buildCaption("", { v: 1, k: "folder", p: path }),
+    })) as Api.Message;
+    return this.toRaw(msg, "main")!;
+  }
+
+  async logout() {
+    try {
+      await this.client.invoke(new Api.auth.LogOut());
+    } finally {
+      await this.client.disconnect();
+    }
+  }
+}
+
+function findSentMessage(result: any): Api.Message | null {
+  const updates = result?.updates || [];
+  for (const u of updates) {
+    if ((u instanceof Api.UpdateNewChannelMessage || u instanceof Api.UpdateNewMessage) && u.message instanceof Api.Message) {
+      return u.message;
+    }
+  }
+  return null;
+}
+
+function mimeExt(mime: string) {
+  const sub = mime.split("/")[1] || "";
+  const known: Record<string, string> = { jpeg: ".jpg", mpeg: ".mp3", mp4: ".mp4", pdf: ".pdf", zip: ".zip", png: ".png" };
+  return known[sub] || "";
+}
+
+export { guessMime };

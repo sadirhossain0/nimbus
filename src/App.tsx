@@ -1,0 +1,269 @@
+import {
+  CreateNewFolderRounded, DriveFolderUploadRounded, FolderRounded, HomeRounded, PermMediaRounded, SettingsRounded,
+  SwapVertRounded, UploadFileRounded, BookmarkAddRounded, AddRounded,
+} from "@mui/icons-material";
+import {
+  Badge, BottomNavigation, BottomNavigationAction, Box, CircularProgress, CssBaseline, Drawer, Fab, List, ListItemButton,
+  ListItemIcon, ListItemText, ThemeProvider, Typography, useMediaQuery,
+} from "@mui/material";
+import { useEffect, useMemo } from "react";
+import { isAndroidApp, native } from "./core/android";
+import { createFolder, useLibrary } from "./core/library";
+import { joinPath } from "./core/meta";
+import { restore } from "./core/session";
+import { useSettings } from "./core/settings";
+import { initServiceWorker, takeSharedFiles } from "./core/stream";
+import { enqueueUploads, loadTransferState, useTransfers } from "./core/transfers";
+import { makeTheme } from "./theme";
+import { GlobalDialogs } from "./ui/common";
+import { FileSheet } from "./ui/FileSheet";
+import { Files } from "./ui/Files";
+import { Home } from "./ui/Home";
+import { Insights } from "./ui/Insights";
+import { TagDialog } from "./ui/TagDialog";
+import { Login } from "./ui/Login";
+import { Media } from "./ui/Media";
+import { AuthDialog, LockScreen } from "./ui/Security";
+import { Settings } from "./ui/Settings";
+import { busy, confirm, getUploadTarget, go, notify, pickUpload, prompt, setUI, ui, useUI, type Tab } from "./ui/store";
+import { Transfers } from "./ui/Transfers";
+import { FullPlayer, MiniPlayer } from "./ui/viewers/AudioPlayer";
+import { useAudio } from "./ui/viewers/audio";
+import { Viewer } from "./ui/viewers/Viewer";
+import { useState } from "react";
+
+let bootPromise: Promise<void> | null = null;
+function boot() {
+  return (bootPromise ||= (async () => {
+    await initServiceWorker();
+    await loadTransferState();
+    try {
+      await restore();
+    } catch (e: any) {
+      console.error(e);
+      notify(`Couldn't reconnect: ${e?.errorMessage || e?.message || e}`);
+    }
+  })());
+}
+
+const TABS: { key: Tab; label: string; Icon: any }[] = [
+  { key: "home", label: "Home", Icon: HomeRounded },
+  { key: "files", label: "Files", Icon: FolderRounded },
+  { key: "media", label: "Media", Icon: PermMediaRounded },
+  { key: "transfers", label: "Transfers", Icon: SwapVertRounded },
+  { key: "settings", label: "Settings", Icon: SettingsRounded },
+];
+
+function currentFolder() {
+  const s = ui();
+  return s.tab === "files" && s.mode === "browse" ? s.folder : "/";
+}
+
+function startUploads(list: File[], folder: string, src: "main" | "saved" = "main") {
+  if (!list.length) return;
+  enqueueUploads(list, folder, src);
+  notify(`Uploading ${list.length} file${list.length > 1 ? "s" : ""}`, { label: "View", run: () => go("transfers") });
+}
+
+function UploadMenu() {
+  const open = useUI((s) => s.uploadMenu);
+  const close = () => setUI({ uploadMenu: false });
+  const folder = currentFolder();
+  const items = [
+    { icon: <UploadFileRounded />, label: "Upload files", sub: `To ${folder === "/" ? "Home" : folder}`, run: () => pickUpload(folder) },
+    // Android's file picker can't choose folders, so this is browser-only.
+    ...(isAndroidApp ? [] : [{ icon: <DriveFolderUploadRounded />, label: "Upload a folder", sub: "Keeps the folder structure", run: () => pickUpload(folder, "main", true) }]),
+    { icon: <BookmarkAddRounded />, label: "Quick save to Saved Messages", sub: "Also available from Android's Share menu", run: () => pickUpload("/Quick Save", "saved") },
+    {
+      icon: <CreateNewFolderRounded />, label: "New folder", sub: "", run: async () => {
+        close();
+        const name = await prompt("New folder", "Folder name", "", { ok: "Create" });
+        if (name?.trim()) await busy("Creating folder…", () => createFolder(joinPath(folder, name.replace(/\//g, "-"))));
+      },
+    },
+  ];
+  return (
+    <Drawer anchor="bottom" open={open} onClose={close} PaperProps={{ sx: { borderTopLeftRadius: 28, borderTopRightRadius: 28, maxWidth: 640, mx: "auto" } }}>
+      <Box sx={{ width: 36, height: 4, bgcolor: "divider", borderRadius: 2, mx: "auto", mt: 1.5 }} />
+      <List sx={{ p: 1.5 }}>
+        {items.map((it) => (
+          <ListItemButton key={it.label} onClick={it.run} sx={{ py: 1.5 }}>
+            <ListItemIcon>{it.icon}</ListItemIcon>
+            <ListItemText primary={it.label} secondary={it.sub || undefined} />
+          </ListItemButton>
+        ))}
+      </List>
+    </Drawer>
+  );
+}
+
+function Shell() {
+  const tab = useUI((s) => s.tab);
+  const viewer = useUI((s) => s.viewer);
+  const page = useUI((s) => s.page);
+  const active = useTransfers((s) => s.transfers.filter((t) => t.status === "running" || t.status === "queued").length);
+  const hasAudio = useAudio((s) => s.queue.length > 0);
+
+  // Inside the APK: keep the screen on while files are moving, so Android doesn't freeze them.
+  useEffect(() => {
+    native?.keepAwake?.(active > 0);
+  }, [active > 0]);
+
+  // Android back button closes an open viewer instead of leaving the app.
+  useEffect(() => {
+    let pushed = false;
+    let ignore = false;
+    const overlay = (s: ReturnType<typeof useUI.getState>) => !!(s.viewer || s.page);
+    const unsub = useUI.subscribe((s, prev) => {
+      if (overlay(s) && !overlay(prev) && !pushed) {
+        history.pushState({ nimbus: "overlay" }, "");
+        pushed = true;
+      }
+      if (!overlay(s) && overlay(prev) && pushed) {
+        pushed = false;
+        ignore = true;
+        history.back();
+      }
+    });
+    const onPop = () => {
+      if (ignore) return void (ignore = false);
+      if (pushed) {
+        pushed = false;
+        const s = useUI.getState();
+        setUI(s.viewer ? { viewer: null } : { page: null });
+      }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => {
+      unsub();
+      window.removeEventListener("popstate", onPop);
+    };
+  }, []);
+
+  // Drag & drop upload (desktop).
+  useEffect(() => {
+    const over = (e: DragEvent) => e.preventDefault();
+    const drop = (e: DragEvent) => {
+      e.preventDefault();
+      if (e.dataTransfer?.files.length) startUploads(Array.from(e.dataTransfer.files), currentFolder());
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("drop", drop);
+    };
+  }, []);
+
+  // Files shared to the app from Android's share sheet (installed web app or APK).
+  useEffect(() => {
+    const intake = () =>
+      takeSharedFiles().then(async (files) => {
+        if (files.length && (await confirm("Quick Save", `Save ${files.length} shared file${files.length > 1 ? "s" : ""} to Saved Messages?`, "Save"))) {
+          startUploads(files, "/Quick Save", "saved");
+        }
+      });
+    if (isAndroidApp) {
+      intake();
+      window.addEventListener("nimbus-shared", intake);
+      return () => window.removeEventListener("nimbus-shared", intake);
+    }
+    if (!new URLSearchParams(location.search).has("shared")) return;
+    history.replaceState(null, "", location.pathname);
+    intake();
+  }, []);
+
+  return (
+    <Box sx={{ minHeight: "100dvh" }}>
+      <Box component="main">
+        {tab === "home" && <Home />}
+        {tab === "files" && <Files />}
+        {tab === "media" && <Media />}
+        {tab === "transfers" && <Transfers />}
+        {tab === "settings" && <Settings />}
+      </Box>
+      {(tab === "home" || tab === "files") && !viewer && !page && (
+        <Fab color="primary" variant={tab === "home" ? "extended" : "circular"} aria-label={tab === "home" ? "New" : "Upload"}
+          onClick={() => setUI({ uploadMenu: true })} data-testid="upload-fab"
+          sx={{ position: "fixed", right: 20, bottom: `calc(${hasAudio ? 156 : 92}px + env(safe-area-inset-bottom))`, height: 60, borderRadius: 5,
+            ...(tab === "home" ? { px: 2.5, gap: 1, fontSize: 16, fontWeight: 700, textTransform: "none" } : { width: 64, height: 64 }) }}>
+          {tab === "home" ? <><AddRounded />New</> : <UploadFileRounded />}
+        </Fab>
+      )}
+      <MiniPlayer />
+      <FullPlayer />
+      <Box sx={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 1050, pb: "env(safe-area-inset-bottom)", bgcolor: "background.paper", borderTop: 1, borderColor: "divider" }}>
+        <BottomNavigation showLabels value={tab} onChange={(_, v) => go(v)} sx={{ maxWidth: 720, mx: "auto" }}>
+          {TABS.map(({ key, label, Icon }) => (
+            <BottomNavigationAction key={key} value={key} label={label} data-testid={`nav-${key}`}
+              icon={
+                <Box className="nav-pill" sx={{ px: 2.5, py: 0.5, borderRadius: 4, display: "grid", placeItems: "center" }}>
+                  {key === "transfers" ? <Badge color="primary" badgeContent={active} max={99}><Icon /></Badge> : <Icon />}
+                </Box>
+              } />
+          ))}
+        </BottomNavigation>
+      </Box>
+      {page === "insights" && <Insights />}
+      <FileSheet />
+      <UploadMenu />
+      <TagDialog />
+      <Viewer />
+      <input id="nimbus-file-input" type="file" multiple hidden onChange={(e) => {
+        const t = getUploadTarget();
+        startUploads(Array.from(e.target.files || []), t.folder, t.src);
+        e.target.value = "";
+      }} />
+      <input id="nimbus-dir-input" type="file" multiple hidden {...({ webkitdirectory: "", directory: "" } as any)} onChange={(e) => {
+        const t = getUploadTarget();
+        const list = Array.from(e.target.files || []);
+        for (const f of list) {
+          const rel = (f as any).webkitRelativePath || f.name;
+          enqueueUploads([f], joinPath(t.folder, rel.split("/").slice(0, -1).join("/")));
+        }
+        if (list.length) notify(`Uploading ${list.length} files with their folders`, { label: "View", run: () => go("transfers") });
+        e.target.value = "";
+      }} />
+    </Box>
+  );
+}
+
+export function App() {
+  const { theme: pref, accent } = useSettings();
+  const prefersDark = useMediaQuery("(prefers-color-scheme: dark)");
+  const mode = pref === "system" ? (prefersDark ? "dark" : "light") : pref;
+  const theme = useMemo(() => makeTheme(mode, accent), [mode, accent]);
+  const backend = useLibrary((s) => s.backend);
+  const [booting, setBooting] = useState(true);
+
+  useEffect(() => {
+    boot().then(() => setBooting(false));
+  }, []);
+
+  useEffect(() => {
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", theme.palette.background.default));
+    native?.setBars(theme.palette.background.default, mode === "light");
+  }, [theme]);
+
+  return (
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
+      {booting ? (
+        <Box sx={{ minHeight: "100dvh", display: "grid", placeItems: "center", textAlign: "center" }}>
+          <Box>
+            <Box component="img" src="./icon.svg" alt="" sx={{ width: 72, height: 72, borderRadius: 4 }} />
+            <CircularProgress size={24} sx={{ display: "block", mx: "auto", mt: 2 }} />
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>Connecting…</Typography>
+          </Box>
+        </Box>
+      ) : backend ? (
+        <Shell />
+      ) : (
+        <Login />
+      )}
+      <GlobalDialogs />
+      <AuthDialog />
+      <LockScreen />
+    </ThemeProvider>
+  );
+}
