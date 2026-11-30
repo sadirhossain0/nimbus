@@ -1,5 +1,6 @@
-- **Offline files:** keep any file on your device and open it without internet. The app also starts without internet.
-- **Private vault:** files encrypted on your device before upload, with a password and recovery key.
-- **Send to a Telegram chat:** send files from your cloud to any chat, without re-uploading.
-- **Downloader bot:** your bot's downloads can land straight in Nimbus (Settings → Downloader bot).
-- Fixes: error messages no longer get replaced by a success message; the web app works offline from the first visit.
+**New: Nimbus TV**, a separate app for your movies, TV series and anime, streamed from your own Telegram. For Android phones, Android TV, Windows, Mac and the web (the `Nimbus-TV-…` files below).
+- Continue watching on any device, posters and seek previews, next episode, subtitles and audio-track choice
+- Works with a TV remote; sign in with your Nimbus login or a QR code
+- Your downloader bot can post straight into it
+
+**Nimbus 1.3.0:** behind-the-scenes changes so Nimbus and Nimbus TV can live side by side. Your files, vault and settings stay as they are.

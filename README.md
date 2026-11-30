@@ -140,6 +140,58 @@ Fingerprint unlock is phone-only; use the PIN on desktop.
 
 ---
 
+## Nimbus TV: your movies and shows
+
+**Nimbus TV** is a separate app for watching: a streaming-style library of your movies, TV series
+and anime, stored in its own private Telegram channel (“Nimbus TV”). It works on Android phones,
+**Android TV**, Windows, Mac and in the browser.
+
+| Home | Seek preview | Audio & subtitles |
+|---|---|---|
+| ![](docs/tv-home.png) | ![](docs/tv-preview.png) | ![](docs/tv-tracks.png) |
+
+- **Library:** Movies, TV Series and Anime. Episodes are grouped into seasons from names like
+  `Show.S01E02`, `1x02` or `[Group] Anime - 05`, and from “Season 2” folders.
+- **Posters and seek previews** are made from frames of the video when you add it, and in the
+  background for videos that arrive another way (the downloader bot, Nimbus, another device).
+- **Continue watching:** resumes where you stopped, on any of your devices, and offers the next episode.
+- **Player:** ±10 s, preview pictures while seeking, next-episode countdown, subtitles (separate
+  `.srt`/`.vtt` files, and text subtitles inside MKV files), audio-track choice.
+- **Remote control:** everything works with a TV remote's arrows, OK and Back.
+
+**Signing in** (no typing on a TV remote):
+- **Continue as …** uses the Nimbus login on the same device or website to approve a separate login
+  for Nimbus TV.
+- **QR code:** scan it with Telegram on your phone (Settings → Devices → Link Desktop Device).
+  The QR code needs your Telegram API ID and hash: they come from Nimbus when it's on the device,
+  from the installer (see below), or you type them once.
+- Phone number, like Nimbus.
+
+**Adding videos:** Add → pick Movies / TV Series / Anime → choose the files (subtitle files with the
+same name come along). Videos posted by the downloader bot appear under **Unsorted**; open one and
+move it to a category. In Settings → Downloader bot, Nimbus TV shows the channel ID for the bot's
+`LEECH_CHAT_ID` (with `NIMBUS_FOLDER=Movies`, `TV Series` or `Anime`).
+
+**What plays where:**
+
+| | MP4 / WebM (H.264, VP9) | MKV (H.264) | HEVC / x265 | Switch audio track |
+|---|---|---|---|---|
+| Windows / Mac app | ✓ | ✓ | depends on the computer | ✓ |
+| Android / Android TV | ✓ | ✓ | if the device decodes HEVC | not yet |
+| Browser | ✓ | ✓ (Chrome) | rarely | no |
+
+**Install:** from the [latest release](https://github.com/sadirhossain0/nimbus/releases/latest):
+`Nimbus-TV-<version>.apk` (Android and Android TV), `Nimbus-TV-Setup-<version>.exe` (Windows),
+`Nimbus-TV-<version>-mac-arm64.dmg` / `…-mac-x64.dmg` (Mac). On the web it's at `<your site>/tv/`.
+On Android TV, install the APK with a file manager or “Send files to TV”, then find Nimbus TV in the
+apps row.
+
+**Optional:** add repository secrets `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` and the Nimbus TV
+installers come with them built in, so a TV goes straight to the QR code. Anyone with the installer
+can read them out, so only do this if that's fine for you.
+
+---
+
 ## Updates
 
 Every Nimbus checks [GitHub Releases](https://github.com/sadirhossain0/nimbus/releases) when it
@@ -237,6 +289,9 @@ On the login screen, tap **Try the demo**. Everything works, but files stay in t
 npm install
 npm run dev      # local dev server
 npm run build    # production build in dist/
+npm run dev:tv   # Nimbus TV dev server
+npx vite build --config vite.tv.config.ts   # Nimbus TV build in dist-tv/
+android/build-apk.sh tv                     # Nimbus TV APK
 ```
 To rename the app, edit `src/config.ts`, `public/manifest.webmanifest` and the `<title>` in `index.html`
 (and `android:label` in `android/AndroidManifest.xml` for the APK).
