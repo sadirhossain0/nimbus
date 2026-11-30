@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Builds android/nimbus.apk: the web app bundled inside a small native Android shell.
+# "build-apk.sh tv" builds android/nimbus-tv.apk instead: Nimbus TV (phones, tablets, Android TV),
+# signed with the same key.
 #
 # Needs: Node 18+, a JDK (17 or newer), and the Android SDK with
 #   platforms;android-34 and build-tools;35.0.0   (sdkmanager can install both)
@@ -9,6 +11,15 @@
 # installs an update over the existing app when it's signed with the same key.
 set -euo pipefail
 cd "$(dirname "$0")"
+
+FLAVOR="${1:-${FLAVOR:-nimbus}}"
+if [ "$FLAVOR" = "tv" ]; then
+  MANIFEST=AndroidManifest.tv.xml; RES=res-tv; DIST=../dist-tv; OUT=nimbus-tv.apk; B=build-tv
+  WEB_BUILD="npx tsc --noEmit && npx vite build --config vite.tv.config.ts"
+else
+  MANIFEST=AndroidManifest.xml; RES=res; DIST=../dist; OUT=nimbus.apk; B=build
+  WEB_BUILD="npm run build"
+fi
 
 # Version comes from package.json: 1.2.3 -> versionCode 10203 (must grow with every update).
 VERSION_NAME="$(node -p "require('../package.json').version")"
@@ -21,27 +32,27 @@ done
 BT="$SDK/build-tools/35.0.0"
 JAR="$SDK/platforms/android-34/android.jar"
 
-echo "1/6 Building the web app"
-(cd .. && npm run build)
+echo "1/6 Building the web app ($FLAVOR)"
+(cd .. && eval "$WEB_BUILD")
 
 echo "2/6 Packaging resources and the app files"
-rm -rf build
-mkdir -p build/classes build/dex build/assets
-cp -r ../dist build/assets/www
-"$BT/aapt2" compile --dir res -o build/res.zip
-"$BT/aapt2" link -o build/unsigned.apk -I "$JAR" --manifest AndroidManifest.xml -A build/assets build/res.zip \
+rm -rf "$B"
+mkdir -p "$B/classes" "$B/dex" "$B/assets"
+cp -r "$DIST" "$B/assets/www"
+"$BT/aapt2" compile --dir "$RES" -o "$B/res.zip"
+"$BT/aapt2" link -o "$B/unsigned.apk" -I "$JAR" --manifest "$MANIFEST" -A "$B/assets" "$B/res.zip" \
   --min-sdk-version 24 --target-sdk-version 34 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME"
 
 echo "3/6 Compiling Java"
 javac -nowarn -Xlint:none -source 8 -target 8 -bootclasspath "$JAR" -classpath "$BT/core-lambda-stubs.jar" \
-  -d build/classes $(find src -name '*.java')
+  -d "$B/classes" $(find src -name '*.java')
 
 echo "4/6 Converting to Android bytecode"
-"$BT/d8" --release --min-api 24 --lib "$JAR" --output build/dex $(find build/classes -name '*.class')
-(cd build/dex && zip -q ../unsigned.apk classes.dex)
+"$BT/d8" --release --min-api 24 --lib "$JAR" --output "$B/dex" $(find "$B/classes" -name '*.class')
+(cd "$B/dex" && zip -q ../unsigned.apk classes.dex)
 
 echo "5/6 Aligning"
-"$BT/zipalign" -p -f 4 build/unsigned.apk build/aligned.apk
+"$BT/zipalign" -p -f 4 "$B/unsigned.apk" "$B/aligned.apk"
 
 echo "6/6 Signing"
 if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
@@ -58,6 +69,6 @@ if [ ! -f nimbus-release.jks ]; then
 fi
 PASS="$(sed -n 's/^storePassword=//p' keystore.properties)"
 "$BT/apksigner" sign --ks nimbus-release.jks --ks-key-alias nimbus --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
-  --out nimbus.apk build/aligned.apk
-"$BT/apksigner" verify nimbus.apk
-echo "Done: android/nimbus.apk v$VERSION_NAME (code $VERSION_CODE, $(du -h nimbus.apk | cut -f1))"
+  --out "$OUT" "$B/aligned.apk"
+"$BT/apksigner" verify "$OUT"
+echo "Done: android/$OUT v$VERSION_NAME (code $VERSION_CODE, $(du -h "$OUT" | cut -f1))"
