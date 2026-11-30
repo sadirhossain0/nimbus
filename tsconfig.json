@@ -20,19 +20,9 @@
     "noEmit": true,
     "types": [
       "vite/client"
-    ],
-    "baseUrl": ".",
-    "paths": {
-      "@core/*": [
-        "src/core/*"
-      ],
-      "@config": [
-        "src/config.ts"
-      ]
-    }
+    ]
   },
   "include": [
-    "src",
-    "tv/src"
+    "src"
   ]
 }

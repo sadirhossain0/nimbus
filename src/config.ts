@@ -11,7 +11,7 @@ export const NS = TV ? "nimbustv" : "nimbus";
 export const APP_VERSION = __APP_VERSION__;
 
 // Where "Check for updates" looks for new releases (github.com/<owner>/<repo>/releases).
-export const UPDATE_REPO = "sadirhossain0/nimbus";
+export const UPDATE_REPO = TV ? "sadirhossain0/nimbus-tv" : "sadirhossain0/nimbus";
 
 // Marker that starts the metadata line in every file caption. Don't change it after
 // you've uploaded files, or the app won't recognise them any more.

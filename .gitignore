@@ -8,7 +8,3 @@ android/nimbus.apk
 android/*.jks
 android/keystore.properties
 android/*.idsig
-dist-tv
-android/build-tv
-android/nimbus-tv.apk
-android/libs-tv/

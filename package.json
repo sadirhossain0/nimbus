@@ -1,12 +1,10 @@
 {
   "name": "nimbus-telegram-cloud",
-  "version": "1.3.0",
+  "version": "1.2.0",
   "description": "Personal cloud storage on your own Telegram account (installable web app)",
   "scripts": {
     "dev": "vite",
-    "dev:tv": "vite --config vite.tv.config.ts",
     "build": "tsc --noEmit && vite build",
-    "build:tv": "tsc --noEmit && vite build --config vite.tv.config.ts",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -14,13 +12,11 @@
     "@emotion/styled": "^11.14.1",
     "@mui/icons-material": "^6.5.0",
     "@mui/material": "^6.5.0",
-    "@types/qrcode": "^1.5.5",
     "@zip.js/zip.js": "^2.25.1",
     "hash-wasm": "^4.12.0",
     "idb-keyval": "^6.3.0",
     "node-unrar-js": "^2.0.2",
     "pdfjs-dist": "^4.10.38",
-    "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "telegram": "^2.26.22",
