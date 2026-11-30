@@ -177,8 +177,13 @@ move it to a category. In Settings → Downloader bot, Nimbus TV shows the chann
 | | MP4 / WebM (H.264, VP9) | MKV (H.264) | HEVC / x265 | Switch audio track |
 |---|---|---|---|---|
 | Windows / Mac app | ✓ | ✓ | depends on the computer | ✓ |
-| Android / Android TV | ✓ | ✓ | if the device decodes HEVC | not yet |
+| Android / Android TV | ✓ | ✓ | if the device decodes HEVC | ✓ (new, being tested) |
 | Browser | ✓ | ✓ (Chrome) | rarely | no |
+
+On Android and Android TV, Nimbus TV plays videos with the device's own player (ExoPlayer), which
+handles HEVC and MKV files the device can decode and switches audio tracks. Audio tracks the device
+can't decode (often AC3, E-AC3 or DTS in movie files) are marked in the menu. If videos misbehave on a
+device, Settings → Video player switches back to the web player.
 
 **Install:** from the [latest release](https://github.com/sadirhossain0/nimbus/releases/latest):
 `Nimbus-TV-<version>.apk` (Android and Android TV), `Nimbus-TV-Setup-<version>.exe` (Windows),
