@@ -8,6 +8,7 @@ import {
 import { APP_NAME, APP_VERSION } from "@config";
 import { deleteForever, moveFiles, sync, useLibrary } from "@core/library";
 import { logout } from "@core/session";
+import { useSettings } from "@core/settings";
 import { checkForUpdates, installUpdate, platformName, useUpdates } from "@core/updates";
 import { NATIVE_PREF, nativePlayerExists } from "./nativeMedia";
 import { useMemo, useState } from "react";
@@ -348,6 +349,7 @@ function BotCard() {
 
 function UpdateCard() {
   const { checking, latest, available, error } = useUpdates();
+  const auto = useSettings((s) => s.autoUpdate);
   const [msg, setMsg] = useState("");
   return (
     <Box data-testid="tv-update" sx={{ mt: 4, p: 3, borderRadius: 3, bgcolor: "rgba(255,255,255,0.04)", border: "1px solid", borderColor: "divider" }}>
@@ -364,6 +366,9 @@ function UpdateCard() {
         )}
       </Box>
       {msg && <Typography sx={{ mt: 1 }}>{msg}</Typography>}
+      <Button data-nav data-testid="auto-update" sx={{ mt: 1.5 }} onClick={() => useSettings.getState().set({ autoUpdate: !auto })}>
+        {auto ? "✓ Checking automatically when the app starts (tap to turn off)" : "Automatic check is off (tap to turn on)"}
+      </Button>
     </Box>
   );
 }

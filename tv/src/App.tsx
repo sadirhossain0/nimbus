@@ -77,7 +77,8 @@ function Rail({ route }: { route: Route }) {
 
 /** Phones: tabs at the bottom. */
 function Tabs({ route }: { route: Route }) {
-  const items = NAV.filter((n) => n.label !== "Settings");
+  const items = NAV; // all sections, Settings included (updates, sign-out, player)
+  const update = useUpdates((s) => s.available && s.latest?.version !== s.dismissed);
   return (
     <Box component="nav" sx={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 20, display: "flex", justifyContent: "space-around",
       pb: "max(8px, env(safe-area-inset-bottom))", pt: 1, bgcolor: "rgba(11,10,16,0.94)", backdropFilter: "blur(16px)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
@@ -85,8 +86,11 @@ function Tabs({ route }: { route: Route }) {
         const on = n.match(route);
         return (
           <ButtonBase key={n.label} data-nav data-testid={`nav-${n.label.toLowerCase().replace(/ /g, "-")}`} onClick={() => section(n.route)}
-            sx={{ flexDirection: "column", px: 1, py: 0.5, borderRadius: 2, color: on ? "#fff" : "rgba(255,255,255,0.55)", minWidth: 52 }}>
-            <n.Icon />
+            sx={{ flexDirection: "column", flex: 1, minWidth: 0, px: 0.25, py: 0.5, borderRadius: 2, color: on ? "#fff" : "rgba(255,255,255,0.55)" }}>
+            <Box sx={{ position: "relative", display: "grid", placeItems: "center" }}>
+              <n.Icon />
+              {update && n.label === "Settings" && <Box data-testid="update-dot" sx={{ position: "absolute", top: -2, right: -4, width: 8, height: 8, borderRadius: "50%", bgcolor: "#ff4d7d" }} />}
+            </Box>
             <Typography sx={{ fontSize: 10.5, fontWeight: 700 }}>{n.label === "TV Series" ? "Series" : n.label}</Typography>
           </ButtonBase>
         );
