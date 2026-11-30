@@ -341,7 +341,7 @@ async function upload(t: Transfer, file: File, signal: AbortSignal) {
       ? { src, name: partName, mime: "application/octet-stream", meta, displayName: "", thumb: null, video: null }
       : {
           src, name: partName, mime: nSplit > 1 ? "application/octet-stream" : mime, meta, displayName: file.name,
-          thumb: k === 0 ? thumb.blob : null, video: k === 0 && nSplit === 1 ? thumb.video : null,
+          thumb: k === 0 ? thumb.blob : null, video: k === 0 && nSplit === 1 ? thumb.video : null, image: k === 0 && nSplit === 1 ? thumb.image : null,
         };
     let raw;
     for (let attempt = 0; ; attempt++) {

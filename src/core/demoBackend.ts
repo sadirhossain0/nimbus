@@ -5,7 +5,7 @@
 import { createStore, del, get, keys, set } from "idb-keyval";
 import { CHUNK, NS } from "../config";
 import { buildCaption, parseCaption } from "./meta";
-import type { Account, Backend, ChatRef, FileMeta, FinishOpts, RawItem, Src, UploadSession } from "./types";
+import type { Account, Backend, ChatRef, FileMeta, FinishOpts, MediaInfo, RawItem, Src, UploadSession } from "./types";
 
 const store = createStore(`${NS}-demo`, "data");
 
@@ -18,6 +18,7 @@ interface DemoRecord {
   mime: string;
   caption: string;
   hasThumb: boolean;
+  media?: MediaInfo;
   folderMarker?: boolean;
 }
 
@@ -82,6 +83,7 @@ export class DemoBackend implements Backend {
       mime: r.mime,
       meta: parseCaption(r.caption),
       hasThumb: r.hasThumb,
+      media: r.media,
       folderMarker: r.folderMarker,
     };
   }
@@ -127,6 +129,7 @@ export class DemoBackend implements Backend {
       const r: DemoRecord = {
         src: o.src, id, date: Date.now(), name: o.name, size: blob.size, mime: o.mime,
         caption: buildCaption(o.displayName, o.meta), hasThumb: !!o.thumb,
+        media: o.video ? { w: o.video.w, h: o.video.h, dur: o.video.duration } : o.image ? { w: o.image.w, h: o.image.h } : undefined,
       };
       all.push(r);
       return r;

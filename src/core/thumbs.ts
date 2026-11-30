@@ -4,16 +4,21 @@ import { useLibrary } from "./library";
 import { isNetworkOff } from "./offline";
 import type { CloudFile } from "./types";
 import { NS } from "../config";
+import { readAll } from "./reader";
 
 const MAX = 320;
 
 function toJpeg(src: CanvasImageSource, w: number, h: number): Promise<Blob | null> {
-  const scale = Math.min(1, MAX / Math.max(w, h));
+  return toJpegAt(src, w, h, MAX, 0.8);
+}
+
+function toJpegAt(src: CanvasImageSource, w: number, h: number, max: number, q: number): Promise<Blob | null> {
+  const scale = Math.min(1, max / Math.max(w, h));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
   canvas.getContext("2d")!.drawImage(src, 0, 0, canvas.width, canvas.height);
-  return new Promise((r) => canvas.toBlob((b) => r(b), "image/jpeg", 0.8));
+  return new Promise((r) => canvas.toBlob((b) => r(b), "image/jpeg", q));
 }
 
 function videoInfo(file: Blob): Promise<{ blob: Blob | null; video: { duration: number; w: number; h: number } } | null> {
@@ -87,14 +92,15 @@ export async function exifTaken(file: Blob): Promise<number | undefined> {
 }
 
 /** Thumbnail (and video size/duration) generated on the device before upload. */
-export async function makeThumb(file: File): Promise<{ blob: Blob | null; video: { duration: number; w: number; h: number } | null }> {
+export async function makeThumb(file: File): Promise<{ blob: Blob | null; video: { duration: number; w: number; h: number } | null; image?: { w: number; h: number } }> {
   const cat = categoryOf(file.name, file.type);
   try {
     if (cat === "photo" && file.size < 50 * 1024 * 1024) {
       const bmp = await createImageBitmap(file);
       const blob = await toJpeg(bmp, bmp.width, bmp.height);
+      const image = { w: bmp.width, h: bmp.height };
       bmp.close();
-      return { blob, video: null };
+      return { blob, video: null, image };
     }
     if (cat === "video") {
       const r = await videoInfo(file);
@@ -164,15 +170,74 @@ export function thumbUrl(file: CloudFile): Promise<string | null> {
 
 export async function thumbCacheSize() {
   let total = 0;
-  for (const k of await keys(store)) {
-    const b: Blob | undefined = await get(k, store);
-    total += b?.size || 0;
+  for (const st of [store, previewStore]) {
+    for (const k of await keys(st)) {
+      const b: Blob | undefined = await get(k, st);
+      total += b?.size || 0;
+    }
   }
   return total;
 }
 
 export async function clearThumbCache() {
-  for (const k of await keys(store)) await del(k, store);
-  for (const u of urls.values()) if (u) URL.revokeObjectURL(u);
+  for (const st of [store, previewStore]) for (const k of await keys(st)) await del(k, st);
+  for (const u of [...urls.values(), ...previewUrls.values()]) if (u) URL.revokeObjectURL(u);
   urls.clear();
+  previewUrls.clear();
+}
+
+// ---- sharper previews for big tiles ------------------------------------------
+// Telegram keeps only a small (320 px) thumbnail. Big grid tiles on a computer screen need more,
+// so a photo shown large is read once, scaled to 1024 px and kept on this device.
+
+const PREVIEW = 1024;
+const previewStore = createStore(`${NS}-previews`, "previews");
+const previewUrls = new Map<string, string | null>();
+const previewPending = new Map<string, Promise<string | null>>();
+let previewActive = 0;
+const previewQueue: (() => void)[] = [];
+
+/** Photos worth a sharper preview: not too big to read, and complete. */
+export function canPreview(file: CloudFile) {
+  // Never for vault files: their pictures must not be stored readable on the device.
+  return !file.vault && file.category === "photo" && file.size > 40 * 1024 && file.size < 25 * 1024 * 1024 && !file.missing.length;
+}
+
+export function cachedPreview(file: CloudFile): string | null | undefined {
+  return previewUrls.get(thumbKey(file));
+}
+
+export function previewUrl(file: CloudFile): Promise<string | null> {
+  if (!canPreview(file)) return Promise.resolve(null);
+  const key = thumbKey(file);
+  if (previewUrls.has(key)) return Promise.resolve(previewUrls.get(key)!);
+  if (previewPending.has(key)) return previewPending.get(key)!;
+  const p = (async () => {
+    let blob: Blob | null = (await get(key, previewStore).catch(() => null)) || null;
+    if (!blob) {
+      if (isNetworkOff()) {
+        previewPending.delete(key);
+        return null;
+      }
+      if (previewActive >= 2) await new Promise<void>((r) => previewQueue.push(r));
+      previewActive++;
+      try {
+        const bmp = await createImageBitmap(await readAll(file));
+        blob = await toJpegAt(bmp, bmp.width, bmp.height, PREVIEW, 0.82);
+        bmp.close();
+        if (blob) await set(key, blob, previewStore).catch(() => {});
+      } catch {
+        blob = null;
+      } finally {
+        previewActive--;
+        previewQueue.shift()?.();
+      }
+    }
+    const url = blob ? URL.createObjectURL(blob) : null;
+    previewUrls.set(key, url);
+    previewPending.delete(key);
+    return url;
+  })();
+  previewPending.set(key, p);
+  return p;
 }

@@ -25,6 +25,14 @@ export interface Settings {
   rememberPosition: boolean;
   cacheMB: number;
   autoUpdate: boolean;
+  /** Look on computers and other wide screens: Studio (files first) or Lightbox (photos first). */
+  layout: "studio" | "lightbox";
+  /** Desktop layouts: files as a grid of cards or a list. */
+  deskView: "grid" | "list";
+  /** Studio: the details pane on the right. */
+  detailsPane: boolean;
+  /** Lightbox: row height of the photo grid, in pixels. */
+  lbZoom: number;
   set: (patch: Partial<Settings>) => void;
 }
 
@@ -48,6 +56,10 @@ export const useSettings = create<Settings>()(
       rememberPosition: true,
       cacheMB: 64,
       autoUpdate: true,
+      layout: "studio",
+      deskView: "grid",
+      detailsPane: true,
+      lbZoom: 220,
       set: (patch) => set(patch),
     }),
     { name: `${NS}-settings` },

@@ -5,7 +5,7 @@ import { useLibrary } from "../core/library";
 import { useOffline } from "../core/offline";
 import type { Category, CloudFile } from "../core/types";
 import { CATEGORIES, FileRow, fmtSize, useCategoryColor } from "./common";
-import { go, searchFor, setUI } from "./store";
+import { go, searchFor, setUI, useUI } from "./store";
 import { openFile } from "./viewers/open";
 
 function Bar({ value, max, color }: { value: number; max: number; color?: string }) {
@@ -89,11 +89,12 @@ export function Insights() {
   if (data.offline.length) tips.push({ icon: <OfflinePinRounded color="primary" />, title: `${fmtSize(data.offline.reduce((s, f) => s + f.size, 0))} kept offline on this phone`, text: `${data.offline.length} file${data.offline.length > 1 ? "s" : ""}. Remove copies you no longer need offline.`, run: () => go("files", { mode: "offline", category: "all", query: "", page: null }) });
 
   const close = () => setUI({ page: null });
+  const desk = useUI((s) => s.desk);
   const maxMonth = Math.max(0, ...data.monthList.map(([, m]) => m.size));
   const maxFolder = Math.max(0, ...data.folderList.map(([, s]) => s));
 
   return (
-    <Box sx={{ position: "fixed", inset: 0, zIndex: 1200, bgcolor: "background.default", overflow: "auto" }} data-testid="insights">
+    <Box sx={{ position: desk ? "absolute" : "fixed", inset: 0, zIndex: desk ? 30 : 1200, bgcolor: "background.default", overflow: "auto" }} data-testid="insights">
       <Box sx={{ position: "sticky", top: 0, zIndex: 2, bgcolor: "background.default", display: "flex", alignItems: "center", gap: 1, px: 1, py: 1, pt: "max(8px, env(safe-area-inset-top))" }}>
         <IconButton onClick={close} aria-label="Close"><ArrowBackRounded /></IconButton>
         <Typography variant="h6">Storage insights</Typography>

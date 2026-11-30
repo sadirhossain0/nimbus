@@ -9,20 +9,20 @@ import { useOffline } from "../core/offline";
 import { actClipboard, actCopy, actDelete, actDeleteForever, actDownload, actFavorite, actKeepOffline, actMove, actRemoveOffline, actRename, actShare, actZip } from "./actions";
 import { FileThumb, fileSecondary } from "./common";
 import { setUI, useUI } from "./store";
+import type { CloudFile } from "../core/types";
 import { openFile } from "./viewers/open";
 
-export function FileSheet() {
-  const key = useUI((s) => s.sheet?.key);
-  const file = useLibrary((s) => s.files.find((f) => f.key === key) || s.vaultFiles.find((f) => f.key === key));
-  const offline = useOffline((s) => !!key && s.keys.has(key));
-  const saving = useOffline((s) => (key ? s.saving[key] : undefined));
-  const close = () => setUI({ sheet: null });
-  const run = (fn: () => any) => () => {
-    close();
-    fn();
-  };
-  if (!file) return null;
-  const items = [
+export interface FileAction {
+  icon: React.ReactNode;
+  label: string;
+  run: () => any;
+  disabled?: boolean;
+  danger?: boolean;
+}
+
+/** Everything you can do with one file (the phone's action sheet and the desktop's right-click menu). */
+export function fileActions(file: CloudFile, offline: boolean, saving: number | undefined): FileAction[] {
+  const items: FileAction[] = [
     { icon: <OpenInNewRounded />, label: "Open", run: () => openFile(file) },
     { icon: <DownloadRounded />, label: "Download to device", run: () => actDownload([file]) },
     { icon: <ShareRounded />, label: "Share", run: () => actShare(file) },
@@ -48,6 +48,21 @@ export function FileSheet() {
     items.splice(0, items.length, ...items.filter((it) => !VAULT_HIDE.includes(it.label)),
       { icon: <DeleteRounded color="error" />, label: "Delete forever", run: () => actDeleteForever([file]), danger: true });
   }
+  return items;
+}
+
+export function FileSheet() {
+  const key = useUI((s) => s.sheet?.key);
+  const file = useLibrary((s) => s.files.find((f) => f.key === key) || s.vaultFiles.find((f) => f.key === key));
+  const offline = useOffline((s) => !!key && s.keys.has(key));
+  const saving = useOffline((s) => (key ? s.saving[key] : undefined));
+  const close = () => setUI({ sheet: null });
+  const run = (fn: () => any) => () => {
+    close();
+    fn();
+  };
+  if (!file) return null;
+  const items = fileActions(file, offline, saving);
   return (
     <Drawer anchor="bottom" open onClose={close} PaperProps={{ sx: { borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: "85vh", maxWidth: 640, mx: "auto" } }}>
       <Box sx={{ width: 36, height: 4, bgcolor: "divider", borderRadius: 2, mx: "auto", mt: 1.5 }} />
@@ -66,8 +81,8 @@ export function FileSheet() {
       </Box>
       <List sx={{ px: 1, pb: 2 }}>
         {items.map((it) => (
-          <ListItemButton key={it.label} onClick={run(it.run)} disabled={(it as any).disabled} sx={{ color: (it as any).danger ? "error.main" : undefined }}>
-            <ListItemIcon sx={{ minWidth: 44, color: (it as any).danger ? "error.main" : undefined }}>{it.icon}</ListItemIcon>
+          <ListItemButton key={it.label} onClick={run(it.run)} disabled={it.disabled} sx={{ color: it.danger ? "error.main" : undefined }}>
+            <ListItemIcon sx={{ minWidth: 44, color: it.danger ? "error.main" : undefined }}>{it.icon}</ListItemIcon>
             <ListItemText primary={it.label} />
           </ListItemButton>
         ))}

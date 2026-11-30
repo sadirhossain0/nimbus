@@ -5,7 +5,7 @@ import {
   cancelTransfer, clearHistory, forgetPending, pauseTransfer, resumePending, resumeTransfer, useTransfers, type PendingUpload,
 } from "../core/transfers";
 import { Empty, fmtDate, fmtEta, fmtSize } from "./common";
-import { notify } from "./store";
+import { notify, useUI } from "./store";
 
 export function Transfers() {
   const { transfers, history, pending } = useTransfers();
@@ -13,10 +13,11 @@ export function Transfers() {
   const input = useRef<HTMLInputElement>(null);
   const active = transfers.filter((t) => t.status !== "done");
   const resumable = pending.filter((p) => !transfers.some((t) => t.kind === "upload" && t.name === p.name && t.size === p.size));
+  const desk = useUI((s) => s.desk);
 
   return (
     <Box sx={{ px: 2, pb: 16, pt: "max(12px, env(safe-area-inset-top))", maxWidth: 760, mx: "auto" }}>
-      <Typography variant="h6" sx={{ py: 1 }}>Transfers</Typography>
+      {!desk && <Typography variant="h6" sx={{ py: 1 }}>Transfers</Typography>}
       {!active.length && !resumable.length && !history.length && <Empty icon={<SwapVertRounded />} title="No transfers yet" text="Uploads and downloads show up here." />}
 
       {active.length > 0 && <Typography variant="subtitle1" sx={{ mt: 1, mb: 1 }}>Active</Typography>}

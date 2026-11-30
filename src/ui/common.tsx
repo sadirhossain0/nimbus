@@ -309,6 +309,7 @@ export function GlobalDialogs() {
   const dialog = useUI((s) => s.dialog);
   const snack = useUI((s) => s.snack);
   const busyMsg = useUI((s) => s.busy);
+  const desk = useUI((s) => s.desk);
   return (
     <>
       {dialog?.type === "prompt" && <PromptDialog key={dialog.title} {...dialog} />}
@@ -324,7 +325,8 @@ export function GlobalDialogs() {
         </Dialog>
       )}
       <Snackbar key={snack?.id} open={!!snack} autoHideDuration={4500} onClose={(_, r) => r !== "clickaway" && setUI({ snack: null })}
-        message={snack?.msg} sx={{ bottom: { xs: 168, sm: 100 } }}
+        message={snack?.msg} anchorOrigin={desk ? { vertical: "bottom", horizontal: "left" } : undefined}
+        sx={desk ? { "&.MuiSnackbar-root": { left: 276, bottom: 24 } } : { bottom: { xs: 168, sm: 100 } }}
         action={snack?.action && <Button color="primary" size="small" onClick={() => { snack.action!.run(); setUI({ snack: null }); }}>{snack.action.label}</Button>} />
       <Backdrop open={!!busyMsg} sx={{ zIndex: 2000, color: "#fff", flexDirection: "column", gap: 2 }}>
         <CircularProgress color="inherit" />

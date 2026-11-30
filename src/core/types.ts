@@ -72,6 +72,13 @@ export interface AssetInfo {
 }
 
 /** One stored message (one file, one part of a split file, or a folder marker). */
+export interface MediaInfo {
+  w?: number;
+  h?: number;
+  /** Video length in seconds. */
+  dur?: number;
+}
+
 export interface RawItem {
   src: Src;
   id: number;
@@ -81,6 +88,8 @@ export interface RawItem {
   mime: string;
   meta: FileMeta | null;
   hasThumb: boolean;
+  /** Picture size and video length, when Telegram knows them. */
+  media?: MediaInfo;
   folderMarker?: boolean;
   /** Vault files: the stored message as it is in Telegram (this item shows the decrypted view). */
   raw?: RawItem;
@@ -103,6 +112,8 @@ export interface CloudFile {
   note?: string;
   /** When a photo was taken, if known. */
   taken?: number;
+  /** Picture size and video length, if known. */
+  media?: MediaInfo;
   parts: RawItem[];
   /** Duplicate copies of parts (left by an interrupted upload); never read, but moved/deleted with the file. */
   extraParts?: RawItem[];
@@ -137,6 +148,8 @@ export interface FinishOpts {
   displayName: string;
   thumb?: Blob | null;
   video?: { duration: number; w: number; h: number } | null;
+  /** Photo size, stored with the file so layouts know its shape before loading it. */
+  image?: { w: number; h: number } | null;
 }
 
 /** Thrown by finishUpload when Telegram reports a chunk it never received. */

@@ -23,7 +23,8 @@ import { ACCENTS } from "../theme";
 import { exportIndex } from "./actions";
 import { fmtDate, fmtSize } from "./common";
 import { PinSetup } from "./Security";
-import { busy, confirm, go, notify, setUI } from "./store";
+import { busy, confirm, go, notify, setUI, useUI } from "./store";
+import { LayoutPicker } from "./desk/LayoutPicker";
 
 /** Connect the downloader bot: it posts its downloads into the Nimbus channel. */
 function BotSection() {
@@ -125,9 +126,10 @@ export function Settings() {
     refreshCache();
   }, []);
 
+  const desk = useUI((s) => s.desk);
   return (
     <Box sx={{ px: 2, pb: 16, pt: "max(12px, env(safe-area-inset-top))", maxWidth: 720, mx: "auto" }}>
-      <Typography variant="h6" sx={{ py: 1 }}>Settings</Typography>
+      {!desk && <Typography variant="h6" sx={{ py: 1 }}>Settings</Typography>}
 
       <Section title="Telegram account">
         <ListItem>
@@ -242,6 +244,7 @@ export function Settings() {
       </Section>
 
       <Section title="Appearance">
+        {desk && <ListItem><LayoutPicker /></ListItem>}
         <ListItem>
           <ListItemIcon><BrightnessMediumRounded /></ListItemIcon>
           <ToggleButtonGroup size="small" exclusive value={s.theme} onChange={(_, v) => v && s.set({ theme: v })} fullWidth>
