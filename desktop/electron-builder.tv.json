@@ -1,0 +1,52 @@
+{
+  "appId": "app.nimbus.tv",
+  "productName": "Nimbus TV",
+  "extraMetadata": {
+    "name": "nimbus-tv-desktop",
+    "productName": "Nimbus TV",
+    "nimbusFlavor": "tv"
+  },
+  "files": [
+    "main.js",
+    "preload.js",
+    "www-tv/**/*"
+  ],
+  "directories": {
+    "output": "release",
+    "buildResources": "build"
+  },
+  "artifactName": "Nimbus-TV-${version}-${os}-${arch}.${ext}",
+  "afterPack": "./adhoc-sign.cjs",
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": [
+          "x64"
+        ]
+      }
+    ],
+    "icon": "build/icon-tv.png"
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "artifactName": "Nimbus-TV-Setup-${version}.${ext}",
+    "createDesktopShortcut": true
+  },
+  "mac": {
+    "target": [
+      "dmg"
+    ],
+    "category": "public.app-category.entertainment",
+    "icon": "build/icon-tv.png",
+    "identity": null
+  },
+  "linux": {
+    "target": [
+      "AppImage"
+    ],
+    "category": "AudioVideo",
+    "icon": "build/icon-tv.png"
+  }
+}

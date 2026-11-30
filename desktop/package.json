@@ -12,7 +12,11 @@
     "start": "npm run prepare-web && electron .",
     "dist:win": "npm run prepare-web && electron-builder --win --x64",
     "dist:mac": "npm run prepare-web && electron-builder --mac --arm64 --x64",
-    "dist:linux": "npm run prepare-web && electron-builder --linux"
+    "dist:linux": "npm run prepare-web && electron-builder --linux",
+    "start:tv": "node prepare.js tv && node -e \"process.env.NIMBUS_FLAVOR='tv';require('child_process').spawn(require('electron'),['.'],{stdio:'inherit',env:process.env})\"",
+    "dist:tv:win": "node prepare.js tv && electron-builder --config electron-builder.tv.json --win --x64",
+    "dist:tv:mac": "node prepare.js tv && electron-builder --config electron-builder.tv.json --mac --arm64 --x64",
+    "dist:tv:linux": "node prepare.js tv && electron-builder --config electron-builder.tv.json --linux"
   },
   "devDependencies": {
     "electron": "45.5.0",
@@ -21,12 +25,26 @@
   "build": {
     "appId": "app.nimbus.desktop",
     "productName": "Nimbus",
-    "files": ["main.js", "preload.js", "www/**/*"],
-    "directories": { "output": "release", "buildResources": "build" },
+    "files": [
+      "main.js",
+      "preload.js",
+      "www/**/*"
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
     "artifactName": "Nimbus-${version}-${os}-${arch}.${ext}",
     "afterPack": "./adhoc-sign.cjs",
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "build/icon.png"
     },
     "nsis": {
@@ -36,11 +54,19 @@
       "createDesktopShortcut": true
     },
     "mac": {
-      "target": ["dmg"],
+      "target": [
+        "dmg"
+      ],
       "category": "public.app-category.productivity",
       "icon": "build/icon.png",
       "identity": null
     },
-    "linux": { "target": ["AppImage"], "category": "Utility", "icon": "build/icon.png" }
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Utility",
+      "icon": "build/icon.png"
+    }
   }
 }

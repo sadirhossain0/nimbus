@@ -1,4 +1,6 @@
 // Nimbus desktop (Windows / Mac / Linux): the same web app in its own window.
+// The same shell also runs Nimbus TV (movies & shows): the packaged package.json says which
+// ("nimbusFlavor": "tv"), or NIMBUS_FLAVOR=tv when running from source.
 //
 // The app is served from nimbus://app/ — a private, "secure" scheme with service-worker
 // support — so it keeps one stable origin (your login and library survive restarts)
@@ -7,7 +9,14 @@ const { app, BrowserWindow, protocol, shell, ipcMain, Menu } = require("electron
 const fs = require("fs");
 const path = require("path");
 
-const WWW = path.join(__dirname, "www");
+const FLAVOR = process.env.NIMBUS_FLAVOR || require("./package.json").nimbusFlavor || "nimbus";
+const TV = FLAVOR === "tv";
+const WWW = path.join(__dirname, TV ? "www-tv" : "www");
+const TITLE = TV ? "Nimbus TV" : "Nimbus";
+// Lets the player list and switch the audio tracks of MKV/MP4 files (languages, commentary).
+if (TV) app.commandLine.appendSwitch("enable-blink-features", "AudioVideoTracks");
+// Running from source: keep Nimbus TV's login and library apart from Nimbus's.
+if (TV && process.env.NIMBUS_FLAVOR) app.setPath("userData", path.join(app.getPath("appData"), "Nimbus TV"));
 const ORIGIN = "nimbus://app";
 const MIME = {
   ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json",
@@ -29,10 +38,10 @@ function createWindow() {
     height: 860,
     minWidth: 380,
     minHeight: 600,
-    backgroundColor: "#0f1318",
-    title: "Nimbus",
+    backgroundColor: TV ? "#0b0a10" : "#0f1318",
+    title: TITLE,
     autoHideMenuBar: true,
-    icon: path.join(__dirname, "www", "icon-512.png"),
+    icon: path.join(WWW, "icon-512.png"),
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
   });
   win.loadURL(`${ORIGIN}/index.html`);

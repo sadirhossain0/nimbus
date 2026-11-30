@@ -5,8 +5,12 @@
 # Android signing: add two repository secrets (Settings → Secrets and variables → Actions):
 #   ANDROID_KEYSTORE_BASE64   = base64 of android/nimbus-release.jks   (base64 -w0 nimbus-release.jks)
 #   ANDROID_KEYSTORE_PASSWORD = storePassword from android/keystore.properties
-# Without them the APK is skipped (an APK signed with another key can't update the installed
+# Without them the APKs are skipped (an APK signed with another key can't update the installed
 # app). Windows and Mac builds need no secrets.
+#
+# Nimbus TV is built and released alongside (Nimbus-TV-… files). Optional secrets
+# TELEGRAM_API_ID and TELEGRAM_API_HASH are built into the Nimbus TV installers, so a TV
+# shows the sign-in QR code straight away instead of asking for them once.
 name: Release
 
 on:
@@ -46,6 +50,8 @@ jobs:
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      VITE_TG_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+      VITE_TG_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
     steps:
       - uses: actions/checkout@v4
       - name: Skip without signing key
@@ -63,8 +69,12 @@ jobs:
           npm ci
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;35.0.0" > /dev/null
-          android/build-apk.sh
-          mkdir -p out && cp android/nimbus.apk "out/Nimbus-${{ needs.version.outputs.version }}.apk"
+          # Nimbus keeps no built-in Telegram keys; only Nimbus TV gets them.
+          VITE_TG_API_ID= VITE_TG_API_HASH= android/build-apk.sh
+          android/build-apk.sh tv
+          mkdir -p out
+          cp android/nimbus.apk "out/Nimbus-${{ needs.version.outputs.version }}.apk"
+          cp android/nimbus-tv.apk "out/Nimbus-TV-${{ needs.version.outputs.version }}.apk"
       - uses: actions/upload-artifact@v4
         if: env.ANDROID_KEYSTORE_BASE64 != ''
         with: { name: android, path: out/* }
@@ -78,8 +88,10 @@ jobs:
         include:
           - os: windows-latest
             build: npm run dist:win
+            tv: npm run dist:tv:win
           - os: macos-latest
             build: npm run dist:mac
+            tv: npm run dist:tv:mac
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -89,11 +101,14 @@ jobs:
         shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          TG_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TG_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         run: |
           npm ci
           cd desktop
           npm ci
           ${{ matrix.build }}
+          VITE_TG_API_ID="$TG_ID" VITE_TG_API_HASH="$TG_HASH" ${{ matrix.tv }}
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.os }}
@@ -110,11 +125,19 @@ jobs:
         with: { sparse-checkout: RELEASE_NOTES.md, sparse-checkout-cone-mode: false }
       - uses: actions/download-artifact@v4
         with: { path: artifacts, merge-multiple: true }
+      # Nimbus's files first: apps from 1.2.0 and older take the first .apk/.exe/.dmg they find.
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.version.outputs.version }}
           name: Nimbus ${{ needs.version.outputs.version }}
           target_commitish: ${{ github.sha }}
-          files: artifacts/*
+          files: |
+            artifacts/Nimbus-[0-9]*
+            artifacts/Nimbus-Setup-*
           body_path: RELEASE_NOTES.md
           generate_release_notes: true
+      # Then Nimbus TV's, added to the same release.
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.version.outputs.version }}
+          files: artifacts/Nimbus-TV-*

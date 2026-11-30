@@ -8,6 +8,7 @@ import {
 import { APP_NAME, APP_VERSION } from "@config";
 import { deleteForever, moveFiles, sync, useLibrary } from "@core/library";
 import { logout } from "@core/session";
+import { checkForUpdates, installUpdate, platformName, useUpdates } from "@core/updates";
 import { useMemo, useState } from "react";
 import { useVideoPicture } from "./art";
 import { useTitle, useTitles } from "./data";
@@ -300,6 +301,7 @@ export function SettingsPage() {
         <Button data-nav data-nav-autofocus variant="outlined" onClick={() => sync()} disabled={syncing}>{syncing ? "Syncing…" : "Sync now"}</Button>
         <Button data-nav color="error" variant="outlined" startIcon={<LogoutRounded />} onClick={() => logout()}>{demo ? "Leave demo" : "Log out"}</Button>
       </Box>
+      <UpdateCard />
       <BotCard />
       <Typography variant="body2" color="text.secondary" sx={{ mt: 4 }}>
         Your library is a private channel called “Nimbus TV” in your Telegram. Posters and seek previews are stored there too, in the
@@ -338,6 +340,28 @@ function BotCard() {
         {`LEECH_CHAT_ID=${id}\nNIMBUS_CAPTIONS=true\nNIMBUS_FOLDER=Movies`}
       </Box>
       <Typography variant="body2" color="text.secondary">Use NIMBUS_FOLDER=TV Series or Anime for shows, or leave it out to sort downloads yourself from “Unsorted”.</Typography>
+    </Box>
+  );
+}
+
+function UpdateCard() {
+  const { checking, latest, available, error } = useUpdates();
+  const [msg, setMsg] = useState("");
+  return (
+    <Box data-testid="tv-update" sx={{ mt: 4, p: 3, borderRadius: 3, bgcolor: "rgba(255,255,255,0.04)", border: "1px solid", borderColor: "divider" }}>
+      <Typography variant="h6">App updates</Typography>
+      <Typography color="text.secondary" sx={{ mt: 0.5 }}>
+        {checking ? "Checking…" : available && latest ? `Nimbus TV ${latest.version} is available.` : latest ? `You're up to date (${APP_VERSION}).` : `${APP_NAME} ${APP_VERSION} · ${platformName()}`}
+      </Typography>
+      {error && <Typography color="warning.main" sx={{ mt: 1 }}>{error}</Typography>}
+      <Box sx={{ display: "flex", gap: 1.5, mt: 2 }}>
+        {available && latest ? (
+          <Button data-nav variant="contained" onClick={async () => setMsg(await installUpdate(latest))}>Update</Button>
+        ) : (
+          <Button data-nav variant="outlined" disabled={checking} onClick={() => checkForUpdates()}>Check for updates</Button>
+        )}
+      </Box>
+      {msg && <Typography sx={{ mt: 1 }}>{msg}</Typography>}
     </Box>
   );
 }

@@ -6,6 +6,7 @@ import { useLibrary } from "@core/library";
 import { restore } from "@core/session";
 import { initServiceWorker } from "@core/stream";
 import { loadTransferState } from "@core/transfers";
+import { autoCheck, useUpdates } from "@core/updates";
 import { SignIn } from "./SignIn";
 import { useEffect, useState } from "react";
 import { AddMedia } from "./AddMedia";
@@ -26,6 +27,7 @@ function boot() {
     installSpatialNav(() => back());
     await initServiceWorker();
     await loadTransferState();
+    setTimeout(autoCheck, 5000);
     try {
       await restore();
     } catch (e) {
@@ -46,6 +48,7 @@ const NAV: { route: Route; label: string; Icon: any; match: (r: Route) => boolea
 
 /** TVs and computers: a slim rail on the left, like TV apps. */
 function Rail({ route }: { route: Route }) {
+  const update = useUpdates((s) => s.available && s.latest?.version !== s.dismissed);
   return (
     <Box component="nav" sx={{ position: "fixed", left: 0, top: 0, bottom: 0, width: 88, zIndex: 20, display: "flex", flexDirection: "column", alignItems: "center", gap: 0.5, py: 3,
       background: "linear-gradient(90deg, rgba(11,10,16,0.96) 0%, rgba(11,10,16,0.75) 70%, transparent 100%)" }}>
@@ -59,6 +62,7 @@ function Rail({ route }: { route: Route }) {
               ...(n.label === "Settings" ? { mt: "auto" } : {}) }}>
             <Box sx={{ position: "relative", display: "grid", placeItems: "center" }}>
               <n.Icon sx={{ fontSize: 28 }} />
+              {update && n.label === "Settings" && <Box data-testid="update-dot" sx={{ position: "absolute", top: -2, right: -4, width: 9, height: 9, borderRadius: "50%", bgcolor: "#ff4d7d" }} />}
               {on && <Box sx={{ position: "absolute", bottom: -6, width: 18, height: 3, borderRadius: 2, background: ACCENT }} />}
             </Box>
             <Typography sx={{ fontSize: 11, fontWeight: 700, mt: 0.5 }}>{n.label}</Typography>
