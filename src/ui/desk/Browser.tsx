@@ -164,7 +164,9 @@ export function StudioHome() {
     for (const f of live) add(f);
     return out;
   }, [live]);
-  useEffect(() => setVisible(recent), [recent]);
+  useEffect(() => {
+    setVisible(recent);
+  }, [recent]);
   const positions = allPositions();
   const newest = recent.find((f) => !positions[f.key]);
   const day = newest ? relDay(newest.date) : "";
@@ -200,7 +202,9 @@ export function DeskBrowser() {
   const { folder, mode, query, clipboard, filters: sheetFilters } = useUI();
   const { parsed, searching, flat, list, groups, subfolders, folderCounts } = useBrowseData();
   const folderSizes = useLibrary((s) => s.files);
-  useEffect(() => setVisible(list), [list]);
+  useEffect(() => {
+    setVisible(list);
+  }, [list]);
   const chips = [
     ...parsed.parts.map((p) => ({ key: `p${p.start}`, label: p.label, del: () => setUI({ query: removePart(query, p) }) })),
     ...structuredChips(sheetFilters).map((c) => ({ key: `s${c.label}`, label: c.label, del: () => setUI({ filters: { ...sheetFilters, ...c.clear } }) })),
@@ -265,7 +269,7 @@ export function DeskBrowser() {
           )}
       {empty && (
         mode === "trash" ? <Empty icon={<DeleteSweepRounded />} title="Trash is empty" />
-        : mode === "favorites" ? <Empty icon={<StarRounded />} title="No starred files yet" text="Right-click a file and choose Add to favorites." />
+        : mode === "favorites" ? <Empty icon={<StarRounded />} title="No favorites yet" text="Right-click a file and choose Add to favorites." />
         : mode === "recent" ? <Empty icon={<HistoryRounded />} title="Nothing opened yet" />
         : mode === "duplicates" ? <Empty icon={<FolderCopyRounded />} title="No duplicates found" text="Files with the same checksum, or the same name and size, show up here." />
         : mode === "missing" ? <Empty icon={<WarningAmberRounded />} title="All files are complete" text="No split file is missing any parts." />

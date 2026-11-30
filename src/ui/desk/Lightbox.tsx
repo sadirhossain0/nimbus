@@ -135,7 +135,9 @@ export function MediaView({ withTitle }: { withTitle: boolean }) {
     setWidth(el.clientWidth);
     return () => ro.disconnect();
   }, []);
-  useEffect(() => setQ(""), [lb.scope, lb.folder]);
+  useEffect(() => {
+    setQ("");
+  }, [lb.scope, lb.folder]);
 
   const inScope = useMemo(() => {
     let m = live.filter(isMedia);
@@ -158,7 +160,9 @@ export function MediaView({ withTitle }: { withTitle: boolean }) {
     const when = lb.scope === "added" ? (f: CloudFile) => f.date : whenOf;
     return [...m].sort((a, b) => when(b) - when(a));
   }, [inScope, kind, q, lb.scope]);
-  useEffect(() => setVisible(shown), [shown]);
+  useEffect(() => {
+    setVisible(shown);
+  }, [shown]);
 
   const groups = useMemo(() => {
     const when = lb.scope === "added" ? (f: CloudFile) => f.date : whenOf;

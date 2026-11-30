@@ -159,7 +159,7 @@ export function StudioSidebar() {
     <Frame footer={<><TransfersItem /><NavItem icon={<DeleteOutlineRounded />} label="Trash" active={w.files("trash")} onClick={() => go("files", { mode: "trash", category: "all", query: "" })} testid="nav-trash" /><ToolsMenu /><NavItem icon={<SettingsRounded />} label="Settings" active={w.tab === "settings"} onClick={() => go("settings")} testid="nav-settings" /><Box sx={{ mt: 1.25 }}><StorageCard /></Box></>}>
       <NavItem icon={<HomeRounded />} label="Home" active={w.tab === "home"} onClick={() => go("home")} testid="nav-home" />
       <NavItem icon={<ScheduleRounded />} label="Recent" active={w.files("recent")} onClick={() => go("files", { mode: "recent", category: "all", query: "" })} testid="nav-recent" />
-      <NavItem icon={<StarRounded />} label="Starred" count={c.fav} active={w.files("favorites")} onClick={() => go("files", { mode: "favorites", category: "all", query: "" })} testid="nav-starred" />
+      <NavItem icon={<StarRounded />} label="Favorites" count={c.fav} active={w.files("favorites")} onClick={() => go("files", { mode: "favorites", category: "all", query: "" })} testid="nav-starred" />
       <NavItem icon={<BookmarkRounded />} label="Quick Save" count={c.quick} active={inFolder(QUICK_SAVE)} onClick={() => openFolder(QUICK_SAVE)} testid="nav-quick" />
 
       <Label>Library</Label>
@@ -210,7 +210,7 @@ export function LightboxSidebar() {
 
       <Label caps>Also in Nimbus</Label>
       <NavItem icon={<FolderRounded />} label="All files" active={w.tab === "files" && w.mode === "browse"} onClick={() => openFolder("/")} testid="nav-files" />
-      <NavItem icon={<PlaylistAddCheckRounded />} label="Starred files" active={w.files("favorites")} onClick={() => go("files", { mode: "favorites", category: "all", query: "" })} />
+      <NavItem icon={<PlaylistAddCheckRounded />} label="Favorite files" active={w.files("favorites")} onClick={() => go("files", { mode: "favorites", category: "all", query: "" })} />
       <NavItem icon={<LockRounded />} label="Vault" active={w.files("vault")} onClick={() => go("files", { mode: "vault", category: "all", query: "", searchOpen: false })} testid="open-vault" />
       <NavItem icon={<DeleteOutlineRounded />} label="Trash" active={w.files("trash")} onClick={() => go("files", { mode: "trash", category: "all", query: "" })} testid="nav-trash" />
       <ToolsMenu />

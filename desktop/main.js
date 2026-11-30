@@ -13,6 +13,8 @@ const FLAVOR = process.env.NIMBUS_FLAVOR || require("./package.json").nimbusFlav
 const TV = FLAVOR === "tv";
 const WWW = path.join(__dirname, TV ? "www-tv" : "www");
 const TITLE = TV ? "Nimbus TV" : "Nimbus";
+// Nimbus on a Mac: the window buttons sit inside the sidebar, like Finder (the page leaves room for them).
+const MAC_INSET = process.platform === "darwin" && !TV;
 // Lets the player list and switch the audio tracks of MKV/MP4 files (languages, commentary).
 if (TV) app.commandLine.appendSwitch("enable-blink-features", "AudioVideoTracks");
 // Running from source: keep Nimbus TV's login and library apart from Nimbus's.
@@ -36,13 +38,15 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1280,
     height: 860,
-    minWidth: 380,
+    // The Mac window always shows the computer layout, which has room for the window buttons.
+    minWidth: MAC_INSET ? 1000 : 380,
     minHeight: 600,
+    ...(MAC_INSET ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 18, y: 17 } } : {}),
     backgroundColor: TV ? "#0b0a10" : "#0f1318",
     title: TITLE,
     autoHideMenuBar: true,
     icon: path.join(WWW, "icon-512.png"),
-    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, additionalArguments: MAC_INSET ? ["--nimbus-inset"] : [] },
   });
   win.loadURL(`${ORIGIN}/index.html`);
   // Links to other sites (my.telegram.org, GitHub) open in the normal browser.

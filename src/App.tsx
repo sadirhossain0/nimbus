@@ -3,7 +3,7 @@ import {
   SwapVertRounded, UploadFileRounded, BookmarkAddRounded, AddRounded,
 } from "@mui/icons-material";
 import {
-  Badge, BottomNavigation, BottomNavigationAction, Box, CircularProgress, CssBaseline, Drawer, Fab, List, ListItemButton,
+  Badge, BottomNavigation, BottomNavigationAction, Box, CircularProgress, CssBaseline, Drawer, Fab, GlobalStyles, List, ListItemButton,
   ListItemIcon, ListItemText, ThemeProvider, Typography, useMediaQuery,
 } from "@mui/material";
 import { useEffect, useMemo } from "react";
@@ -36,6 +36,15 @@ import { Viewer } from "./ui/viewers/Viewer";
 import { useState } from "react";
 import { NS } from "./config";
 import { DeskShell } from "./ui/desk/DeskShell";
+import { macInset } from "./ui/desk/data";
+
+/** Mac app without a title bar: full-screen views keep a strip for the window buttons (and dragging). */
+const OVERLAYS = ["photo-viewer", "video-player", "text-viewer", "pdf-viewer", "archive-viewer"].map((t) => `[data-testid=${t}]`).join(", ");
+const MAC_INSET_CSS = {
+  [OVERLAYS]: { paddingTop: 30 },
+  [`:is(${OVERLAYS})::before, .MuiDialog-paperFullScreen::before`]: { content: '""', position: "absolute", top: 0, left: 0, right: 0, height: 30, WebkitAppRegion: "drag", zIndex: 1 },
+  ".MuiDialog-paperFullScreen": { paddingTop: 30 },
+} as any;
 
 
 let bootPromise: Promise<void> | null = null;
@@ -290,6 +299,7 @@ export function App() {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
+      {macInset() && <GlobalStyles styles={MAC_INSET_CSS} />}
       {booting ? (
         <Box sx={{ minHeight: "100dvh", display: "grid", placeItems: "center", textAlign: "center" }}>
           <Box>

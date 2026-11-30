@@ -118,9 +118,13 @@ export function DeskShell() {
   const lb = useUI((s) => s.lb);
   const main = useRef<HTMLElement>(null);
   useShortcuts();
-  useEffect(startNavHistory, []);
+  useEffect(() => {
+    startNavHistory();
+  }, []);
   // A new place starts at the top.
-  useEffect(() => main.current?.scrollTo({ top: 0 }), [tab, mode, folder, category, lb, layout]);
+  useEffect(() => {
+    main.current?.scrollTo({ top: 0 });
+  }, [tab, mode, folder, category, lb, layout]);
 
   const lightboxPage = layout === "lightbox" && (tab === "home" || tab === "media");
   const filePage = (tab === "home" && layout === "studio") || (tab === "files" && mode !== "vault");
