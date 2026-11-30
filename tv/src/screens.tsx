@@ -9,6 +9,7 @@ import { APP_NAME, APP_VERSION } from "@config";
 import { deleteForever, moveFiles, sync, useLibrary } from "@core/library";
 import { logout } from "@core/session";
 import { checkForUpdates, installUpdate, platformName, useUpdates } from "@core/updates";
+import { NATIVE_PREF, nativePlayerExists } from "./nativeMedia";
 import { useMemo, useState } from "react";
 import { useVideoPicture } from "./art";
 import { useTitle, useTitles } from "./data";
@@ -301,6 +302,7 @@ export function SettingsPage() {
         <Button data-nav data-nav-autofocus variant="outlined" onClick={() => sync()} disabled={syncing}>{syncing ? "Syncing…" : "Sync now"}</Button>
         <Button data-nav color="error" variant="outlined" startIcon={<LogoutRounded />} onClick={() => logout()}>{demo ? "Leave demo" : "Log out"}</Button>
       </Box>
+      <PlayerCard />
       <UpdateCard />
       <BotCard />
       <Typography variant="body2" color="text.secondary" sx={{ mt: 4 }}>
@@ -362,6 +364,27 @@ function UpdateCard() {
         )}
       </Box>
       {msg && <Typography sx={{ mt: 1 }}>{msg}</Typography>}
+    </Box>
+  );
+}
+
+/** Android / Android TV: choose the app's own player (all formats, audio tracks) or the browser's. */
+function PlayerCard() {
+  const [on, setOn] = useState(() => localStorage.getItem(NATIVE_PREF) !== "off");
+  if (!nativePlayerExists()) return null;
+  return (
+    <Box data-testid="player-card" sx={{ mt: 4, p: 3, borderRadius: 3, bgcolor: "rgba(255,255,255,0.04)", border: "1px solid", borderColor: "divider" }}>
+      <Typography variant="h6">Video player</Typography>
+      <Typography color="text.secondary" sx={{ mt: 0.5 }}>
+        {on
+          ? "Using this device's own player: plays HEVC and MKV files the device can decode, and switches audio tracks."
+          : "Using the built-in web player (fewer formats, no audio-track switching)."}
+      </Typography>
+      <Button data-nav variant="outlined" sx={{ mt: 2 }} onClick={() => {
+        const next = !on;
+        localStorage.setItem(NATIVE_PREF, next ? "on" : "off");
+        setOn(next);
+      }}>{on ? "Use the web player instead" : "Use the device's player"}</Button>
     </Box>
   );
 }

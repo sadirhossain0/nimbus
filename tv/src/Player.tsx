@@ -126,7 +126,7 @@ function PlayerInner({ t, v, fromStart }: { t: Title; v: Video; fromStart?: bool
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [waiting, setWaiting] = useState(true);
-  const [audio, setAudio] = useState<{ id: string; label: string; on: boolean }[]>([]);
+  const [audio, setAudio] = useState<{ id: string; label: string; on: boolean; ok: boolean }[]>([]);
   const subs = useMemo(() => subtitleOptions(v), [v]);
   const [sub, setSub] = useState<string | null>(() => {
     const pref = localStorage.getItem(SUB_PREF);
@@ -169,7 +169,7 @@ function PlayerInner({ t, v, fromStart }: { t: Title; v: Video; fromStart?: bool
     const readAudio = () => {
       const at = (el as any).audioTracks;
       if (at && at.length > 1) {
-        setAudio(Array.from({ length: at.length }, (_, i) => ({ id: at[i].id, label: at[i].label || at[i].language || `Track ${i + 1}`, on: at[i].enabled })));
+        setAudio(Array.from({ length: at.length }, (_, i) => ({ id: at[i].id, label: at[i].label || at[i].language || `Track ${i + 1}`, on: at[i].enabled, ok: at[i].supported !== false })));
       }
     };
     const onMeta = () => {
@@ -334,6 +334,10 @@ function PlayerInner({ t, v, fromStart }: { t: Title; v: Video; fromStart?: bool
     if (!at) return;
     for (let i = 0; i < at.length; i++) at[i].enabled = at[i].id === id;
     setAudio((a) => a.map((x) => ({ ...x, on: x.id === id })));
+    if (audio.find((x) => x.id === id)?.ok === false) {
+      setToast("This device can't decode that audio track (often AC3, E-AC3 or DTS), so it may play without sound.");
+      setTimeout(() => setToast(""), 6000);
+    }
   };
   const chooseSub = (id: string | null) => {
     setSub(id);
@@ -372,7 +376,7 @@ function PlayerInner({ t, v, fromStart }: { t: Title; v: Video; fromStart?: bool
     } else if ((k === "Enter" || k === " " || k === "MediaPlayPause") && !onButton) {
       toggle();
       e.preventDefault();
-    } else if (k === "f") fullscreen();
+    } else if (k === "f" && !native) fullscreen();
   };
 
   const shown = preview ?? time;
@@ -490,7 +494,7 @@ function PlayerInner({ t, v, fromStart }: { t: Title; v: Video; fromStart?: bool
           {(subs.length > 0 || audio.length > 1) && (
             <IconButton data-pbtn data-testid="tracks-button" onClick={() => setPanel(true)} aria-label="Audio and subtitles" sx={{ color: "#fff" }}><SubtitlesRounded sx={{ fontSize: 32 }} /></IconButton>
           )}
-          <IconButton data-pbtn onClick={fullscreen} aria-label="Full screen" sx={{ color: "#fff", display: { xs: "none", sm: "inline-flex" } }}>{fs ? <FullscreenExitRounded sx={{ fontSize: 32 }} /> : <FullscreenRounded sx={{ fontSize: 32 }} />}</IconButton>
+          <IconButton data-pbtn onClick={fullscreen} aria-label="Full screen" sx={{ color: "#fff", display: native ? "none" : { xs: "none", sm: "inline-flex" } }}>{fs ? <FullscreenExitRounded sx={{ fontSize: 32 }} /> : <FullscreenRounded sx={{ fontSize: 32 }} />}</IconButton>
         </Box>
       </Box>
 
@@ -515,8 +519,13 @@ function PlayerInner({ t, v, fromStart }: { t: Title; v: Video; fromStart?: bool
               <Box>
                 <Typography variant="h6" sx={{ mb: 1 }}>Audio</Typography>
                 {audio.map((a, i) => (
-                  <TrackOption key={a.id} label={a.label} on={a.on} autoFocus={i === 0} onClick={() => chooseAudio(a.id)} />
+                  <TrackOption key={a.id} label={a.ok ? a.label : `${a.label} · not supported here`} on={a.on} autoFocus={i === 0} onClick={() => chooseAudio(a.id)} />
                 ))}
+                {audio.some((a) => a.on && !a.ok) && (
+                  <Typography variant="body2" color="warning.main" sx={{ mt: 1, px: 1.5 }} data-testid="audio-unsupported">
+                    This device can't decode the current audio track, so it may play without sound. Pick another track.
+                  </Typography>
+                )}
               </Box>
             )}
             {subs.length > 0 && (

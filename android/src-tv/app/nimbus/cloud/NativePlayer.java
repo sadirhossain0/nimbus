@@ -1,12 +1,18 @@
 package app.nimbus.cloud;
 
 import android.app.Activity;
+import android.app.UiModeManager;
+import android.content.Context;
+import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
+import android.view.Gravity;
 import android.view.SurfaceView;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
@@ -20,6 +26,7 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
+import androidx.media3.common.VideoSize;
 import androidx.media3.datasource.BaseDataSource;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DataSourceException;
@@ -60,7 +67,16 @@ public class NativePlayer implements HostListener {
     private final ConcurrentHashMap<Integer, Pending> pending = new ConcurrentHashMap<>();
 
     private ExoPlayer player;
+    private FrameLayout frame; // black, fills the screen; the picture sits centred in it
     private SurfaceView surface;
+    private float aspect = 0f;
+    private int orientationBefore = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+    private int uiFlagsBefore = 0;
+    private final View.OnLayoutChangeListener relayout = new View.OnLayoutChangeListener() {
+        public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+            if (r - l != or - ol || b - t != ob - ot) layoutSurface();
+        }
+    };
     private volatile String state = "{\"open\":false}";
     private volatile String error = null;
     private volatile int session = 0;
@@ -99,6 +115,7 @@ public class NativePlayer implements HostListener {
         main.post(new Runnable() {
             public void run() {
                 if (player != null) player.play();
+                publish();
             }
         });
     }
@@ -108,6 +125,7 @@ public class NativePlayer implements HostListener {
         main.post(new Runnable() {
             public void run() {
                 if (player != null) player.pause();
+                publish();
             }
         });
     }
@@ -117,6 +135,7 @@ public class NativePlayer implements HostListener {
         main.post(new Runnable() {
             public void run() {
                 if (player != null) player.seekTo(Math.max(0, (long) (sec * 1000)));
+                publish();
             }
         });
     }
@@ -134,6 +153,7 @@ public class NativePlayer implements HostListener {
                 player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
                         .setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), 0))
                         .build());
+                publish();
             }
         });
     }
@@ -179,11 +199,18 @@ public class NativePlayer implements HostListener {
         release();
         final int mySession = ++session;
         error = null;
+        aspect = 0f;
+        frame = new FrameLayout(activity);
+        frame.setBackgroundColor(Color.BLACK);
+        frame.setFocusable(false);
         surface = new SurfaceView(activity);
         surface.setFocusable(false);
         surface.setKeepScreenOn(true);
-        root.addView(surface, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        frame.addView(surface, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        frame.addOnLayoutChangeListener(relayout);
+        root.addView(frame, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         web.setBackgroundColor(Color.TRANSPARENT);
+        enterFullscreen();
 
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(activity).setEnableDecoderFallback(true);
         player = new ExoPlayer.Builder(activity, renderers)
@@ -208,6 +235,20 @@ public class NativePlayer implements HostListener {
             @Override
             public void onTracksChanged(Tracks tracks) {
                 publish();
+            }
+
+            @Override
+            public void onVideoSizeChanged(VideoSize size) {
+                if (size.width > 0 && size.height > 0) {
+                    aspect = size.width * size.pixelWidthHeightRatio / size.height;
+                    layoutSurface();
+                    // Phones: turn sideways for wide videos (TVs are always landscape).
+                    if (!isTv()) {
+                        activity.setRequestedOrientation(aspect >= 1f
+                                ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+                    }
+                }
             }
         });
         player.prepare();
@@ -274,15 +315,54 @@ public class NativePlayer implements HostListener {
         }
     }
 
+    /** Letterbox: the largest rectangle with the video's shape that fits the screen. */
+    private void layoutSurface() {
+        if (frame == null || surface == null || aspect <= 0f) return;
+        int w = frame.getWidth();
+        int h = frame.getHeight();
+        if (w == 0 || h == 0) return;
+        int vw = w;
+        int vh = Math.round(w / aspect);
+        if (vh > h) {
+            vh = h;
+            vw = Math.round(h * aspect);
+        }
+        surface.setLayoutParams(new FrameLayout.LayoutParams(vw, vh, Gravity.CENTER));
+    }
+
+    private boolean isTv() {
+        UiModeManager m = (UiModeManager) activity.getSystemService(Context.UI_MODE_SERVICE);
+        return m != null && m.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
+    }
+
+    /** The page's own full screen would cover the picture, so the player hides the bars itself. */
+    @SuppressWarnings("deprecation")
+    private void enterFullscreen() {
+        View decor = activity.getWindow().getDecorView();
+        orientationBefore = activity.getRequestedOrientation();
+        uiFlagsBefore = decor.getSystemUiVisibility();
+        decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void exitFullscreen() {
+        activity.getWindow().getDecorView().setSystemUiVisibility(uiFlagsBefore);
+        activity.setRequestedOrientation(orientationBefore);
+    }
+
     private void release() {
         session++;
         if (player != null) {
             player.release();
             player = null;
         }
-        if (surface != null) {
-            root.removeView(surface);
+        if (frame != null) {
+            frame.removeOnLayoutChangeListener(relayout);
+            root.removeView(frame);
+            frame = null;
             surface = null;
+            exitFullscreen();
         }
         web.setBackgroundColor(Color.parseColor(PAGE_BG));
         for (Pending p : pending.values()) {

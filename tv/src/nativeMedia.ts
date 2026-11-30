@@ -5,11 +5,24 @@
  */
 import { prefetch, readRange } from "@core/reader";
 import { fileForKey } from "@core/stream";
+import { NS } from "@config";
 
 const np = () => (window as any).NimbusPlayer;
 
+/** Settings can switch back to the browser's player (if the native one misbehaves on a device). */
+export const NATIVE_PREF = `${NS}-native-player`;
+
+export const nativePlayerExists = () => {
+  try {
+    return !!np()?.available?.();
+  } catch {
+    return false;
+  }
+};
+
 export function nativePlayerAvailable() {
   try {
+    if (localStorage.getItem(NATIVE_PREF) === "off") return false;
     return !!np()?.available?.();
   } catch {
     return false;
@@ -158,6 +171,7 @@ export class NativeMedia extends EventTarget {
         id: String(t.i),
         label: t.label,
         language: t.lang,
+        supported: t.ok !== false,
         get enabled() {
           return t.sel;
         },
