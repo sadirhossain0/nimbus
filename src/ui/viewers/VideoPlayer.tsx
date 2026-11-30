@@ -97,7 +97,7 @@ export function VideoPlayer({ file, list }: { file: CloudFile; list: CloudFile[]
 
   return (
     <Box ref={box} sx={{ position: "fixed", inset: 0, bgcolor: "#000", zIndex: 1300, display: "flex", flexDirection: "column", color: "#fff" }} data-testid="video-player">
-      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, px: 1, py: 1, pt: "max(8px, env(safe-area-inset-top))" }}>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, px: 1, py: 1, pt: "max(8px, var(--top-inset))" }}>
         <IconButton color="inherit" onClick={close} aria-label="Close"><ArrowBackRounded /></IconButton>
         <Typography noWrap sx={{ flex: 1, fontWeight: 600 }}>{cur.name}</Typography>
         {list.length > 1 && (

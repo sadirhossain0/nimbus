@@ -135,7 +135,23 @@ Download the installer from the [latest release](https://github.com/sadirhossain
   Intel Macs. Drag Nimbus to Applications. The first time, **right-click Nimbus → Open → Open**
   (it isn't notarized by Apple), or allow it under System Settings → Privacy & Security.
 
-The desktop app is the same Nimbus in its own window: same login, library, streaming and features.
+The desktop app is the same Nimbus in its own window: same login, library, streaming and features,
+with a layout made for big screens. Pick the style you like in **Settings → Appearance → Layout**:
+
+| Studio: files first | Lightbox: photos first |
+|---|---|
+| ![](docs/desk-studio.png) | ![](docs/desk-lightbox.png) |
+
+- **Studio:** sidebar with your places, library and folders; folders and recent files as cards; a
+  details pane with a preview, tags, info and quick actions.
+- **Lightbox:** photos and videos in a big picture grid by day, albums from your folders, a size
+  slider and quick selection.
+
+Click to select, double-click to open, Ctrl/⌘- or Shift-click to select several, right-click for all
+actions, Delete to move to trash, Ctrl/⌘+A to select all, Ctrl/⌘+K to search, Alt+←/→ or the mouse's
+side buttons to go back and forward, and drop files anywhere in the window to upload them. The web
+app uses the same layouts on a computer; phones and narrow windows keep the phone layout.
+
 Fingerprint unlock is phone-only; use the PIN on desktop.
 
 ---

@@ -38,12 +38,12 @@ import { NS } from "./config";
 import { DeskShell } from "./ui/desk/DeskShell";
 import { macInset } from "./ui/desk/data";
 
-/** Mac app without a title bar: full-screen views keep a strip for the window buttons (and dragging). */
+/** Room above full-screen views: the phone's notch, or the window buttons of the Mac app (which has no title bar). */
+const TOP_INSET_CSS = { ":root": { "--top-inset": macInset() ? "30px" : "env(safe-area-inset-top, 0px)" } };
+/** Mac app: the strip above full-screen views drags the window, like a title bar. */
 const OVERLAYS = ["photo-viewer", "video-player", "text-viewer", "pdf-viewer", "archive-viewer"].map((t) => `[data-testid=${t}]`).join(", ");
-const MAC_INSET_CSS = {
-  [OVERLAYS]: { paddingTop: 30 },
-  [`:is(${OVERLAYS})::before, .MuiDialog-paperFullScreen::before`]: { content: '""', position: "absolute", top: 0, left: 0, right: 0, height: 30, WebkitAppRegion: "drag", zIndex: 1 },
-  ".MuiDialog-paperFullScreen": { paddingTop: 30 },
+const MAC_DRAG_CSS = {
+  [`:is(${OVERLAYS})::before, .MuiDialog-paperFullScreen::before`]: { content: '""', position: "absolute", top: 0, left: 80, right: 0, height: 26, WebkitAppRegion: "drag", zIndex: 2000 },
 } as any;
 
 
@@ -299,7 +299,8 @@ export function App() {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      {macInset() && <GlobalStyles styles={MAC_INSET_CSS} />}
+      <GlobalStyles styles={TOP_INSET_CSS} />
+      {macInset() && <GlobalStyles styles={MAC_DRAG_CSS} />}
       {booting ? (
         <Box sx={{ minHeight: "100dvh", display: "grid", placeItems: "center", textAlign: "center" }}>
           <Box>

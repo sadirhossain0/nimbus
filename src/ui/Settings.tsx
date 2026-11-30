@@ -258,7 +258,7 @@ export function Settings() {
           <Box sx={{ display: "flex", gap: 1.5 }}>
             {Object.entries(ACCENTS).map(([k, v]) => (
               <Box key={k} role="button" aria-label={`${v.name} accent`} onClick={() => s.set({ accent: k })}
-                sx={{ width: 32, height: 32, borderRadius: "50%", bgcolor: v.dark, cursor: "pointer", outline: s.accent === k ? "3px solid" : "none", outlineColor: "text.primary", outlineOffset: 2 }} />
+                sx={{ width: 32, height: 32, borderRadius: "50%", bgcolor: desk ? v.desk : v.dark, cursor: "pointer", outline: s.accent === k ? "3px solid" : "none", outlineColor: "text.primary", outlineOffset: 2 }} />
             ))}
           </Box>
         </ListItem>

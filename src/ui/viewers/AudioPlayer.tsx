@@ -50,7 +50,7 @@ export function FullPlayer() {
   const close = () => useAudio.setState({ expanded: false });
   return (
     <Dialog fullScreen open={s.expanded} onClose={close}>
-      <Box sx={{ display: "flex", flexDirection: "column", height: "100%", maxWidth: 560, mx: "auto", width: "100%", p: 2, pt: "max(16px, env(safe-area-inset-top))" }}>
+      <Box sx={{ display: "flex", flexDirection: "column", height: "100%", maxWidth: 560, mx: "auto", width: "100%", p: 2, pt: "max(16px, var(--top-inset))" }}>
         <Box sx={{ display: "flex", alignItems: "center" }}>
           <IconButton onClick={close} aria-label="Minimise player"><ExpandMoreRounded /></IconButton>
           <Typography sx={{ flex: 1, textAlign: "center" }} fontWeight={600}>Now playing</Typography>

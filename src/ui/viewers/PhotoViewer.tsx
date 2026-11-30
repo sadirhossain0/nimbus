@@ -81,7 +81,7 @@ export function PhotoViewer({ file, list }: { file: CloudFile; list: CloudFile[]
   const bar = { position: "absolute", left: 0, right: 0, display: "flex", alignItems: "center", gap: 1, px: 1, py: 1, color: "#fff", zIndex: 2, transition: "opacity .2s", opacity: chrome ? 1 : 0, pointerEvents: chrome ? "auto" : "none" } as const;
   return (
     <Box sx={{ position: "fixed", inset: 0, bgcolor: "#000", zIndex: 1300, overflow: "hidden", touchAction: "none", userSelect: "none" }} data-testid="photo-viewer">
-      <Box sx={{ ...bar, top: 0, background: "linear-gradient(#000a, transparent)", pt: "max(8px, env(safe-area-inset-top))" }}>
+      <Box sx={{ ...bar, top: 0, background: "linear-gradient(#000a, transparent)", pt: "max(8px, var(--top-inset))" }}>
         <IconButton color="inherit" onClick={() => setUI({ viewer: null })} aria-label="Close"><ArrowBackRounded /></IconButton>
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography noWrap fontWeight={600}>{cur.name}</Typography>
