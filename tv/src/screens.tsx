@@ -300,10 +300,44 @@ export function SettingsPage() {
         <Button data-nav data-nav-autofocus variant="outlined" onClick={() => sync()} disabled={syncing}>{syncing ? "Syncing…" : "Sync now"}</Button>
         <Button data-nav color="error" variant="outlined" startIcon={<LogoutRounded />} onClick={() => logout()}>{demo ? "Leave demo" : "Log out"}</Button>
       </Box>
+      <BotCard />
       <Typography variant="body2" color="text.secondary" sx={{ mt: 4 }}>
         Your library is a private channel called “Nimbus TV” in your Telegram. Posters and seek previews are stored there too, in the
         hidden .art folder, so every device sees them.
       </Typography>
+    </Box>
+  );
+}
+
+/** The downloader bot can post straight into the Nimbus TV channel; files land in "Unsorted" (or Movies, with NIMBUS_FOLDER=Movies). */
+function BotCard() {
+  const backend = useLibrary((s) => s.backend);
+  const [name, setName] = useState("");
+  const [msg, setMsg] = useState("");
+  const id = backend?.channelId();
+  if (!backend || backend.kind === "demo" || !id) return null;
+  return (
+    <Box sx={{ mt: 5, p: 3, borderRadius: 3, bgcolor: "rgba(255,255,255,0.04)", border: "1px solid", borderColor: "divider" }}>
+      <Typography variant="h6">Downloader bot</Typography>
+      <Typography color="text.secondary" sx={{ mt: 0.5, mb: 2 }}>Let your Telegram downloader bot post movies and episodes straight into Nimbus TV.</Typography>
+      <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", alignItems: "center" }}>
+        <InputBase value={name} onChange={(e) => setName(e.target.value)} placeholder="@your_downloader_bot" inputProps={{ "data-nav": true, "aria-label": "Bot username" }}
+          sx={{ px: 2, py: 1, borderRadius: 2, bgcolor: "rgba(255,255,255,0.08)", minWidth: 260 }} />
+        <Button data-nav variant="outlined" disabled={name.replace(/[@\s]/g, "").length < 4} onClick={async () => {
+          setMsg("Adding…");
+          try {
+            setMsg(`${await backend.addBotAdmin(name)} can now post into Nimbus TV.`);
+          } catch (e: any) {
+            setMsg(String(e?.message || e));
+          }
+        }}>Make admin</Button>
+      </Box>
+      {msg && <Typography sx={{ mt: 1 }}>{msg}</Typography>}
+      <Typography sx={{ mt: 2 }}>Then put these in the bot's .env and restart it:</Typography>
+      <Box component="pre" sx={{ mt: 1, p: 1.5, borderRadius: 2, bgcolor: "rgba(0,0,0,0.35)", fontSize: 14, overflowX: "auto" }}>
+        {`LEECH_CHAT_ID=${id}\nNIMBUS_CAPTIONS=true\nNIMBUS_FOLDER=Movies`}
+      </Box>
+      <Typography variant="body2" color="text.secondary">Use NIMBUS_FOLDER=TV Series or Anime for shows, or leave it out to sort downloads yourself from “Unsorted”.</Typography>
     </Box>
   );
 }

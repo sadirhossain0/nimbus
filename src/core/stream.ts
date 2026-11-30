@@ -42,15 +42,23 @@ async function setupServiceWorker(): Promise<boolean> {
       swActive = !!navigator.serviceWorker.controller;
     });
     // Nimbus keeps its original worker URL; other apps name their own caches.
-    await navigator.serviceWorker.register(NS === "nimbus" ? "./sw.js" : `./sw.js?ns=${NS}`, { scope: "./" });
+    const reg = await navigator.serviceWorker.register(NS === "nimbus" ? "./sw.js" : `./sw.js?ns=${NS}`, { scope: "./" });
     await navigator.serviceWorker.ready;
-    if (!navigator.serviceWorker.controller) {
+    // Under another app's scope (Nimbus TV at /nimbus/tv/), that app's worker may control the page
+    // until ours takes over: only stream through our own.
+    const ours = () => {
+      const c = navigator.serviceWorker.controller;
+      const w = reg.active || reg.waiting || reg.installing;
+      return !!c && (!w || c.scriptURL === w.scriptURL);
+    };
+    if (!ours()) {
       await new Promise<void>((r) => {
-        navigator.serviceWorker.addEventListener("controllerchange", () => r(), { once: true });
-        setTimeout(r, 4000);
+        const on = () => ours() && (navigator.serviceWorker.removeEventListener("controllerchange", on), r());
+        navigator.serviceWorker.addEventListener("controllerchange", on);
+        setTimeout(r, 6000);
       });
     }
-    swActive = !!navigator.serviceWorker.controller;
+    swActive = ours();
     // Keep the worker alive while transfers are running.
     setInterval(() => {
       if (useTransfers.getState().transfers.some((t) => t.kind === "download" && t.status === "running")) {

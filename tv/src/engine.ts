@@ -101,7 +101,7 @@ async function bestFrame(v: HTMLVideoElement, times: number[], w: number) {
 
 /**
  * Analyse a video. `local` is a File on this device (fast: every 10 s); otherwise the video
- * streams from Telegram and only about 100 preview frames are taken.
+ * streams from Telegram and only about 60 preview frames are taken.
  */
 export async function analyze(src: File | CloudFile, onProgress?: (p: number) => void, signal?: AbortSignal): Promise<EngineResult> {
   const local = src instanceof File;
@@ -117,7 +117,8 @@ export async function analyze(src: File | CloudFile, onProgress?: (p: number) =>
     onProgress?.(0.05);
 
     // Trickplay: Jellyfin-style 10 s steps for local files; at most ~100 frames when streaming.
-    let iv = local ? Math.min(10, Math.max(1, d / 60)) : Math.max(10, d / 100);
+    // Streaming costs data: about 60 frames for videos already in Telegram.
+    let iv = local ? Math.min(10, Math.max(1, d / 60)) : Math.max(10, d / 60);
     iv = Math.round(iv * 10) / 10;
     const n = Math.max(1, Math.floor(d / iv) + 1);
     const tw = 240;

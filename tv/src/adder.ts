@@ -4,6 +4,7 @@ import { enqueueUploads, useTransfers } from "@core/transfers";
 import type { MediaDetails } from "@core/types";
 import { create } from "zustand";
 import { analyze, saveArt } from "./engine";
+import { readMkvSubtitles, type MkvSubtitle } from "./mkv";
 import { CATS, type Cat } from "./model";
 import { subtitleLanguage } from "./parse";
 
@@ -83,12 +84,26 @@ async function addOne(job: Job, item: AddItem) {
     patch(job.id, { note: "No previews: this format can't be decoded here" });
   }
 
+  // Subtitles inside MKV files: browsers can't show them, so they're stored as separate files.
+  let embedded: MkvSubtitle[] = [];
+  if (/\.mkv$/i.test(item.file.name)) {
+    patch(job.id, { note: "Reading subtitles inside the file…" });
+    embedded = await readMkvSubtitles(item.file).then((r) => r.subtitles, () => []);
+    patch(job.id, { note: embedded.length ? `${embedded.length} subtitle track${embedded.length > 1 ? "s" : ""} found` : undefined });
+  }
+
   // 2. The video itself, through the normal upload queue (split, resume, checksum).
   const [tid] = enqueueUploads([item.file], folder, "main", false, () => ({ md }));
   patch(job.id, { stage: "uploading", progress: 0, transferId: tid });
 
   // 3. Artwork and subtitles (small; linked to the video by md.id, so order doesn't matter).
   if (art) await saveArt(md.id!, art);
+  const base = item.file.name.replace(/\.[^.]+$/, "");
+  for (const [i, sub] of embedded.entries()) {
+    await uploadSmall(new Blob([sub.vtt], { type: "text/vtt" }), `${base}.${sub.lang}.${i + 1}.vtt`, "text/vtt", {
+      v: 1, p: folder, as: { of: md.id!, k: "sub", lang: sub.lang, label: sub.label },
+    });
+  }
   for (const s of item.subs) {
     const { lang, label } = subtitleLanguage(s.name);
     await uploadSmall(s, s.name, /\.vtt$/i.test(s.name) ? "text/vtt" : "text/plain", { v: 1, p: folder, as: { of: md.id!, k: "sub", lang, label } });

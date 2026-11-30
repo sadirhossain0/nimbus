@@ -6,7 +6,7 @@ import { useLibrary } from "@core/library";
 import { restore } from "@core/session";
 import { initServiceWorker } from "@core/stream";
 import { loadTransferState } from "@core/transfers";
-import { Login } from "../../src/ui/Login";
+import { SignIn } from "./SignIn";
 import { useEffect, useState } from "react";
 import { AddMedia } from "./AddMedia";
 import { installHistory, section, useNav, type Route } from "./nav";
@@ -16,6 +16,8 @@ import { focusFirst, installSpatialNav } from "./spatial";
 import { ACCENT, theme } from "./theme";
 import { back } from "./nav";
 import { useWide } from "./ui";
+import { useAutoArt } from "./autoart";
+import { useTitles } from "./data";
 
 let bootPromise: Promise<void> | null = null;
 function boot() {
@@ -108,6 +110,8 @@ function Screen({ route }: { route: Route }) {
 
 function Shell() {
   const stack = useNav((s) => s.stack);
+  const titles = useTitles();
+  useAutoArt(titles, true);
   const route = stack[stack.length - 1];
   const wide = useWide();
   const player = route.name === "player" ? route : null;
@@ -150,7 +154,7 @@ export function App() {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      {!booted ? <Splash /> : backend ? <Shell /> : <Login />}
+      {!booted ? <Splash /> : backend ? <Shell /> : <SignIn />}
     </ThemeProvider>
   );
 }
