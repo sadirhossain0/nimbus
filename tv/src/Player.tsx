@@ -18,10 +18,28 @@ import { imageUrl } from "./art";
 import { useTitle } from "./data";
 import { episodeLabel, fmtTime, isStarted, type Asset, type Title, type Video } from "./model";
 import { back, replace } from "./nav";
+import { NativeMedia, nativePlayerAvailable } from "./nativeMedia";
 import { saveLocalProgress } from "./progress";
 import { ACCENT } from "./theme";
 
 const SUB_PREF = `${NS}-sub-lang`;
+
+/** Cues of a WebVTT file, for drawing subtitles over the native player. */
+function parseVtt(text: string) {
+  const t = (s: string) => {
+    const m = /(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})/.exec(s);
+    return m ? Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4].padEnd(3, "0")) / 1000 : 0;
+  };
+  const cues: { start: number; end: number; text: string }[] = [];
+  for (const block of text.replace(/\r/g, "").split(/\n\n+/)) {
+    const lines = block.split("\n");
+    const i = lines.findIndex((l) => l.includes("-->"));
+    if (i < 0) continue;
+    const [a, b] = lines[i].split("-->");
+    cues.push({ start: t(a), end: t(b), text: lines.slice(i + 1).join("\n").replace(/<[^>]+>/g, "") });
+  }
+  return cues;
+}
 
 function srtToVtt(text: string) {
   if (/^WEBVTT/.test(text.trimStart())) return text;
@@ -92,6 +110,10 @@ export function Player({ titleId, fileKey, fromStart }: { titleId: string; fileK
 
 function PlayerInner({ t, v, fromStart }: { t: Title; v: Video; fromStart?: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
+  // Android / Android TV: ExoPlayer behind the page (all decoders, audio tracks); elsewhere <video>.
+  const native = useMemo(() => (nativePlayerAvailable() ? new NativeMedia(v.file.key, v.file.size) : null), [v.file.key]);
+  const media = (): any => native || video.current;
+  const [cues, setCues] = useState<{ start: number; end: number; text: string }[]>([]);
   const root = useRef<HTMLDivElement>(null);
   const src = useMemo(() => streamUrl(v.file), [v.file.key]);
   const [playing, setPlaying] = useState(false);
@@ -127,13 +149,13 @@ function PlayerInner({ t, v, fromStart }: { t: Title; v: Video; fromStart?: bool
     setUi(true);
     clearTimeout(hideTimer.current);
     hideTimer.current = setTimeout(() => {
-      if (!video.current?.paused && !panel) setUi(false);
+      if (!media()?.paused && !panel) setUi(false);
     }, 3500);
   };
 
   // ---- progress: on this device every few seconds, in Telegram now and then ------------
   const saveRemote = (force = false) => {
-    const el = video.current;
+    const el = media();
     if (!el || !el.duration || !isFinite(el.duration)) return;
     if (!force && Date.now() - lastRemote.current < 120_000) return;
     lastRemote.current = Date.now();
@@ -141,19 +163,23 @@ function PlayerInner({ t, v, fromStart }: { t: Title; v: Video; fromStart?: bool
   };
 
   useEffect(() => {
-    const el = video.current!;
-    const onMeta = () => {
-      setDur(el.duration);
-      const p = v.progress;
-      if (!fromStart && p && isStarted(p) && p.t < el.duration - 5) {
-        el.currentTime = p.t;
-        setToast(`Resumed from ${fmtTime(p.t)}`);
-        setTimeout(() => setToast(""), 4500);
-      }
+    const el = media()!;
+    const p = v.progress;
+    const resumeAt = !fromStart && p && isStarted(p) ? p.t : 0;
+    const readAudio = () => {
       const at = (el as any).audioTracks;
       if (at && at.length > 1) {
         setAudio(Array.from({ length: at.length }, (_, i) => ({ id: at[i].id, label: at[i].label || at[i].language || `Track ${i + 1}`, on: at[i].enabled })));
       }
+    };
+    const onMeta = () => {
+      setDur(el.duration);
+      if (resumeAt && resumeAt < el.duration - 5) {
+        if (!native) el.currentTime = resumeAt; // the native player already started there
+        setToast(`Resumed from ${fmtTime(resumeAt)}`);
+        setTimeout(() => setToast(""), 4500);
+      }
+      readAudio();
       el.play().catch(() => setPlaying(false));
     };
     let lastLocal = 0;
@@ -179,7 +205,10 @@ function PlayerInner({ t, v, fromStart }: { t: Title; v: Video; fromStart?: bool
       if (next) replace({ name: "player", titleId: t.id, key: next.file.key, fromStart: true });
       else back();
     };
-    const onErr = () => setError("This video's format can't be played here. Many MKV files with HEVC (x265) video don't play in browsers; the Windows/Mac app plays more formats.");
+    const onErr = () =>
+      setError(native
+        ? `This device can't play this video${(el as any).error?.message ? ` (${(el as any).error.message})` : ""}.`
+        : "This video's format can't be played here. Many MKV files with HEVC (x265) video don't play in browsers; the Android, Android TV and Windows/Mac apps play more formats.");
     const onWait = () => setWaiting(true);
     const onPlaying = () => setWaiting(false);
     el.addEventListener("loadedmetadata", onMeta);
@@ -191,6 +220,8 @@ function PlayerInner({ t, v, fromStart }: { t: Title; v: Video; fromStart?: bool
     el.addEventListener("waiting", onWait);
     el.addEventListener("playing", onPlaying);
     el.addEventListener("canplay", onPlaying);
+    el.addEventListener("audiotrackschange", readAudio);
+    native?.open(resumeAt);
     return () => {
       if (el.duration && el.currentTime > 1) {
         saveLocalProgress(v.file.key, el.currentTime, el.duration);
@@ -205,14 +236,24 @@ function PlayerInner({ t, v, fromStart }: { t: Title; v: Video; fromStart?: bool
       el.removeEventListener("waiting", onWait);
       el.removeEventListener("playing", onPlaying);
       el.removeEventListener("canplay", onPlaying);
+      el.removeEventListener("audiotrackschange", readAudio);
+      native?.close();
     };
   }, [src]);
+
+  // The native player draws behind the page: make the page see-through while it plays.
+  useEffect(() => {
+    if (!native) return;
+    document.documentElement.classList.add("native-video");
+    return () => document.documentElement.classList.remove("native-video");
+  }, [native]);
 
   // ---- subtitles -------------------------------------------------------------------------
   useEffect(() => {
     let live = true;
     let url: string | null = null;
     setSubUrl(null);
+    setCues([]);
     const opt = subs.find((s) => s.id === sub);
     if (opt) {
       readAll(opt.file)
@@ -221,6 +262,7 @@ function PlayerInner({ t, v, fromStart }: { t: Title; v: Video; fromStart?: bool
           if (!live) return;
           url = URL.createObjectURL(new Blob([srtToVtt(text)], { type: "text/vtt" }));
           setSubUrl(url);
+          setCues(native ? parseVtt(srtToVtt(text)) : []);
         })
         .catch(() => setToast("Couldn't load the subtitles"));
     }
@@ -230,7 +272,7 @@ function PlayerInner({ t, v, fromStart }: { t: Title; v: Video; fromStart?: bool
     };
   }, [sub]);
   useEffect(() => {
-    const tr = video.current?.textTracks[0];
+    const tr = media()?.textTracks?.[0];
     if (tr) tr.mode = subUrl ? "showing" : "disabled";
   }, [subUrl]);
 
@@ -259,19 +301,19 @@ function PlayerInner({ t, v, fromStart }: { t: Title; v: Video; fromStart?: bool
   }, []);
 
   const toggle = () => {
-    const el = video.current!;
+    const el = media()!;
     el.paused ? el.play().catch(() => {}) : el.pause();
     poke();
   };
   const seekTo = (s: number) => {
-    const el = video.current!;
+    const el = media()!;
     el.currentTime = Math.max(0, Math.min(s, (el.duration || s) - 0.25));
     setTime(el.currentTime);
     poke();
   };
   /** Remote-style seeking: each press moves the preview 10 s; the video jumps when you stop. */
   const nudge = (delta: number) => {
-    const el = video.current!;
+    const el = media()!;
     const from = pendingSeek.current ? pendingSeek.current.to : el.currentTime;
     const to = Math.max(0, Math.min(from + delta, (el.duration || from) - 0.25));
     if (pendingSeek.current) clearTimeout(pendingSeek.current.timer);
@@ -288,7 +330,7 @@ function PlayerInner({ t, v, fromStart }: { t: Title; v: Video; fromStart?: bool
   };
   const fullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : root.current?.requestFullscreen()).catch?.(() => {});
   const chooseAudio = (id: string) => {
-    const at = (video.current as any)?.audioTracks;
+    const at = media()?.audioTracks;
     if (!at) return;
     for (let i = 0; i < at.length; i++) at[i].enabled = at[i].id === id;
     setAudio((a) => a.map((x) => ({ ...x, on: x.id === id })));
@@ -346,12 +388,29 @@ function PlayerInner({ t, v, fromStart }: { t: Title; v: Video; fromStart?: bool
 
   return (
     <Box ref={root} tabIndex={-1} data-nav-keys data-nav-layer data-testid="player" onKeyDown={onKey} onMouseMove={poke}
-      sx={{ position: "fixed", inset: 0, bgcolor: "#000", zIndex: 2000, outline: "none", cursor: ui ? "default" : "none", overflow: "hidden" }}>
-      <Box component="video" ref={video} src={src} playsInline onClick={toggle}
-        sx={{ width: "100%", height: "100%", objectFit: "contain", display: "block",
-          "&::cue": { fontSize: "clamp(18px, 4.2vh, 46px)", backgroundColor: "rgba(0,0,0,0.55)", color: "#fff", fontFamily: "inherit" } }}>
-        {subUrl && <track kind="subtitles" src={subUrl} default label="Subtitles" />}
-      </Box>
+      sx={{ position: "fixed", inset: 0, bgcolor: native ? "transparent" : "#000", zIndex: 2000, outline: "none", cursor: ui ? "default" : "none", overflow: "hidden" }}>
+      {native ? (
+        <>
+          {/* The video is drawn by the app underneath this see-through layer. */}
+          <Box data-testid="native-surface" onClick={toggle} sx={{ position: "absolute", inset: 0 }} />
+          {(() => {
+            const cue = cues.find((c) => time >= c.start && time <= c.end);
+            return cue ? (
+              <Box data-testid="native-subtitle" sx={{ position: "absolute", left: "8%", right: "8%", bottom: ui ? "20%" : "7%", textAlign: "center", pointerEvents: "none", transition: "bottom .3s" }}>
+                <Box component="span" sx={{ display: "inline", whiteSpace: "pre-line", fontSize: "clamp(18px, 4.2vh, 46px)", lineHeight: 1.35, bgcolor: "rgba(0,0,0,0.6)", px: 1, borderRadius: 1, boxDecorationBreak: "clone", WebkitBoxDecorationBreak: "clone" }}>
+                  {cue.text}
+                </Box>
+              </Box>
+            ) : null;
+          })()}
+        </>
+      ) : (
+        <Box component="video" ref={video} src={src} playsInline onClick={toggle}
+          sx={{ width: "100%", height: "100%", objectFit: "contain", display: "block",
+            "&::cue": { fontSize: "clamp(18px, 4.2vh, 46px)", backgroundColor: "rgba(0,0,0,0.55)", color: "#fff", fontFamily: "inherit" } }}>
+          {subUrl && <track kind="subtitles" src={subUrl} default label="Subtitles" />}
+        </Box>
+      )}
 
       {waiting && !error && (
         <Box sx={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none" }}>

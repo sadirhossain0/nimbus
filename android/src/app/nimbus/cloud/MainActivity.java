@@ -72,6 +72,7 @@ public class MainActivity extends Activity {
     private int orientationBefore = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
     private volatile String fullscreenOrientation = "landscape";
     private volatile boolean lightBars = false;
+    private HostListener host;
 
     private final Map<String, Uri> sharedUris = new HashMap<>();
     private final Map<String, byte[]> sharedTexts = new HashMap<>();
@@ -130,6 +131,15 @@ public class MainActivity extends Activity {
         }
         web.setWebChromeClient(new Chrome());
         web.addJavascriptInterface(new Bridge(), "NimbusAndroid");
+        // Nimbus TV only: the native video player (its class is only in that app).
+        try {
+            Object np = Class.forName("app.nimbus.cloud.NativePlayer")
+                    .getConstructor(Activity.class, WebView.class, FrameLayout.class).newInstance(this, web, root);
+            web.addJavascriptInterface(np, "NimbusPlayer");
+            if (np instanceof HostListener) host = (HostListener) np;
+        } catch (Throwable ignored) {
+            // Nimbus: no native player
+        }
         handleShareIntent(getIntent());
         web.loadUrl(HOME);
     }
@@ -590,7 +600,14 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        if (host != null) host.onHostPause();
+    }
+
+    @Override
     protected void onDestroy() {
+        if (host != null) host.onHostDestroy();
         if (web != null) {
             root.removeView(web);
             web.destroy();

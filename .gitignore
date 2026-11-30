@@ -11,3 +11,4 @@ android/*.idsig
 dist-tv
 android/build-tv
 android/nimbus-tv.apk
+android/libs-tv/

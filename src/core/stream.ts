@@ -22,6 +22,9 @@ export function setFileResolver(fn: (key: string) => CloudFile | undefined) {
   resolver = fn;
 }
 
+/** The file a stream key stands for (the native player asks for bytes by key). */
+export const fileForKey = (key: string) => findFile(key);
+
 function findFile(key: string): CloudFile | undefined {
   const s = useLibrary.getState();
   return extra.get(key) || resolver?.(key) || s.files.find((f) => f.key === key) || s.vaultFiles.find((f) => f.key === key);

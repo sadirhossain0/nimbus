@@ -18,12 +18,14 @@ import { ACCENT, theme } from "./theme";
 import { back } from "./nav";
 import { useWide } from "./ui";
 import { useAutoArt } from "./autoart";
+import { installNativeBridge } from "./nativeMedia";
 import { useTitles } from "./data";
 
 let bootPromise: Promise<void> | null = null;
 function boot() {
   return (bootPromise ||= (async () => {
     installHistory();
+    installNativeBridge();
     installSpatialNav(() => back());
     await initServiceWorker();
     await loadTransferState();
@@ -131,7 +133,7 @@ function Shell() {
 
   return (
     <Box sx={{ minHeight: "100dvh", pl: wide ? "88px" : 0, pb: wide ? 0 : "72px" }}>
-      {wide ? <Rail route={below} /> : <Tabs route={below} />}
+      {!player && (wide ? <Rail route={below} /> : <Tabs route={below} />)}
       <Box component="main" sx={{ display: player ? "none" : "block" }}>
         <Screen route={below} />
       </Box>

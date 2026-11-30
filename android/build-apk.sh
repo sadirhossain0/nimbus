@@ -37,19 +37,46 @@ echo "1/6 Building the web app ($FLAVOR)"
 
 echo "2/6 Packaging resources and the app files"
 rm -rf "$B"
-mkdir -p "$B/classes" "$B/dex" "$B/assets"
+mkdir -p "$B/classes" "$B/dex" "$B/assets" "$B/gen" "$B/libs"
 cp -r "$DIST" "$B/assets/www"
 "$BT/aapt2" compile --dir "$RES" -o "$B/res.zip"
-"$BT/aapt2" link -o "$B/unsigned.apk" -I "$JAR" --manifest "$MANIFEST" -A "$B/assets" "$B/res.zip" \
+LIB_RES=()
+EXTRA_PKGS=""
+LIB_JARS=()
+SRC_DIRS=(src)
+if [ "$FLAVOR" = "tv" ]; then
+  # Nimbus TV's native player: Media3 ExoPlayer and the AndroidX pieces it needs.
+  ./fetch-libs.sh
+  for f in libs-tv/*; do
+    name="$(basename "$f")"; name="${name%.*}"
+    case "$f" in
+      *.jar) LIB_JARS+=("$f") ;;
+      *.aar)
+        d="$B/libs/$name"; mkdir -p "$d"; unzip -q -o "$f" -d "$d"
+        [ -f "$d/classes.jar" ] && LIB_JARS+=("$d/classes.jar")
+        if [ -d "$d/res" ] && [ -n "$(ls -A "$d/res")" ]; then
+          "$BT/aapt2" compile --dir "$d/res" -o "$B/libs/$name-res.zip"
+          LIB_RES+=("$B/libs/$name-res.zip")
+          pkg="$(sed -n 's/.*package="\([^"]*\)".*/\1/p' "$d/AndroidManifest.xml" | head -1)"
+          EXTRA_PKGS="${EXTRA_PKGS:+$EXTRA_PKGS:}$pkg"
+        fi ;;
+    esac
+  done
+  SRC_DIRS+=(src-tv)
+fi
+"$BT/aapt2" link -o "$B/unsigned.apk" -I "$JAR" --manifest "$MANIFEST" -A "$B/assets" "$B/res.zip" "${LIB_RES[@]}" \
+  --auto-add-overlay ${EXTRA_PKGS:+--extra-packages "$EXTRA_PKGS" --java "$B/gen"} \
   --min-sdk-version 24 --target-sdk-version 34 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME"
 
 echo "3/6 Compiling Java"
-javac -nowarn -Xlint:none -source 8 -target 8 -bootclasspath "$JAR" -classpath "$BT/core-lambda-stubs.jar" \
-  -d "$B/classes" $(find src -name '*.java')
+CP="$BT/core-lambda-stubs.jar"
+for j in "${LIB_JARS[@]}"; do CP="$CP:$j"; done
+javac -nowarn -Xlint:none -source 8 -target 8 -bootclasspath "$JAR" -classpath "$CP" \
+  -d "$B/classes" $(find "${SRC_DIRS[@]}" "$B/gen" -name '*.java')
 
 echo "4/6 Converting to Android bytecode"
-"$BT/d8" --release --min-api 24 --lib "$JAR" --output "$B/dex" $(find "$B/classes" -name '*.class')
-(cd "$B/dex" && zip -q ../unsigned.apk classes.dex)
+"$BT/d8" --release --min-api 24 --lib "$JAR" --output "$B/dex" $(find "$B/classes" -name '*.class') "${LIB_JARS[@]}"
+(cd "$B/dex" && zip -q ../unsigned.apk classes*.dex)
 
 echo "5/6 Aligning"
 "$BT/zipalign" -p -f 4 "$B/unsigned.apk" "$B/aligned.apk"
