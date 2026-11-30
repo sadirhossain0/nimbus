@@ -18,15 +18,17 @@ import { CATEGORIES, fmtSize } from "../common";
 import { busy, go, openFolder, prompt, setUI, useUI, type LbScope } from "../store";
 import { QUICK_SAVE, deviceWord, folderTint, macInset, useAlbums, useCounts, useTopFolders } from "./data";
 import { MiniThumb, catColors, useDesk } from "./parts";
+import { openFolderMenu } from "./Details";
 import { useTheme } from "@mui/material";
 
 export const SIDEBAR_W = 252;
 
-function NavItem({ icon, label, count, active, onClick, testid, end }: {
+function NavItem({ icon, label, count, active, onClick, testid, end, onContextMenu }: {
   icon: React.ReactNode; label: string; count?: number | string; active?: boolean; onClick: (e: React.MouseEvent<HTMLElement>) => void; testid?: string; end?: React.ReactNode;
+  onContextMenu?: (e: React.MouseEvent) => void;
 }) {
   return (
-    <Box component="button" onClick={onClick} data-testid={testid} aria-current={active ? "page" : undefined}
+    <Box component="button" onClick={onClick} onContextMenu={onContextMenu} data-testid={testid} aria-current={active ? "page" : undefined}
       sx={{ all: "unset", boxSizing: "border-box", width: "100%", display: "flex", alignItems: "center", gap: 1.25, height: 34, px: 1.25, borderRadius: "9px", cursor: "pointer",
         color: "text.primary", bgcolor: active ? "action.selected" : "transparent", fontWeight: active ? 650 : 500, fontSize: 14,
         "&:hover": { bgcolor: active ? "action.selected" : "action.hover" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" },
@@ -171,7 +173,7 @@ export function StudioSidebar() {
 
       <Label action={<Tooltip title="New folder"><IconButton size="small" onClick={newTopFolder} aria-label="New folder" sx={{ p: 0.25 }}><AddRounded sx={{ fontSize: 18 }} /></IconButton></Tooltip>}>Folders</Label>
       {folders.map((f) => (
-        <NavItem key={f.path} icon={<Dot path={f.path} />} label={baseName(f.path)} count={f.count} active={inFolder(f.path)} onClick={() => openFolder(f.path)} testid="nav-folder" />
+        <NavItem key={f.path} icon={<Dot path={f.path} />} label={baseName(f.path)} count={f.count} active={inFolder(f.path)} onClick={() => openFolder(f.path)} onContextMenu={(e) => openFolderMenu(e, f.path)} testid="nav-folder" />
       ))}
       {!folders.length && <Typography fontSize={12.5} color="text.secondary" sx={{ px: 1.25, py: 0.5 }}>No folders yet</Typography>}
 
@@ -198,7 +200,7 @@ export function LightboxSidebar() {
 
       <Label caps>Albums</Label>
       {albums.map((a) => (
-        <Box key={a.path} component="button" onClick={() => lbGo({ scope: "album", folder: a.path })} data-testid="nav-album" aria-current={on("album", a.path) ? "page" : undefined}
+        <Box key={a.path} component="button" onClick={() => lbGo({ scope: "album", folder: a.path })} onContextMenu={(e: React.MouseEvent) => openFolderMenu(e, a.path)} data-testid="nav-album" aria-current={on("album", a.path) ? "page" : undefined}
           sx={{ all: "unset", boxSizing: "border-box", width: "100%", display: "flex", alignItems: "center", gap: 1.25, height: 44, px: 1, borderRadius: "9px", cursor: "pointer", fontSize: 14, fontWeight: on("album", a.path) ? 650 : 500,
             bgcolor: on("album", a.path) ? "action.selected" : "transparent", "&:hover": { bgcolor: on("album", a.path) ? "action.selected" : "action.hover" } }}>
           <MiniThumb file={a.cover} size={32} radius={8} />

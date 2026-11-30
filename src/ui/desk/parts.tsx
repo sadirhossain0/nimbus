@@ -26,23 +26,31 @@ export function catColors(cat: Category, dark: boolean) {
   return { fg: dark ? c.bar : c.light[0], bg: dark ? c.dark[1] : c.light[1], bar: c.bar };
 }
 
-/** Starts loading once the element is near the screen. */
+/** Starts loading once the element is near the screen; `now` says whether it still is. */
 export function useNearScreen<T extends Element>(margin = "600px") {
   const ref = useRef<T>(null);
+  const now = useRef(false);
   const [near, setNear] = useState(false);
   useEffect(() => {
     const el = ref.current;
-    if (!el || near) return;
-    if (!("IntersectionObserver" in window)) return setNear(true);
-    const io = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && setNear(true), { rootMargin: margin });
+    if (!el) return;
+    if (!("IntersectionObserver" in window)) {
+      now.current = true;
+      setNear(true);
+      return;
+    }
+    const io = new IntersectionObserver((e) => {
+      now.current = e[e.length - 1].isIntersecting;
+      if (now.current) setNear(true);
+    }, { rootMargin: margin });
     io.observe(el);
     return () => io.disconnect();
-  }, [near]);
-  return [ref, near] as const;
+  }, []);
+  return [ref, near, now] as const;
 }
 
-/** Thumbnail URL, upgraded to a sharper preview when the picture is shown big. */
-export function useSharp(file: CloudFile, near: boolean, cssPx: number) {
+/** Thumbnail URL, upgraded to a sharper preview when the picture is shown big (skipped if it scrolled away meanwhile). */
+export function useSharp(file: CloudFile, near: boolean, cssPx: number, nowNear?: { current: boolean }) {
   const want = cssPx * (window.devicePixelRatio || 1) > 360 && canPreview(file);
   const [url, setUrl] = useState<string | null>(() => (want && cachedPreview(file)) || cachedThumb(file) || null);
   useEffect(() => {
@@ -56,7 +64,7 @@ export function useSharp(file: CloudFile, near: boolean, cssPx: number) {
       const thumb = t !== undefined ? t : await thumbUrl(file);
       if (live && thumb) setUrl(thumb);
       if (want) {
-        const sharp = await previewUrl(file);
+        const sharp = await previewUrl(file, () => live && (!nowNear || nowNear.current));
         if (live && sharp) setUrl(sharp);
       }
     };
@@ -105,8 +113,8 @@ export function FolderGlyph({ path, size = 56, quick }: { path: string; size?: n
 
 /** A tile picture: photo/video frame, or a calm tinted square with the type icon. */
 export function TilePicture({ file, height, radius = 12, sharpPx }: { file: CloudFile; height: number | string; radius?: number; sharpPx?: number }) {
-  const [ref, near] = useNearScreen<HTMLDivElement>();
-  const url = useSharp(file, near, sharpPx ?? (typeof height === "number" ? height * 1.4 : 200));
+  const [ref, near, now] = useNearScreen<HTMLDivElement>();
+  const url = useSharp(file, near, sharpPx ?? (typeof height === "number" ? height * 1.4 : 200), now);
   const dark = useTheme().palette.mode === "dark";
   const { fg, bg } = catColors(file.category, dark);
   const Icon = CAT_ICON[file.category];

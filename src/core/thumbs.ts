@@ -207,7 +207,8 @@ export function cachedPreview(file: CloudFile): string | null | undefined {
   return previewUrls.get(thumbKey(file));
 }
 
-export function previewUrl(file: CloudFile): Promise<string | null> {
+/** `wanted` is asked again right before the photo is read, so pictures scrolled past cost nothing. */
+export function previewUrl(file: CloudFile, wanted?: () => boolean): Promise<string | null> {
   if (!canPreview(file)) return Promise.resolve(null);
   const key = thumbKey(file);
   if (previewUrls.has(key)) return Promise.resolve(previewUrls.get(key)!);
@@ -220,6 +221,11 @@ export function previewUrl(file: CloudFile): Promise<string | null> {
         return null;
       }
       if (previewActive >= 2) await new Promise<void>((r) => previewQueue.push(r));
+      if (wanted && !wanted()) {
+        previewQueue.shift()?.();
+        previewPending.delete(key);
+        return null;
+      }
       previewActive++;
       try {
         const bmp = await createImageBitmap(await readAll(file));

@@ -1,6 +1,6 @@
 // The desktop layouts (computers and other wide screens): Studio and Lightbox.
 import { CloudUploadRounded, LockRounded } from "@mui/icons-material";
-import { Box, Typography } from "@mui/material";
+import { Box, LinearProgress, Typography } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
 import { baseName } from "../../core/meta";
 import { useSettings } from "../../core/settings";
@@ -11,9 +11,10 @@ import { Settings } from "../Settings";
 import { setUI, ui, useUI } from "../store";
 import { Transfers } from "../Transfers";
 import { openFile } from "../viewers/open";
-import { DeskBrowser, StudioHome } from "./Browser";
+import { DeskBrowser, Notices, StudioHome } from "./Browser";
+import { useLibrary } from "../../core/library";
 import { macInset } from "./data";
-import { ContextMenu, DetailsPane, SelectionBar, useSelectedFiles } from "./Details";
+import { ContextMenu, DetailsPane, FolderMenu, SelectionBar, useSelectedFiles } from "./Details";
 import { MediaView } from "./Lightbox";
 import { navBack, navForward, startNavHistory } from "./nav";
 import { useDesk } from "./parts";
@@ -34,8 +35,8 @@ function useShortcuts() {
       }
       if (typing(e.target) || s.dialog || s.viewer || s.tagTarget || s.sendTarget || document.querySelector(".MuiDialog-root, .MuiDrawer-root")) return;
       const mod = e.metaKey || e.ctrlKey;
-      if (e.key === "Escape") return s.ctx ? setUI({ ctx: null }) : clearSelection();
-      if (mod && e.key.toLowerCase() === "a" && (s.tab === "files" || s.tab === "home" || s.tab === "media")) {
+      if (e.key === "Escape") return s.ctx || s.fctx ? setUI({ ctx: null, fctx: null }) : clearSelection();
+      if (mod && e.key.toLowerCase() === "a" && (s.tab === "files" || s.tab === "home" || s.tab === "media") && !s.page && s.mode !== "vault") {
         e.preventDefault();
         return setUI({ selected: getVisible().map((f) => f.key) });
       }
@@ -98,12 +99,12 @@ function Content() {
   const tab = useUI((s) => s.tab);
   const mode = useUI((s) => s.mode);
   const layout = useSettings((s) => s.layout);
-  if (tab === "home") return layout === "lightbox" ? <MediaView withTitle /> : <StudioHome />;
-  if (tab === "media") return <MediaView withTitle={layout === "lightbox"} />;
+  if (tab === "home") return layout === "lightbox" ? <><Box sx={{ pt: 2 }}><Notices /></Box><MediaView withTitle /></> : <><Notices /><StudioHome /></>;
+  if (tab === "media") return <><Box sx={{ pt: layout === "lightbox" ? 2 : 0 }}><Notices /></Box><MediaView withTitle={layout === "lightbox"} /></>;
   if (tab === "transfers") return <Box sx={{ maxWidth: 820, mx: "auto", mt: -1.5 }}><Transfers /></Box>;
   if (tab === "settings") return <Box sx={{ maxWidth: 780, mx: "auto", mt: -1.5 }}><Settings /></Box>;
   if (mode === "vault") return <Box sx={{ maxWidth: 900, mx: "auto", mt: -1 }}><Files /></Box>;
-  return <DeskBrowser />;
+  return <><Notices /><DeskBrowser /></>;
 }
 
 export function DeskShell() {
@@ -113,6 +114,7 @@ export function DeskShell() {
   const tab = useUI((s) => s.tab);
   const mode = useUI((s) => s.mode);
   const page = useUI((s) => s.page);
+  const syncing = useLibrary((s) => s.syncing);
   const folder = useUI((s) => s.folder);
   const category = useUI((s) => s.category);
   const lb = useUI((s) => s.lb);
@@ -136,7 +138,8 @@ export function DeskShell() {
       <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", position: "relative" }}>
         {!lightboxPage && <TopBar details={filePage} />}
         {lightboxPage && macInset() && <Box sx={{ height: 12, WebkitAppRegion: "drag" } as any} />}
-        <Box sx={{ flex: 1, minHeight: 0, display: "flex" }}>
+        <Box sx={{ flex: 1, minHeight: 0, display: "flex", position: "relative" }}>
+          {syncing && <LinearProgress aria-label="Syncing" data-testid="sync-bar" sx={{ position: "absolute", top: 0, left: 0, right: 0, height: 2, borderRadius: 0, zIndex: 6 }} />}
           <Box component="main" ref={main} sx={{ flex: 1, minWidth: 0, overflowY: "auto", position: "relative", ...pad, pb: 12, scrollbarGutter: "stable" }} data-testid="desk-main">
             <Content />
           </Box>
@@ -147,6 +150,7 @@ export function DeskShell() {
         <DropOverlay />
       </Box>
       <ContextMenu />
+      <FolderMenu />
     </Box>
   );
 }

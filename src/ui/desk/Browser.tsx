@@ -24,6 +24,7 @@ import { openFile } from "../viewers/open";
 import { QUICK_SAVE, useLive, useTopFolders } from "./data";
 import { FileCard, FolderCard, MiniThumb, useDesk } from "./parts";
 import { clearSelection, coarse, openContext, selectClick, setVisible } from "./select";
+import { openFolderMenu } from "./Details";
 
 const GRID = "repeat(auto-fill, minmax(176px, 1fr))";
 
@@ -37,7 +38,8 @@ function relDay(ms: number) {
 /** Files as cards or a table, with desktop selection. */
 export function FileArea({ files, flat, trash, sub }: { files: CloudFile[]; flat?: boolean; trash?: boolean; sub?: (f: CloudFile) => string | undefined }) {
   const view = useSettings((s) => s.deskView);
-  const selected = useUI((s) => s.selected);
+  const selectedList = useUI((s) => s.selected);
+  const selected = useMemo(() => new Set(selectedList), [selectedList]);
   const offline = useOffline((s) => s.keys);
   const open = (f: CloudFile) => (trash ? undefined : openFile(f, files));
   const click = (e: React.MouseEvent, f: CloudFile) => {
@@ -49,7 +51,7 @@ export function FileArea({ files, flat, trash, sub }: { files: CloudFile[]; flat
   return (
     <Box sx={{ display: "grid", gridTemplateColumns: GRID, gap: 2.5, rowGap: 3 }} data-testid="file-grid">
       {files.map((f) => (
-        <FileCard key={f.key} file={f} selected={selected.includes(f.key)} offline={offline.has(f.key)} sub={sub?.(f)}
+        <FileCard key={f.key} file={f} selected={selected.has(f.key)} offline={offline.has(f.key)} sub={sub?.(f)}
           onClick={(e) => click(e, f)} onDoubleClick={() => open(f)} onContextMenu={(e) => openContext(e, f)} />
       ))}
     </Box>
@@ -121,7 +123,7 @@ function Section({ title, aside, action, children }: { title: string; aside?: st
   );
 }
 
-function Notices() {
+export function Notices() {
   const update = useUpdates();
   const pending = useTransfers((s) => s.pending);
   const error = useLibrary((s) => s.error);
@@ -166,18 +168,18 @@ export function StudioHome() {
   }, [live]);
   useEffect(() => {
     setVisible(recent);
+    return () => setVisible([]);
   }, [recent]);
   const positions = allPositions();
   const newest = recent.find((f) => !positions[f.key]);
   const day = newest ? relDay(newest.date) : "";
   return (
     <Box onClick={clearSelection} sx={{ minHeight: "100%" }}>
-      <Notices />
       <Section title="Folders" action={<Button size="small" startIcon={<CreateNewFolderRounded />} onClick={(e) => { e.stopPropagation(); newFolderIn("/"); }} sx={{ color: "text.secondary" }}>New folder</Button>}>
         {folders.length || quick ? (
           <Box sx={{ display: "grid", gridTemplateColumns: GRID, gap: 2 }}>
-            {folders.map((f) => <FolderCard key={f.path} path={f.path} name={baseName(f.path)} count={f.count} size={f.size} main={f.main} onOpen={() => openFolder(f.path)} />)}
-            {quick > 0 && <FolderCard path={QUICK_SAVE} name="Quick Save" count={quick} main={null} quick onOpen={() => openFolder(QUICK_SAVE)} />}
+            {folders.map((f) => <FolderCard key={f.path} path={f.path} name={baseName(f.path)} count={f.count} size={f.size} main={f.main} onOpen={() => openFolder(f.path)} onContextMenu={(e) => openFolderMenu(e, f.path)} />)}
+            {quick > 0 && <FolderCard path={QUICK_SAVE} name="Quick Save" count={quick} main={null} quick onOpen={() => openFolder(QUICK_SAVE)} onContextMenu={(e) => openFolderMenu(e, QUICK_SAVE)} />}
           </Box>
         ) : (
           <Box sx={{ p: 3, borderRadius: "14px", border: 1, borderStyle: "dashed", borderColor: "divider", textAlign: "center" }}>
@@ -204,6 +206,7 @@ export function DeskBrowser() {
   const folderSizes = useLibrary((s) => s.files);
   useEffect(() => {
     setVisible(list);
+    return () => setVisible([]);
   }, [list]);
   const chips = [
     ...parsed.parts.map((p) => ({ key: `p${p.start}`, label: p.label, del: () => setUI({ query: removePart(query, p) }) })),
@@ -249,7 +252,7 @@ export function DeskBrowser() {
               const byCat = new Map<string, number>();
               for (const f of inside) byCat.set(f.category, (byCat.get(f.category) || 0) + f.size);
               const main = ([...byCat.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] as any) || null;
-              return <FolderCard key={p} path={p} name={baseName(p)} count={folderCounts.get(p) || 0} size={inside.reduce((s, f) => s + f.size, 0)} main={main} onOpen={() => openFolder(p)} />;
+              return <FolderCard key={p} path={p} name={baseName(p)} count={folderCounts.get(p) || 0} size={inside.reduce((s, f) => s + f.size, 0)} main={main} onOpen={() => openFolder(p)} onContextMenu={(e) => openFolderMenu(e, p)} />;
             })}
           </Box>
         </Box>

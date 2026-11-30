@@ -1,8 +1,10 @@
 // Lightbox: photos and videos in justified rows by day, with zoom, filters and quick selection.
 import { CloseRounded, PhotoLibraryRounded, PhotoSizeSelectSmallRounded, SearchRounded, StarRounded, FileUploadOutlined } from "@mui/icons-material";
-import { Box, Button, Chip, IconButton, InputBase, Slider, Tooltip, Typography } from "@mui/material";
+import { Box, Button, Chip, CircularProgress, IconButton, InputBase, Slider, Tooltip, Typography } from "@mui/material";
+import { useLibrary } from "../../core/library";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
+import { NS } from "../../config";
 import { baseName } from "../../core/meta";
 import { useOffline } from "../../core/offline";
 import { matches, parseQuery } from "../../core/search";
@@ -19,8 +21,33 @@ import { useTheme } from "@mui/material";
 
 const GAP = 6;
 
-/** Picture shapes learnt from loaded thumbnails, for files Telegram has no size for. */
-const useAspects = create<Record<string, number>>(() => ({}));
+/** Picture shapes learnt from loaded thumbnails, for files Telegram has no size for (photos uploaded
+ *  before 1.3.0). Remembered on this device and applied in batches, so the grid settles once. */
+const ASPECTS = `${NS}-aspects`;
+const useAspects = create<Record<string, number>>(() => {
+  try {
+    return JSON.parse(localStorage.getItem(ASPECTS) || "{}");
+  } catch {
+    return {};
+  }
+});
+let learnt: Record<string, number> = {};
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+function learnAspect(key: string, ar: number) {
+  learnt[key] = Math.round(ar * 1000) / 1000;
+  flushTimer ||= setTimeout(() => {
+    flushTimer = null;
+    const all = { ...useAspects.getState(), ...learnt };
+    learnt = {};
+    useAspects.setState(all, true);
+    try {
+      const keys = Object.keys(all);
+      localStorage.setItem(ASPECTS, JSON.stringify(keys.length > 8000 ? Object.fromEntries(keys.slice(-8000).map((k) => [k, all[k]])) : all));
+    } catch {
+      /* storage full or blocked: the shapes are just learnt again */
+    }
+  }, 400);
+}
 const aspectOf = (f: CloudFile, learnt: Record<string, number>) => {
   const w = f.media?.w, h = f.media?.h;
   const ar = w && h ? w / h : learnt[f.key] || (f.category === "video" ? 16 / 9 : 4 / 3);
@@ -38,10 +65,10 @@ function dayLabel(t: number) {
 function Tile({ file, w, h, selected, selecting, onClick, onCheck }: {
   file: CloudFile; w: number; h: number; selected: boolean; selecting: boolean; onClick: (e: React.MouseEvent) => void; onCheck: (e: React.MouseEvent) => void;
 }) {
-  const [ref, near] = useNearScreen<HTMLDivElement>();
-  const url = useSharp(file, near, Math.max(w, h));
+  const [ref, near, now] = useNearScreen<HTMLDivElement>();
+  const url = useSharp(file, near, Math.max(w, h), now);
   const dark = useTheme().palette.mode === "dark";
-  const learnt = useAspects((s) => s[file.key]);
+  const known = useAspects((s) => s[file.key]);
   const { fg, bg } = catColors(file.category, dark);
   const Icon = CAT_ICON[file.category];
   return (
@@ -52,7 +79,7 @@ function Tile({ file, w, h, selected, selecting, onClick, onCheck }: {
         outline: selected ? "3px solid" : "none", outlineColor: "primary.main" }}>
         {url ? (
           <Box component="img" src={url} alt={file.name} draggable={false}
-            onLoad={(e) => { const i = e.currentTarget; if (!file.media?.w && !learnt && i.naturalWidth) useAspects.setState({ [file.key]: i.naturalWidth / i.naturalHeight }); }}
+            onLoad={(e) => { const i = e.currentTarget; if (!file.media?.w && !known && i.naturalWidth) learnAspect(file.key, i.naturalWidth / i.naturalHeight); }}
             sx={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
         ) : (
           <Icon sx={{ fontSize: 36, color: fg }} />
@@ -72,8 +99,9 @@ function Tile({ file, w, h, selected, selecting, onClick, onCheck }: {
 
 function Rows({ items, width, height, list }: { items: CloudFile[]; width: number; height: number; list: CloudFile[] }) {
   const learnt = useAspects();
-  const selected = useUI((s) => s.selected);
-  const selecting = selected.length > 0;
+  const selectedList = useUI((s) => s.selected);
+  const selected = useMemo(() => new Set(selectedList), [selectedList]);
+  const selecting = selected.size > 0;
   const rows = useMemo(() => {
     const out: { items: CloudFile[]; h: number }[] = [];
     let cur: CloudFile[] = [];
@@ -105,7 +133,7 @@ function Rows({ items, width, height, list }: { items: CloudFile[]; width: numbe
       {rows.map((r, i) => (
         <Box key={i} sx={{ display: "flex", gap: `${GAP}px` }}>
           {r.items.map((f) => (
-            <Tile key={f.key} file={f} w={Math.floor(aspectOf(f, learnt) * r.h)} h={Math.floor(r.h)} selected={selected.includes(f.key)} selecting={selecting}
+            <Tile key={f.key} file={f} w={Math.floor(aspectOf(f, learnt) * r.h)} h={Math.floor(r.h)} selected={selected.has(f.key)} selecting={selecting}
               onClick={(e) => click(e, f)} onCheck={(e) => check(e, f)} />
           ))}
         </Box>
@@ -121,6 +149,7 @@ export function MediaView({ withTitle }: { withTitle: boolean }) {
   const kind = useUI((s) => s.lbKind);
   const offline = useOffline((s) => s.keys);
   const zoom = useSettings((s) => s.lbZoom);
+  const syncing = useLibrary((s) => s.syncing);
   const set = useSettings((s) => s.set);
   const [q, setQ] = useState("");
   const [searching, setSearching] = useState(false);
@@ -162,6 +191,7 @@ export function MediaView({ withTitle }: { withTitle: boolean }) {
   }, [inScope, kind, q, lb.scope]);
   useEffect(() => {
     setVisible(shown);
+    return () => setVisible([]);
   }, [shown]);
 
   const groups = useMemo(() => {
@@ -234,7 +264,12 @@ export function MediaView({ withTitle }: { withTitle: boolean }) {
             <Rows items={g.items} width={width} height={zoom} list={shown} />
           </Box>
         ))}
-        {!shown.length && (inScope.length || q ? (
+        {!shown.length && syncing && !live.length ? (
+          <Box sx={{ py: 10, textAlign: "center", color: "text.secondary" }} data-testid="lb-loading">
+            <CircularProgress size={28} />
+            <Typography sx={{ mt: 1.5 }}>Loading your library…</Typography>
+          </Box>
+        ) : !shown.length && (inScope.length || q ? (
           <Empty icon={<PhotoLibraryRounded />} title="Nothing here" text={q ? "No photos or videos match your search." : "Try another filter."} />
         ) : (
           <Empty icon={<PhotoLibraryRounded />} title={lb.scope === "all" ? "No photos or videos yet" : "Nothing here yet"}

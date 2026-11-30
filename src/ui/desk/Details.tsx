@@ -2,7 +2,7 @@
 import {
   AddRounded, CloseRounded, ContentCopyRounded, DeleteForeverRounded, DeleteRounded, DownloadRounded, DriveFileMoveRounded,
   EditRounded, LocalOfferRounded, OpenInNewRounded, RestoreFromTrashRounded, SendRounded, ShareRounded, StarBorderRounded,
-  ArchiveRounded, OfflinePinRounded, InfoOutlined, MoreHorizRounded,
+  ArchiveRounded, OfflinePinRounded, InfoOutlined, MoreHorizRounded, CreateNewFolderRounded,
 } from "@mui/icons-material";
 import { Box, Button, Chip, Divider, IconButton, LinearProgress, ListItemIcon, Menu, MenuItem, Switch, Tooltip, Typography } from "@mui/material";
 import { useState } from "react";
@@ -12,11 +12,13 @@ import { useOffline } from "../../core/offline";
 import type { CloudFile } from "../../core/types";
 import {
   actCopy, actDelete, actDeleteForever, actDownload, actFavorite, actFavoriteMany, actKeepOffline, actMove, actRemoveOffline,
-  actRename, actRestore, actShare, actZip,
+  actDeleteFolder, actRename, actRenameFolder, actRestore, actShare, actZip,
 } from "../actions";
+import { createFolder } from "../../core/library";
+import { joinPath } from "../../core/meta";
 import { fileActions } from "../FileSheet";
 import { fmtDate, fmtSize, fmtTime } from "../common";
-import { openFolder, setUI, useUI } from "../store";
+import { busy, openFolder, prompt, setUI, useUI } from "../store";
 import { openFile } from "../viewers/open";
 import { deviceWord } from "./data";
 import { CAT_ICON, MiniThumb, catColors, typeName, useDesk, useNearScreen, useSharp } from "./parts";
@@ -252,6 +254,36 @@ export function ContextMenu() {
           {it.label}
         </MenuItem>,
       ])}
+    </Menu>
+  );
+}
+
+/** Right-click on a folder: open, rename, new folder inside, delete. */
+export function openFolderMenu(e: React.MouseEvent, path: string) {
+  e.preventDefault();
+  e.stopPropagation();
+  setUI({ fctx: { x: e.clientX, y: e.clientY, path } });
+}
+
+export function FolderMenu() {
+  const fctx = useUI((s) => s.fctx);
+  if (!fctx) return null;
+  const close = () => setUI({ fctx: null });
+  const run = (fn: () => any) => () => {
+    close();
+    fn();
+  };
+  const special = fctx.path === "/Quick Save";
+  return (
+    <Menu open onClose={close} anchorReference="anchorPosition" anchorPosition={{ top: fctx.y, left: fctx.x }} data-testid="folder-menu" onContextMenu={(e) => { e.preventDefault(); close(); }}>
+      <MenuItem onClick={run(() => openFolder(fctx.path))}><ListItemIcon><OpenInNewRounded fontSize="small" /></ListItemIcon>Open</MenuItem>
+      <MenuItem onClick={run(async () => {
+        const name = await prompt("New folder", "Folder name", "", { ok: "Create" });
+        if (name?.trim()) await busy("Creating folder…", () => createFolder(joinPath(fctx.path, name.replace(/\//g, "-"))));
+      })}><ListItemIcon><CreateNewFolderRounded fontSize="small" /></ListItemIcon>New folder inside</MenuItem>
+      {!special && <MenuItem onClick={run(() => actRenameFolder(fctx.path))}><ListItemIcon><EditRounded fontSize="small" /></ListItemIcon>Rename</MenuItem>}
+      {!special && <Divider />}
+      {!special && <MenuItem onClick={run(() => actDeleteFolder(fctx.path))} sx={{ color: "error.main" }}><ListItemIcon sx={{ color: "error.main" }}><DeleteRounded fontSize="small" /></ListItemIcon>Delete folder</MenuItem>}
     </Menu>
   );
 }

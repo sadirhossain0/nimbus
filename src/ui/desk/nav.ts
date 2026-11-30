@@ -2,8 +2,8 @@
 import { create } from "zustand";
 import { setUI, useUI } from "../store";
 
-type Loc = Pick<ReturnType<typeof useUI.getState>, "tab" | "folder" | "mode" | "category" | "lb" | "page">;
-const locOf = (s: ReturnType<typeof useUI.getState>): Loc => ({ tab: s.tab, folder: s.folder, mode: s.mode, category: s.category, lb: s.lb, page: s.page });
+type Loc = Pick<ReturnType<typeof useUI.getState>, "tab" | "folder" | "mode" | "category" | "lb" | "lbKind" | "page">;
+const locOf = (s: ReturnType<typeof useUI.getState>): Loc => ({ tab: s.tab, folder: s.folder, mode: s.mode, category: s.category, lb: s.lb, lbKind: s.lbKind, page: s.page });
 const same = (a: Loc, b: Loc) => JSON.stringify(a) === JSON.stringify(b);
 
 export const useNav = create<{ past: Loc[]; future: Loc[] }>(() => ({ past: [], future: [] }));

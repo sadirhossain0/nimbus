@@ -11,6 +11,7 @@ import { isAndroidApp, native } from "./core/android";
 import { createFolder, useLibrary } from "./core/library";
 import { joinPath } from "./core/meta";
 import { restore } from "./core/session";
+import { useSecurity } from "./core/security";
 import { autoCheck } from "./core/updates";
 import { useSettings } from "./core/settings";
 import { initServiceWorker, takeSharedFiles } from "./core/stream";
@@ -286,6 +287,7 @@ export function App() {
   }, [wide]);
   const backend = useLibrary((s) => s.backend);
   const [booting, setBooting] = useState(true);
+  const locked = useSecurity((s) => s.lockOnOpen && !!s.pinHash && !s.unlocked);
 
   useEffect(() => {
     boot().then(() => setBooting(false));
@@ -317,6 +319,7 @@ export function App() {
       <GlobalDialogs />
       <AuthDialog />
       <LockScreen />
+      {macInset() && (booting || !backend || locked) && <Box sx={{ position: "fixed", top: 0, left: 80, right: 0, height: 28, zIndex: 5000, WebkitAppRegion: "drag" } as any} />}
     </ThemeProvider>
   );
 }

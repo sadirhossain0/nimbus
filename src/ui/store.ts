@@ -44,6 +44,8 @@ interface UIState {
   lbKind: "all" | "photo" | "video" | "shot";
   /** Desktop: right-click menu. */
   ctx: { x: number; y: number; keys: string[] } | null;
+  /** Desktop: right-click menu of a folder. */
+  fctx: { x: number; y: number; path: string } | null;
 }
 
 export type LbScope = { scope: "all" | "fav" | "added" | "video" | "offline" | "album"; folder?: string };
@@ -76,6 +78,7 @@ export const useUI = create<UIState>(() => ({
   lb: { scope: "all" },
   lbKind: "all",
   ctx: null,
+  fctx: null,
 }));
 
 export const ui = () => useUI.getState();
