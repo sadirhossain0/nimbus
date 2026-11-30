@@ -6,6 +6,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { isAndroidApp, native, nativeBiometric } from "./android";
+import { NS } from "../config";
 
 interface AuthRequest {
   reason: string;
@@ -26,7 +27,7 @@ export const useSecurity = create<SecState>()(
   persist(
     () => ({ protectedMode: false, lockOnOpen: false, request: null, unlocked: false }) as SecState,
     {
-      name: "nimbus-security",
+      name: `${NS}-security`,
       partialize: (s) => ({ pinSalt: s.pinSalt, pinHash: s.pinHash, bioId: s.bioId, protectedMode: s.protectedMode, lockOnOpen: s.lockOnOpen }) as any,
     },
   ),
@@ -75,7 +76,7 @@ export async function enableBiometric(): Promise<boolean> {
     publicKey: {
       challenge: crypto.getRandomValues(new Uint8Array(32)),
       rp: { name: "Nimbus Cloud" },
-      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "nimbus-user", displayName: "Nimbus" },
+      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: `${NS}-user`, displayName: "Nimbus" },
       pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
       authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required" },
       timeout: 60000,

@@ -12,15 +12,16 @@ import { useOffline } from "../core/offline";
 import type { Category } from "../core/types";
 import { actFavorite } from "./actions";
 import { CATEGORIES, Empty, FileRow, fmtSize } from "./common";
-import { busy, notify, setUI, ui } from "./store";
+import { busy, notify, setUI, ui, useUI } from "./store";
 import { stopAudio, current as currentTrack } from "./viewers/audio";
 import { openFile } from "./viewers/open";
 import { useTransfers } from "../core/transfers";
+import { NS } from "../config";
 
 const MIN_PASSWORD = 8;
 
 /** Lock the vault a minute after the app goes to the background, and close anything showing vault files. */
-const lockAfter = () => Number(localStorage.getItem("nimbus-vault-lock-ms")) || 60_000;
+const lockAfter = () => Number(localStorage.getItem(`${NS}-vault-lock-ms`)) || 60_000;
 const vaultUploading = () => useTransfers.getState().transfers.some((t) => t.vault && t.kind === "upload" && (t.status === "running" || t.status === "queued"));
 
 export function useVaultLock() {
@@ -271,6 +272,7 @@ function Unlocked() {
 
 export function Vault() {
   const status = useLibrary((s) => s.vaultStatus);
+  const desk = useUI((s) => s.desk);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [change, setChange] = useState(false);
   // Kept here: the setup screen goes away as soon as the new vault unlocks.
@@ -279,9 +281,9 @@ export function Vault() {
   return (
     <Box>
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minHeight: 56, px: 0.5 }}>
-        <IconButton onClick={() => setUI({ mode: "browse", query: "" })} aria-label="Back"><ArrowBackRounded /></IconButton>
+        {!desk && <IconButton onClick={() => setUI({ mode: "browse", query: "" })} aria-label="Back"><ArrowBackRounded /></IconButton>}
         <Typography variant="h6" sx={{ flex: 1, display: "flex", alignItems: "center", gap: 1 }}>
-          Private vault {status === "unlocked" && <Chip size="small" color="success" variant="outlined" label="Unlocked" />}
+          {!desk && "Private vault"} {status === "unlocked" && <Chip size="small" color="success" variant="outlined" label="Unlocked" />}
         </Typography>
         {status === "unlocked" && (
           <>

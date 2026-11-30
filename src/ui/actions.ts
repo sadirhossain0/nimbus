@@ -14,6 +14,7 @@ import { enqueueUploads, finishDownload, progressDownload, startDownload } from 
 import type { CloudFile } from "../core/types";
 import { fmtSize } from "./common";
 import { busy, busyOk, confirm, notify, pickFolder, prompt, setUI, ui } from "./store";
+import { NS } from "../config";
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
@@ -210,5 +211,5 @@ export function exportIndex() {
     folders,
     files: files.map((f) => ({ name: f.name, folder: f.folder, size: f.size, mime: f.mime, hash: f.hash, date: new Date(f.date).toISOString(), parts: f.parts.map((p) => ({ src: p.src, messageId: p.id, size: p.size })), favorite: f.fav, trashed: !!f.trashed })),
   };
-  saveBlob(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), `nimbus-library-${new Date().toISOString().slice(0, 10)}.json`);
+  saveBlob(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), `${NS}-library-${new Date().toISOString().slice(0, 10)}.json`);
 }

@@ -3,7 +3,7 @@
  * A release is "newer" when its tag (v1.2.0) is above the version this build was made from.
  */
 import { create } from "zustand";
-import { APP_VERSION, UPDATE_REPO } from "../config";
+import { APP_VERSION, FLAVOR, UPDATE_REPO, NS } from "../config";
 import { native } from "./android";
 import { settings } from "./settings";
 
@@ -28,14 +28,14 @@ interface UpdateState {
   dismissed: string;
 }
 
-const LAST = "nimbus-update-check";
+const LAST = `${NS}-update-check`;
 export const useUpdates = create<UpdateState>(() => ({
   checking: false,
   latest: null,
   available: false,
   lastCheck: Number(localStorage.getItem(LAST) || 0),
   error: "",
-  dismissed: localStorage.getItem("nimbus-update-dismissed") || "",
+  dismissed: localStorage.getItem(`${NS}-update-dismissed`) || "",
 }));
 
 const desktop: { platform: string; arch: string; openExternal(url: string): void } | undefined = (window as any).NimbusDesktop;
@@ -65,7 +65,9 @@ export async function fetchLatest(): Promise<Release | null> {
   if (res.status === 404) return null; // no releases yet
   if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
   const r = await res.json();
-  const assets: { name: string; browser_download_url: string }[] = r.assets || [];
+  // One release carries both apps: Nimbus-… files and Nimbus-TV-… files. Each app takes its own.
+  const tvFile = (n: string) => /(^|[-_ .])tv([-_ .]|$)/i.test(n);
+  const assets: { name: string; browser_download_url: string }[] = (r.assets || []).filter((a: any) => tvFile(a.name) === (FLAVOR === "tv"));
   const find = (re: RegExp) => assets.find((a) => re.test(a.name))?.browser_download_url;
   return {
     version: String(r.tag_name || "").replace(/^v/, ""),
@@ -104,7 +106,7 @@ export function autoCheck() {
 }
 
 export function dismissUpdate(version: string) {
-  localStorage.setItem("nimbus-update-dismissed", version);
+  localStorage.setItem(`${NS}-update-dismissed`, version);
   useUpdates.setState({ dismissed: version });
 }
 

@@ -5,8 +5,9 @@ import { wipeOffline } from "./offline";
 import { DemoBackend } from "./demoBackend";
 import { settings, useSettings } from "./settings";
 import { findOrCreateChannel, makeClient, TelegramBackend } from "./telegramBackend";
+import { NS } from "../config";
 
-const KEY = "nimbus-telegram";
+const KEY = `${NS}-telegram`;
 
 export interface StoredSession {
   apiId: number;
@@ -30,16 +31,16 @@ export function clearSession() {
   localStorage.removeItem(KEY);
 }
 
-export const isDemo = () => localStorage.getItem("nimbus-mode") === "demo";
+export const isDemo = () => localStorage.getItem(`${NS}-mode`) === "demo";
 
 export async function startDemo() {
-  localStorage.setItem("nimbus-mode", "demo");
+  localStorage.setItem(`${NS}-mode`, "demo");
   await connect(new DemoBackend());
 }
 
 /** Connect with a logged-in client: make sure the storage channel exists, then sync. */
 export async function startTelegram(client: any, offline = false) {
-  localStorage.setItem("nimbus-mode", "telegram");
+  localStorage.setItem(`${NS}-mode`, "telegram");
   const s = settings();
   let channel = s.channel;
   if (s.dest === "channel" && !channel) {
@@ -126,8 +127,8 @@ export async function logout() {
     /* already logged out */
   }
   clearSession();
-  localStorage.removeItem("nimbus-mode");
-  localStorage.removeItem("nimbus-account");
+  localStorage.removeItem(`${NS}-mode`);
+  localStorage.removeItem(`${NS}-account`);
   await wipeOffline().catch(() => {});
   useSettings.getState().set({ channel: undefined });
   disconnect();

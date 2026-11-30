@@ -1,7 +1,7 @@
 import { ArrowForwardRounded, KeyRounded, PhoneAndroidRounded, ScienceRounded, SmsRounded } from "@mui/icons-material";
 import { Alert, Box, Button, Card, CircularProgress, Divider, Link, TextField, Typography } from "@mui/material";
 import { useRef, useState } from "react";
-import { APP_NAME } from "../config";
+import { APP_NAME, LOGIN_TAGLINE, NS } from "../config";
 import { saveSession, startDemo, startTelegram, storedSession } from "../core/session";
 import { makeClient } from "../core/telegramBackend";
 
@@ -21,8 +21,8 @@ function friendly(e: any): string {
 
 export function Login() {
   const prev = storedSession();
-  const [apiId, setApiId] = useState(prev?.apiId ? String(prev.apiId) : localStorage.getItem("nimbus-api-id") || "");
-  const [apiHash, setApiHash] = useState(prev?.apiHash || localStorage.getItem("nimbus-api-hash") || "");
+  const [apiId, setApiId] = useState(prev?.apiId ? String(prev.apiId) : localStorage.getItem(`${NS}-api-id`) || "");
+  const [apiHash, setApiHash] = useState(prev?.apiHash || localStorage.getItem(`${NS}-api-hash`) || "");
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
@@ -48,8 +48,8 @@ export function Login() {
   async function begin() {
     setError("");
     if (!/^\d+$/.test(apiId) || apiHash.length < 20) return setError("Enter a numeric API ID and the 32-character API hash.");
-    localStorage.setItem("nimbus-api-id", apiId);
-    localStorage.setItem("nimbus-api-hash", apiHash);
+    localStorage.setItem(`${NS}-api-id`, apiId);
+    localStorage.setItem(`${NS}-api-hash`, apiHash);
     setStep("working");
     phoneUsed.current = false;
     try {
@@ -88,7 +88,7 @@ export function Login() {
         <Box sx={{ textAlign: "center", mb: 3 }}>
           <Box component="img" src="./icon.svg" alt="" sx={{ width: 80, height: 80, borderRadius: 5 }} />
           <Typography variant="h4" fontWeight={800} sx={{ mt: 1 }}>{APP_NAME}</Typography>
-          <Typography color="text.secondary">Turn your Telegram into personal cloud storage</Typography>
+          <Typography color="text.secondary">{LOGIN_TAGLINE}</Typography>
         </Box>
         <Card sx={{ p: 3 }}>
           {error && <Alert severity="error" sx={{ mb: 2 }} data-testid="login-error">{error}</Alert>}

@@ -3,7 +3,7 @@ import {
   SwapVertRounded, UploadFileRounded, BookmarkAddRounded, AddRounded,
 } from "@mui/icons-material";
 import {
-  Badge, BottomNavigation, BottomNavigationAction, Box, CircularProgress, CssBaseline, Drawer, Fab, List, ListItemButton,
+  Badge, BottomNavigation, BottomNavigationAction, Box, CircularProgress, CssBaseline, Drawer, Fab, GlobalStyles, List, ListItemButton,
   ListItemIcon, ListItemText, ThemeProvider, Typography, useMediaQuery,
 } from "@mui/material";
 import { useEffect, useMemo } from "react";
@@ -11,6 +11,7 @@ import { isAndroidApp, native } from "./core/android";
 import { createFolder, useLibrary } from "./core/library";
 import { joinPath } from "./core/meta";
 import { restore } from "./core/session";
+import { useSecurity } from "./core/security";
 import { autoCheck } from "./core/updates";
 import { useSettings } from "./core/settings";
 import { initServiceWorker, takeSharedFiles } from "./core/stream";
@@ -26,7 +27,7 @@ import { Login } from "./ui/Login";
 import { Media } from "./ui/Media";
 import { AuthDialog, LockScreen } from "./ui/Security";
 import { Settings } from "./ui/Settings";
-import { busy, confirm, getUploadTarget, go, notify, pickUpload, prompt, setUI, ui, useUI, type Tab } from "./ui/store";
+import { DESK_QUERY, busy, confirm, getUploadTarget, go, notify, pickUpload, prompt, setUI, ui, useUI, type Tab } from "./ui/store";
 import { Transfers } from "./ui/Transfers";
 import { useVaultLock } from "./ui/Vault";
 import { SendDialog } from "./ui/SendDialog";
@@ -34,6 +35,18 @@ import { FullPlayer, MiniPlayer } from "./ui/viewers/AudioPlayer";
 import { useAudio } from "./ui/viewers/audio";
 import { Viewer } from "./ui/viewers/Viewer";
 import { useState } from "react";
+import { NS } from "./config";
+import { DeskShell } from "./ui/desk/DeskShell";
+import { macInset } from "./ui/desk/data";
+
+/** Room above full-screen views: the phone's notch, or the window buttons of the Mac app (which has no title bar). */
+const TOP_INSET_CSS = { ":root": { "--top-inset": macInset() ? "30px" : "env(safe-area-inset-top, 0px)" } };
+/** Mac app: the strip above full-screen views drags the window, like a title bar. */
+const OVERLAYS = ["photo-viewer", "video-player", "text-viewer", "pdf-viewer", "archive-viewer"].map((t) => `[data-testid=${t}]`).join(", ");
+const MAC_DRAG_CSS = {
+  [`:is(${OVERLAYS})::before, .MuiDialog-paperFullScreen::before`]: { content: '""', position: "absolute", top: 0, left: 80, right: 0, height: 26, WebkitAppRegion: "drag", zIndex: 2000 },
+} as any;
+
 
 let bootPromise: Promise<void> | null = null;
 function boot() {
@@ -102,6 +115,7 @@ function UploadMenu() {
 }
 
 function Shell() {
+  const desk = useUI((s) => s.desk);
   const tab = useUI((s) => s.tab);
   const viewer = useUI((s) => s.viewer);
   const page = useUI((s) => s.page);
@@ -180,13 +194,49 @@ function Shell() {
       });
     if (isAndroidApp) {
       intake();
-      window.addEventListener("nimbus-shared", intake);
-      return () => window.removeEventListener("nimbus-shared", intake);
+      window.addEventListener(`${NS}-shared`, intake);
+      return () => window.removeEventListener(`${NS}-shared`, intake);
     }
     if (!new URLSearchParams(location.search).has("shared")) return;
     history.replaceState(null, "", location.pathname);
     intake();
   }, []);
+
+  const overlays = (
+    <>
+      <FileSheet />
+      <UploadMenu />
+      <TagDialog />
+      <SendDialog />
+      <Viewer />
+      <input id="nimbus-file-input" type="file" multiple hidden onChange={(e) => {
+        const t = getUploadTarget();
+        startUploads(Array.from(e.target.files || []), t.folder, t.src, !!t.vault);
+        e.target.value = "";
+      }} />
+      <input id="nimbus-dir-input" type="file" multiple hidden {...({ webkitdirectory: "", directory: "" } as any)} onChange={(e) => {
+        const t = getUploadTarget();
+        const list = Array.from(e.target.files || []);
+        for (const f of list) {
+          const rel = (f as any).webkitRelativePath || f.name;
+          enqueueUploads([f], joinPath(t.folder, rel.split("/").slice(0, -1).join("/")));
+        }
+        if (list.length) notify(`Uploading ${list.length} files with their folders`, { label: "View", run: () => go("transfers") });
+        e.target.value = "";
+      }} />
+    </>
+  );
+
+  if (desk) {
+    return (
+      <>
+        <DeskShell />
+        <MiniPlayer />
+        <FullPlayer />
+        {overlays}
+      </>
+    );
+  }
 
   return (
     <Box sx={{ minHeight: "100dvh" }}>
@@ -220,37 +270,24 @@ function Shell() {
         </BottomNavigation>
       </Box>
       {page === "insights" && <Insights />}
-      <FileSheet />
-      <UploadMenu />
-      <TagDialog />
-      <SendDialog />
-      <Viewer />
-      <input id="nimbus-file-input" type="file" multiple hidden onChange={(e) => {
-        const t = getUploadTarget();
-        startUploads(Array.from(e.target.files || []), t.folder, t.src, !!t.vault);
-        e.target.value = "";
-      }} />
-      <input id="nimbus-dir-input" type="file" multiple hidden {...({ webkitdirectory: "", directory: "" } as any)} onChange={(e) => {
-        const t = getUploadTarget();
-        const list = Array.from(e.target.files || []);
-        for (const f of list) {
-          const rel = (f as any).webkitRelativePath || f.name;
-          enqueueUploads([f], joinPath(t.folder, rel.split("/").slice(0, -1).join("/")));
-        }
-        if (list.length) notify(`Uploading ${list.length} files with their folders`, { label: "View", run: () => go("transfers") });
-        e.target.value = "";
-      }} />
+      {overlays}
     </Box>
   );
 }
 
 export function App() {
   const { theme: pref, accent } = useSettings();
-  const prefersDark = useMediaQuery("(prefers-color-scheme: dark)");
+  const prefersDark = useMediaQuery("(prefers-color-scheme: dark)", { noSsr: true });
+  // Computers and other wide screens with a mouse get the desktop layouts (Studio / Lightbox).
+  const wide = useMediaQuery(DESK_QUERY, { noSsr: true }) && !isAndroidApp;
   const mode = pref === "system" ? (prefersDark ? "dark" : "light") : pref;
-  const theme = useMemo(() => makeTheme(mode, accent), [mode, accent]);
+  const theme = useMemo(() => makeTheme(mode, accent, wide), [mode, accent, wide]);
+  useEffect(() => {
+    if (ui().desk !== wide) setUI({ desk: wide, selected: [], anchor: null, ctx: null });
+  }, [wide]);
   const backend = useLibrary((s) => s.backend);
   const [booting, setBooting] = useState(true);
+  const locked = useSecurity((s) => s.lockOnOpen && !!s.pinHash && !s.unlocked);
 
   useEffect(() => {
     boot().then(() => setBooting(false));
@@ -264,6 +301,8 @@ export function App() {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
+      <GlobalStyles styles={TOP_INSET_CSS} />
+      {macInset() && <GlobalStyles styles={MAC_DRAG_CSS} />}
       {booting ? (
         <Box sx={{ minHeight: "100dvh", display: "grid", placeItems: "center", textAlign: "center" }}>
           <Box>
@@ -280,6 +319,7 @@ export function App() {
       <GlobalDialogs />
       <AuthDialog />
       <LockScreen />
+      {macInset() && (booting || !backend || locked) && <Box sx={{ position: "fixed", top: 0, left: 80, right: 0, height: 28, zIndex: 5000, WebkitAppRegion: "drag" } as any} />}
     </ThemeProvider>
   );
 }

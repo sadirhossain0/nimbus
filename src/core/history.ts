@@ -1,6 +1,7 @@
 /** Small per-device lists: recently opened files and playback positions. */
-const RECENT = "nimbus-recent";
-const POS = "nimbus-positions";
+import { NS } from "../config";
+const RECENT = `${NS}-recent`;
+const POS = `${NS}-positions`;
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -42,7 +43,7 @@ export function allPositions(): Record<string, Position> {
   return read<Record<string, Position>>(POS, {});
 }
 
-const SEARCHES = "nimbus-searches";
+const SEARCHES = `${NS}-searches`;
 
 export function addRecentSearch(q: string) {
   q = q.trim();

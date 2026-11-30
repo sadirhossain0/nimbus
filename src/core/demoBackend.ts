@@ -3,11 +3,11 @@
  * without a Telegram account, and lets every feature be tested offline.
  */
 import { createStore, del, get, keys, set } from "idb-keyval";
-import { CHUNK } from "../config";
+import { CHUNK, NS } from "../config";
 import { buildCaption, parseCaption } from "./meta";
-import type { Account, Backend, ChatRef, FileMeta, FinishOpts, RawItem, Src, UploadSession } from "./types";
+import type { Account, Backend, ChatRef, FileMeta, FinishOpts, MediaInfo, RawItem, Src, UploadSession } from "./types";
 
-const store = createStore("nimbus-demo", "data");
+const store = createStore(`${NS}-demo`, "data");
 
 interface DemoRecord {
   src: Src;
@@ -18,6 +18,7 @@ interface DemoRecord {
   mime: string;
   caption: string;
   hasThumb: boolean;
+  media?: MediaInfo;
   folderMarker?: boolean;
 }
 
@@ -31,7 +32,7 @@ function locked<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 /** Artificial network delay per chunk (ms), for testing progress, cancel and resume. */
-const demoDelay = () => Number(localStorage.getItem("nimbus-demo-delay") || 0);
+const demoDelay = () => Number(localStorage.getItem(`${NS}-demo-delay`) || 0);
 
 export class DemoBackend implements Backend {
   kind = "demo" as const;
@@ -82,6 +83,7 @@ export class DemoBackend implements Backend {
       mime: r.mime,
       meta: parseCaption(r.caption),
       hasThumb: r.hasThumb,
+      media: r.media,
       folderMarker: r.folderMarker,
     };
   }
@@ -127,6 +129,7 @@ export class DemoBackend implements Backend {
       const r: DemoRecord = {
         src: o.src, id, date: Date.now(), name: o.name, size: blob.size, mime: o.mime,
         caption: buildCaption(o.displayName, o.meta), hasThumb: !!o.thumb,
+        media: o.video ? { w: o.video.w, h: o.video.h, dur: o.video.duration } : o.image ? { w: o.image.w, h: o.image.h } : undefined,
       };
       all.push(r);
       return r;

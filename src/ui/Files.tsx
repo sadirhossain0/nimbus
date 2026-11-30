@@ -27,13 +27,13 @@ import { FilterSheet } from "./FilterSheet";
 import { busy, go, openFolder, prompt, setUI, useUI, type FilesMode } from "./store";
 import { openFile } from "./viewers/open";
 
-const MODE_TITLES: Record<FilesMode, string> = {
+export const MODE_TITLES: Record<FilesMode, string> = {
   browse: "Files", favorites: "Favorites", recent: "Recent files", trash: "Trash", duplicates: "Duplicate finder",
   missing: "Missing parts", offline: "Offline files", vault: "Private vault",
 };
 const EXAMPLES = ["videos this week", "pdf from last month", "over 1 GB", "photos from 2025", "starred"];
 
-function sortFiles(list: CloudFile[], key: SortKey, desc: boolean) {
+export function sortFiles(list: CloudFile[], key: SortKey, desc: boolean) {
   const cmp: Record<SortKey, (a: CloudFile, b: CloudFile) => number> = {
     date: (a, b) => a.date - b.date,
     name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }),
@@ -45,7 +45,7 @@ function sortFiles(list: CloudFile[], key: SortKey, desc: boolean) {
 }
 
 /** Chips for the filter-sheet filters, each removable. */
-function structuredChips(f: Filters): { label: string; clear: Partial<Filters> }[] {
+export function structuredChips(f: Filters): { label: string; clear: Partial<Filters> }[] {
   const out: { label: string; clear: Partial<Filters> }[] = [];
   if (f.timeLabel || f.from !== undefined || f.to !== undefined) out.push({ label: f.timeLabel || "Date range", clear: { from: undefined, to: undefined, timeLabel: undefined } });
   if (f.minSize !== undefined) out.push({ label: `Over ${fmtSize(f.minSize)}`, clear: { minSize: undefined } });
@@ -58,7 +58,7 @@ function structuredChips(f: Filters): { label: string; clear: Partial<Filters> }
 }
 
 /** Live suggestions under the search box. */
-function Suggestions({ query, live, folders, onPick }: { query: string; live: CloudFile[]; folders: string[]; onPick: (q: string | null) => void }) {
+export function Suggestions({ query, live, folders, onPick }: { query: string; live: CloudFile[]; folders: string[]; onPick: (q: string | null) => void }) {
   const parsed = parseQuery(query);
   const recent = recentSearches();
   const q = query.trim().toLowerCase();
@@ -138,19 +138,13 @@ export function Files() {
   return mode === "vault" ? <Vault /> : <FileBrowser />;
 }
 
-function FileBrowser() {
-  const { folder, category, mode, query, searchOpen, selected, clipboard, filters: sheetFilters } = useUI();
+/** What the Files screen shows for the current place, search and filters (shared with the desktop layouts). */
+export function useBrowseData() {
+  const { folder, category, mode, query, filters: sheetFilters } = useUI();
   const files = useLibrary((s) => s.files);
   const folders = useLibrary((s) => s.folders);
   const offlineKeys = useOffline((s) => s.keys);
-  const { view, sort, sortDesc, set } = useSettings();
-  const [sortEl, setSortEl] = useState<HTMLElement | null>(null);
-  const [moreEl, setMoreEl] = useState<HTMLElement | null>(null);
-  const [folderMenu, setFolderMenu] = useState<{ el: HTMLElement; path: string } | null>(null);
-  const [copyEl, setCopyEl] = useState<HTMLElement | null>(null);
-  const [focused, setFocused] = useState(false);
-  const [sheet, setSheet] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
+  const { sort, sortDesc } = useSettings();
 
   const live = useMemo(() => files.filter((f) => !f.trashed).map((f) => (offlineKeys.has(f.key) ? { ...f, offline: true } : f)), [files, offlineKeys]);
   const parsed = useMemo(() => parseQuery(query), [query]);
@@ -193,6 +187,20 @@ function FileBrowser() {
     for (const p of folders) if (p !== "/") m.set(parentPath(p), (m.get(parentPath(p)) || 0) + 1);
     return m;
   }, [live, folders]);
+  return { live, parsed, filters, searching, flat, list, groups, subfolders, folderCounts, offlineKeys, folders, files };
+}
+
+function FileBrowser() {
+  const { folder, category, mode, query, searchOpen, selected, clipboard, filters: sheetFilters } = useUI();
+  const { view, sort, sortDesc, set } = useSettings();
+  const [sortEl, setSortEl] = useState<HTMLElement | null>(null);
+  const [moreEl, setMoreEl] = useState<HTMLElement | null>(null);
+  const [folderMenu, setFolderMenu] = useState<{ el: HTMLElement; path: string } | null>(null);
+  const [copyEl, setCopyEl] = useState<HTMLElement | null>(null);
+  const [focused, setFocused] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const { live, parsed, searching, flat, list, groups, subfolders, folderCounts, offlineKeys, folders } = useBrowseData();
 
   const selecting = selected.length > 0;
   const selFiles = list.filter((f) => selected.includes(f.key));

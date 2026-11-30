@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { isAndroidApp } from "../core/android";
 import { emptyFilters, type Filters } from "../core/search";
 import type { Category, CloudFile, Src } from "../core/types";
 
@@ -33,7 +34,25 @@ interface UIState {
   dialog: Dialog | null;
   snack: { msg: string; id: number; action?: { label: string; run: () => void } } | null;
   busy: string;
+  /** Wide screen with a mouse: the desktop layouts (Studio / Lightbox) are showing. */
+  desk: boolean;
+  /** Desktop: last file clicked, for shift-click ranges and the details pane. */
+  anchor: string | null;
+  /** Lightbox: which photos and videos the grid shows. */
+  lb: LbScope;
+  /** Photo grid filter chip: everything, only photos, only videos, or screenshots. */
+  lbKind: "all" | "photo" | "video" | "shot";
+  /** Desktop: right-click menu. */
+  ctx: { x: number; y: number; keys: string[] } | null;
+  /** Desktop: right-click menu of a folder. */
+  fctx: { x: number; y: number; path: string } | null;
 }
+
+export type LbScope = { scope: "all" | "fav" | "added" | "video" | "offline" | "album"; folder?: string };
+
+/** Wide enough for a sidebar, and used with a mouse or trackpad: the desktop layouts. */
+export const DESK_QUERY = "(min-width: 1000px) and (pointer: fine)";
+const deskAtStart = typeof matchMedia === "function" && !isAndroidApp && matchMedia(DESK_QUERY).matches;
 
 export const useUI = create<UIState>(() => ({
   tab: "home",
@@ -54,6 +73,12 @@ export const useUI = create<UIState>(() => ({
   dialog: null,
   snack: null,
   busy: "",
+  desk: deskAtStart,
+  anchor: null,
+  lb: { scope: "all" },
+  lbKind: "all",
+  ctx: null,
+  fctx: null,
 }));
 
 export const ui = () => useUI.getState();

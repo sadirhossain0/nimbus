@@ -5,10 +5,10 @@
  */
 import { clear, createStore, del, delMany, get, keys, set, setMany } from "idb-keyval";
 import { create } from "zustand";
-import { CHUNK } from "../config";
+import { CHUNK, NS } from "../config";
 import type { Backend, CloudFile, RawItem } from "./types";
 
-const store = createStore("nimbus-offline", "chunks");
+const store = createStore(`${NS}-offline`, "chunks");
 
 interface OfflineMeta {
   key: string;

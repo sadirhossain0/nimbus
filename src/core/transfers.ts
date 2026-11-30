@@ -2,7 +2,7 @@
 import { createSHA256 } from "hash-wasm";
 import { createStore, del, entries, get, set } from "idb-keyval";
 import { create } from "zustand";
-import { CHUNK, MAX_PART_MB_PREMIUM, MiB } from "../config";
+import { CHUNK, MAX_PART_MB_PREMIUM, MiB, NS } from "../config";
 import { addItem, useLibrary } from "./library";
 import { guessMime, metaFits, normPath } from "./meta";
 import { settings } from "./settings";
@@ -11,8 +11,8 @@ import { type Inner, ctr, fileCipher, newFileKey, rememberPlain, sealInner, vaul
 import type { FileMeta, Src } from "./types";
 import { MissingChunkError } from "./types";
 
-const uplStore = createStore("nimbus-uploads", "pending");
-const histStore = createStore("nimbus-history", "transfers");
+const uplStore = createStore(`${NS}-uploads`, "pending");
+const histStore = createStore(`${NS}-history`, "transfers");
 
 export type TransferStatus = "queued" | "running" | "paused" | "done" | "error" | "canceled";
 
@@ -32,6 +32,8 @@ export interface Transfer {
   note?: string;
   /** Upload into the private vault (encrypted on this device). */
   vault?: boolean;
+  /** Extra metadata stored with the first part (Nimbus TV: media details). */
+  extra?: Partial<FileMeta>;
 }
 
 /** An upload that didn't finish; the same file has to be picked again to continue it. */
@@ -114,9 +116,11 @@ async function vaultFingerprint(file: File) {
   return "vault|" + Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function enqueueUploads(list: File[] | FileList, folder: string, src: Src = "main", vault = false) {
+export function enqueueUploads(list: File[] | FileList, folder: string, src: Src = "main", vault = false, extra?: (file: File) => Partial<FileMeta> | undefined): string[] {
+  const ids: string[] = [];
   for (const file of Array.from(list)) {
     const id = uid();
+    ids.push(id);
     files.set(id, file);
     useTransfers.setState({
       transfers: [
@@ -124,11 +128,13 @@ export function enqueueUploads(list: File[] | FileList, folder: string, src: Src
         {
           id, kind: "upload", name: file.name, size: file.size, done: 0, speed: 0, status: "queued",
           folder: vault ? "/" : normPath(folder), src: vault ? "main" : src, started: Date.now(), vault: vault || undefined,
+          extra: vault ? undefined : extra?.(file),
         },
       ],
     });
   }
   pump();
+  return ids;
 }
 
 /** Continue an interrupted upload; the file must be the same (name, size, date). */
@@ -329,12 +335,13 @@ async function upload(t: Transfer, file: File, signal: AbortSignal) {
       if (nSplit > 1) Object.assign(meta, { n: file.name, g: rec.group, i: k, c: nSplit, t: file.size });
       if (last && hasher) meta.h = hasher.digest("hex");
       if (taken && k === 0) meta.ct = taken;
+      if (k === 0 && t.extra) Object.assign(meta, t.extra);
     }
     const opts = vault
       ? { src, name: partName, mime: "application/octet-stream", meta, displayName: "", thumb: null, video: null }
       : {
           src, name: partName, mime: nSplit > 1 ? "application/octet-stream" : mime, meta, displayName: file.name,
-          thumb: k === 0 ? thumb.blob : null, video: k === 0 && nSplit === 1 ? thumb.video : null,
+          thumb: k === 0 ? thumb.blob : null, video: k === 0 && nSplit === 1 ? thumb.video : null, image: k === 0 && nSplit === 1 ? thumb.image : null,
         };
     let raw;
     for (let attempt = 0; ; attempt++) {

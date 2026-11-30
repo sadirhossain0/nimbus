@@ -36,9 +36,49 @@ export interface FileMeta {
   it?: number;
   w?: string;
   r?: string;
+  /** Nimbus TV: media details (title, year, season, episode, TMDB id, stable video id). */
+  md?: MediaDetails;
+  /** Nimbus TV: an artwork/subtitle file made for a video (`of` = the video's md.id or file key). */
+  as?: AssetInfo;
+  /** Nimbus TV: watch progress [position s, duration s, updated ms], on the first part only. */
+  wp?: [number, number, number];
+}
+
+export interface MediaDetails {
+  id?: string;
+  t?: string;
+  y?: number;
+  s?: number;
+  e?: number;
+  /** Episode name. */
+  en?: string;
+  tm?: number;
+}
+
+export interface AssetInfo {
+  of: string;
+  k: "thumb" | "backdrop" | "trick" | "sub";
+  /** trick: sheet index, interval (s), tile size, columns, rows, total tiles. */
+  i?: number;
+  iv?: number;
+  tw?: number;
+  th?: number;
+  cols?: number;
+  rows?: number;
+  n?: number;
+  /** sub: language code and label. */
+  lang?: string;
+  label?: string;
 }
 
 /** One stored message (one file, one part of a split file, or a folder marker). */
+export interface MediaInfo {
+  w?: number;
+  h?: number;
+  /** Video length in seconds. */
+  dur?: number;
+}
+
 export interface RawItem {
   src: Src;
   id: number;
@@ -48,6 +88,8 @@ export interface RawItem {
   mime: string;
   meta: FileMeta | null;
   hasThumb: boolean;
+  /** Picture size and video length, when Telegram knows them. */
+  media?: MediaInfo;
   folderMarker?: boolean;
   /** Vault files: the stored message as it is in Telegram (this item shows the decrypted view). */
   raw?: RawItem;
@@ -70,6 +112,8 @@ export interface CloudFile {
   note?: string;
   /** When a photo was taken, if known. */
   taken?: number;
+  /** Picture size and video length, if known. */
+  media?: MediaInfo;
   parts: RawItem[];
   /** Duplicate copies of parts (left by an interrupted upload); never read, but moved/deleted with the file. */
   extraParts?: RawItem[];
@@ -104,6 +148,8 @@ export interface FinishOpts {
   displayName: string;
   thumb?: Blob | null;
   video?: { duration: number; w: number; h: number } | null;
+  /** Photo size, stored with the file so layouts know its shape before loading it. */
+  image?: { w: number; h: number } | null;
 }
 
 /** Thrown by finishUpload when Telegram reports a chunk it never received. */

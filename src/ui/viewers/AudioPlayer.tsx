@@ -1,3 +1,4 @@
+import { useUI } from "../store";
 import {
   CloseRounded, ExpandMoreRounded, GraphicEqRounded, MusicNoteRounded, PauseRounded, PlayArrowRounded, RepeatOneRounded,
   RepeatRounded, ShuffleRounded, SkipNextRounded, SkipPreviousRounded,
@@ -21,10 +22,11 @@ function Art({ size }: { size: number }) {
 
 export function MiniPlayer() {
   const s = useAudio();
+  const desk = useUI((u) => u.desk);
   const f = s.queue[s.index];
   if (!f) return null;
   return (
-    <Box data-testid="mini-player" sx={{ position: "fixed", left: 8, right: 8, bottom: "calc(80px + env(safe-area-inset-bottom))", zIndex: 1100, maxWidth: 640, mx: "auto", bgcolor: "background.paper", border: 1, borderColor: "divider", borderRadius: 4, overflow: "hidden", boxShadow: 6 }}>
+    <Box data-testid="mini-player" sx={{ position: "fixed", left: desk ? 276 : 8, right: desk ? 24 : 8, bottom: desk ? 20 : "calc(80px + env(safe-area-inset-bottom))", zIndex: 1100, maxWidth: 640, mx: "auto", bgcolor: "background.paper", border: 1, borderColor: "divider", borderRadius: 4, overflow: "hidden", boxShadow: 6 }}>
       <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, p: 1, cursor: "pointer" }} onClick={() => useAudio.setState({ expanded: true })}>
         <Art size={40} />
         <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -48,7 +50,7 @@ export function FullPlayer() {
   const close = () => useAudio.setState({ expanded: false });
   return (
     <Dialog fullScreen open={s.expanded} onClose={close}>
-      <Box sx={{ display: "flex", flexDirection: "column", height: "100%", maxWidth: 560, mx: "auto", width: "100%", p: 2, pt: "max(16px, env(safe-area-inset-top))" }}>
+      <Box sx={{ display: "flex", flexDirection: "column", height: "100%", maxWidth: 560, mx: "auto", width: "100%", p: 2, pt: "max(16px, var(--top-inset))" }}>
         <Box sx={{ display: "flex", alignItems: "center" }}>
           <IconButton onClick={close} aria-label="Minimise player"><ExpandMoreRounded /></IconButton>
           <Typography sx={{ flex: 1, textAlign: "center" }} fontWeight={600}>Now playing</Typography>

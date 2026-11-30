@@ -1,26 +1,33 @@
 import { alpha, createTheme } from "@mui/material/styles";
 import type { Category } from "./core/types";
 
-export const ACCENTS: Record<string, { dark: string; light: string; name: string }> = {
-  "#9ecaff": { dark: "#9ecaff", light: "#0b61a4", name: "Blue" },
-  "#7fd8be": { dark: "#7fd8be", light: "#006b55", name: "Green" },
-  "#d0bcff": { dark: "#d0bcff", light: "#6750a4", name: "Purple" },
-  "#ffb68e": { dark: "#ffb68e", light: "#9a4600", name: "Orange" },
-  "#ffb0c8": { dark: "#ffb0c8", light: "#984061", name: "Pink" },
+export const ACCENTS: Record<string, { dark: string; light: string; desk: string; name: string }> = {
+  "#9ecaff": { dark: "#9ecaff", light: "#0b61a4", desk: "#4b8df8", name: "Blue" },
+  "#7fd8be": { dark: "#7fd8be", light: "#006b55", desk: "#1f9e74", name: "Green" },
+  "#d0bcff": { dark: "#d0bcff", light: "#6750a4", desk: "#8462f0", name: "Purple" },
+  "#ffb68e": { dark: "#ffb68e", light: "#9a4600", desk: "#e3742d", name: "Orange" },
+  "#ffb0c8": { dark: "#ffb0c8", light: "#984061", desk: "#dc4f86", name: "Pink" },
 };
 
-export function makeTheme(mode: "light" | "dark", accent: string) {
+/** Surfaces of the desktop layouts (Studio / Lightbox): calm neutral greys instead of the phone's blue-tinted ones. */
+export const DESK = {
+  dark: { side: "#1e1f23", main: "#18191c", pane: "#1c1d21", card: "#24252a", cardHover: "#2b2c32", line: "#2c2e34", field: "#26272c" },
+  light: { side: "#f1f1f4", main: "#fbfbfc", pane: "#f6f6f8", card: "#ffffff", cardHover: "#f3f3f6", line: "#e4e5ea", field: "#ececf0" },
+};
+
+export function makeTheme(mode: "light" | "dark", accent: string, desk = false) {
   const a = ACCENTS[accent] || ACCENTS["#9ecaff"];
   const dark = mode === "dark";
-  const primary = dark ? a.dark : a.light;
-  return createTheme({
+  const primary = desk ? a.desk : dark ? a.dark : a.light;
+  const d = dark ? DESK.dark : DESK.light;
+  const base = createTheme({
     palette: {
       mode,
-      primary: { main: primary, contrastText: dark ? "#00213f" : "#ffffff" },
+      primary: { main: primary, contrastText: desk || !dark ? "#ffffff" : "#00213f" },
       secondary: { main: dark ? "#bcc7db" : "#535f70" },
-      background: { default: dark ? "#0f1318" : "#f6f8fb", paper: dark ? "#181c22" : "#ffffff" },
-      text: { primary: dark ? "#e2e2e9" : "#191c20", secondary: dark ? "#a9b0ba" : "#5a616b" },
-      divider: dark ? "#2a3038" : "#dfe3ea",
+      background: desk ? { default: d.main, paper: dark ? "#25262b" : "#ffffff" } : { default: dark ? "#0f1318" : "#f6f8fb", paper: dark ? "#181c22" : "#ffffff" },
+      text: desk ? { primary: dark ? "#ececf0" : "#1b1c20", secondary: dark ? "#9b9da6" : "#6a6d77" } : { primary: dark ? "#e2e2e9" : "#191c20", secondary: dark ? "#a9b0ba" : "#5a616b" },
+      divider: desk ? d.line : dark ? "#2a3038" : "#dfe3ea",
       success: { main: dark ? "#8fd6a8" : "#1f7a45" },
       warning: { main: dark ? "#f0c674" : "#8a5a00" },
       error: { main: dark ? "#ffb4ab" : "#ba1a1a" },
@@ -57,6 +64,22 @@ export function makeTheme(mode: "light" | "dark", accent: string) {
       MuiTextField: { defaultProps: { variant: "outlined" } },
       MuiOutlinedInput: { styleOverrides: { root: { borderRadius: 14 } } },
       MuiLinearProgress: { styleOverrides: { root: { borderRadius: 4, height: 6 } } },
+    },
+  });
+  if (!desk) return base;
+  // Desktop: mouse-sized controls, tighter radii.
+  return createTheme(base, {
+    typography: { button: { fontSize: "0.875rem" } },
+    components: {
+      MuiButton: { styleOverrides: { root: { borderRadius: 10, paddingInline: 14, minHeight: 36 } } },
+      MuiListItemButton: { styleOverrides: { root: { borderRadius: 10 } } },
+      MuiCard: { styleOverrides: { root: { borderRadius: 14, border: `1px solid ${d.line}`, backgroundColor: d.card } } },
+      MuiMenu: { styleOverrides: { paper: { borderRadius: 12, border: `1px solid ${d.line}`, minWidth: 220 } } },
+      MuiMenuItem: { styleOverrides: { root: { fontSize: "0.875rem", minHeight: 36, borderRadius: 8, marginInline: 6 } } },
+      MuiTooltip: { defaultProps: { enterDelay: 500 }, styleOverrides: { tooltip: { fontSize: "0.75rem", borderRadius: 8 } } },
+      MuiChip: { styleOverrides: { root: { borderRadius: 999, fontWeight: 600 } } },
+      MuiOutlinedInput: { styleOverrides: { root: { borderRadius: 10 } } },
+      MuiDialog: { styleOverrides: { paper: { borderRadius: 16 } } },
     },
   });
 }

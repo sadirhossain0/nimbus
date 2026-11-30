@@ -8,8 +8,9 @@ import {
   tryUnlock, unlockedMarker, vaultUnlocked, vaultView,
 } from "./vaultCrypto";
 import type { Account, Backend, CloudFile, FileMeta, RawItem } from "./types";
+import { CHUNK, NS } from "../config";
 
-const indexStore = createStore("nimbus-index", "index");
+const indexStore = createStore(`${NS}-index`, "index");
 
 interface LibraryState {
   backend: Backend | null;
@@ -43,7 +44,7 @@ export const useLibrary = create<LibraryState>(() => ({
   vaultStatus: "none",
 }));
 
-const ACCOUNT_KEY = "nimbus-account";
+const ACCOUNT_KEY = `${NS}-account`;
 export const OFFLINE_MESSAGE = "You're offline. Showing your saved file list; files kept offline still open.";
 
 export function cachedAccount(): Account | null {
@@ -281,6 +282,47 @@ export async function sendFilesToChat(files: CloudFile[], chatId: string) {
   if (files.some((f) => f.vault)) throw new Error("Vault files can't be sent: they're encrypted.");
   if (files.some((f) => f.missing.length)) throw new Error("Some parts of this file are missing in Telegram.");
   await S().backend!.sendToChat(files.flatMap((f) => f.parts), chatId);
+}
+
+/** Save watch progress on the video's first part (merged into its current details). Best effort. */
+export async function saveWatchProgress(file: CloudFile, wp: [number, number, number]) {
+  const { backend, offline } = S();
+  if (!backend || offline || file.vault) return;
+  const first = file.parts[0];
+  const part = S().items.find((i) => itemKey(i) === itemKey(first)) || first;
+  const meta = { ...(part.meta || { v: 1, p: file.folder }), wp } as FileMeta;
+  if (file.partCount === 1 && !meta.n && file.name !== part.name) meta.n = file.name;
+  if (!metaFits(meta)) return;
+  await backend.updateMeta(part, meta, meta.n || part.name);
+  replaceItems([{ ...part, meta }]);
+}
+
+/** Store a small file (artwork, subtitles) in one go, without the transfer queue. */
+export async function uploadSmall(blob: Blob, name: string, mime: string, meta: FileMeta): Promise<RawItem> {
+  requireOnline();
+  const backend = S().backend!;
+  const size = blob.size;
+  const session = await backend.beginUpload(size, name);
+  for (let i = 0; i < session.totalParts; i++) {
+    await backend.uploadChunk(session, i, new Uint8Array(await blob.slice(i * CHUNK, Math.min(size, (i + 1) * CHUNK)).arrayBuffer()));
+  }
+  const raw = await backend.finishUpload(session, { src: "main", name, mime, meta, displayName: name, thumb: null, video: null });
+  addItem(raw);
+  return raw;
+}
+
+/** Update a file's details (Nimbus TV: title, season, episode…). */
+export async function setMediaDetails(file: CloudFile, md: FileMeta["md"]) {
+  requireOnline();
+  const { backend } = S();
+  const first = file.parts[0];
+  const part = S().items.find((i) => itemKey(i) === itemKey(first)) || first;
+  const meta = { ...(part.meta || { v: 1, p: file.folder }), md } as FileMeta;
+  if (!md) delete meta.md;
+  if (file.partCount === 1 && !meta.n && file.name !== part.name) meta.n = file.name;
+  if (!metaFits(meta)) throw new Error("Too much text for Telegram's caption.");
+  await backend!.updateMeta(part, meta, meta.n || part.name);
+  replaceItems([{ ...part, meta }]);
 }
 
 // ---- private vault -------------------------------------------------------------------

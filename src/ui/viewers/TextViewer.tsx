@@ -13,7 +13,7 @@ export function TextViewer({ file, blob, title, onClose }: { file?: CloudFile; b
   }, [file?.key, blob]);
   return (
     <Box sx={{ position: "fixed", inset: 0, zIndex: 1350, bgcolor: "background.default", display: "flex", flexDirection: "column" }} data-testid="text-viewer">
-      <Box sx={{ display: "flex", alignItems: "center", gap: 1, p: 1, pt: "max(8px, env(safe-area-inset-top))", borderBottom: 1, borderColor: "divider" }}>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1, p: 1, pt: "max(8px, var(--top-inset))", borderBottom: 1, borderColor: "divider" }}>
         <IconButton onClick={() => (onClose ? onClose() : setUI({ viewer: null }))} aria-label="Close"><ArrowBackRounded /></IconButton>
         <Typography noWrap fontWeight={600} sx={{ flex: 1 }}>{title || file?.name}</Typography>
         {file && <IconButton onClick={() => actDownload([file])} aria-label="Download"><DownloadRounded /></IconButton>}

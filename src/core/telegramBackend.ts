@@ -13,12 +13,12 @@ import { CustomFile } from "telegram/client/uploads";
 import { generateRandomBytes, generateRandomLong, readBigIntFromBuffer } from "telegram/Helpers";
 import { StringSession } from "telegram/sessions";
 import { getFileInfo } from "telegram/Utils";
-import { APP_NAME, CHANNEL_TITLE, CHUNK, META_TAG } from "../config";
+import { APP_NAME, CHANNEL_TITLE, CHUNK, META_TAG, NS } from "../config";
 import { buildCaption, guessMime, parseCaption } from "./meta";
 import type { Account, Backend, ChatRef, FileMeta, FinishOpts, RawItem, Src, UploadSession } from "./types";
 import { MissingChunkError } from "./types";
 
-const resumeStore = createStore("nimbus-tg-resume", "uploads");
+const resumeStore = createStore(`${NS}-tg-resume`, "uploads");
 /** Telegram keeps uploaded-but-unsent parts for a limited time; don't resume older uploads. */
 const RESUME_MAX_AGE = 20 * 60 * 60 * 1000;
 const BIG_FILE = 10 * 1024 * 1024;
@@ -105,14 +105,18 @@ export class TelegramBackend implements Backend {
       const mime = doc.mimeType || "application/octet-stream";
       const name = fn?.fileName || `file_${msg.id}${mimeExt(mime)}`;
       const hasThumb = !!doc.thumbs?.some((t) => t instanceof Api.PhotoSize || t instanceof Api.PhotoSizeProgressive);
-      return { ...base, name, size: Number(doc.size), mime, hasThumb };
+      const vid = doc.attributes.find((a) => a instanceof Api.DocumentAttributeVideo) as Api.DocumentAttributeVideo | undefined;
+      const img = doc.attributes.find((a) => a instanceof Api.DocumentAttributeImageSize) as Api.DocumentAttributeImageSize | undefined;
+      const info = vid ? { w: vid.w, h: vid.h, dur: Math.round(Number(vid.duration) || 0) } : img ? { w: img.w, h: img.h } : undefined;
+      return { ...base, name, size: Number(doc.size), mime, hasThumb, media: info };
     }
     if (media instanceof Api.MessageMediaPhoto && media.photo instanceof Api.Photo) {
       const size = Math.max(
         0,
         ...media.photo.sizes.map((s: any) => (s.sizes ? Math.max(...s.sizes) : s.size || 0)),
       );
-      return { ...base, name: `photo_${msg.id}.jpg`, size, mime: "image/jpeg", hasThumb: true };
+      const big = media.photo.sizes.filter((s: any) => s.w && s.h).sort((a: any, b: any) => b.w * b.h - a.w * a.h)[0] as any;
+      return { ...base, name: `photo_${msg.id}.jpg`, size, mime: "image/jpeg", hasThumb: true, media: big ? { w: big.w, h: big.h } : undefined };
     }
     if (!media && (meta?.k === "folder" || meta?.k === "vault")) {
       return { ...base, name: "", size: 0, mime: "", hasThumb: false, folderMarker: true };
@@ -211,6 +215,7 @@ export class TelegramBackend implements Backend {
       thumb = await this.client.uploadFile({ file: new CustomFile("thumb.jpg", buf.length, "", buf), workers: 1 });
     }
     const attributes: any[] = [new Api.DocumentAttributeFilename({ fileName: o.name })];
+    if (o.image) attributes.push(new Api.DocumentAttributeImageSize({ w: o.image.w, h: o.image.h }));
     if (o.video) {
       attributes.push(
         new Api.DocumentAttributeVideo({
