@@ -56,6 +56,10 @@ behaves like a normal app with its own icon. It also works on a computer.
 - Multi-select (long-press): move, copy, cut/paste clipboard, download, delete, zip
 - **Rename many files at once:** name + number ("Trip 01.jpg", "Trip 02.jpg"…), replace text, or
   add text; extensions are kept and name clashes are caught first
+- **Backup & restore settings** (Settings → Backup & restore): theme, layout, upload and playback
+  settings go into your own Telegram (a small hidden message; the newest 10 are kept) or into a
+  file, and come back on a new device or after reinstalling. Your files, tags and vault already
+  live in Telegram; where files are stored and your login are never part of a backup.
 - Duplicate finder, file info, PDF reader, text viewer
 
 **ZIP & RAR**

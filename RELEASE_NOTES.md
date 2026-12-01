@@ -1,3 +1,6 @@
+**Nimbus 1.4.1**
+- **Backup & restore settings** (Settings → Backup & restore): save your settings to your Telegram or to a file, and restore them on a new device or after reinstalling. Files, sign-in and where files are stored aren't touched.
+
 **Nimbus 1.4**
 - **Version history:** upload a file with a name that's already in the folder and choose *Replace*: the old one is kept as an earlier version you can open, download, restore or delete. Uploading exactly the same file again is skipped.
 - **Folder backup** (Windows and Mac): pick folders on your computer in Settings → Folder backup. New files are uploaded and changed files become a new version, while Nimbus is open. Nothing on your computer is changed or deleted.
