@@ -18,6 +18,28 @@ const EXTRA_KEYS: Record<string, string[]> = {
   nimbus: ["rate", "vault-lock-ms"],
   tv: ["native-player", "sub-lang", "sub-style", "tmdb-key", "tmdb-off"],
 };
+const oneOf = (...ok: string[]) => (v: unknown) => typeof v === "string" && ok.includes(v);
+const within = (min: number, max: number) => (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
+/**
+ * Accepted values per setting. A backup from a newer version can hold values this version doesn't
+ * know; those are skipped, so a restore can never leave the app unable to start. Switches (true /
+ * false) only need the right type.
+ */
+const VALID: Record<string, (v: unknown) => boolean> = {
+  theme: oneOf("system", "light", "dark"),
+  accent: (v) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v),
+  view: oneOf("list", "grid"),
+  homeView: oneOf("list", "grid"),
+  deskView: oneOf("list", "grid"),
+  sort: oneOf("date", "name", "size", "type"),
+  layout: oneOf("studio", "lightbox"),
+  splitMB: within(50, 4000),
+  parallelUploads: within(1, 6),
+  workers: within(1, 16),
+  cacheMB: within(16, 1024),
+  lbZoom: within(100, 500),
+};
+
 /** Settings that belong to this device or account, never restored from a backup. */
 const NOT_BACKED_UP = new Set(["dest", "channel", "set"]);
 /** Backups kept in Telegram; older ones are removed when a new one is made. */
@@ -52,15 +74,6 @@ export function collectPrefs(): PrefsData {
   return { app: FLAVOR, ver: APP_VERSION, at: Date.now(), dev: deviceLabel(), s, l };
 }
 
-/** What a backup would change here (names of settings that differ), for the confirmation. */
-export function differences(pf: PrefsData): number {
-  const cur = collectPrefs();
-  let n = 0;
-  for (const [k, v] of Object.entries(pf.s || {})) if (k in cur.s && JSON.stringify(cur.s[k]) !== JSON.stringify(v)) n++;
-  for (const [k, v] of Object.entries(pf.l || {})) if (extraKeys().includes(k) && cur.l[k] !== v) n++;
-  return n;
-}
-
 function check(pf: any): PrefsData {
   if (!pf || typeof pf !== "object" || typeof pf.s !== "object" || !pf.s) throw new Error("This isn't a settings backup.");
   if (pf.app !== FLAVOR) {
@@ -70,23 +83,39 @@ function check(pf: any): PrefsData {
   return pf as PrefsData;
 }
 
+/** What a backup would set: known settings with accepted values, and this app's other preferences. */
+function plan(pf: PrefsData) {
+  const cur = useSettings.getState() as unknown as Record<string, unknown>;
+  const settings: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(pf.s || {})) {
+    if (NOT_BACKED_UP.has(k) || !(k in cur) || typeof cur[k] === "function") continue;
+    const ok = VALID[k] ? VALID[k](v) : typeof cur[k] === "boolean" && typeof v === "boolean";
+    if (ok) settings[k] = v;
+  }
+  const local: Record<string, string> = {};
+  for (const k of extraKeys()) {
+    const v = pf.l?.[k];
+    if (typeof v === "string" && v.length <= 2000) local[k] = v;
+  }
+  return { settings, local };
+}
+
+/** How many settings a backup would change here, for the confirmation. */
+export function differences(input: PrefsData): number {
+  const { settings, local } = plan(check(input));
+  const cur = collectPrefs();
+  return Object.entries(settings).filter(([k, v]) => JSON.stringify(cur.s[k]) !== JSON.stringify(v)).length +
+    Object.entries(local).filter(([k, v]) => cur.l[k] !== v).length;
+}
+
 /**
- * Apply a backup. Only settings this app knows, with the same kind of value, are taken; device and
+ * Apply a backup. Only settings this app knows, with values it accepts, are taken; device and
  * account settings stay as they are. The app should reload afterwards so everything picks it up.
  */
 export function applyPrefs(input: PrefsData) {
-  const pf = check(input);
-  const cur = useSettings.getState() as unknown as Record<string, unknown>;
-  const patch: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(pf.s)) {
-    if (NOT_BACKED_UP.has(k) || !(k in cur) || typeof cur[k] === "function") continue;
-    if (typeof v !== typeof cur[k] || (Array.isArray(v) !== Array.isArray(cur[k]))) continue;
-    patch[k] = v;
-  }
-  useSettings.getState().set(patch as any);
-  for (const k of extraKeys()) {
-    const v = pf.l?.[k];
-    if (typeof v !== "string" || v.length > 2000) continue;
+  const { settings, local } = plan(check(input));
+  useSettings.getState().set(settings as any);
+  for (const [k, v] of Object.entries(local)) {
     try {
       localStorage.setItem(`${NS}-${k}`, v);
     } catch {
