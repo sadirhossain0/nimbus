@@ -6,8 +6,7 @@ const SHARED = `${NS}-shared`;
 const scope = self.registration.scope;
 const STREAM = new URL("./__stream/", scope).pathname;
 const SHARE = new URL("./share-target", scope).pathname;
-const SLICE = 1024 * 1024; // bytes per page round-trip for downloads
-const MEDIA_MAX = 4 * 1024 * 1024; // max bytes per media range response
+const SLICE = 1024 * 1024; // bytes per page round-trip
 
 let current = null; // files of the version being installed
 
@@ -123,39 +122,43 @@ async function stream(event, url) {
   const range = event.request.headers.get("range");
   if (range && !dl) {
     const m = /bytes=(\d*)-(\d*)/.exec(range) || [];
-    let start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2] || 0));
-    let end = m[1] && m[2] ? Number(m[2]) : size - 1;
-    if (start >= size) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
-    end = Math.min(end, size - 1, start + MEDIA_MAX - 1);
-    try {
-      const data = await ask(client, { type: "range", key, start, end: end + 1 });
-      return new Response(data, {
-        status: 206,
-        headers: {
-          "Content-Type": mime,
-          "Content-Range": `bytes ${start}-${end}/${size}`,
-          "Content-Length": String(data.byteLength),
-          "Accept-Ranges": "bytes",
-          "Cache-Control": "no-store",
-        },
-      });
-    } catch (e) {
-      return new Response(String(e.message || e), { status: 502 });
-    }
+    const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2] || 0));
+    const end = Math.min(m[1] && m[2] ? Number(m[2]) : size - 1, size - 1);
+    if (start >= size || end < start) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+    // The whole range that was asked for, read on demand: the player stops reading (and cancels)
+    // when it has enough or seeks. Answering with less than asked made newer Chromium (Electron
+    // 45, Chrome 156) treat the gap after a seek as the end of the video.
+    return new Response(pieces(client, key, start, end + 1), {
+      status: 206,
+      headers: {
+        "Content-Type": mime,
+        "Content-Range": `bytes ${start}-${end}/${size}`,
+        "Content-Length": String(end + 1 - start),
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "no-store",
+      },
+    });
   }
 
   // Whole file as a stream: downloads (dl=...) and plain <img>/<a> loads.
-  let pos = 0;
-  const body = new ReadableStream(
+  const headers = { "Content-Type": dl ? "application/octet-stream" : mime, "Content-Length": String(size), "Accept-Ranges": "bytes", "Cache-Control": "no-store" };
+  if (dl) headers["Content-Disposition"] = `attachment; filename*=UTF-8''${encodeURIComponent(name)}`;
+  return new Response(pieces(client, key, 0, size, dl), { status: 200, headers });
+}
+
+/** Bytes [from, to) of a file as a stream, asked from the page one SLICE at a time as they're read. */
+function pieces(client, key, from, to, dl) {
+  let pos = from;
+  return new ReadableStream(
     {
       async pull(ctrl) {
-        if (pos >= size) return ctrl.close();
-        const end = Math.min(size, pos + SLICE);
+        if (pos >= to) return ctrl.close();
+        const end = Math.min(to, pos + SLICE);
         try {
           const data = await ask(client, { type: "range", key, start: pos, end, dl });
           ctrl.enqueue(new Uint8Array(data));
           pos = end;
-          if (pos >= size) ctrl.close();
+          if (pos >= to) ctrl.close();
         } catch (e) {
           if (dl) client.postMessage({ type: "dl-error", dl, error: String(e.message || e) });
           ctrl.error(e);
@@ -167,9 +170,6 @@ async function stream(event, url) {
     },
     { highWaterMark: 2 },
   );
-  const headers = { "Content-Type": dl ? "application/octet-stream" : mime, "Content-Length": String(size), "Accept-Ranges": "bytes", "Cache-Control": "no-store" };
-  if (dl) headers["Content-Disposition"] = `attachment; filename*=UTF-8''${encodeURIComponent(name)}`;
-  return new Response(body, { status: 200, headers });
 }
 
 /** Android "Share → Nimbus": keep the files, then open the app to upload them. */
