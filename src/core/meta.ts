@@ -122,7 +122,7 @@ export function guessMime(name: string, fallback = "") {
 }
 
 /** Group raw Telegram messages into logical files + the folder list. */
-export function assemble(items: RawItem[]): { files: CloudFile[]; folders: string[] } {
+export function assemble(items: RawItem[]): { files: CloudFile[]; folders: string[]; versions: CloudFile[] } {
   const folders = new Set<string>(["/"]);
   const singles: CloudFile[] = [];
   const groups = new Map<string, RawItem[]>();
@@ -159,6 +159,10 @@ export function assemble(items: RawItem[]): { files: CloudFile[]; folders: strin
       note: meta?.nt,
       taken: meta?.ct,
       media: it.media,
+      lineage: meta?.vl,
+      old: meta?.vo,
+      rot: meta?.ro,
+      geo: meta?.gp,
       parts: [it],
       partCount: 1,
       missing: [],
@@ -197,6 +201,10 @@ export function assemble(items: RawItem[]): { files: CloudFile[]; folders: strin
       note: m.nt,
       taken: m.ct,
       media: first.media,
+      lineage: m.vl,
+      old: m.vo,
+      rot: m.ro,
+      geo: m.gp,
       parts,
       extraParts: extra.length ? extra : undefined,
       partCount: count,
@@ -204,9 +212,30 @@ export function assemble(items: RawItem[]): { files: CloudFile[]; folders: strin
     });
   }
 
-  for (const f of files) if (!f.trashed) addFolderChain(folders, f.folder);
-  files.sort((a, b) => b.date - a.date);
-  return { files, folders: [...folders].sort((a, b) => a.localeCompare(b)) };
+  const { shown, versions } = splitVersions(files);
+  for (const f of shown) if (!f.trashed) addFolderChain(folders, f.folder);
+  shown.sort((a, b) => b.date - a.date);
+  return { files: shown, folders: [...folders].sort((a, b) => a.localeCompare(b)), versions };
+}
+
+/** Earlier versions are kept apart from the file list. A lineage whose current file is gone (deleted
+ *  by an older app) shows its newest version instead, so nothing is ever hidden for good. */
+function splitVersions(all: CloudFile[]) {
+  const current = new Set(all.filter((f) => !f.old && f.lineage).map((f) => f.lineage));
+  const orphans = new Map<string, CloudFile>();
+  for (const f of all) {
+    if (!f.old || !f.lineage || current.has(f.lineage)) continue;
+    const best = orphans.get(f.lineage);
+    if (!best || f.old > best.old!) orphans.set(f.lineage, f);
+  }
+  const shown: CloudFile[] = [];
+  const versions: CloudFile[] = [];
+  for (const f of all) {
+    if (!f.old) shown.push(f);
+    else if (!f.lineage || orphans.get(f.lineage) === f) shown.push({ ...f, old: undefined });
+    else versions.push(f);
+  }
+  return { shown, versions };
 }
 
 function addFolderChain(set: Set<string>, path: string) {

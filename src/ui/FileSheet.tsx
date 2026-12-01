@@ -1,12 +1,12 @@
 import {
   ArchiveRounded, ContentCopyRounded, ContentCutRounded, DeleteRounded, DownloadRounded, DriveFileMoveRounded,
   EditRounded, InfoRounded, OpenInNewRounded, ShareRounded, StarBorderRounded, StarRounded, LocalOfferRounded,
-  OfflinePinRounded, CloudOffRounded, SendRounded,
+  OfflinePinRounded, CloudOffRounded, SendRounded, HistoryRounded, RotateRightRounded,
 } from "@mui/icons-material";
 import { Box, Chip, Drawer, List, ListItemButton, ListItemIcon, ListItemText, Typography } from "@mui/material";
-import { useLibrary } from "../core/library";
+import { useLibrary, versionsOf } from "../core/library";
 import { useOffline } from "../core/offline";
-import { actClipboard, actCopy, actDelete, actDeleteForever, actDownload, actFavorite, actKeepOffline, actMove, actRemoveOffline, actRename, actShare, actZip } from "./actions";
+import { actClipboard, actCopy, actDelete, actDeleteForever, actDownload, actFavorite, actKeepOffline, actMove, actRemoveOffline, actRename, actRotate, actShare, actZip } from "./actions";
 import { FileThumb, fileSecondary } from "./common";
 import { setUI, useUI } from "./store";
 import type { CloudFile } from "../core/types";
@@ -34,11 +34,13 @@ export function fileActions(file: CloudFile, offline: boolean, saving: number | 
         : { icon: <OfflinePinRounded />, label: "Keep offline", run: () => actKeepOffline([file]) },
     { icon: file.fav ? <StarRounded /> : <StarBorderRounded />, label: file.fav ? "Remove from favorites" : "Add to favorites", run: () => actFavorite(file) },
     { icon: <LocalOfferRounded />, label: file.tags.length || file.note ? "Edit tags & note" : "Add tags & note", run: () => setUI({ tagTarget: [file] }) },
+    ...(file.category === "photo" ? [{ icon: <RotateRightRounded />, label: "Rotate right", run: () => actRotate([file], 90) }] : []),
     { icon: <EditRounded />, label: "Rename", run: () => actRename(file) },
     { icon: <DriveFileMoveRounded />, label: "Move to…", run: () => actMove([file]) },
     { icon: <ContentCopyRounded />, label: "Copy to…", run: () => actCopy([file]) },
     { icon: <ContentCutRounded />, label: "Cut (paste in another folder)", run: () => actClipboard([file], "cut") },
     { icon: <ArchiveRounded />, label: "Compress to ZIP", run: () => actZip([file], file.folder) },
+    ...(versionsOf(file).length ? [{ icon: <HistoryRounded />, label: `Version history (${versionsOf(file).length} earlier)`, run: () => setUI({ historyOf: file }) }] : []),
     { icon: <InfoRounded />, label: "File info", run: () => setUI({ viewer: { kind: "info", file } }) },
     { icon: <DeleteRounded color="error" />, label: "Move to trash", run: () => actDelete([file]), danger: true },
   ];

@@ -1,6 +1,7 @@
 import { PhotoLibraryRounded, PlayArrowRounded, PlayCircleRounded, ShuffleRounded, VideoLibraryRounded, LibraryMusicRounded, GraphicEqRounded } from "@mui/icons-material";
 import { Box, Button, LinearProgress, List, Tab, Tabs, Typography } from "@mui/material";
-import { useMemo, useState } from "react";
+import { Suspense, lazy, useMemo, useState } from "react";
+const PlacesMap = lazy(() => import("./PlacesMap"));
 import { allPositions } from "../core/history";
 import { useLibrary } from "../core/library";
 import type { CloudFile } from "../core/types";
@@ -98,6 +99,7 @@ export function Media() {
           <Tab label={`Photos · ${photos.length}`} />
           <Tab label={`Videos · ${videos.length}`} />
           <Tab label={`Audio · ${audio.length}`} />
+          <Tab label="Places" data-testid="media-places" />
         </Tabs>
       </Box>
       {tab === 0 && (photos.length ? <Timeline photos={photos} /> : <Empty icon={<PhotoLibraryRounded />} title="No photos yet" />)}
@@ -119,6 +121,11 @@ export function Media() {
               </Box>
             </>
           ) : <Empty icon={<VideoLibraryRounded />} title="No videos yet" />}
+        </Box>
+      )}
+      {tab === 3 && (
+        <Box sx={{ height: "calc(100dvh - 210px)", p: 1 }}>
+          <Suspense fallback={<Box sx={{ p: 4, textAlign: "center" }}>Loading the map…</Box>}><PlacesMap files={files} /></Suspense>
         </Box>
       )}
       {tab === 2 && (audio.length ? (

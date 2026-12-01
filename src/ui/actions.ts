@@ -1,7 +1,7 @@
 import { createSHA256 } from "hash-wasm";
 import { createZip } from "../core/archive";
 import {
-  copyFiles, deleteFolder, deleteForever, emptyTrash, moveFiles, renameFile, renameFolder, restoreFiles, toggleFavorite,
+  copyFiles, deleteFolder, deleteForever, emptyTrash, moveFiles, renameFile, renameFolder, restoreFiles, rotateFiles, toggleFavorite,
   trashFiles, useLibrary,
 } from "../core/library";
 import { baseName, joinPath, parentPath } from "../core/meta";
@@ -84,6 +84,16 @@ export async function actRename(file: CloudFile) {
   if (!name?.trim() || name === file.name) return;
   if (!(await requireAuth("Rename file"))) return;
   await busy("Renaming…", () => renameFile(file, name));
+}
+
+export async function actRotate(files: CloudFile[], by: 90 | -90 = 90) {
+  const photos = files.filter((f) => f.category === "photo");
+  if (!photos.length) return;
+  if (!(await busyOk(photos.length > 1 ? "Rotating photos…" : "Rotating…", () => rotateFiles(photos, by)))) return;
+  if (!localStorage.getItem(`${NS}-rotate-told`)) {
+    localStorage.setItem(`${NS}-rotate-told`, "1");
+    notify("Rotated. Downloads and shares keep the original file as it was taken.");
+  }
 }
 
 export async function actFavorite(file: CloudFile) {

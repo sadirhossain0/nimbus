@@ -16,6 +16,7 @@ import { actDeleteFolder, actFavorite, actRenameFolder } from "./actions";
 import { CATEGORIES, CategoryIcon, FileRow, fmtDate, fmtSize, fmtTime, useCategoryColor, useThumb } from "./common";
 import { busy, go, notify, openFolder, prompt, setUI } from "./store";
 import { openFile } from "./viewers/open";
+import { MemoriesRow } from "./Memories";
 
 const QUICK_SAVE = "/Quick Save";
 const WEEK = 7 * 24 * 60 * 60 * 1000;
@@ -193,6 +194,7 @@ export function Home() {
         </Alert>
       )}
 
+      <Box sx={{ mt: 2.5 }}><MemoriesRow /></Box>
       {suggested.length > 0 && (
         <>
           <Box sx={{ display: "flex", alignItems: "center", mt: 2.5, mb: 1 }}>

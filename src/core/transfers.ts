@@ -3,12 +3,12 @@ import { createSHA256 } from "hash-wasm";
 import { createStore, del, entries, get, set } from "idb-keyval";
 import { create } from "zustand";
 import { CHUNK, MAX_PART_MB_PREMIUM, MiB, NS } from "../config";
-import { addItem, useLibrary } from "./library";
+import { addItem, keepAsVersion, useLibrary } from "./library";
 import { guessMime, metaFits, normPath } from "./meta";
 import { settings } from "./settings";
-import { exifTaken, makeThumb } from "./thumbs";
+import { exifInfo, makeThumb } from "./thumbs";
 import { type Inner, ctr, fileCipher, newFileKey, rememberPlain, sealInner, vaultUnlocked } from "./vaultCrypto";
-import type { FileMeta, Src } from "./types";
+import type { FileMeta, RawItem, Src } from "./types";
 import { MissingChunkError } from "./types";
 
 const uplStore = createStore(`${NS}-uploads`, "pending");
@@ -34,6 +34,19 @@ export interface Transfer {
   vault?: boolean;
   /** Extra metadata stored with the first part (Nimbus TV: media details). */
   extra?: Partial<FileMeta>;
+  /** Replaces this file (by key): once the upload is complete, that one becomes an earlier version. */
+  supersede?: string;
+}
+
+export interface UploadOptions {
+  /** Extra metadata for the first part. */
+  extra?: (file: File) => Partial<FileMeta> | undefined;
+  /** Key of an existing file this upload replaces (kept as an earlier version). */
+  supersede?: (file: File) => string | undefined;
+  /** Called when the upload is stored (or was already there), with the file's key. */
+  onDone?: (file: File, key: string) => void;
+  /** Called when the upload fails or is cancelled. */
+  onFail?: (file: File, error: string) => void;
 }
 
 /** An upload that didn't finish; the same file has to be picked again to continue it. */
@@ -116,12 +129,18 @@ async function vaultFingerprint(file: File) {
   return "vault|" + Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function enqueueUploads(list: File[] | FileList, folder: string, src: Src = "main", vault = false, extra?: (file: File) => Partial<FileMeta> | undefined): string[] {
+export function enqueueUploads(
+  list: File[] | FileList, folder: string, src: Src = "main", vault = false,
+  extraOrOpts?: ((file: File) => Partial<FileMeta> | undefined) | UploadOptions,
+): string[] {
+  const opts: UploadOptions = typeof extraOrOpts === "function" ? { extra: extraOrOpts } : extraOrOpts || {};
+  const extra = opts.extra;
   const ids: string[] = [];
   for (const file of Array.from(list)) {
     const id = uid();
     ids.push(id);
     files.set(id, file);
+    if (opts.onDone || opts.onFail) hooks.set(id, { file, onDone: opts.onDone, onFail: opts.onFail });
     useTransfers.setState({
       transfers: [
         ...T().transfers,
@@ -129,6 +148,7 @@ export function enqueueUploads(list: File[] | FileList, folder: string, src: Src
           id, kind: "upload", name: file.name, size: file.size, done: 0, speed: 0, status: "queued",
           folder: vault ? "/" : normPath(folder), src: vault ? "main" : src, started: Date.now(), vault: vault || undefined,
           extra: vault ? undefined : extra?.(file),
+          supersede: vault ? undefined : opts.supersede?.(file),
         },
       ],
     });
@@ -189,17 +209,34 @@ async function runUpload(id: string) {
   aborts.set(id, ctl);
   const t = T().transfers.find((x) => x.id === id)!;
   const file = files.get(id)!;
+  const hook = hooks.get(id);
   try {
-    await upload(t, file, ctl.signal);
+    // Replacing a file with identical content: nothing to upload.
+    const older = t.supersede ? useLibrary.getState().files.find((f) => f.key === t.supersede) : undefined;
+    if (older?.hash && older.size === file.size && (await sha256Of(file, ctl.signal)) === older.hash) {
+      finish(id, { status: "done", done: t.size, note: "Already up to date" });
+      hooks.delete(id);
+      hook?.onDone?.(file, older.key);
+      return;
+    }
+    const key = await upload(t, file, ctl.signal);
+    if (older && key) await keepAsVersion(older.key, key).catch((e) => console.error("keeping the earlier version failed", e));
     finish(id, { status: "done", done: t.size });
+    hooks.delete(id);
+    hook?.onDone?.(file, key);
   } catch (e: any) {
     if (ctl.signal.aborted && ctl.signal.reason === "pause") {
       patch(id, { status: "paused", speed: 0 });
     } else if (ctl.signal.aborted) {
       finish(id, { status: "canceled" });
+      hooks.delete(id);
+      hook?.onFail?.(file, "canceled");
     } else {
       console.error(e);
-      finish(id, { status: "error", error: String(e?.errorMessage || e?.message || e) });
+      const error = String(e?.errorMessage || e?.message || e);
+      finish(id, { status: "error", error });
+      hooks.delete(id);
+      hook?.onFail?.(file, error);
     }
   } finally {
     aborts.delete(id);
@@ -208,8 +245,20 @@ async function runUpload(id: string) {
 }
 
 const randomId = () => Math.random().toString(36).slice(2, 12);
+const hooks = new Map<string, { file: File; onDone?: UploadOptions["onDone"]; onFail?: UploadOptions["onFail"] }>();
 
-async function upload(t: Transfer, file: File, signal: AbortSignal) {
+async function sha256Of(file: File, signal: AbortSignal) {
+  const h = await createSHA256();
+  h.init();
+  for (let pos = 0; pos < file.size; pos += 8 * CHUNK) {
+    if (signal.aborted) throw new Error("aborted");
+    h.update(new Uint8Array(await file.slice(pos, Math.min(file.size, pos + 8 * CHUNK)).arrayBuffer()));
+  }
+  return h.digest("hex");
+}
+
+/** Uploads a file (resuming where it stopped) and returns its key in the library. */
+async function upload(t: Transfer, file: File, signal: AbortSignal): Promise<string> {
   const backend = useLibrary.getState().backend;
   if (!backend) throw new Error("Not connected");
   if (useLibrary.getState().offline) throw new Error("You're offline. Retry the upload when you're connected.");
@@ -249,7 +298,8 @@ async function upload(t: Transfer, file: File, signal: AbortSignal) {
   }
   const mime = file.type || guessMime(file.name);
   const thumb = !vault && s.makeThumbs && !rec.doneSplits.includes(0) ? await makeThumb(file) : { blob: null, video: null };
-  const taken = /\.jpe?g$/i.test(file.name) || file.type === "image/jpeg" ? await exifTaken(file) : undefined;
+  const exif = /\.jpe?g$/i.test(file.name) || file.type === "image/jpeg" ? await exifInfo(file) : {};
+  const taken = exif.taken;
 
   let base = rec.doneSplits.reduce((sum, k) => sum + Math.min(splitBytes, file.size - k * splitBytes), 0);
   let lastT = performance.now();
@@ -267,6 +317,7 @@ async function upload(t: Transfer, file: File, signal: AbortSignal) {
   };
   report(base);
 
+  let lastRaw: RawItem | undefined;
   for (let k = 0; k < nSplit; k++) {
     if (rec.doneSplits.includes(k)) continue;
     const part = file.slice(k * splitBytes, Math.min(file.size, (k + 1) * splitBytes));
@@ -335,6 +386,8 @@ async function upload(t: Transfer, file: File, signal: AbortSignal) {
       if (nSplit > 1) Object.assign(meta, { n: file.name, g: rec.group, i: k, c: nSplit, t: file.size });
       if (last && hasher) meta.h = hasher.digest("hex");
       if (taken && k === 0) meta.ct = taken;
+      // Where it was taken (for the photo map); never stored for vault files.
+      if (exif.gps && k === 0) meta.gp = exif.gps;
       if (k === 0 && t.extra) Object.assign(meta, t.extra);
     }
     const opts = vault
@@ -359,8 +412,11 @@ async function upload(t: Transfer, file: File, signal: AbortSignal) {
     rec.doneSplits.push(k);
     if (hasher && !last) rec.hashState = hasher.save();
     await set(fp, rec, uplStore);
+    lastRaw = raw;
   }
   await del(fp, uplStore);
+  // (An empty key: a single-part upload that was already stored before the app restarted.)
+  return nSplit > 1 ? `g:${src}:${rec.group}` : lastRaw ? `m:${src}:${lastRaw.id}` : "";
 }
 
 // ---- downloads (served through the service worker) ------------------------

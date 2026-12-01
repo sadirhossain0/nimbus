@@ -3,7 +3,7 @@ import {
   AddRounded, BookmarkRounded, DeleteOutlineRounded, DescriptionRounded, FolderCopyRounded, FolderRounded, HistoryRounded,
   HomeRounded, ImageRounded, InsightsRounded, LibraryMusicRounded, LockRounded, MoreHorizRounded, OfflinePinRounded,
   PhotoLibraryRounded, PlaylistAddCheckRounded, ScheduleRounded, SettingsRounded, StarRounded, SwapVertRounded,
-  VideocamRounded, WarningAmberRounded,
+  VideocamRounded, WarningAmberRounded, PlaceRounded,
 } from "@mui/icons-material";
 import { Box, CircularProgress, IconButton, ListItemIcon, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import { useState } from "react";
@@ -168,6 +168,7 @@ export function StudioSidebar() {
       <NavItem icon={<FolderRounded />} label="All files" count={c.all} active={w.tab === "files" && w.mode === "browse" && w.folder === "/" && w.category === "all"} onClick={() => openFolder("/")} testid="nav-files" />
       <NavItem icon={<ImageRounded />} label="Photos" count={c.photo} active={media("all")} onClick={() => go("media", { lb: { scope: "all" }, lbKind: "photo" })} testid="nav-photos" />
       <NavItem icon={<VideocamRounded />} label="Videos" count={c.video} active={media("video")} onClick={() => go("media", { lb: { scope: "video" }, lbKind: "all" })} testid="nav-videos" />
+      <NavItem icon={<PlaceRounded />} label="Places" active={media("places")} onClick={() => go("media", { lb: { scope: "places" }, lbKind: "all" })} testid="nav-places" />
       <NavItem icon={<LibraryMusicRounded />} label="Music" count={c.audio} active={w.files("browse", "audio")} onClick={() => go("files", { mode: "browse", category: "audio", folder: "/", query: "" })} testid="nav-music" />
       <NavItem icon={<DescriptionRounded />} label="Documents" count={c.document} active={w.files("browse", "document")} onClick={() => go("files", { mode: "browse", category: "document", folder: "/", query: "" })} testid="nav-documents" />
 
@@ -196,6 +197,7 @@ export function LightboxSidebar() {
       <NavItem icon={<StarRounded />} label="Favorites" count={c.favMedia} active={on("fav")} onClick={() => lbGo({ scope: "fav" })} testid="nav-starred" />
       <NavItem icon={<HistoryRounded />} label="Recently added" active={on("added")} onClick={() => lbGo({ scope: "added" })} testid="nav-added" />
       <NavItem icon={<VideocamRounded />} label="Videos" count={c.video} active={on("video")} onClick={() => lbGo({ scope: "video" })} testid="nav-videos" />
+      <NavItem icon={<PlaceRounded />} label="Places" active={on("places")} onClick={() => lbGo({ scope: "places" })} testid="nav-places" />
       <NavItem icon={<OfflinePinRounded />} label={`On ${deviceWord()}`} count={c.offlineMedia} active={on("offline")} onClick={() => lbGo({ scope: "offline" })} testid="nav-offline" />
 
       <Label caps>Albums</Label>

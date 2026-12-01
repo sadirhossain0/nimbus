@@ -49,11 +49,11 @@ function videoInfo(file: Blob): Promise<{ blob: Blob | null; video: { duration: 
   });
 }
 
-/** When a JPEG photo was taken, from its EXIF data (DateTimeOriginal). */
-export async function exifTaken(file: Blob): Promise<number | undefined> {
+/** When and where a JPEG photo was taken, from its EXIF data (DateTimeOriginal, GPS). */
+export function parseExif(buf: ArrayBuffer): { taken?: number; gps?: [number, number] } {
   try {
-    const v = new DataView(await file.slice(0, 256 * 1024).arrayBuffer());
-    if (v.byteLength < 4 || v.getUint16(0) !== 0xffd8) return;
+    const v = new DataView(buf);
+    if (v.byteLength < 4 || v.getUint16(0) !== 0xffd8) return {};
     let off = 2;
     while (off + 10 < v.byteLength) {
       const marker = v.getUint16(off);
@@ -77,18 +77,45 @@ export async function exifTaken(file: Blob): Promise<number | undefined> {
         const ifd0 = ifd(tiff + u32(tiff + 4));
         const exifPtr = ifd0.find((e) => e.tag === 0x8769);
         const exif = exifPtr ? ifd(tiff + u32(exifPtr.at)) : [];
+        const out: { taken?: number; gps?: [number, number] } = {};
         const d = exif.find((e) => e.tag === 0x9003) || exif.find((e) => e.tag === 0x9004) || ifd0.find((e) => e.tag === 0x0132);
         const m = d && /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})/.exec(str(d));
-        if (m) return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
-        return;
+        if (m) out.taken = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
+        const gpsPtr = ifd0.find((e) => e.tag === 0x8825);
+        if (gpsPtr) {
+          const g = ifd(tiff + u32(gpsPtr.at));
+          const ref = (tag: number) => { const e = g.find((x) => x.tag === tag); return e ? String.fromCharCode(v.getUint8(e.at)) : ""; };
+          const deg = (tag: number) => {
+            const e = g.find((x) => x.tag === tag);
+            if (!e || e.count < 3) return NaN;
+            const p = tiff + u32(e.at);
+            const r = (i: number) => { const den = u32(p + i * 8 + 4); return den ? u32(p + i * 8) / den : 0; };
+            return r(0) + r(1) / 60 + r(2) / 3600;
+          };
+          let lat = deg(0x0002), lon = deg(0x0004);
+          if (ref(0x0001) === "S") lat = -lat;
+          if (ref(0x0003) === "W") lon = -lon;
+          // (0, 0) is what cameras write when they had no fix.
+          if (isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && (lat || lon)) out.gps = [Math.round(lat * 1e5) / 1e5, Math.round(lon * 1e5) / 1e5];
+        }
+        return out;
       }
-      if ((marker & 0xff00) !== 0xff00) return;
+      if ((marker & 0xff00) !== 0xff00) return {};
       off += 2 + len;
     }
   } catch {
     /* not a readable JPEG */
   }
-  return;
+  return {};
+}
+
+export async function exifInfo(file: Blob) {
+  return parseExif(await file.slice(0, 256 * 1024).arrayBuffer());
+}
+
+/** When a JPEG photo was taken, from its EXIF data (DateTimeOriginal). */
+export async function exifTaken(file: Blob): Promise<number | undefined> {
+  return (await exifInfo(file)).taken;
 }
 
 /** Thumbnail (and video size/duration) generated on the device before upload. */
@@ -137,11 +164,55 @@ export function thumbKey(file: CloudFile) {
   return `${backend?.kind}:${account?.id}:${p.src === "saved" ? "saved" : backend?.storageId()}:${p.id}`;
 }
 
+// ---- turned pictures (photos rotated in the app; the stored file stays as it is) ----
+
+const turned = new Map<string, string | null>();
+const turning = new Map<string, Promise<string | null>>();
+
+/** A copy of an image URL turned clockwise by `rot` degrees (cached). */
+export function turnUrl(url: string, rot: number, cacheKey: string): Promise<string | null> {
+  const k = `${cacheKey}|${rot}`;
+  if (turned.has(k)) return Promise.resolve(turned.get(k)!);
+  if (turning.has(k)) return turning.get(k)!;
+  const p = (async () => {
+    try {
+      const bmp = await createImageBitmap(await (await fetch(url)).blob());
+      const swap = rot === 90 || rot === 270;
+      const c = document.createElement("canvas");
+      c.width = swap ? bmp.height : bmp.width;
+      c.height = swap ? bmp.width : bmp.height;
+      const g = c.getContext("2d")!;
+      g.translate(c.width / 2, c.height / 2);
+      g.rotate((rot * Math.PI) / 180);
+      g.drawImage(bmp, -bmp.width / 2, -bmp.height / 2);
+      bmp.close();
+      const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", 0.85));
+      const out = blob ? URL.createObjectURL(blob) : url;
+      turned.set(k, out);
+      return out;
+    } catch {
+      turned.set(k, url);
+      return url;
+    } finally {
+      turning.delete(k);
+    }
+  })();
+  turning.set(k, p);
+  return p;
+}
+
+const withTurn = (file: CloudFile, url: string | null | undefined): string | null | undefined =>
+  url && file.rot ? turned.get(`${url}|${file.rot}`) : url;
+
 export function cachedThumb(file: CloudFile): string | null | undefined {
-  return urls.get(thumbKey(file));
+  return withTurn(file, urls.get(thumbKey(file)));
 }
 
 export function thumbUrl(file: CloudFile): Promise<string | null> {
+  return baseThumbUrl(file).then((u) => (u && file.rot ? turnUrl(u, file.rot, u) : u));
+}
+
+function baseThumbUrl(file: CloudFile): Promise<string | null> {
   const part = file.parts[0];
   if (!part?.hasThumb) return Promise.resolve(null);
   const key = thumbKey(file);
@@ -204,11 +275,15 @@ export function canPreview(file: CloudFile) {
 }
 
 export function cachedPreview(file: CloudFile): string | null | undefined {
-  return previewUrls.get(thumbKey(file));
+  return withTurn(file, previewUrls.get(thumbKey(file)));
 }
 
 /** `wanted` is asked again right before the photo is read, so pictures scrolled past cost nothing. */
 export function previewUrl(file: CloudFile, wanted?: () => boolean): Promise<string | null> {
+  return basePreviewUrl(file, wanted).then((u) => (u && file.rot ? turnUrl(u, file.rot, u) : u));
+}
+
+function basePreviewUrl(file: CloudFile, wanted?: () => boolean): Promise<string | null> {
   if (!canPreview(file)) return Promise.resolve(null);
   const key = thumbKey(file);
   if (previewUrls.has(key)) return Promise.resolve(previewUrls.get(key)!);

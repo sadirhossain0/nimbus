@@ -95,7 +95,7 @@ export function useThumb(file: CloudFile | null | undefined) {
     return () => {
       live = false;
     };
-  }, [file?.key, file?.parts[0]?.id]);
+  }, [file?.key, file?.parts[0]?.id, file?.rot]);
   return url;
 }
 
@@ -314,6 +314,18 @@ export function GlobalDialogs() {
     <>
       {dialog?.type === "prompt" && <PromptDialog key={dialog.title} {...dialog} />}
       {dialog?.type === "folder" && <FolderPicker {...dialog} />}
+      {dialog?.type === "choose" && (
+        <Dialog open fullWidth maxWidth="xs" onClose={() => { setUI({ dialog: null }); dialog.resolve(null); }} data-testid="choose-dialog">
+          <DialogTitle>{dialog.title}</DialogTitle>
+          <DialogContent><Typography color="text.secondary" sx={{ whiteSpace: "pre-line" }}>{dialog.message}</Typography></DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2, flexWrap: "wrap", gap: 1 }}>
+            <Button onClick={() => { setUI({ dialog: null }); dialog.resolve(null); }}>Cancel</Button>
+            {dialog.options.map((o) => (
+              <Button key={o.value} variant={o.primary ? "contained" : "outlined"} onClick={() => { setUI({ dialog: null }); dialog.resolve(o.value); }}>{o.label}</Button>
+            ))}
+          </DialogActions>
+        </Dialog>
+      )}
       {dialog?.type === "confirm" && (
         <Dialog open fullWidth maxWidth="xs" onClose={() => { setUI({ dialog: null }); dialog.resolve(false); }}>
           <DialogTitle>{dialog.title}</DialogTitle>

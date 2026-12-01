@@ -3,7 +3,7 @@ import {
   CreateNewFolderRounded, DeleteForeverRounded, DeleteRounded, DownloadRounded, DriveFileMoveRounded, FolderCopyRounded,
   GridViewRounded, HistoryRounded, MoreVertRounded, RestoreFromTrashRounded, SearchRounded, SelectAllRounded, SortRounded,
   StarRounded, ViewListRounded, WarningAmberRounded, StarBorderRounded, SearchOffRounded, FolderOpenRounded, DeleteSweepRounded,
-  TuneRounded, LocalOfferRounded, NorthWestRounded, FolderRounded, InsightsRounded, OfflinePinRounded, ShieldRounded, SendRounded,
+  TuneRounded, LocalOfferRounded, NorthWestRounded, FolderRounded, InsightsRounded, OfflinePinRounded, ShieldRounded, SendRounded, EditRounded,
 } from "@mui/icons-material";
 import {
   Alert, Badge, Box, Breadcrumbs, Button, Chip, Divider, IconButton, InputBase, Link, List, ListItemButton, ListItemIcon,
@@ -404,6 +404,7 @@ function FileBrowser() {
         <MenuItem onClick={() => { setCopyEl(null); actCopy(selFiles); }}><ListItemIcon><ContentCopyRounded fontSize="small" /></ListItemIcon>Copy to…</MenuItem>
         <MenuItem onClick={() => { setCopyEl(null); actClipboard(selFiles, "copy"); }}><ListItemIcon><ContentCopyRounded fontSize="small" /></ListItemIcon>Copy to clipboard</MenuItem>
         <MenuItem onClick={() => { setCopyEl(null); actClipboard(selFiles, "cut"); }}><ListItemIcon><ContentCutRounded fontSize="small" /></ListItemIcon>Cut to clipboard</MenuItem>
+        <MenuItem onClick={() => { setCopyEl(null); setUI({ renameMany: selFiles }); }}><ListItemIcon><EditRounded fontSize="small" /></ListItemIcon>Rename all…</MenuItem>
         <MenuItem onClick={() => { setCopyEl(null); actZip(selFiles, folder); }}><ListItemIcon><ArchiveRounded fontSize="small" /></ListItemIcon>Compress to ZIP</MenuItem>
         <MenuItem onClick={() => { setCopyEl(null); setUI({ sendTarget: selFiles }); }}><ListItemIcon><SendRounded fontSize="small" /></ListItemIcon>Send to a Telegram chat</MenuItem>
         {selFiles.some((f) => !offlineKeys.has(f.key)) && <MenuItem onClick={() => { setCopyEl(null); actKeepOffline(selFiles); }}><ListItemIcon><OfflinePinRounded fontSize="small" /></ListItemIcon>Keep offline</MenuItem>}

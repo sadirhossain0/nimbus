@@ -48,6 +48,7 @@ function useShortcuts() {
       }
       if (e.key === "Enter" && selectedFiles.length === 1 && !selectedFiles[0].trashed) return openFile(selectedFiles[0], getVisible());
       if (e.key === "F2" && selectedFiles.length === 1) return actRename(selectedFiles[0]);
+      if (e.key === "F2" && selectedFiles.length > 1 && !selectedFiles.some((f) => f.trashed)) return setUI({ renameMany: selectedFiles });
     };
     const onMouse = (e: MouseEvent) => {
       if (e.button === 3) navBack();
