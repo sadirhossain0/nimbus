@@ -398,8 +398,23 @@ export async function keepAsVersion(olderKey: string, newerKey: string) {
   const newer = S().files.find((f) => f.key === newerKey);
   if (!older || !newer || older.key === newer.key || older.vault || newer.vault) return;
   const id = older.lineage || newer.lineage || lineageId();
-  if (newer.lineage !== id) await patchFile(newer, { vl: id });
+  // The new version keeps the file's favorite, tags and note.
+  const carry: Partial<FileMeta> = { vl: id };
+  if (older.fav && !newer.fav) carry.f = 1;
+  if (older.tags.length && !newer.tags.length) carry.tg = older.tags;
+  if (older.note && !newer.note) carry.nt = older.note;
+  await patchFile(newer, carry);
   await patchFile(older, { vl: id, vo: Date.now() });
+  // Keep the 10 newest earlier versions.
+  const extra = S().versions.filter((v) => v.lineage === id).sort((a, b) => (b.old || 0) - (a.old || 0)).slice(MAX_VERSIONS);
+  if (extra.length) await deleteForever(extra).catch((e) => console.error("removing old versions failed", e));
+}
+
+export const MAX_VERSIONS = 10;
+
+/** Delete every earlier version (Storage insights). */
+export async function deleteAllVersions() {
+  if (S().versions.length) await deleteForever(S().versions);
 }
 
 /** Make an earlier version the current one again (the current one becomes an earlier version). */

@@ -4,6 +4,7 @@ import { Box, Button, Chip, CircularProgress, IconButton, InputBase, Slider, Too
 import { useLibrary } from "../../core/library";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { MemoriesRow } from "../Memories";
+import { MapBoundary } from "../MapBoundary";
 import { create } from "zustand";
 import { NS } from "../../config";
 import { baseName } from "../../core/meta";
@@ -154,9 +155,11 @@ function PlacesPage({ withTitle }: { withTitle: boolean }) {
     <Box sx={{ height: withTitle ? "100dvh" : `calc(100dvh - ${TOPBAR_H}px)`, display: "flex", flexDirection: "column", pt: withTitle ? 3 : 2, pb: 2.5, boxSizing: "border-box" }} data-testid="places-page">
       {withTitle && <Typography component="h1" sx={{ fontSize: 30, fontWeight: 800, letterSpacing: "-.02em", mb: 2 }} data-testid="place-title">Places</Typography>}
       <Box sx={{ flex: 1, minHeight: 0, position: "relative" }}>
-        <Suspense fallback={<Box sx={{ height: "100%", display: "grid", placeItems: "center" }}><CircularProgress /></Box>}>
-          <PlacesMap files={live} />
-        </Suspense>
+        <MapBoundary>
+          <Suspense fallback={<Box sx={{ height: "100%", display: "grid", placeItems: "center" }}><CircularProgress /></Box>}>
+            <PlacesMap files={live} />
+          </Suspense>
+        </MapBoundary>
       </Box>
     </Box>
   );

@@ -1,11 +1,11 @@
-import { ArrowBackRounded, ChevronRightRounded, CleaningServicesRounded, DeleteSweepRounded, FolderCopyRounded, OfflinePinRounded, VideoFileRounded, WarningAmberRounded } from "@mui/icons-material";
+import { ArrowBackRounded, ChevronRightRounded, CleaningServicesRounded, DeleteSweepRounded, FolderCopyRounded, HistoryRounded, OfflinePinRounded, VideoFileRounded, WarningAmberRounded } from "@mui/icons-material";
 import { Box, Card, IconButton, List, ListItemButton, ListItemIcon, ListItemText, Typography } from "@mui/material";
 import { useMemo } from "react";
-import { useLibrary } from "../core/library";
+import { MAX_VERSIONS, deleteAllVersions, useLibrary } from "../core/library";
 import { useOffline } from "../core/offline";
 import type { Category, CloudFile } from "../core/types";
 import { CATEGORIES, FileRow, fmtSize, useCategoryColor } from "./common";
-import { go, searchFor, setUI, useUI } from "./store";
+import { busyOk, confirm, go, notify, searchFor, setUI, useUI } from "./store";
 import { openFile } from "./viewers/open";
 
 function Bar({ value, max, color }: { value: number; max: number; color?: string }) {
@@ -39,6 +39,7 @@ export function Insights() {
   const live = useMemo(() => files.filter((f) => !f.trashed), [files]);
   const total = live.reduce((s, f) => s + f.size, 0);
 
+  const versions = useLibrary((s) => s.versions);
   const data = useMemo(() => {
     const cats = CATEGORIES.map((c) => {
       const l = live.filter((f) => f.category === c.key);
@@ -86,6 +87,14 @@ export function Insights() {
   if (data.trash.length) tips.push({ icon: <DeleteSweepRounded color="warning" />, title: `Trash has ${fmtSize(data.trash.reduce((s, f) => s + f.size, 0))}`, text: `${data.trash.length} file${data.trash.length > 1 ? "s" : ""} waiting to be deleted for good.`, run: () => go("files", { mode: "trash", category: "all", query: "", page: null }) });
   if (data.missing.length) tips.push({ icon: <WarningAmberRounded color="error" />, title: `${data.missing.length} file${data.missing.length > 1 ? "s are" : " is"} missing parts`, text: "Re-upload the originals to repair them.", run: () => go("files", { mode: "missing", category: "all", query: "", page: null }) });
   if (data.bigVideos.length) tips.push({ icon: <VideoFileRounded color="primary" />, title: `${data.bigVideos.length} video${data.bigVideos.length > 1 ? "s" : ""} over 1 GB`, text: `${fmtSize(data.bigVideos.reduce((s, f) => s + f.size, 0))} in total. Check which ones you still need.`, run: () => searchFor("videos over 1gb") });
+  if (versions.length) tips.push({
+    icon: <HistoryRounded color="primary" />, title: `Earlier versions use ${fmtSize(versions.reduce((s, f) => s + f.size, 0))}`,
+    text: `${versions.length} earlier version${versions.length > 1 ? "s" : ""} of replaced files (up to ${MAX_VERSIONS} are kept per file). Tap to delete them all.`,
+    run: async () => {
+      if (!(await confirm("Delete all earlier versions?", "Current files stay. Earlier versions are deleted from Telegram; this can't be undone.", "Delete all", true))) return;
+      if (await busyOk("Deleting earlier versions…", () => deleteAllVersions())) notify("Earlier versions deleted");
+    },
+  });
   if (data.offline.length) tips.push({ icon: <OfflinePinRounded color="primary" />, title: `${fmtSize(data.offline.reduce((s, f) => s + f.size, 0))} kept offline on this phone`, text: `${data.offline.length} file${data.offline.length > 1 ? "s" : ""}. Remove copies you no longer need offline.`, run: () => go("files", { mode: "offline", category: "all", query: "", page: null }) });
 
   const close = () => setUI({ page: null });

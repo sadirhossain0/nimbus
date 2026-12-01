@@ -40,7 +40,7 @@ function Row({ b }: { b: Backup }) {
 
 export function BackupSettings() {
   const list = useBackups((s) => s.list);
-  const demo = useLibrary((s) => s.backend?.kind === "demo");
+  const demo = useLibrary((s) => s.backend?.kind === "demo") && localStorage.getItem("nimbus-backup-demo") !== "1";
   useEffect(() => {
     startBackups();
   }, []);
@@ -57,7 +57,7 @@ export function BackupSettings() {
       {demo && <ListItem><Alert severity="info" sx={{ width: "100%" }}>Folder backup is off in demo mode: sign in with Telegram to use it.</Alert></ListItem>}
       {list.map((b) => <Row key={b.id} b={b} />)}
       <ListItem>
-        <Button variant="outlined" startIcon={<BackupRounded />} data-testid="backup-add" onClick={async () => {
+        <Button variant="outlined" startIcon={<BackupRounded />} data-testid="backup-add" disabled={demo} onClick={async () => {
           const b = await addBackup();
           if (!b) return;
           const cloud = await prompt("Back up into", "Folder in Nimbus", b.cloud, { ok: "Save", message: "Where the files go in Nimbus. Sub-folders are kept." });

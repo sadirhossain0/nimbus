@@ -6,7 +6,9 @@ import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLibrary } from "../core/library";
-import { placeOf, scanPlaces, usePlaces } from "../core/places";
+import { SCAN_BYTES, placeOf, scanPlaces, stopPlaces, usePlaces } from "../core/places";
+import { Button } from "@mui/material";
+import { fmtSize } from "./common";
 import { cachedThumb, thumbUrl } from "../core/thumbs";
 import type { CloudFile } from "../core/types";
 import { openFile } from "./viewers/open";
@@ -44,7 +46,38 @@ function pin(files: CloudFile[], onClick: () => void) {
   return el;
 }
 
+/** MapLibre draws with WebGL; some computers (no graphics driver, some remote desktops) don't have it. */
+function webglOk() {
+  try {
+    const c = document.createElement("canvas");
+    return !!(c.getContext("webgl2") || c.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
+
 export default function PlacesMap({ files }: { files: CloudFile[] }) {
+  const [gl] = useState(webglOk);
+  if (!gl) return <NoMap files={files} />;
+  return <TheMap files={files} />;
+}
+
+function NoMap({ files }: { files: CloudFile[] }) {
+  const found = usePlaces((s) => s.found);
+  const withPlace = useMemo(() => files.filter((f) => f.category === "photo" && !f.trashed && placeOf(f)), [files, found]);
+  return (
+    <Box sx={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", bgcolor: "action.hover", borderRadius: { xs: 0, md: "14px" } }} data-testid="places-nomap">
+      <Box sx={{ textAlign: "center", maxWidth: 380, px: 3 }}>
+        <PlaceRounded color="primary" sx={{ fontSize: 40 }} />
+        <Typography fontWeight={700}>The map can't be shown on this device</Typography>
+        <Typography fontSize={13.5} color="text.secondary" sx={{ mt: 0.5 }}>It needs WebGL graphics, which this computer's browser or graphics driver doesn't offer. Updating the graphics driver usually fixes it.</Typography>
+        {withPlace.length > 0 && <Button sx={{ mt: 2 }} variant="outlined" onClick={() => openFile(withPlace[0], withPlace)}>Show the {withPlace.length} photos with a location</Button>}
+      </Box>
+    </Box>
+  );
+}
+
+function TheMap({ files }: { files: CloudFile[] }) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const markers = useRef<maplibregl.Marker[]>([]);
@@ -59,6 +92,8 @@ export default function PlacesMap({ files }: { files: CloudFile[] }) {
   useEffect(() => {
     scanPlaces(photos);
   }, [photos]);
+  useEffect(() => () => stopPlaces(), []);
+  const waiting = usePlaces((s) => s.waiting);
 
   useEffect(() => {
     const m = new maplibregl.Map({
@@ -143,7 +178,13 @@ export default function PlacesMap({ files }: { files: CloudFile[] }) {
           <LinearProgress variant="determinate" value={((total - scanning) / total) * 100} sx={{ mt: 0.75, height: 4 }} />
         </Box>
       )}
-      {!points.length && !scanning && (
+      {waiting > 0 && !scanning && (
+        <Box sx={{ position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 5, bgcolor: "background.paper", borderRadius: "12px", px: 2, py: 1.5, boxShadow: 6, maxWidth: 440, display: "flex", gap: 2, alignItems: "center" }} data-testid="places-ask">
+          <Typography fontSize={13.5}>{waiting} older photos may have a location. Finding it reads the start of each one (about {fmtSize(waiting * SCAN_BYTES)}).</Typography>
+          <Button variant="contained" size="small" sx={{ flexShrink: 0 }} onClick={() => scanPlaces(photos, true)} data-testid="places-find">Find places</Button>
+        </Box>
+      )}
+      {!points.length && !scanning && !waiting && (
         <Box sx={{ position: "absolute", inset: 0, zIndex: 4, display: "grid", placeItems: "center", pointerEvents: "none" }}>
           <Box sx={{ textAlign: "center", bgcolor: "background.paper", borderRadius: "16px", px: 3, py: 2.5, boxShadow: 6, maxWidth: 360 }} data-testid="places-empty">
             <PlaceRounded color="primary" sx={{ fontSize: 36 }} />

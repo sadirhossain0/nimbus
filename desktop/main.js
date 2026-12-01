@@ -124,7 +124,7 @@ function watch(b) {
     let timer = null;
     const w = fs.watch(b.dir, { recursive: true }, () => {
       clearTimeout(timer);
-      timer = setTimeout(() => win?.webContents.send("backup-changed", b.id), 4000);
+      timer = setTimeout(() => win && !win.isDestroyed() && win.webContents.send("backup-changed", b.id), 4000);
     });
     w.on("error", () => {});
     watchers.set(b.id, w);

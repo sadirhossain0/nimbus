@@ -2,6 +2,7 @@ import { PhotoLibraryRounded, PlayArrowRounded, PlayCircleRounded, ShuffleRounde
 import { Box, Button, LinearProgress, List, Tab, Tabs, Typography } from "@mui/material";
 import { Suspense, lazy, useMemo, useState } from "react";
 const PlacesMap = lazy(() => import("./PlacesMap"));
+import { MapBoundary } from "./MapBoundary";
 import { allPositions } from "../core/history";
 import { useLibrary } from "../core/library";
 import type { CloudFile } from "../core/types";
@@ -125,7 +126,7 @@ export function Media() {
       )}
       {tab === 3 && (
         <Box sx={{ height: "calc(100dvh - 210px)", position: "relative", mx: 1 }}>
-          <Suspense fallback={<Box sx={{ p: 4, textAlign: "center" }}>Loading the map…</Box>}><PlacesMap files={files} /></Suspense>
+          <MapBoundary><Suspense fallback={<Box sx={{ p: 4, textAlign: "center" }}>Loading the map…</Box>}><PlacesMap files={files} /></Suspense></MapBoundary>
         </Box>
       )}
       {tab === 2 && (audio.length ? (

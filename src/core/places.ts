@@ -5,19 +5,25 @@ import { create } from "zustand";
 import { NS } from "../config";
 import { isNetworkOff } from "./offline";
 import { readRange } from "./reader";
-import { parseExif } from "./thumbs";
+import { parseExif, thumbKey } from "./thumbs";
 import type { CloudFile } from "./types";
 
 const store = createStore(`${NS}-places`, "places");
 /** key → [lat, lon], or 0 when the photo has no location. */
-export const usePlaces = create<{ found: Record<string, [number, number] | 0>; scanning: number; total: number }>(() => ({ found: {}, scanning: 0, total: 0 }));
+export const usePlaces = create<{ found: Record<string, [number, number] | 0>; scanning: number; total: number; waiting: number }>(() => ({ found: {}, scanning: 0, total: 0, waiting: 0 }));
+/** Older photos are read from the start of the file (Telegram sends 512 KB at least), so big scans ask first. */
+export const ASK_ABOVE = 40;
+export const SCAN_BYTES = 512 * 1024;
 let loaded = false;
 
 const isJpeg = (f: CloudFile) => f.category === "photo" && (/\.jpe?g$/i.test(f.name) || f.mime === "image/jpeg");
 
+/** Per account and storage, like thumbnails: message ids only mean something in their own chat. */
+const placeKey = (f: CloudFile) => thumbKey(f);
+
 export function placeOf(f: CloudFile): [number, number] | undefined {
   if (f.geo) return f.geo;
-  const p = usePlaces.getState().found[f.key];
+  const p = usePlaces.getState().found[placeKey(f)];
   return p || undefined;
 }
 
@@ -29,19 +35,29 @@ async function load() {
 }
 
 let running = false;
-/** Look for locations in photos that don't have one stored (3 at a time; vault photos are never read). */
-export async function scanPlaces(files: CloudFile[]) {
+let stopped = false;
+/** Stop scanning (leaving the map). */
+export function stopPlaces() {
+  stopped = true;
+}
+
+/** Look for locations in photos that don't have one stored (3 at a time; vault photos are never read).
+ *  More than ASK_ABOVE photos to read: only counts them (`waiting`) unless `confirmed`. */
+export async function scanPlaces(files: CloudFile[], confirmed = false) {
   await load();
   if (running) return;
-  const todo = files.filter((f) => isJpeg(f) && !f.vault && !f.geo && !f.missing.length && !(f.key in usePlaces.getState().found));
+  stopped = false;
+  const todo = files.filter((f) => isJpeg(f) && !f.vault && !f.geo && !f.missing.length && !(placeKey(f) in usePlaces.getState().found));
+  usePlaces.setState({ waiting: 0 });
   if (!todo.length || isNetworkOff()) return;
+  if (todo.length > ASK_ABOVE && !confirmed) return void usePlaces.setState({ waiting: todo.length });
   running = true;
   usePlaces.setState({ scanning: todo.length, total: todo.length });
   let next = 0;
   let unsaved = 0;
   const save = () => set("found", usePlaces.getState().found, store).catch(() => {});
   const worker = async () => {
-    while (next < todo.length && !isNetworkOff()) {
+    while (next < todo.length && !isNetworkOff() && !stopped) {
       const f = todo[next++];
       let p: [number, number] | 0 = 0;
       try {
@@ -50,7 +66,7 @@ export async function scanPlaces(files: CloudFile[]) {
       } catch {
         continue; // try again another time
       }
-      usePlaces.setState((s) => ({ found: { ...s.found, [f.key]: p }, scanning: s.scanning - 1 }));
+      usePlaces.setState((s) => ({ found: { ...s.found, [placeKey(f)]: p }, scanning: s.scanning - 1 }));
       if (++unsaved >= 20) {
         unsaved = 0;
         save();

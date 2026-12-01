@@ -79,8 +79,9 @@ function setStatus(id: string, p: Partial<BackupStatus>) {
 
 /** Demo mode keeps files in the browser, so backups only run there when a test asks for it. */
 const allowed = () => {
-  const { backend, offline } = useLibrary.getState();
-  if (!backend || offline) return false;
+  const { backend, offline, lastSync, syncing } = useLibrary.getState();
+  // Wait for the file list to be complete: names already in Nimbus decide "new version" vs "new file".
+  if (!backend || offline || !lastSync || syncing) return false;
   return backend.kind !== "demo" || localStorage.getItem(`${NS}-backup-demo`) === "1";
 };
 
