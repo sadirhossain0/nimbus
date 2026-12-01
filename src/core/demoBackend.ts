@@ -251,7 +251,9 @@ export class DemoBackend implements Backend {
       this.mutate(async (all) => {
         const id = await this.nextId();
         await set(`blob:chat:${chat}:${id}`, blob, store);
-        all.push({ src: `chat:${chat}` as Src, id, date: Date.now() - (100 - id) * 3600_000, name, size: blob.size, mime, caption, hasThumb: false, media });
+        const pic = mime.startsWith("image/");
+        if (pic) await set(`thumb:chat:${chat}:${id}`, blob, store); // like Telegram's own thumbnails
+        all.push({ src: `chat:${chat}` as Src, id, date: Date.now() - (100 - id) * 3600_000, name, size: blob.size, mime, caption, hasThumb: pic, media });
       });
     const photos = ["Harbour at dawn", "Night market", "Mountain road", "Old cinema", "Rain on glass", "City lights"];
     for (const [i, t] of photos.entries()) {

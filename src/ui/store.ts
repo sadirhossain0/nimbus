@@ -23,7 +23,7 @@ interface UIState {
   /** Filters picked in the filter sheet (typed phrases are parsed from `query`). */
   filters: Filters;
   /** Full-screen pages shown over the tabs. */
-  page: "insights" | null;
+  page: "insights" | "chats" | null;
   tagTarget: CloudFile[] | null;
   /** Files being sent to a Telegram chat. */
   sendTarget: CloudFile[] | null;

@@ -192,7 +192,7 @@ export function FileTile({ file, onOpen, onMore, selecting, selected, onLongPres
   const url = useThumb(file);
   return (
     <Box onClick={onOpen} {...lp} data-testid="file-tile"
-      sx={{ cursor: "pointer", borderRadius: 4, overflow: "hidden", border: 1, borderColor: selected ? "primary.main" : "divider", bgcolor: "background.paper", position: "relative" }}>
+      sx={{ cursor: "pointer", borderRadius: "16px", overflow: "hidden", border: 1, borderColor: selected ? "primary.main" : "divider", bgcolor: "background.paper", position: "relative" }}>
       <Box sx={{ aspectRatio: "1", display: "grid", placeItems: "center", bgcolor: "action.hover" }}>
         {url ? <Box component="img" src={url} alt="" loading="lazy" sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <CategoryIcon cat={file.category} size={56} radius={16} />}
       </Box>

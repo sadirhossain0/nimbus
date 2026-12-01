@@ -23,6 +23,7 @@ import { FileSheet } from "./ui/FileSheet";
 import { Files } from "./ui/Files";
 import { Home } from "./ui/Home";
 import { Insights } from "./ui/Insights";
+import { Chats } from "./ui/Chats";
 import { TagDialog } from "./ui/TagDialog";
 import { Login } from "./ui/Login";
 import { Media } from "./ui/Media";
@@ -291,6 +292,7 @@ function Shell() {
         </BottomNavigation>
       </Box>
       {page === "insights" && <Insights />}
+      {page === "chats" && <Chats />}
       {overlays}
     </Box>
   );

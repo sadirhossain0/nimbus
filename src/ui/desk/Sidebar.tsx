@@ -3,7 +3,7 @@ import {
   AddRounded, BookmarkRounded, DeleteOutlineRounded, DescriptionRounded, FolderCopyRounded, FolderRounded, HistoryRounded,
   HomeRounded, ImageRounded, InsightsRounded, LibraryMusicRounded, LockRounded, MoreHorizRounded, OfflinePinRounded,
   PhotoLibraryRounded, PlaylistAddCheckRounded, ScheduleRounded, SettingsRounded, StarRounded, SwapVertRounded,
-  VideocamRounded, WarningAmberRounded, PlaceRounded,
+  VideocamRounded, WarningAmberRounded, PlaceRounded, ForumRounded,
 } from "@mui/icons-material";
 import { Box, CircularProgress, IconButton, ListItemIcon, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import { useState } from "react";
@@ -16,6 +16,7 @@ import { useTransfers } from "../../core/transfers";
 import type { Category } from "../../core/types";
 import { CATEGORIES, fmtSize } from "../common";
 import { busy, go, openFolder, prompt, setUI, useUI, type LbScope } from "../store";
+import { chatsAvailable } from "../../core/chats";
 import { QUICK_SAVE, deviceWord, folderTint, macInset, useAlbums, useCounts, useTopFolders } from "./data";
 import { MiniThumb, catColors, useDesk } from "./parts";
 import { openFolderMenu } from "./Details";
@@ -146,7 +147,7 @@ async function newTopFolder() {
 function useWhere() {
   const s = useUI();
   return {
-    tab: s.tab, mode: s.mode, folder: s.folder, category: s.category, lb: s.lb, lbKind: s.lbKind,
+    tab: s.tab, mode: s.mode, folder: s.folder, category: s.category, lb: s.lb, lbKind: s.lbKind, page: s.page,
     files: (m: string, cat = "all") => s.tab === "files" && s.mode === m && s.category === cat && !s.query,
   };
 }
@@ -163,6 +164,7 @@ export function StudioSidebar() {
       <NavItem icon={<ScheduleRounded />} label="Recent" active={w.files("recent")} onClick={() => go("files", { mode: "recent", category: "all", query: "" })} testid="nav-recent" />
       <NavItem icon={<StarRounded />} label="Favorites" count={c.fav} active={w.files("favorites")} onClick={() => go("files", { mode: "favorites", category: "all", query: "" })} testid="nav-starred" />
       <NavItem icon={<BookmarkRounded />} label="Quick Save" count={c.quick} active={inFolder(QUICK_SAVE)} onClick={() => openFolder(QUICK_SAVE)} testid="nav-quick" />
+      {chatsAvailable() && <NavItem icon={<ForumRounded />} label="Telegram chats" active={w.page === "chats"} onClick={() => setUI({ page: "chats" })} testid="nav-chats" />}
 
       <Label>Library</Label>
       <NavItem icon={<FolderRounded />} label="All files" count={c.all} active={w.tab === "files" && w.mode === "browse" && w.folder === "/" && w.category === "all"} onClick={() => openFolder("/")} testid="nav-files" />
@@ -196,6 +198,7 @@ export function LightboxSidebar() {
       <NavItem icon={<PhotoLibraryRounded />} label="All photos" count={c.media} active={(w.tab === "home" || on("all"))} onClick={() => lbGo({ scope: "all" })} testid="nav-home" />
       <NavItem icon={<StarRounded />} label="Favorites" count={c.favMedia} active={on("fav")} onClick={() => lbGo({ scope: "fav" })} testid="nav-starred" />
       <NavItem icon={<HistoryRounded />} label="Recently added" active={on("added")} onClick={() => lbGo({ scope: "added" })} testid="nav-added" />
+      {chatsAvailable() && <NavItem icon={<ForumRounded />} label="Telegram chats" active={w.page === "chats"} onClick={() => setUI({ page: "chats" })} testid="nav-chats" />}
       <NavItem icon={<VideocamRounded />} label="Videos" count={c.video} active={on("video")} onClick={() => lbGo({ scope: "video" })} testid="nav-videos" />
       <NavItem icon={<PlaceRounded />} label="Places" active={on("places")} onClick={() => lbGo({ scope: "places" })} testid="nav-places" />
       <NavItem icon={<OfflinePinRounded />} label={`On ${deviceWord()}`} count={c.offlineMedia} active={on("offline")} onClick={() => lbGo({ scope: "offline" })} testid="nav-offline" />

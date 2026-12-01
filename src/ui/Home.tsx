@@ -1,6 +1,6 @@
 import {
   BookmarkRounded, CreateNewFolderRounded, FolderRounded, GridViewRounded, MoreVertRounded, PlayArrowRounded,
-  RestoreRounded, SearchRounded, ShieldOutlined, ViewListRounded,
+  RestoreRounded, SearchRounded, ShieldOutlined, ViewListRounded, ForumRounded,
 } from "@mui/icons-material";
 import { Alert, Avatar, Box, Button, Card, IconButton, LinearProgress, List, Menu, MenuItem, Typography } from "@mui/material";
 import { useMemo, useState } from "react";
@@ -15,6 +15,7 @@ import type { Category, CloudFile } from "../core/types";
 import { actDeleteFolder, actFavorite, actRenameFolder } from "./actions";
 import { CATEGORIES, CategoryIcon, FileRow, fmtDate, fmtSize, fmtTime, useCategoryColor, useThumb } from "./common";
 import { busy, go, notify, openFolder, prompt, setUI } from "./store";
+import { chatsAvailable } from "../core/chats";
 import { openFile } from "./viewers/open";
 import { MemoriesRow } from "./Memories";
 
@@ -157,6 +158,11 @@ export function Home() {
         <IconButton aria-label="Search" data-testid="home-search" onClick={() => go("files", { searchOpen: true, mode: "browse", category: "all", query: "" })}>
           <SearchRounded />
         </IconButton>
+        {chatsAvailable() && (
+          <IconButton aria-label="Telegram chats" data-testid="home-chats" onClick={() => setUI({ page: "chats" })}>
+            <ForumRounded />
+          </IconButton>
+        )}
         <IconButton aria-label="Account and settings" onClick={() => go("settings")} sx={{ p: 0.5 }}>
           <Avatar sx={{ bgcolor: "primary.main", color: "primary.contrastText", width: 38, height: 38, fontWeight: 800 }}>
             {(account?.name || "?").trim()[0]?.toUpperCase()}
