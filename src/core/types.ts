@@ -1,5 +1,7 @@
 /** Where a file lives: the main storage (private channel or Saved Messages) or Quick Save. */
-export type Src = "main" | "saved";
+export type Src = "main" | "saved" | `chat:${string}`;
+/** Which media of a Telegram chat to list (Telegram chats). */
+export type ChatMediaKind = "all" | "video" | "photo" | "file" | "music";
 export type Category = "photo" | "video" | "audio" | "document" | "archive" | "other";
 
 /** Metadata stored as JSON on the last line of each Telegram caption. */
@@ -103,6 +105,8 @@ export interface RawItem {
   folderMarker?: boolean;
   /** Vault files: the stored message as it is in Telegram (this item shows the decrypted view). */
   raw?: RawItem;
+  /** Telegram chats: the message's own text (its caption), shown with the file. */
+  text?: string;
 }
 
 /** A logical file as the user sees it (split parts joined together). */
@@ -205,6 +209,13 @@ export interface Backend {
   addMarker(meta: FileMeta): Promise<RawItem>;
   /** Recent chats you can send files to. */
   listChats(): Promise<ChatRef[]>;
+  /** Telegram chats: the groups, channels and chats you can read (not only post in). */
+  browseChats?(): Promise<ChatRef[]>;
+  /** Media and files in a chat, newest first, one page at a time (pass `next` back as `before`). */
+  chatMedia?(chatId: string, opts: { kind: ChatMediaKind; query?: string; before?: number }): Promise<{ items: RawItem[]; next?: number }>;
+  /** Copy messages from a chat into storage. Telegram forwards them, so nothing is uploaded again.
+   *  Returns the stored copies in the same order (null where one didn't arrive). */
+  copyFromChat?(items: RawItem[]): Promise<(RawItem | null)[]>;
   /** Send stored files to a chat as your own messages (no "forwarded from", no Nimbus captions). */
   sendToChat(items: RawItem[], chatId: string): Promise<void>;
   /** Make a bot an admin of the storage channel so it can post into it (downloader bot). */

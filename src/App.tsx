@@ -232,7 +232,7 @@ function Shell() {
       <Viewer />
       <input id="nimbus-file-input" type="file" multiple hidden onChange={(e) => {
         const t = getUploadTarget();
-        startUploads(Array.from(e.target.files || []), t.folder, t.src, !!t.vault);
+        startUploads(Array.from(e.target.files || []), t.folder, t.src === "saved" ? "saved" : "main", !!t.vault);
         e.target.value = "";
       }} />
       <input id="nimbus-dir-input" type="file" multiple hidden {...({ webkitdirectory: "", directory: "" } as any)} onChange={(e) => {
