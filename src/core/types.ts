@@ -6,7 +6,9 @@ export type Category = "photo" | "video" | "audio" | "document" | "archive" | "o
 export interface FileMeta {
   v: 1;
   /** "folder" for empty-folder markers, "vault" for the private vault's key message. */
-  k?: "folder" | "vault";
+  k?: "folder" | "vault" | "prefs";
+  /** A settings backup (k: "prefs"). */
+  pf?: PrefsData;
   /** Folder path, e.g. "/Movies/2026". */
   p: string;
   /** Display name (original name of a split file, or a renamed file). */
@@ -210,4 +212,20 @@ export interface Backend {
   /** The storage channel's ID as bots and tools write it (-100…), or null for Saved Messages. */
   channelId(): string | null;
   logout(): Promise<void>;
+}
+
+/** A backup of an app's settings and preferences (see prefsBackup.ts). */
+export interface PrefsData {
+  /** The app that made it: "nimbus" or "tv". */
+  app: string;
+  /** App version that made it. */
+  ver: string;
+  /** When (ms). */
+  at: number;
+  /** Which kind of device, e.g. "Windows app". */
+  dev: string;
+  /** Settings. */
+  s: Record<string, unknown>;
+  /** Other preferences kept on the device. */
+  l: Record<string, string>;
 }

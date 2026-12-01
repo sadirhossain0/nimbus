@@ -59,6 +59,10 @@ export async function findOrCreateChannel(client: TelegramClient): Promise<Chann
   return { id: ch.id.toString(), hash: ch.accessHash!.toString(), title: ch.title };
 }
 
+/** Captions and markers are sent as plain text: GramJS would otherwise read **, __, ~~, ` and
+ *  [text](link) in names, notes or the details line as Markdown and remove them. */
+const PLAIN = false as any;
+
 function errText(e: any) {
   return String(e?.errorMessage || e?.message || e);
 }
@@ -118,7 +122,7 @@ export class TelegramBackend implements Backend {
       const big = media.photo.sizes.filter((s: any) => s.w && s.h).sort((a: any, b: any) => b.w * b.h - a.w * a.h)[0] as any;
       return { ...base, name: `photo_${msg.id}.jpg`, size, mime: "image/jpeg", hasThumb: true, media: big ? { w: big.w, h: big.h } : undefined };
     }
-    if (!media && (meta?.k === "folder" || meta?.k === "vault")) {
+    if (!media && (meta?.k === "folder" || meta?.k === "vault" || meta?.k === "prefs")) {
       return { ...base, name: "", size: 0, mime: "", hasThumb: false, folderMarker: true };
     }
     return null;
@@ -310,7 +314,7 @@ export class TelegramBackend implements Backend {
 
   async updateMeta(item: RawItem, meta: FileMeta, displayName: string) {
     try {
-      await this.client.editMessage(this.peer(item.src), { message: item.id, text: buildCaption(displayName, meta) });
+      await this.client.editMessage(this.peer(item.src), { message: item.id, text: buildCaption(displayName, meta), parseMode: PLAIN });
     } catch (e: any) {
       const t = errText(e);
       if (t.includes("MESSAGE_NOT_MODIFIED")) return;
@@ -326,7 +330,7 @@ export class TelegramBackend implements Backend {
     const peer = this.peer(item.src);
     const [msg] = (await this.client.forwardMessages(peer, { messages: [item.id], fromPeer: peer, dropAuthor: true } as any)) as any[];
     if (!msg) throw new Error("Copy failed");
-    await this.client.editMessage(peer, { message: msg.id, text: buildCaption(displayName, meta) });
+    await this.client.editMessage(peer, { message: msg.id, text: buildCaption(displayName, meta), parseMode: PLAIN });
     const fresh = await this.message({ ...item, id: msg.id }, true);
     return this.toRaw(fresh, item.src)!;
   }
@@ -425,8 +429,10 @@ export class TelegramBackend implements Backend {
   }
 
   async addMarker(meta: FileMeta): Promise<RawItem> {
-    const msg = (await this.client.sendMessage(this.peer("main"), { message: buildCaption("", meta) })) as Api.Message;
-    return this.toRaw(msg, "main")!;
+    const msg = (await this.client.sendMessage(this.peer("main"), { message: buildCaption("", meta), parseMode: PLAIN })) as Api.Message;
+    const raw = this.toRaw(msg, "main");
+    if (!raw) throw new Error("Telegram didn't keep the message as sent. Try again.");
+    return raw;
   }
 
   async logout() {

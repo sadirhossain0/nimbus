@@ -27,6 +27,7 @@ import { busy, confirm, go, notify, setUI, useUI } from "./store";
 import { LayoutPicker } from "./desk/LayoutPicker";
 import { BackupSettings } from "./BackupSettings";
 import { backupAvailable } from "../core/backup";
+import { PrefsBackupRows } from "./PrefsBackup";
 
 /** Connect the downloader bot: it posts its downloads into the Nimbus channel. */
 function BotSection() {
@@ -268,7 +269,15 @@ export function Settings() {
         </ListItem>
       </Section>
 
-      <Section title="Cache & backup">
+      <Section title="Backup & restore">
+        <PrefsBackupRows demo={demo} />
+        <ListItemButton onClick={exportIndex}>
+          <ListItemIcon><BackupRounded /></ListItemIcon>
+          <ListItemText primary="Export library list" secondary="Saves a list of all files, folders and checksums (JSON)" />
+        </ListItemButton>
+      </Section>
+
+      <Section title="Cache">
         <ListItemButton onClick={async () => { await clearThumbCache(); clearChunkCache(); await refreshCache(); notify("Cache cleared"); }}>
           <ListItemIcon><CleaningServicesRounded /></ListItemIcon>
           <ListItemText primary="Clear cache" secondary={`Thumbnails ${fmtSize(cache.thumbs)} · streaming ${fmtSize(cache.chunks)}`} />
@@ -283,10 +292,6 @@ export function Settings() {
         <ListItemButton onClick={() => { clearPlayback(); notify("Playback & recent history cleared"); }}>
           <ListItemIcon><PlayCircleRounded /></ListItemIcon>
           <ListItemText primary="Clear recent & continue-watching history" />
-        </ListItemButton>
-        <ListItemButton onClick={exportIndex}>
-          <ListItemIcon><BackupRounded /></ListItemIcon>
-          <ListItemText primary="Export library backup" secondary="Saves a list of all files, folders and checksums (JSON)" />
         </ListItemButton>
         {demo && (
           <ListItemButton onClick={async () => { if (await confirm("Delete demo data?", "All demo files in this browser will be deleted.", "Delete", true)) { await DemoBackend.clearAll(); await sync(); } }}>

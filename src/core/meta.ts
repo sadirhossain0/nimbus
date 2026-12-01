@@ -1,4 +1,4 @@
-import { META_TAG } from "../config";
+import { APP_NAME, META_TAG } from "../config";
 import type { Category, CloudFile, FileMeta, RawItem } from "./types";
 
 export function normPath(p: string | undefined): string {
@@ -33,6 +33,10 @@ export function buildCaption(displayName: string, meta: FileMeta): string {
   let head: string;
   if (meta.k === "folder") {
     head = `📁 ${meta.p}`;
+  } else if (meta.k === "prefs") {
+    // A text message (up to 4096 characters), so the whole line always fits.
+    const when = meta.pf ? new Date(meta.pf.at).toISOString().slice(0, 16).replace("T", " ") : "";
+    return `⚙️ ${APP_NAME} settings backup ${when} UTC${meta.pf?.dev ? ` · ${meta.pf.dev}` : ""}\nRestore it in the app: Settings → Backup & restore.\n${json}`;
   } else if (meta.k === "vault") {
     head = "🔐 Nimbus private vault key (encrypted). Don't delete this message: without it, vault files can't be opened.";
   } else if (meta.vk) {
@@ -130,7 +134,7 @@ export function assemble(items: RawItem[]): { files: CloudFile[]; folders: strin
   for (const it of items) {
     const meta = it.meta;
     if (it.folderMarker) {
-      if (meta && meta.k !== "vault" && !meta.x) addFolderChain(folders, meta.p);
+      if (meta && meta.k !== "vault" && meta.k !== "prefs" && !meta.x) addFolderChain(folders, meta.p);
       continue;
     }
     // Encrypted vault items are only listed (decrypted) inside the vault.
