@@ -2,7 +2,9 @@
 import { CloseRounded, PhotoLibraryRounded, PhotoSizeSelectSmallRounded, SearchRounded, StarRounded, FileUploadOutlined } from "@mui/icons-material";
 import { Box, Button, Chip, CircularProgress, IconButton, InputBase, Slider, Tooltip, Typography } from "@mui/material";
 import { useLibrary } from "../../core/library";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { MemoriesRow } from "../Memories";
+import { MapBoundary } from "../MapBoundary";
 import { create } from "zustand";
 import { NS } from "../../config";
 import { baseName } from "../../core/meta";
@@ -16,7 +18,7 @@ import { openFile } from "../viewers/open";
 import { isMedia, isScreenshot, macInset, useLive, whenOf } from "./data";
 import { Check, DurationBadge, catColors, useDesk, useNearScreen, useSharp, CAT_ICON } from "./parts";
 import { clearSelection, openContext, selectClick, setVisible } from "./select";
-import { NewButton, lbTitle, uploadFolder } from "./TopBar";
+import { NewButton, TOPBAR_H, lbTitle, uploadFolder } from "./TopBar";
 import { useTheme } from "@mui/material";
 
 const GAP = 6;
@@ -48,9 +50,12 @@ function learnAspect(key: string, ar: number) {
     }
   }, 400);
 }
+const side = (f: CloudFile) => f.rot === 90 || f.rot === 270;
+/** Learnt shapes are of the picture as shown, so they're remembered per rotation. */
+const aspectKey = (f: CloudFile) => (f.rot ? `${f.key}|${f.rot}` : f.key);
 const aspectOf = (f: CloudFile, learnt: Record<string, number>) => {
   const w = f.media?.w, h = f.media?.h;
-  const ar = w && h ? w / h : learnt[f.key] || (f.category === "video" ? 16 / 9 : 4 / 3);
+  const ar = w && h ? (side(f) ? h / w : w / h) : learnt[aspectKey(f)] || (f.category === "video" ? 16 / 9 : 4 / 3);
   return Math.min(2.6, Math.max(0.5, ar));
 };
 
@@ -68,7 +73,7 @@ function Tile({ file, w, h, selected, selecting, onClick, onCheck }: {
   const [ref, near, now] = useNearScreen<HTMLDivElement>();
   const url = useSharp(file, near, Math.max(w, h), now);
   const dark = useTheme().palette.mode === "dark";
-  const known = useAspects((s) => s[file.key]);
+  const known = useAspects((s) => s[aspectKey(file)]);
   const { fg, bg } = catColors(file.category, dark);
   const Icon = CAT_ICON[file.category];
   return (
@@ -79,7 +84,7 @@ function Tile({ file, w, h, selected, selecting, onClick, onCheck }: {
         outline: selected ? "3px solid" : "none", outlineColor: "primary.main" }}>
         {url ? (
           <Box component="img" src={url} alt={file.name} draggable={false}
-            onLoad={(e) => { const i = e.currentTarget; if (!file.media?.w && !known && i.naturalWidth) learnAspect(file.key, i.naturalWidth / i.naturalHeight); }}
+            onLoad={(e) => { const i = e.currentTarget; if (!file.media?.w && !known && i.naturalWidth) learnAspect(aspectKey(file), i.naturalWidth / i.naturalHeight); }}
             sx={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
         ) : (
           <Icon sx={{ fontSize: 36, color: fg }} />
@@ -142,7 +147,31 @@ function Rows({ items, width, height, list }: { items: CloudFile[]; width: numbe
   );
 }
 
+const PlacesMap = lazy(() => import("../PlacesMap"));
+
+function PlacesPage({ withTitle }: { withTitle: boolean }) {
+  const live = useLive();
+  return (
+    <Box sx={{ height: withTitle ? "100dvh" : `calc(100dvh - ${TOPBAR_H}px)`, display: "flex", flexDirection: "column", pt: withTitle ? 3 : 2, pb: 2.5, boxSizing: "border-box" }} data-testid="places-page">
+      {withTitle && <Typography component="h1" sx={{ fontSize: 30, fontWeight: 800, letterSpacing: "-.02em", mb: 2 }} data-testid="place-title">Places</Typography>}
+      <Box sx={{ flex: 1, minHeight: 0, position: "relative" }}>
+        <MapBoundary>
+          <Suspense fallback={<Box sx={{ height: "100%", display: "grid", placeItems: "center" }}><CircularProgress /></Box>}>
+            <PlacesMap files={live} />
+          </Suspense>
+        </MapBoundary>
+      </Box>
+    </Box>
+  );
+}
+
 export function MediaView({ withTitle }: { withTitle: boolean }) {
+  const scope = useUI((s) => s.lb.scope);
+  if (scope === "places") return <PlacesPage withTitle={withTitle} />;
+  return <MediaGrid withTitle={withTitle} />;
+}
+
+function MediaGrid({ withTitle }: { withTitle: boolean }) {
   const d = useDesk();
   const live = useLive();
   const lb = useUI((s) => s.lb);
@@ -252,6 +281,7 @@ export function MediaView({ withTitle }: { withTitle: boolean }) {
         </Box>
       </Box>
       <Box ref={box}>
+        {lb.scope === "all" && kind === "all" && !q.trim() && <MemoriesRow big />}
         {groups.map((g) => (
           <Box key={g.key} component="section" sx={{ mb: 3, contentVisibility: "auto", containIntrinsicSize: `auto ${zoom * 2}px` } as any} data-testid="lb-day">
             <Box sx={{ display: "flex", alignItems: "baseline", gap: 1.25, mb: 1.25 }}>

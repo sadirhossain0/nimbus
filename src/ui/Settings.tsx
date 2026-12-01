@@ -25,6 +25,8 @@ import { fmtDate, fmtSize } from "./common";
 import { PinSetup } from "./Security";
 import { busy, confirm, go, notify, setUI, useUI } from "./store";
 import { LayoutPicker } from "./desk/LayoutPicker";
+import { BackupSettings } from "./BackupSettings";
+import { backupAvailable } from "../core/backup";
 
 /** Connect the downloader bot: it posts its downloads into the Nimbus channel. */
 function BotSection() {
@@ -188,6 +190,8 @@ export function Settings() {
       </Section>
 
       <BotSection />
+
+      {backupAvailable() && <Section title="Folder backup"><BackupSettings /></Section>}
 
       <Section title="Uploads & file splitting">
         <ListItem secondaryAction={

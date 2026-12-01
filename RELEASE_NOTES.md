@@ -1,7 +1,7 @@
-**New look on computers.** Nimbus for Windows, Mac and the web on a computer gets a proper desktop layout, in two styles. Switch between them in Settings → Appearance → Layout.
-- **Studio** (files first): a sidebar with your places, library and folders; folders and recent files as cards; a details pane with a big preview, tags, info and quick actions.
-- **Lightbox** (photos first): your photos and videos in a big picture grid by day, albums from your folders, a size slider, and quick selection.
-- Works like a desktop app: click to select, double-click to open, Ctrl/⌘ and Shift to select several, right-click for everything you can do, Delete, Ctrl/⌘+A, Ctrl/⌘+K to search, back/forward buttons, and drag & drop anywhere to upload.
-- Sharper pictures on big screens, and video lengths and photo sizes shown on the files.
-- On a Mac, the window buttons sit in the sidebar, like Finder.
-- Phones keep their layout; nothing changes there.
+**Nimbus 1.4**
+- **Version history:** upload a file with a name that's already in the folder and choose *Replace*: the old one is kept as an earlier version you can open, download, restore or delete. Uploading exactly the same file again is skipped.
+- **Folder backup** (Windows and Mac): pick folders on your computer in Settings → Folder backup. New files are uploaded and changed files become a new version, while Nimbus is open. Nothing on your computer is changed or deleted.
+- **On this day:** photos you took on today's date in earlier years, at the top of Home.
+- **Places:** a map of where your photos were taken (Photos → Places on computers, Media → Places on phones).
+- **Rotate photos** in the viewer or the file menu.
+- **Rename many files at once:** name + number, replace text, or add text.

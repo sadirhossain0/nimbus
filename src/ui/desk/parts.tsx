@@ -72,7 +72,7 @@ export function useSharp(file: CloudFile, near: boolean, cssPx: number, nowNear?
     return () => {
       live = false;
     };
-  }, [file.key, file.parts[0]?.id, near, want]);
+  }, [file.key, file.parts[0]?.id, file.rot, near, want]);
   return url;
 }
 

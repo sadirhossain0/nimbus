@@ -64,6 +64,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
   if (url.pathname.includes("/__android_shared/")) return; // served by the Android app itself
+  if (url.pathname.includes("/__local/")) return; // desktop folder backup: local files, never cached
   if (url.pathname.startsWith(STREAM)) return event.respondWith(stream(event, url));
   if (url.pathname === SHARE && req.method === "POST") return event.respondWith(receiveShare(req));
   if (req.method === "GET") event.respondWith(shell(req));

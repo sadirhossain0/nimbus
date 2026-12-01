@@ -2,17 +2,17 @@
 import {
   AddRounded, CloseRounded, ContentCopyRounded, DeleteForeverRounded, DeleteRounded, DownloadRounded, DriveFileMoveRounded,
   EditRounded, LocalOfferRounded, OpenInNewRounded, RestoreFromTrashRounded, SendRounded, ShareRounded, StarBorderRounded,
-  ArchiveRounded, OfflinePinRounded, InfoOutlined, MoreHorizRounded, CreateNewFolderRounded,
+  ArchiveRounded, OfflinePinRounded, InfoOutlined, MoreHorizRounded, CreateNewFolderRounded, RotateRightRounded,
 } from "@mui/icons-material";
 import { Box, Button, Chip, Divider, IconButton, LinearProgress, ListItemIcon, Menu, MenuItem, Switch, Tooltip, Typography } from "@mui/material";
 import { useState } from "react";
-import { useLibrary } from "../../core/library";
+import { useLibrary, versionsOf } from "../../core/library";
 import { baseName } from "../../core/meta";
 import { useOffline } from "../../core/offline";
 import type { CloudFile } from "../../core/types";
 import {
   actCopy, actDelete, actDeleteForever, actDownload, actFavorite, actFavoriteMany, actKeepOffline, actMove, actRemoveOffline,
-  actDeleteFolder, actRename, actRenameFolder, actRestore, actShare, actZip,
+  actDeleteFolder, actRename, actRenameFolder, actRestore, actRotate, actShare, actZip,
 } from "../actions";
 import { createFolder } from "../../core/library";
 import { joinPath } from "../../core/meta";
@@ -68,7 +68,8 @@ function Preview({ file }: { file: CloudFile }) {
   const dark = useTheme().palette.mode === "dark";
   const { fg, bg } = catColors(file.category, dark);
   const Icon = CAT_ICON[file.category];
-  const w = file.media?.w, h = file.media?.h;
+  const turned = file.rot === 90 || file.rot === 270;
+  const w = turned ? file.media?.h : file.media?.w, h = turned ? file.media?.w : file.media?.h;
   const ratio = w && h ? Math.min(1.6, Math.max(0.7, w / h)) : file.category === "photo" || file.category === "video" ? 4 / 3 : 1.6;
   return (
     <Box ref={ref} onDoubleClick={() => openFile(file)} sx={{ position: "relative", aspectRatio: String(ratio), borderRadius: "14px", overflow: "hidden", bgcolor: url ? "action.hover" : bg, display: "grid", placeItems: "center", cursor: "zoom-in" }}>
@@ -82,7 +83,8 @@ function One({ file }: { file: CloudFile }) {
   const saving = useOffline((s) => s.saving[file.key]);
   const backend = useLibrary((s) => s.backend);
   const trash = !!file.trashed;
-  const dims = file.media?.w && file.media?.h ? `${file.media.w} × ${file.media.h}` : "";
+  const turned = file.rot === 90 || file.rot === 270;
+  const dims = file.media?.w && file.media?.h ? (turned ? `${file.media.h} × ${file.media.w}` : `${file.media.w} × ${file.media.h}`) : "";
   return (
     <Box data-testid="details-one">
       <Preview file={file} />
@@ -102,6 +104,7 @@ function One({ file }: { file: CloudFile }) {
         {file.taken && <Row k="Taken" v={new Date(file.taken).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} />}
         <Row k="Uploaded" v={new Date(file.date).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} />
         {file.category === "video" && !!file.media?.dur && <Row k="Length" v={fmtTime(file.media.dur)} />}
+        {!file.vault && !trash && versionsOf(file).length > 0 && <Row k="Versions" v={`${versionsOf(file).length} earlier · View`} onClick={() => setUI({ historyOf: file })} />}
         {file.partCount > 1 && <Row k="Stored as" v={`${file.partCount} parts${file.missing.length ? ` · ${file.missing.length} missing` : ""}`} />}
         {trash && <Row k="Deleted" v={fmtDate(file.trashed!)} />}
         <Row k="Stored in" v={backend?.kind === "demo" ? "Demo storage" : backend?.destinationLabel() || "Telegram"} />
@@ -236,7 +239,9 @@ export function ContextMenu() {
         { icon: <SendRounded />, label: "Send to a Telegram chat", run: () => setUI({ sendTarget: list }) },
         { icon: <OfflinePinRounded />, label: "Keep offline", run: () => actKeepOffline(list) },
         { icon: <StarBorderRounded />, label: "Add to favorites", run: () => actFavoriteMany(list) },
+        ...(list.every((f) => f.category === "photo") ? [{ icon: <RotateRightRounded />, label: "Rotate right", run: () => actRotate(list, 90) }] : []),
         { icon: <LocalOfferRounded />, label: "Add tags", run: () => setUI({ tagTarget: list }) },
+        { icon: <EditRounded />, label: "Rename…", run: () => setUI({ renameMany: list }) },
         { icon: <DriveFileMoveRounded />, label: "Move to…", run: () => actMove(list) },
         { icon: <ContentCopyRounded />, label: "Copy to…", run: () => actCopy(list) },
         { icon: <ArchiveRounded />, label: "Compress to ZIP", run: () => actZip(list, list[0].folder) },
@@ -318,7 +323,9 @@ export function SelectionBar() {
       )}
       <Menu anchorEl={more} open={!!more} onClose={() => setMore(null)} anchorOrigin={{ vertical: "top", horizontal: "center" }} transformOrigin={{ vertical: "bottom", horizontal: "center" }}>
         <MenuItem onClick={() => { setMore(null); actFavoriteMany(files); }}><ListItemIcon><StarBorderRounded fontSize="small" /></ListItemIcon>Favorite</MenuItem>
+        {files.every((f) => f.category === "photo") && <MenuItem onClick={() => { setMore(null); actRotate(files, 90); }}><ListItemIcon><RotateRightRounded fontSize="small" /></ListItemIcon>Rotate right</MenuItem>}
         {!isVault && <MenuItem onClick={() => { setMore(null); setUI({ tagTarget: files }); }}><ListItemIcon><LocalOfferRounded fontSize="small" /></ListItemIcon>Add tags</MenuItem>}
+        {files.length > 1 && <MenuItem onClick={() => { setMore(null); setUI({ renameMany: files }); }}><ListItemIcon><EditRounded fontSize="small" /></ListItemIcon>Rename…</MenuItem>}
         {!isVault && <MenuItem onClick={() => { setMore(null); actKeepOffline(files); }}><ListItemIcon><OfflinePinRounded fontSize="small" /></ListItemIcon>Keep offline</MenuItem>}
         {!isVault && <MenuItem onClick={() => { setMore(null); actCopy(files); }}><ListItemIcon><ContentCopyRounded fontSize="small" /></ListItemIcon>Copy to…</MenuItem>}
         {!isVault && <MenuItem onClick={() => { setMore(null); actZip(files, files[0].folder); }}><ListItemIcon><ArchiveRounded fontSize="small" /></ListItemIcon>Compress to ZIP</MenuItem>}

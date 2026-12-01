@@ -42,6 +42,14 @@ export interface FileMeta {
   as?: AssetInfo;
   /** Nimbus TV: watch progress [position s, duration s, updated ms], on the first part only. */
   wp?: [number, number, number];
+  /** Version history: lineage id shared by a file and its earlier versions. */
+  vl?: string;
+  /** Version history: an earlier version, replaced at this time (ms); hidden from the file list. */
+  vo?: number;
+  /** Photo turned by 90, 180 or 270 degrees clockwise (shown turned; the stored file is unchanged). */
+  ro?: 90 | 180 | 270;
+  /** Where a photo was taken [latitude, longitude], from its EXIF data. */
+  gp?: [number, number];
 }
 
 export interface MediaDetails {
@@ -114,6 +122,13 @@ export interface CloudFile {
   taken?: number;
   /** Picture size and video length, if known. */
   media?: MediaInfo;
+  /** Version history: lineage id, and when this one was replaced (earlier versions only). */
+  lineage?: string;
+  old?: number;
+  /** Turned by this many degrees clockwise when shown. */
+  rot?: 90 | 180 | 270;
+  /** Where a photo was taken. */
+  geo?: [number, number];
   parts: RawItem[];
   /** Duplicate copies of parts (left by an interrupted upload); never read, but moved/deleted with the file. */
   extraParts?: RawItem[];

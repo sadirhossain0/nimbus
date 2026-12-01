@@ -1,9 +1,9 @@
-import { ArrowBackRounded, ChevronLeftRounded, ChevronRightRounded, DeleteRounded, DownloadRounded, InfoRounded, ShareRounded, StarBorderRounded, StarRounded } from "@mui/icons-material";
+import { ArrowBackRounded, ChevronLeftRounded, ChevronRightRounded, DeleteRounded, DownloadRounded, InfoRounded, RotateRightRounded, ShareRounded, StarBorderRounded, StarRounded } from "@mui/icons-material";
 import { Box, CircularProgress, IconButton, Typography } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
 import { useLibrary } from "../../core/library";
 import type { CloudFile } from "../../core/types";
-import { actDelete, actDownload, actFavorite, actShare } from "../actions";
+import { actDelete, actDownload, actFavorite, actRotate, actShare } from "../actions";
 import { useThumb } from "../common";
 import { setUI } from "../store";
 import { useFileUrl } from "./open";
@@ -14,6 +14,8 @@ export function PhotoViewer({ file, list }: { file: CloudFile; list: CloudFile[]
   const photos = list.map((p) => (p.vault ? vaultFiles : liveFiles).find((f) => f.key === p.key)).filter((f): f is CloudFile => !!f && !f.trashed);
   const [idx, setIdx] = useState(() => Math.max(0, photos.findIndex((f) => f.key === file.key)));
   const cur = photos[Math.min(idx, photos.length - 1)];
+  // Turned a quarter: the picture's width is limited by the screen's height and the other way round.
+  const side = cur?.rot === 90 || cur?.rot === 270;
   const { url, error } = useFileUrl(cur || null, 100 * 1024 * 1024);
   const thumb = useThumb(cur);
   const [loaded, setLoaded] = useState(false);
@@ -94,7 +96,7 @@ export function PhotoViewer({ file, list }: { file: CloudFile; list: CloudFile[]
         {!loaded && thumb && <Box component="img" src={thumb} alt="" sx={{ position: "absolute", maxWidth: "100%", maxHeight: "100%", filter: "blur(6px)", opacity: 0.7 }} />}
         {url && (
           <Box component="img" key={cur.key} src={url} alt={cur.name} draggable={false} onLoad={() => setLoaded(true)} data-testid="photo-full"
-            sx={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", transform: `translate(${t.x + t.swipe}px, ${t.y}px) scale(${t.s})`, transition: ptrs.current.size ? "none" : "transform .2s", opacity: loaded ? 1 : 0 }} />
+            sx={{ maxWidth: side ? "100dvh" : "100%", maxHeight: side ? "100vw" : "100%", objectFit: "contain", transform: `translate(${t.x + t.swipe}px, ${t.y}px) scale(${t.s}) rotate(${cur.rot || 0}deg)`, transition: ptrs.current.size ? "none" : "transform .2s", opacity: loaded ? 1 : 0 }} />
         )}
         {!loaded && !error && <CircularProgress sx={{ color: "#fff", position: "absolute" }} />}
         {error && <Typography sx={{ color: "#fff", px: 4, textAlign: "center" }}>{error}</Typography>}
@@ -108,6 +110,7 @@ export function PhotoViewer({ file, list }: { file: CloudFile; list: CloudFile[]
       <Box sx={{ ...bar, bottom: 0, justifyContent: "space-around", background: "linear-gradient(transparent, #000a)", pb: "max(10px, env(safe-area-inset-bottom))" }}>
         <IconButton color="inherit" onClick={() => actDownload([cur])} aria-label="Download"><DownloadRounded /></IconButton>
         <IconButton color="inherit" onClick={() => actShare(cur)} aria-label="Share"><ShareRounded /></IconButton>
+        <IconButton color="inherit" onClick={() => actRotate([cur], 90)} aria-label="Rotate"><RotateRightRounded /></IconButton>
         <IconButton color="inherit" onClick={() => actFavorite(cur)} aria-label="Favorite">{cur.fav ? <StarRounded sx={{ color: "#f0c674" }} /> : <StarBorderRounded />}</IconButton>
         <IconButton color="inherit" onClick={() => setUI({ viewer: { kind: "info", file: cur } })} aria-label="Info"><InfoRounded /></IconButton>
         <IconButton color="inherit" onClick={() => actDelete([cur])} aria-label="Delete"><DeleteRounded /></IconButton>

@@ -17,6 +17,8 @@ interface LibraryState {
   account: Account | null;
   items: RawItem[];
   files: CloudFile[];
+  /** Earlier versions of files (version history); not part of the file list. */
+  versions: CloudFile[];
   folders: string[];
   syncing: boolean;
   syncCount: number;
@@ -34,6 +36,7 @@ export const useLibrary = create<LibraryState>(() => ({
   account: null,
   items: [],
   files: [],
+  versions: [],
   folders: ["/"],
   syncing: false,
   syncCount: 0,
@@ -75,8 +78,8 @@ async function decryptVault(items: RawItem[]) {
 }
 
 function applyItems(items: RawItem[]) {
-  const { files, folders } = assemble(items);
-  useLibrary.setState({ items, files, folders, ...vaultState(items) });
+  const { files, folders, versions } = assemble(items);
+  useLibrary.setState({ items, files, folders, versions, ...vaultState(items) });
   decryptVault(items);
 }
 
@@ -93,7 +96,7 @@ export async function connect(backend: Backend, opts: { offline?: boolean; accou
   lockVaultKeys();
   generation++;
   // Drop the previous storage's items first: message ids only mean something in their own chat.
-  useLibrary.setState({ items: [], files: [], folders: ["/"], lastSync: 0, syncing: false });
+  useLibrary.setState({ items: [], files: [], versions: [], folders: ["/"], lastSync: 0, syncing: false });
   const account = opts.offline && opts.account ? opts.account : await backend.account();
   if (!opts.offline && backend.kind === "telegram") localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account));
   await loadOffline(`${backend.kind}:${account.id}:${backend.storageId()}`);
@@ -169,7 +172,7 @@ async function patchFile(file: CloudFile, patch: Partial<FileMeta>) {
       const raw = part.raw!;
       const m = { ...part.meta!, ...patch } as FileMeta;
       const inner: Inner = { n: m.n || file.name, m: file.mime, p: m.p, h: part.meta?.h, ct: m.ct, tg: m.tg, nt: m.nt };
-      const outer: FileMeta = { ...raw.meta!, x: m.x, f: m.f, e: await sealInner(inner) };
+      const outer: FileMeta = { ...raw.meta!, x: m.x, f: m.f, ro: m.ro, e: await sealInner(inner) };
       for (const k of Object.keys(outer) as (keyof FileMeta)[]) if (outer[k] === undefined) delete outer[k];
       if (!metaFits(outer)) throw new Error("Too much text for a vault file: shorten the note or remove some tags.");
       await backend!.updateMeta(raw, outer, "");
@@ -224,6 +227,12 @@ export async function restoreFiles(files: CloudFile[]) {
 
 export async function deleteForever(files: CloudFile[]) {
   requireOnline();
+  // Earlier versions go with the last file of their lineage (no hidden leftovers in Telegram).
+  const going = new Set(files.map((f) => f.key));
+  const lineages = new Set(files.map((f) => f.lineage).filter(Boolean));
+  const keep = new Set(S().files.filter((f) => f.lineage && !going.has(f.key)).map((f) => f.lineage));
+  const orphaned = S().versions.filter((v) => v.lineage && lineages.has(v.lineage) && !keep.has(v.lineage) && !going.has(v.key));
+  files = [...files, ...orphaned];
   const parts = files.flatMap((f) => [...f.parts, ...(f.extraParts || [])]);
   await S().backend!.remove(parts);
   replaceItems([], parts);
@@ -363,6 +372,56 @@ export async function changeVaultPassword(password: string) {
   const meta = await rewrap(marker.meta!, password);
   await S().backend!.updateMeta(marker, meta, "");
   replaceItems([{ ...marker, meta }]);
+}
+
+/** Turn photos clockwise by 90° steps (shown turned everywhere; the stored file is unchanged). */
+export async function rotateFiles(files: CloudFile[], by: 90 | -90) {
+  for (const f of files) {
+    const r = ((((f.rot || 0) + by) % 360) + 360) % 360;
+    await patchFile(f, { ro: r ? (r as 90 | 180 | 270) : undefined });
+  }
+}
+
+// ---- version history ----------------------------------------------------------
+
+const lineageId = () => Math.random().toString(36).slice(2, 10);
+
+/** Earlier versions of a file, newest first. */
+export function versionsOf(file: CloudFile): CloudFile[] {
+  if (!file.lineage) return [];
+  return S().versions.filter((v) => v.lineage === file.lineage).sort((a, b) => (b.old || 0) - (a.old || 0));
+}
+
+/** After `newer` is stored completely: keep `older` as its earlier version. */
+export async function keepAsVersion(olderKey: string, newerKey: string) {
+  const older = S().files.find((f) => f.key === olderKey);
+  const newer = S().files.find((f) => f.key === newerKey);
+  if (!older || !newer || older.key === newer.key || older.vault || newer.vault) return;
+  const id = older.lineage || newer.lineage || lineageId();
+  // The new version keeps the file's favorite, tags and note.
+  const carry: Partial<FileMeta> = { vl: id };
+  if (older.fav && !newer.fav) carry.f = 1;
+  if (older.tags.length && !newer.tags.length) carry.tg = older.tags;
+  if (older.note && !newer.note) carry.nt = older.note;
+  await patchFile(newer, carry);
+  await patchFile(older, { vl: id, vo: Date.now() });
+  // Keep the 10 newest earlier versions.
+  const extra = S().versions.filter((v) => v.lineage === id).sort((a, b) => (b.old || 0) - (a.old || 0)).slice(MAX_VERSIONS);
+  if (extra.length) await deleteForever(extra).catch((e) => console.error("removing old versions failed", e));
+}
+
+export const MAX_VERSIONS = 10;
+
+/** Delete every earlier version (Storage insights). */
+export async function deleteAllVersions() {
+  if (S().versions.length) await deleteForever(S().versions);
+}
+
+/** Make an earlier version the current one again (the current one becomes an earlier version). */
+export async function restoreVersion(version: CloudFile, current: CloudFile) {
+  const id = current.lineage || version.lineage || lineageId();
+  await patchFile(version, { vl: id, vo: undefined, p: current.folder, n: current.name, x: undefined });
+  await patchFile(current, { vl: id, vo: Date.now() });
 }
 
 export async function emptyTrash() {

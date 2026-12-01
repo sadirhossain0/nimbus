@@ -34,7 +34,7 @@ export function placeTitle(s = ui()): string {
 }
 
 export function lbTitle(scope: string, folder?: string) {
-  return scope === "fav" ? "Favorites" : scope === "added" ? "Recently added" : scope === "video" ? "Videos" : scope === "offline" ? "Kept offline" : scope === "album" ? baseName(folder || "/") : "Photos & videos";
+  return scope === "places" ? "Places" : scope === "fav" ? "Favorites" : scope === "added" ? "Recently added" : scope === "video" ? "Videos" : scope === "offline" ? "Kept offline" : scope === "album" ? baseName(folder || "/") : "Photos & videos";
 }
 
 /** Where uploads from the top bar go. */

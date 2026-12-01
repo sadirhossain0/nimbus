@@ -10,7 +10,8 @@ export type ViewerKind = "photo" | "video" | "pdf" | "archive" | "text" | "info"
 type Dialog =
   | { type: "prompt"; title: string; label: string; value: string; ok?: string; password?: boolean; message?: string; resolve: (v: string | null) => void }
   | { type: "confirm"; title: string; message: string; ok: string; danger?: boolean; resolve: (v: boolean) => void }
-  | { type: "folder"; title: string; ok: string; resolve: (v: string | null) => void };
+  | { type: "folder"; title: string; ok: string; resolve: (v: string | null) => void }
+  | { type: "choose"; title: string; message: string; options: { label: string; value: string; primary?: boolean }[]; resolve: (v: string | null) => void };
 
 interface UIState {
   tab: Tab;
@@ -44,11 +45,15 @@ interface UIState {
   lbKind: "all" | "photo" | "video" | "shot";
   /** Desktop: right-click menu. */
   ctx: { x: number; y: number; keys: string[] } | null;
+  /** Version history window for this file. */
+  historyOf: CloudFile | null;
+  /** Rename-many window for these files. */
+  renameMany: CloudFile[] | null;
   /** Desktop: right-click menu of a folder. */
   fctx: { x: number; y: number; path: string } | null;
 }
 
-export type LbScope = { scope: "all" | "fav" | "added" | "video" | "offline" | "album"; folder?: string };
+export type LbScope = { scope: "all" | "fav" | "added" | "video" | "offline" | "album" | "places"; folder?: string };
 
 /** Wide enough for a sidebar, and used with a mouse or trackpad: the desktop layouts. */
 export const DESK_QUERY = "(min-width: 1000px) and (pointer: fine)";
@@ -79,6 +84,8 @@ export const useUI = create<UIState>(() => ({
   lbKind: "all",
   ctx: null,
   fctx: null,
+  historyOf: null,
+  renameMany: null,
 }));
 
 export const ui = () => useUI.getState();
@@ -107,6 +114,11 @@ export function prompt(title: string, label: string, value = "", opts: { ok?: st
 
 export function confirm(title: string, message: string, ok = "OK", danger = false) {
   return new Promise<boolean>((resolve) => setUI({ dialog: { type: "confirm", title, message, ok, danger, resolve } }));
+}
+
+/** A question with several answers (null when dismissed). */
+export function choose(title: string, message: string, options: { label: string; value: string; primary?: boolean }[]) {
+  return new Promise<string | null>((resolve) => setUI({ dialog: { type: "choose", title, message, options, resolve } }));
 }
 
 export function pickFolder(title: string, ok = "Move here") {

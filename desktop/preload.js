@@ -7,4 +7,17 @@ contextBridge.exposeInMainWorld("NimbusDesktop", {
   // Mac window without a title bar: the page leaves room for the window buttons.
   inset: process.argv.includes("--nimbus-inset"),
   openExternal: (url) => ipcRenderer.send("open-external", String(url)),
+  // Folder backup (Nimbus only): pick folders, find new/changed files, read them for upload.
+  backup: process.argv.includes("--nimbus-backup")
+    ? {
+        list: () => ipcRenderer.invoke("backup:list"),
+        add: (cloud) => ipcRenderer.invoke("backup:add", cloud),
+        update: (id, patch) => ipcRenderer.invoke("backup:update", id, patch),
+        remove: (id) => ipcRenderer.invoke("backup:remove", id),
+        scan: (id, account) => ipcRenderer.invoke("backup:scan", id, account),
+        read: (id, rel, start, end) => ipcRenderer.invoke("backup:read", id, rel, start, end),
+        ack: (id, account, rel, size, mtime) => ipcRenderer.invoke("backup:ack", id, account, rel, size, mtime),
+        onChanged: (cb) => ipcRenderer.on("backup-changed", (_e, id) => cb(id)),
+      }
+    : undefined,
 });

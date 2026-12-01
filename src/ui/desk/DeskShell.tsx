@@ -48,6 +48,7 @@ function useShortcuts() {
       }
       if (e.key === "Enter" && selectedFiles.length === 1 && !selectedFiles[0].trashed) return openFile(selectedFiles[0], getVisible());
       if (e.key === "F2" && selectedFiles.length === 1) return actRename(selectedFiles[0]);
+      if (e.key === "F2" && selectedFiles.length > 1 && !selectedFiles.some((f) => f.trashed)) return setUI({ renameMany: selectedFiles });
     };
     const onMouse = (e: MouseEvent) => {
       if (e.button === 3) navBack();
@@ -140,7 +141,7 @@ export function DeskShell() {
         {lightboxPage && macInset() && <Box sx={{ height: 12, WebkitAppRegion: "drag" } as any} />}
         <Box sx={{ flex: 1, minHeight: 0, display: "flex", position: "relative" }}>
           {syncing && <LinearProgress aria-label="Syncing" data-testid="sync-bar" sx={{ position: "absolute", top: 0, left: 0, right: 0, height: 2, borderRadius: 0, zIndex: 6 }} />}
-          <Box component="main" ref={main} sx={{ flex: 1, minWidth: 0, overflowY: "auto", position: "relative", ...pad, pb: 12, scrollbarGutter: "stable" }} data-testid="desk-main">
+          <Box component="main" ref={main} sx={{ flex: 1, minWidth: 0, overflowY: lb.scope === "places" && tab === "media" ? "hidden" : "auto", position: "relative", ...pad, pb: lb.scope === "places" && (tab === "media" || lightboxPage) ? 0 : 12, scrollbarGutter: "stable" }} data-testid="desk-main">
             <Content />
           </Box>
           {showDetails && <DetailsPane />}

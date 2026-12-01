@@ -21,6 +21,10 @@ behaves like a normal app with its own icon. It also works on a computer.
   and it continues; parts already in Telegram are skipped
 - **Quick Save** to Saved Messages, also from Android's **Share** menu
 - Thumbnails made on your phone for photos and videos
+- **Version history:** upload a file with the same name and choose *Replace*: the old one is
+  kept as an earlier version you can open, download, restore or delete (identical content is skipped)
+- **Folder backup** (Windows / Mac app): pick folders on your computer; new files are uploaded and
+  changed files become a new version, while Nimbus is open. One-way: nothing on the computer is touched
 
 **Storage in Telegram**
 - Private channel created for you (or Saved Messages, your choice)
@@ -40,13 +44,18 @@ behaves like a normal app with its own icon. It also works on a computer.
 - Audio player: background playback with lock-screen controls, queue, play all, shuffle,
   repeat, speed
 - Photo viewer: full screen, original quality, pinch to zoom, double-tap zoom, swipe,
-  download, share
+  download, share, **rotate** (shown turned everywhere; the original file isn't changed)
+- **On this day:** photos taken on today's date in earlier years, on Home
+- **Places:** a map of where your photos were taken (from the location phones save in photos).
+  Map from [OpenFreeMap](https://openfreemap.org), which sees the area you look at, never your photos
 
 **File manager**
 - All / Photos / Videos / Audio / Documents / Archives / Other
 - Search, sort (date, name, size, type), grid and list views
 - Favorites, Recent, Trash (restore or delete forever)
 - Multi-select (long-press): move, copy, cut/paste clipboard, download, delete, zip
+- **Rename many files at once:** name + number ("Trip 01.jpg", "Trip 02.jpg"…), replace text, or
+  add text; extensions are kept and name clashes are caught first
 - Duplicate finder, file info, PDF reader, text viewer
 
 **ZIP & RAR**

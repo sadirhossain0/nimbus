@@ -9,10 +9,11 @@ import {
 import { useEffect, useMemo } from "react";
 import { isAndroidApp, native } from "./core/android";
 import { createFolder, useLibrary } from "./core/library";
-import { joinPath } from "./core/meta";
+import { joinPath, normPath } from "./core/meta";
 import { restore } from "./core/session";
 import { useSecurity } from "./core/security";
 import { autoCheck } from "./core/updates";
+import { startBackups } from "./core/backup";
 import { useSettings } from "./core/settings";
 import { initServiceWorker, takeSharedFiles } from "./core/stream";
 import { enqueueUploads, loadTransferState, useTransfers } from "./core/transfers";
@@ -27,7 +28,9 @@ import { Login } from "./ui/Login";
 import { Media } from "./ui/Media";
 import { AuthDialog, LockScreen } from "./ui/Security";
 import { Settings } from "./ui/Settings";
-import { DESK_QUERY, busy, confirm, getUploadTarget, go, notify, pickUpload, prompt, setUI, ui, useUI, type Tab } from "./ui/store";
+import { DESK_QUERY, busy, choose, confirm, getUploadTarget, go, notify, pickUpload, prompt, setUI, ui, useUI, type Tab } from "./ui/store";
+import { VersionsDialog } from "./ui/VersionsDialog";
+import { RenameManyDialog } from "./ui/RenameMany";
 import { Transfers } from "./ui/Transfers";
 import { useVaultLock } from "./ui/Vault";
 import { SendDialog } from "./ui/SendDialog";
@@ -54,6 +57,7 @@ function boot() {
     await initServiceWorker();
     await loadTransferState();
     setTimeout(autoCheck, 4000);
+    startBackups();
     try {
       await restore();
     } catch (e: any) {
@@ -76,9 +80,24 @@ function currentFolder() {
   return s.tab === "files" && s.mode === "browse" ? s.folder : "/";
 }
 
-function startUploads(list: File[], folder: string, src: "main" | "saved" = "main", vault = false) {
+async function startUploads(list: File[], folder: string, src: "main" | "saved" = "main", vault = false) {
   if (!list.length) return;
-  enqueueUploads(list, folder, src, vault);
+  // Same name already in this folder: replace it (keeping it as an earlier version) or keep both.
+  let replace = new Map<string, string>();
+  if (!vault && src === "main" && normPath(folder) !== "/Quick Save") {
+    const here = new Map(useLibrary.getState().files.filter((f) => !f.trashed && !f.vault && f.src === "main" && f.folder === normPath(folder)).map((f) => [f.name.toLowerCase(), f.key]));
+    const clash = list.filter((f) => here.has(f.name.toLowerCase()));
+    if (clash.length) {
+      const answer = await choose(
+        clash.length === 1 ? `“${clash[0].name}” is already here` : `${clash.length} files are already here`,
+        `${folder === "/" ? "All files" : folder} already has ${clash.length === 1 ? "a file" : "files"} with the same name.\nReplace keeps the current ${clash.length === 1 ? "one" : "ones"} as an earlier version, which you can restore from Version history.`,
+        [{ label: "Keep both", value: "both" }, { label: "Replace", value: "replace", primary: true }],
+      );
+      if (!answer) return;
+      if (answer === "replace") replace = new Map(clash.map((f) => [f.name, here.get(f.name.toLowerCase())!]));
+    }
+  }
+  enqueueUploads(list, folder, src, vault, { supersede: (f) => replace.get(f.name) });
   notify(`${vault ? "Encrypting and uploading" : "Uploading"} ${list.length} file${list.length > 1 ? "s" : ""}${vault ? " to your vault" : ""}`, { label: "View", run: () => go("transfers") });
 }
 
@@ -205,6 +224,8 @@ function Shell() {
   const overlays = (
     <>
       <FileSheet />
+      <VersionsDialog />
+      <RenameManyDialog />
       <UploadMenu />
       <TagDialog />
       <SendDialog />

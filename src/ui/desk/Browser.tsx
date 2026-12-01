@@ -25,6 +25,7 @@ import { QUICK_SAVE, useLive, useTopFolders } from "./data";
 import { FileCard, FolderCard, MiniThumb, useDesk } from "./parts";
 import { clearSelection, coarse, openContext, selectClick, setVisible } from "./select";
 import { openFolderMenu } from "./Details";
+import { MemoriesRow } from "../Memories";
 
 const GRID = "repeat(auto-fill, minmax(176px, 1fr))";
 
@@ -175,6 +176,7 @@ export function StudioHome() {
   const day = newest ? relDay(newest.date) : "";
   return (
     <Box onClick={clearSelection} sx={{ minHeight: "100%" }}>
+      <MemoriesRow />
       <Section title="Folders" action={<Button size="small" startIcon={<CreateNewFolderRounded />} onClick={(e) => { e.stopPropagation(); newFolderIn("/"); }} sx={{ color: "text.secondary" }}>New folder</Button>}>
         {folders.length || quick ? (
           <Box sx={{ display: "grid", gridTemplateColumns: GRID, gap: 2 }}>
