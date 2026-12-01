@@ -17,7 +17,7 @@ import { openFile } from "../viewers/open";
 import { isMedia, isScreenshot, macInset, useLive, whenOf } from "./data";
 import { Check, DurationBadge, catColors, useDesk, useNearScreen, useSharp, CAT_ICON } from "./parts";
 import { clearSelection, openContext, selectClick, setVisible } from "./select";
-import { NewButton, lbTitle, uploadFolder } from "./TopBar";
+import { NewButton, TOPBAR_H, lbTitle, uploadFolder } from "./TopBar";
 import { useTheme } from "@mui/material";
 
 const GAP = 6;
@@ -151,9 +151,9 @@ const PlacesMap = lazy(() => import("../PlacesMap"));
 function PlacesPage({ withTitle }: { withTitle: boolean }) {
   const live = useLive();
   return (
-    <Box sx={{ height: withTitle ? "calc(100dvh - 24px)" : "calc(100dvh - 92px)", display: "flex", flexDirection: "column", pt: withTitle ? 3 : 2, pb: 2.5 }}>
+    <Box sx={{ height: withTitle ? "100dvh" : `calc(100dvh - ${TOPBAR_H}px)`, display: "flex", flexDirection: "column", pt: withTitle ? 3 : 2, pb: 2.5, boxSizing: "border-box" }} data-testid="places-page">
       {withTitle && <Typography component="h1" sx={{ fontSize: 30, fontWeight: 800, letterSpacing: "-.02em", mb: 2 }} data-testid="place-title">Places</Typography>}
-      <Box sx={{ flex: 1, minHeight: 0 }}>
+      <Box sx={{ flex: 1, minHeight: 0, position: "relative" }}>
         <Suspense fallback={<Box sx={{ height: "100%", display: "grid", placeItems: "center" }}><CircularProgress /></Box>}>
           <PlacesMap files={live} />
         </Suspense>

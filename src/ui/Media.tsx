@@ -124,7 +124,7 @@ export function Media() {
         </Box>
       )}
       {tab === 3 && (
-        <Box sx={{ height: "calc(100dvh - 210px)", p: 1 }}>
+        <Box sx={{ height: "calc(100dvh - 210px)", position: "relative", mx: 1 }}>
           <Suspense fallback={<Box sx={{ p: 4, textAlign: "center" }}>Loading the map…</Box>}><PlacesMap files={files} /></Suspense>
         </Box>
       )}
