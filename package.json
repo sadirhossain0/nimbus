@@ -1,6 +1,6 @@
 {
   "name": "nimbus-telegram-cloud",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Personal cloud storage on your own Telegram account (installable web app)",
   "scripts": {
     "dev": "vite",
