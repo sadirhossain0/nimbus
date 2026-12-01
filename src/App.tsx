@@ -13,6 +13,7 @@ import { joinPath, normPath } from "./core/meta";
 import { restore } from "./core/session";
 import { useSecurity } from "./core/security";
 import { autoCheck } from "./core/updates";
+import { startBackups } from "./core/backup";
 import { useSettings } from "./core/settings";
 import { initServiceWorker, takeSharedFiles } from "./core/stream";
 import { enqueueUploads, loadTransferState, useTransfers } from "./core/transfers";
@@ -56,6 +57,7 @@ function boot() {
     await initServiceWorker();
     await loadTransferState();
     setTimeout(autoCheck, 4000);
+    startBackups();
     try {
       await restore();
     } catch (e: any) {

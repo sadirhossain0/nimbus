@@ -21,16 +21,17 @@ function toJpegAt(src: CanvasImageSource, w: number, h: number, max: number, q: 
   return new Promise((r) => canvas.toBlob((b) => r(b), "image/jpeg", q));
 }
 
-function videoInfo(file: Blob): Promise<{ blob: Blob | null; video: { duration: number; w: number; h: number } } | null> {
+function videoInfo(file: Blob | string): Promise<{ blob: Blob | null; video: { duration: number; w: number; h: number } } | null> {
   return new Promise((resolve) => {
-    const url = URL.createObjectURL(file);
+    const own = typeof file !== "string";
+    const url = own ? URL.createObjectURL(file) : file;
     const v = document.createElement("video");
     v.muted = true;
     v.preload = "metadata";
     v.playsInline = true;
     const done = (r: any) => {
       clearTimeout(timer);
-      URL.revokeObjectURL(url);
+      if (own) URL.revokeObjectURL(url);
       v.removeAttribute("src");
       resolve(r);
     };
@@ -121,16 +122,18 @@ export async function exifTaken(file: Blob): Promise<number | undefined> {
 /** Thumbnail (and video size/duration) generated on the device before upload. */
 export async function makeThumb(file: File): Promise<{ blob: Blob | null; video: { duration: number; w: number; h: number } | null; image?: { w: number; h: number } }> {
   const cat = categoryOf(file.name, file.type);
+  // A file read from a backed-up folder on the computer (see backup.ts) isn't a real Blob.
+  const local = (file as any).localUrl as string | undefined;
   try {
     if (cat === "photo" && file.size < 50 * 1024 * 1024) {
-      const bmp = await createImageBitmap(file);
+      const bmp = await createImageBitmap(local ? new Blob([await file.arrayBuffer()], { type: file.type }) : file);
       const blob = await toJpeg(bmp, bmp.width, bmp.height);
       const image = { w: bmp.width, h: bmp.height };
       bmp.close();
       return { blob, video: null, image };
     }
     if (cat === "video") {
-      const r = await videoInfo(file);
+      const r = await videoInfo(local || file);
       if (r) return r;
     }
   } catch {

@@ -1,0 +1,182 @@
+// Folder backup (Windows/Mac app): files in chosen folders are uploaded and kept up to date. New files
+// are added; a changed file is uploaded as a new version of the one in Nimbus (identical content is
+// skipped). One-way: nothing on the computer is changed or deleted. Runs while the app is open.
+import { create } from "zustand";
+import { NS } from "../config";
+import { useLibrary } from "./library";
+import { guessMime, joinPath, normPath } from "./meta";
+import { enqueueUploads } from "./transfers";
+
+export interface Backup {
+  id: string;
+  dir: string;
+  name: string;
+  cloud: string;
+  paused?: boolean;
+  added: number;
+}
+interface Bridge {
+  list(): Promise<Backup[]>;
+  add(cloud?: string): Promise<Backup | null>;
+  update(id: string, patch: Partial<Backup>): Promise<Backup | null>;
+  remove(id: string): Promise<void>;
+  scan(id: string, account: string): Promise<{ total?: number; todo?: { rel: string; size: number; mtime: number }[]; error?: string }>;
+  read(id: string, rel: string, start: number, end: number): Promise<Uint8Array>;
+  ack(id: string, account: string, rel: string, size: number, mtime: number): Promise<void>;
+  onChanged(cb: (id: string) => void): void;
+}
+const bridge = (): Bridge | undefined => (window as any).NimbusDesktop?.backup;
+export const backupAvailable = () => !!bridge();
+
+export interface BackupStatus {
+  state: "idle" | "scanning" | "uploading" | "error" | "paused";
+  total: number;
+  /** Files waiting or uploading in this round. */
+  left: number;
+  last?: number;
+  error?: string;
+}
+export const useBackups = create<{ list: Backup[]; status: Record<string, BackupStatus> }>(() => ({ list: [], status: {} }));
+
+// ---- a file in a backed-up folder, read in pieces on demand (works with the upload pipeline) ----
+class LocalSlice {
+  constructor(protected f: LocalFile, protected start: number, readonly size: number) {}
+  slice(a = 0, b = this.size) {
+    a = Math.max(0, Math.min(this.size, a));
+    b = Math.max(a, Math.min(this.size, b));
+    return new LocalSlice(this.f, this.start + a, b - a);
+  }
+  async arrayBuffer() {
+    const u = await bridge()!.read(this.f.backupId, this.f.rel, this.start, this.start + this.size);
+    return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
+  }
+}
+export class LocalFile extends LocalSlice {
+  readonly name: string;
+  readonly type: string;
+  readonly localUrl: string;
+  constructor(readonly backupId: string, readonly rel: string, size: number, readonly lastModified: number) {
+    super(null as any, 0, size);
+    this.f = this;
+    this.name = rel.split("/").pop()!;
+    this.type = guessMime(this.name);
+    this.localUrl = `./__local/${backupId}/${rel.split("/").map(encodeURIComponent).join("/")}`;
+  }
+}
+
+// ---- the runner ----
+const accountKey = () => {
+  const { backend, account } = useLibrary.getState();
+  return backend && account ? `${backend.kind}:${account.id}:${backend.storageId()}` : "";
+};
+const running = new Set<string>();
+const again = new Set<string>();
+const BATCH = 8;
+
+function setStatus(id: string, p: Partial<BackupStatus>) {
+  useBackups.setState((s) => ({ status: { ...s.status, [id]: { state: "idle", total: 0, left: 0, ...s.status[id], ...p } } }));
+}
+
+/** Demo mode keeps files in the browser, so backups only run there when a test asks for it. */
+const allowed = () => {
+  const { backend, offline } = useLibrary.getState();
+  if (!backend || offline) return false;
+  return backend.kind !== "demo" || localStorage.getItem(`${NS}-backup-demo`) === "1";
+};
+
+export async function runBackup(id: string) {
+  const b = useBackups.getState().list.find((x) => x.id === id);
+  if (!b || !bridge()) return;
+  if (b.paused) return setStatus(id, { state: "paused", left: 0 });
+  if (!allowed()) return;
+  if (running.has(id)) return void again.add(id);
+  running.add(id);
+  const account = accountKey();
+  try {
+    setStatus(id, { state: "scanning", error: undefined });
+    const r = await bridge()!.scan(id, account);
+    if (r.error) return setStatus(id, { state: "error", error: r.error, left: 0 });
+    const todo = r.todo || [];
+    setStatus(id, { state: todo.length ? "uploading" : "idle", total: r.total || 0, left: todo.length, last: todo.length ? undefined : Date.now() });
+    // Upload in small batches; each file is recorded as backed up only once it's stored.
+    for (let i = 0; i < todo.length; i += BATCH) {
+      if (useBackups.getState().list.find((x) => x.id === id)?.paused || !allowed()) break;
+      const batch = todo.slice(i, i + BATCH);
+      await new Promise<void>((resolve) => {
+        let left = batch.length;
+        const one = () => {
+          setStatus(id, { left: Math.max(0, (useBackups.getState().status[id]?.left || 1) - 1) });
+          if (--left === 0) resolve();
+        };
+        const byFolder = new Map<string, LocalFile[]>();
+        for (const f of batch) {
+          const dir = f.rel.includes("/") ? f.rel.slice(0, f.rel.lastIndexOf("/")) : "";
+          const folder = normPath(joinPath(b.cloud, dir));
+          byFolder.set(folder, [...(byFolder.get(folder) || []), new LocalFile(id, f.rel, f.size, f.mtime)]);
+        }
+        for (const [folder, list] of byFolder) {
+          const here = new Map(useLibrary.getState().files.filter((x) => !x.trashed && !x.vault && x.src === "main" && x.folder === folder).map((x) => [x.name, x.key]));
+          enqueueUploads(list as unknown as File[], folder, "main", false, {
+            supersede: (file) => here.get(file.name),
+            onDone: (file) => {
+              const lf = file as unknown as LocalFile;
+              bridge()!.ack(id, account, lf.rel, lf.size, lf.lastModified).finally(one);
+            },
+            onFail: () => one(),
+          });
+        }
+      });
+    }
+    setStatus(id, { state: "idle", left: 0, last: Date.now() });
+  } catch (e: any) {
+    setStatus(id, { state: "error", error: String(e?.message || e), left: 0 });
+  } finally {
+    running.delete(id);
+    if (again.delete(id)) setTimeout(() => runBackup(id), 1000);
+  }
+}
+
+export const runAllBackups = () => useBackups.getState().list.forEach((b) => runBackup(b.id));
+
+let started = false;
+/** Load the list and keep backing up: at start, when folders change, and every 15 minutes. */
+export async function startBackups() {
+  const br = bridge();
+  if (!br || started) return;
+  started = true;
+  useBackups.setState({ list: await br.list() });
+  br.onChanged((id) => runBackup(id));
+  setInterval(runAllBackups, 15 * 60 * 1000);
+  let wasAllowed = false;
+  const kick = () => {
+    const now = allowed();
+    if (now && !wasAllowed) runAllBackups();
+    wasAllowed = now;
+  };
+  useLibrary.subscribe(kick);
+  kick();
+}
+
+export async function addBackup(cloud?: string) {
+  const b = await bridge()!.add(cloud);
+  if (!b) return null;
+  useBackups.setState({ list: await bridge()!.list() });
+  runBackup(b.id);
+  return b;
+}
+
+export async function updateBackup(id: string, patch: Partial<Backup>) {
+  await bridge()!.update(id, patch);
+  useBackups.setState({ list: await bridge()!.list() });
+  if (!patch.paused) runBackup(id);
+  else setStatus(id, { state: "paused", left: 0 });
+}
+
+export async function removeBackup(id: string) {
+  await bridge()!.remove(id);
+  useBackups.setState((s) => {
+    const status = { ...s.status };
+    delete status[id];
+    return { list: s.list.filter((b) => b.id !== id), status };
+  });
+}
