@@ -79,7 +79,7 @@ export function Transfers() {
                   {t.status === "done" ? <CheckCircleRounded color="success" /> : t.status === "error" ? <ErrorRounded color="error" /> : <CancelRounded color="disabled" />}
                 </ListItemIcon>
                 <ListItemText primary={t.name} primaryTypographyProps={{ noWrap: true }}
-                  secondary={`${t.kind === "upload" ? "Upload" : "Download"} · ${fmtSize(t.size)} · ${t.status === "error" ? t.error : t.status} · ${fmtDate(t.finished || t.started)}`}
+                  secondary={`${t.kind === "upload" ? "Upload" : "Download"} · ${fmtSize(t.size)} · ${t.status === "error" ? t.error : t.note || t.status} · ${fmtDate(t.finished || t.started)}`}
                   secondaryTypographyProps={{ noWrap: true }} />
               </ListItem>
             ))}

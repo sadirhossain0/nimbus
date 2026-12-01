@@ -221,7 +221,7 @@ async function runUpload(id: string) {
     }
     const key = await upload(t, file, ctl.signal);
     if (older && key) await keepAsVersion(older.key, key).catch((e) => console.error("keeping the earlier version failed", e));
-    finish(id, { status: "done", done: t.size });
+    finish(id, { status: "done", done: t.size, note: older ? "Replaced, earlier version kept" : undefined });
     hooks.delete(id);
     hook?.onDone?.(file, key);
   } catch (e: any) {
