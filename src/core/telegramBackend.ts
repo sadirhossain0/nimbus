@@ -30,6 +30,9 @@ export interface ChannelRef {
 }
 
 export function makeClient(apiId: number, apiHash: string, session = "") {
+  // Tests only: a stand-in Telegram server under the real client (set before the app loads).
+  const fake = (globalThis as any).__NIMBUS_TEST_TELEGRAM__;
+  if (typeof fake === "function") return fake({ TelegramClient, StringSession, Api }, apiId, apiHash, session) as TelegramClient;
   return new TelegramClient(new StringSession(session), apiId, apiHash, {
     connectionRetries: 5,
     useWSS: true,
