@@ -71,6 +71,10 @@ export interface MediaDetails {
   oc?: number;
   /** Nimbus TV: intro and credits found automatically. */
   sk?: SkipInfo;
+  /** Nimbus TV: sorted automatically out of this folder (Undo moves it back). */
+  of?: string;
+  /** Nimbus TV: left unsorted on purpose; never sorted automatically. */
+  ks?: 1;
 }
 
 /**

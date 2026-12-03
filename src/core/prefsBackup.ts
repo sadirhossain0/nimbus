@@ -16,7 +16,7 @@ import type { FileMeta, PrefsData, RawItem } from "./types";
 /** Preferences kept outside the settings store, per app (the part after "<app>-"). */
 const EXTRA_KEYS: Record<string, string[]> = {
   nimbus: ["rate", "vault-lock-ms"],
-  tv: ["native-player", "sub-lang", "sub-style", "tmdb-key", "tmdb-off", "layout", "autoplay", "auto-skip", "find-skips"],
+  tv: ["native-player", "sub-lang", "sub-style", "tmdb-key", "tmdb-off", "layout", "autoplay", "auto-skip", "find-skips", "auto-sort"],
 };
 const oneOf = (...ok: string[]) => (v: unknown) => typeof v === "string" && ok.includes(v);
 const within = (min: number, max: number) => (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;

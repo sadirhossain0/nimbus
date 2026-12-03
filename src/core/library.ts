@@ -198,6 +198,31 @@ export async function moveFiles(files: CloudFile[], folder: string) {
   for (const f of files) await patchFile(f, { p: normPath(folder) });
 }
 
+/**
+ * Move a file and set its media details with one caption edit per part (Nimbus TV's sorting:
+ * two separate edits would double the requests and could leave a file moved but unlabelled).
+ * `md` undefined removes the details.
+ */
+export async function moveWithDetails(file: CloudFile, folder: string, md: FileMeta["md"]) {
+  requireOnline();
+  if (file.vault) throw new Error("Vault files can't be sorted.");
+  const { backend } = S();
+  const changed: RawItem[] = [];
+  for (const [i, p0] of [...file.parts, ...(file.extraParts || [])].entries()) {
+    const part = S().items.find((x) => itemKey(x) === itemKey(p0)) || p0;
+    const meta = { ...(part.meta || { v: 1, p: file.folder }), p: normPath(folder) } as FileMeta;
+    if (i === 0) {
+      if (md) meta.md = md;
+      else delete meta.md;
+    }
+    if (file.partCount === 1 && !meta.n && file.name !== part.name) meta.n = file.name;
+    if (!metaFits(meta)) throw new Error("Too much text for Telegram's caption.");
+    await backend!.updateMeta(part, meta, meta.n || part.name);
+    changed.push({ ...part, meta });
+  }
+  replaceItems(changed);
+}
+
 export async function renameFile(file: CloudFile, name: string) {
   await patchFile(file, { n: name.trim() });
 }
