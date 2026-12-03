@@ -28,6 +28,7 @@ import { LayoutPicker } from "./desk/LayoutPicker";
 import { BackupSettings } from "./BackupSettings";
 import { backupAvailable } from "../core/backup";
 import { PrefsBackupRows } from "./PrefsBackup";
+import { settingId } from "./finder";
 
 /** Connect the downloader bot: it posts its downloads into the Nimbus channel. */
 function BotSection() {
@@ -72,7 +73,7 @@ function BotSection() {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <Card sx={{ mb: 2 }}>
+    <Card sx={{ mb: 2, scrollMarginTop: 16 }} id={settingId(title)}>
       <List subheader={<ListSubheader sx={{ bgcolor: "transparent", fontWeight: 700, lineHeight: "40px" }}>{title}</ListSubheader>} disablePadding>
         {children}
       </List>

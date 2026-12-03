@@ -52,6 +52,9 @@ behaves like a normal app with its own icon. It also works on a computer.
 **File manager**
 - All / Photos / Videos / Audio / Documents / Archives / Other
 - Search, sort (date, name, size, type), grid and list views
+- **One search for everything:** files, folders and #tags, plus settings ("dark mode", "PIN"),
+  things to do ("empty trash", "storage insights", "new folder") and your Telegram chats. Settings
+  open on their section; arrow keys and Enter pick a result. Small typos are forgiven.
 - Favorites, Recent, Trash (restore or delete forever)
 - Multi-select (long-press): move, copy, cut/paste clipboard, download, delete, zip
 - **Rename many files at once:** name + number ("Trip 01.jpg", "Trip 02.jpg"…), replace text, or
@@ -161,7 +164,7 @@ with a layout made for big screens. Pick the style you like in **Settings → Ap
   slider and quick selection.
 
 Click to select, double-click to open, Ctrl/⌘- or Shift-click to select several, right-click for all
-actions, Delete to move to trash, Ctrl/⌘+A to select all, Ctrl/⌘+K to search, Alt+←/→ or the mouse's
+actions, Delete to move to trash, Ctrl/⌘+A to select all, Ctrl/⌘+K to search everything (in Lightbox too), Alt+←/→ or the mouse's
 side buttons to go back and forward, and drop files anywhere in the window to upload them. The web
 app uses the same layouts on a computer; phones and narrow windows keep the phone layout.
 

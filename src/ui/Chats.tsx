@@ -33,6 +33,13 @@ export function Chats() {
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<ChatRef | null>(null);
   const close = () => setUI({ page: null });
+  // A chat picked in search.
+  const target = useUI((s) => s.chatTarget);
+  useEffect(() => {
+    if (!target) return;
+    setOpen(target);
+    setUI({ chatTarget: null });
+  }, [target]);
 
   useEffect(() => {
     telegramChats().then(setChats, (e) => setError(errText(e)));

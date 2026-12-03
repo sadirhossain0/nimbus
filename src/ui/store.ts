@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { isAndroidApp } from "../core/android";
 import { emptyFilters, type Filters } from "../core/search";
-import type { Category, CloudFile, Src } from "../core/types";
+import type { Category, ChatRef, CloudFile, Src } from "../core/types";
 
 export type Tab = "home" | "files" | "media" | "transfers" | "settings";
 export type FilesMode = "browse" | "favorites" | "recent" | "trash" | "duplicates" | "missing" | "offline" | "vault";
@@ -24,6 +24,8 @@ interface UIState {
   filters: Filters;
   /** Full-screen pages shown over the tabs. */
   page: "insights" | "chats" | null;
+  /** Chats page: open this chat (picked in search). */
+  chatTarget: ChatRef | null;
   tagTarget: CloudFile[] | null;
   /** Files being sent to a Telegram chat. */
   sendTarget: CloudFile[] | null;
@@ -68,6 +70,7 @@ export const useUI = create<UIState>(() => ({
   searchOpen: false,
   filters: emptyFilters(),
   page: null,
+  chatTarget: null,
   tagTarget: null,
   sendTarget: null,
   selected: [],

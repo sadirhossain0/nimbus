@@ -17,6 +17,7 @@ import { busy, openFolder, pickUpload, prompt, setUI, ui, useUI } from "../store
 import { macInset, modKey, QUICK_SAVE } from "./data";
 import { navBack, navForward, useNav } from "./nav";
 import { useDesk } from "./parts";
+import { clearActive, suggestionKeys } from "../finder";
 
 export const TOPBAR_H = 60;
 
@@ -75,6 +76,7 @@ export function SearchBox() {
   const folders = useLibrary((s) => s.folders);
   const [focused, setFocused] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const sugg = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -104,9 +106,10 @@ export function SearchBox() {
     <Box sx={{ position: "relative", width: "clamp(240px, 32vw, 440px)", WebkitAppRegion: "no-drag" } as any}>
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, height: 38, px: 1.5, borderRadius: "11px", bgcolor: d.field, border: 1, borderColor: focused ? "primary.main" : "transparent", transition: "border-color .15s" }}>
         <SearchRounded sx={{ fontSize: 20, color: "text.secondary" }} />
-        <InputBase inputRef={input} fullWidth value={query} placeholder="Search files, #tags or “videos last week”"
-          onChange={(e) => setQuery(e.target.value)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        <InputBase inputRef={input} fullWidth value={query} placeholder="Search files, settings, chats…"
+          onChange={(e) => { clearActive(sugg.current); setQuery(e.target.value); }} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
           onKeyDown={(e) => {
+            if (suggestionKeys(e, sugg.current)) return;
             if (e.key === "Enter") pick(null);
             if (e.key === "Escape") {
               setUI({ query: "", searchOpen: false });
@@ -121,7 +124,7 @@ export function SearchBox() {
         )}
       </Box>
       {focused && (
-        <Paper elevation={12} onMouseDown={(e) => e.preventDefault()} sx={{ position: "absolute", left: 0, right: 0, top: 44, maxHeight: "60vh", overflow: "auto", zIndex: 30, borderRadius: "14px", border: 1, borderColor: d.line }}>
+        <Paper ref={sugg} elevation={12} onMouseDown={(e) => e.preventDefault()} sx={{ position: "absolute", left: 0, right: 0, top: 44, maxHeight: "60vh", overflow: "auto", zIndex: 30, borderRadius: "14px", border: 1, borderColor: d.line }}>
           <Suggestions query={query} live={live} folders={folders} onPick={pick} />
         </Paper>
       )}

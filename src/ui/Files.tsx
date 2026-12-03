@@ -24,6 +24,7 @@ import {
 } from "./actions";
 import { CATEGORIES, Empty, FileRow, FileThumb, FileTile, FolderRow, fileSecondary, fmtDate, fmtSize } from "./common";
 import { FilterSheet } from "./FilterSheet";
+import { HitGroup, clearActive, suggestionKeys, useFinderHits } from "./finder";
 import { busy, go, openFolder, prompt, setUI, useUI, type FilesMode } from "./store";
 import { openFile } from "./viewers/open";
 
@@ -63,6 +64,7 @@ export function Suggestions({ query, live, folders, onPick }: { query: string; l
   const recent = recentSearches();
   const q = query.trim().toLowerCase();
   const allTags = useMemo(() => [...new Set(live.flatMap((f) => f.tags))].sort(), [live]);
+  const finder = useFinderHits(query);
 
   if (!q) {
     return (
@@ -94,39 +96,49 @@ export function Suggestions({ query, live, folders, onPick }: { query: string; l
   const last = q.split(/\s+/).pop() || "";
   const tagHits = allTags.filter((t) => t.startsWith(last.replace(/^#/, "")) && last.length > 0 && (last.startsWith("#") || last.length > 1)).slice(0, 4);
   const recentHits = recent.filter((r) => r.toLowerCase().includes(q) && r.toLowerCase() !== q).slice(0, 3);
+  // Leaving search for a setting, an action or a chat.
+  const done = () => {
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    setUI({ query: "", searchOpen: false });
+  };
+  const others = finder.actions.length + finder.settings.length + finder.chats.length;
   return (
-    <List dense data-testid="suggestions">
+    <List dense data-testid="suggestions" sx={{ "& [data-active=true]": { bgcolor: "action.selected" } }}>
       {parsed.parts.length > 0 && (
-        <ListItemButton onClick={() => onPick(null)} data-testid="suggest-search">
+        <ListItemButton data-sugg onClick={() => onPick(null)} data-testid="suggest-search">
           <ListItemIcon sx={{ minWidth: 36 }}><SearchRounded fontSize="small" /></ListItemIcon>
           <ListItemText primary={[...parsed.parts.map((p) => p.label), ...(words.length ? [`“${words.join(" ")}”`] : [])].join(" · ")} secondary="Show results" />
         </ListItemButton>
       )}
+      <HitGroup title="Actions" hits={finder.actions} onRun={done} />
+      <HitGroup title="Settings" hits={finder.settings} onRun={done} />
+      {others > 0 && (tagHits.length > 0 || folderHits.length > 0 || fileHits.length > 0) && <ListSubheader sx={{ bgcolor: "transparent", lineHeight: "30px", fontSize: 12 }}>Files</ListSubheader>}
       {tagHits.map((t) => (
-        <ListItemButton key={t} onClick={() => onPick(query.trim().split(/\s+/).slice(0, -1).concat(`#${t}`).join(" ") + " ")}>
+        <ListItemButton data-sugg key={t} onClick={() => onPick(query.trim().split(/\s+/).slice(0, -1).concat(`#${t}`).join(" ") + " ")}>
           <ListItemIcon sx={{ minWidth: 36 }}><LocalOfferRounded fontSize="small" /></ListItemIcon>
           <ListItemText primary={`#${t}`} secondary="Tag" />
         </ListItemButton>
       ))}
       {folderHits.map((p) => (
-        <ListItemButton key={p} onClick={() => { addRecentSearch(query); openFolder(p); }}>
+        <ListItemButton data-sugg key={p} onClick={() => { addRecentSearch(query); openFolder(p); }}>
           <ListItemIcon sx={{ minWidth: 36 }}><FolderRounded fontSize="small" color="primary" /></ListItemIcon>
           <ListItemText primary={baseName(p)} secondary={p} />
         </ListItemButton>
       ))}
       {fileHits.map((f) => (
-        <ListItemButton key={f.key} onClick={() => { addRecentSearch(query); onPick(null); openFile(f); }} data-testid="suggest-file">
+        <ListItemButton data-sugg key={f.key} onClick={() => { addRecentSearch(query); onPick(null); openFile(f); }} data-testid="suggest-file">
           <ListItemIcon sx={{ minWidth: 44 }}><FileThumb file={f} size={32} radius={8} /></ListItemIcon>
           <ListItemText primary={f.name} secondary={fileSecondary(f, true)} primaryTypographyProps={{ noWrap: true }} secondaryTypographyProps={{ noWrap: true }} />
         </ListItemButton>
       ))}
+      <HitGroup title="Telegram chats" hits={finder.chats} onRun={done} />
       {recentHits.map((r) => (
-        <ListItemButton key={r} onClick={() => onPick(r)}>
+        <ListItemButton data-sugg key={r} onClick={() => onPick(r)}>
           <ListItemIcon sx={{ minWidth: 36 }}><HistoryRounded fontSize="small" /></ListItemIcon>
           <ListItemText primary={r} />
         </ListItemButton>
       ))}
-      {!parsed.parts.length && !tagHits.length && !folderHits.length && !fileHits.length && !recentHits.length && (
+      {!parsed.parts.length && !tagHits.length && !folderHits.length && !fileHits.length && !recentHits.length && !others && (
         <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1.5 }}>No matches yet. Try “videos last week” or “over 1 GB”.</Typography>
       )}
     </List>
@@ -200,6 +212,7 @@ function FileBrowser() {
   const [focused, setFocused] = useState(false);
   const [sheet, setSheet] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const sugg = useRef<HTMLDivElement>(null);
   const { live, parsed, searching, flat, list, groups, subfolders, folderCounts, offlineKeys, folders } = useBrowseData();
 
   const selecting = selected.length > 0;
@@ -259,9 +272,9 @@ function FileBrowser() {
     <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minHeight: 56 }}>
       {(mode !== "browse" || folder !== "/" || category !== "all" || searchOpen) && <IconButton onClick={back} aria-label="Back"><ArrowBackRounded /></IconButton>}
       {searchOpen ? (
-        <InputBase inputRef={input} autoFocus fullWidth placeholder="Search: “videos last week over 500mb”" value={query}
-          onChange={(e) => setUI({ query: e.target.value })} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-          onKeyDown={(e) => { if (e.key === "Enter") pick(null); }}
+        <InputBase inputRef={input} autoFocus fullWidth placeholder="Search files, settings, chats…" value={query}
+          onChange={(e) => { clearActive(sugg.current); setUI({ query: e.target.value }); }} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+          onKeyDown={(e) => { if (!suggestionKeys(e, sugg.current) && e.key === "Enter") pick(null); }}
           sx={{ flex: 1, px: 1, fontSize: 17 }} inputProps={{ "aria-label": "Search", "data-testid": "search-input", enterKeyHint: "search" }} />
       ) : (
         <Typography variant="h6" noWrap sx={{ flex: 1, pl: mode !== "browse" || folder !== "/" || category !== "all" ? 0 : 1 }}>{title}</Typography>
@@ -302,7 +315,7 @@ function FileBrowser() {
       <Box sx={{ position: "sticky", top: 0, zIndex: 10, bgcolor: "background.default", px: 1, pt: "max(4px, env(safe-area-inset-top))" }}>
         {header}
         {searchOpen && focused && (
-          <Paper elevation={8} onMouseDown={(e) => e.preventDefault()} sx={{ position: "absolute", left: 8, right: 8, top: "100%", mt: -1, maxHeight: "60vh", overflow: "auto", zIndex: 20, borderRadius: 4 }}>
+          <Paper ref={sugg} elevation={8} onMouseDown={(e) => e.preventDefault()} sx={{ position: "absolute", left: 8, right: 8, top: "100%", mt: -1, maxHeight: "60vh", overflow: "auto", zIndex: 20, borderRadius: 4 }}>
             <Suggestions query={query} live={live} folders={folders} onPick={pick} />
           </Paper>
         )}
