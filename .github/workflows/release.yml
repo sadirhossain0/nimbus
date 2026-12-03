@@ -5,8 +5,10 @@
 # Android signing: add two repository secrets (Settings → Secrets and variables → Actions):
 #   ANDROID_KEYSTORE_BASE64   = base64 of android/nimbus-release.jks   (base64 -w0 nimbus-release.jks)
 #   ANDROID_KEYSTORE_PASSWORD = storePassword from android/keystore.properties
-# Without them the APK is skipped (an APK signed with another key can't update the installed
-# app). Windows and Mac builds need no secrets.
+# Without them the Android job fails (the other builds are still released): an APK signed with
+# another key can't update the installed app. Once they're added, run this workflow again
+# (Actions → Release → Run workflow): it builds the APK for the latest release from its tag and
+# adds it there. Windows and Mac builds need no secrets.
 name: Release
 
 on:
@@ -24,6 +26,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       exists: ${{ steps.v.outputs.exists }}
+      apk_missing: ${{ steps.v.outputs.apk_missing }}
     steps:
       - uses: actions/checkout@v4
       - id: v
@@ -34,31 +37,41 @@ jobs:
           echo "version=$V" >> "$GITHUB_OUTPUT"
           if gh release view "v$V" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::Release v$V already exists, nothing to do"
+            # Released without an APK built here (the signing key wasn't set up then): add it now.
+            N=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$V" --jq '[.assets[] | select((.name | endswith(".apk")) and .uploader.login == "github-actions[bot]")] | length')
+            if [ "$N" = "0" ]; then
+              echo "apk_missing=true" >> "$GITHUB_OUTPUT"
+              echo "::notice::Release v$V has no APK built here yet: building it from the v$V tag"
+            else
+              echo "::notice::Release v$V already exists, nothing to do"
+            fi
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
   android:
     needs: version
-    if: needs.version.outputs.exists == 'false'
+    if: needs.version.outputs.exists == 'false' || needs.version.outputs.apk_missing == 'true'
     runs-on: ubuntu-latest
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
     steps:
+      # Fails (red, so it's noticed) but doesn't hold up the Windows/Mac release.
+      - name: Signing key missing
+        if: env.ANDROID_KEYSTORE_BASE64 == '' || env.ANDROID_KEYSTORE_PASSWORD == ''
+        run: |
+          echo "::error::No Android APK: add the ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD repository secrets (see the top of release.yml), then run this workflow again (Actions → Release → Run workflow)"
+          exit 1
       - uses: actions/checkout@v4
-      - name: Skip without signing key
-        if: env.ANDROID_KEYSTORE_BASE64 == ''
-        run: echo "::warning::ANDROID_KEYSTORE_BASE64 secret not set, skipping the APK"
+        with:
+          # Adding the APK to an earlier release: build that release's code, not main's.
+          ref: ${{ needs.version.outputs.exists == 'true' && format('v{0}', needs.version.outputs.version) || '' }}
       - uses: actions/setup-node@v4
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
         with: { node-version: 22, cache: npm }
       - uses: actions/setup-java@v4
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
         with: { distribution: temurin, java-version: 17 }
       - name: Build APK
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
         run: |
           npm ci
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
@@ -66,8 +79,13 @@ jobs:
           android/build-apk.sh
           mkdir -p out && cp android/nimbus.apk "out/Nimbus-${{ needs.version.outputs.version }}.apk"
       - uses: actions/upload-artifact@v4
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        if: needs.version.outputs.exists == 'false'
         with: { name: android, path: out/* }
+      - name: Add the APK to the existing release
+        if: needs.version.outputs.exists == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "v${{ needs.version.outputs.version }}" out/*.apk --clobber --repo "$GITHUB_REPOSITORY"
 
   desktop:
     needs: version
