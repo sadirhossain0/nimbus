@@ -24,8 +24,8 @@ export function nearly(a: string, b: string): boolean {
 
 /**
  * How well a query matches an entry; 0 is no match, higher is better. Every word typed has to match
- * something: the start of the name scores most, then the start of a word in it, then a keyword,
- * then letters inside a word, then a near miss in the name (one typo, for words of 4+ letters).
+ * something: the start of the name scores most, then the start of a word in it, then the start of
+ * a keyword, then letters inside the name, then a near miss in the name (one typo, 4+ letters).
  */
 export function score(query: string, e: Entry): number {
   const words = normText(query).split(" ").filter(Boolean);
@@ -42,7 +42,6 @@ export function score(query: string, e: Entry): number {
     else if (kwWords.includes(w)) s = 6;
     else if (kwWords.some((x) => x.startsWith(w))) s = w.length >= 2 ? 5 : 0;
     else if (w.length >= 3 && label.includes(w)) s = 3;
-    else if (w.length >= 3 && kw.some((k) => k.includes(w))) s = 2;
     else if (w.length >= 4 && lw.some((x) => nearly(w, x) || (x.length > w.length && [0, 1, -1].some((d) => nearly(w, x.slice(0, w.length + d)))))) s = 1;
     if (!s) return 0;
     total += s;
