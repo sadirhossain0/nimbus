@@ -1,3 +1,8 @@
+**Nimbus 1.4.2**
+- **Fixed: signing in with two-step verification.** Accounts with a cloud password couldn't sign in on some devices even with the right password. The password step is now done by the app with the device's own crypto: fast on phones and TVs, with a clear message if something goes wrong.
+- **Resend code:** the code screen says where the code went (Telegram app or SMS) and offers *Send by SMS instead* after 30 seconds, and *Change number*.
+- Sign-in errors stop with their message instead of being retried over and over.
+
 **Nimbus 1.4.1**
 - **Backup & restore settings** (Settings → Backup & restore): save your settings to your Telegram or to a file, and restore them on a new device or after reinstalling. Files, sign-in and where files are stored aren't touched.
 - **Fixed: videos jumped to the end after seeking** in the Windows and Mac apps (and newer Chrome versions).
