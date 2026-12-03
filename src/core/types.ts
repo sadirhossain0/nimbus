@@ -65,11 +65,31 @@ export interface MediaDetails {
   /** Episode name. */
   en?: string;
   tm?: number;
+  /** Nimbus TV: intro marked by hand [start s, end s]; it also applies to the show's other episodes. */
+  ii?: [number, number];
+  /** Nimbus TV: credits marked by hand, as seconds before the end (so it fits the other episodes too). */
+  oc?: number;
+  /** Nimbus TV: intro and credits found automatically. */
+  sk?: SkipInfo;
+}
+
+/**
+ * Intro and credits found automatically: from the file's chapters ("ch"), by comparing the picture
+ * with the show's other episodes ("ep", the way Plex finds intros), or by spotting credits on a
+ * dark screen ("look"). `n` is how many other episodes were compared.
+ */
+export interface SkipInfo {
+  v: number;
+  i?: [number, number];
+  ib?: "ch" | "ep";
+  c?: [number, number];
+  cb?: "ch" | "ep" | "look";
+  n?: number;
 }
 
 export interface AssetInfo {
   of: string;
-  k: "thumb" | "backdrop" | "trick" | "sub";
+  k: "thumb" | "backdrop" | "trick" | "sub" | "fp";
   /** trick: sheet index, interval (s), tile size, columns, rows, total tiles. */
   i?: number;
   iv?: number;
