@@ -15,7 +15,7 @@ import { StringSession } from "telegram/sessions";
 import { getFileInfo } from "telegram/Utils";
 import { APP_NAME, CHANNEL_TITLE, CHUNK, META_TAG, NS } from "../config";
 import { buildCaption, guessMime, parseCaption } from "./meta";
-import type { Account, Backend, ChatRef, FileMeta, FinishOpts, RawItem, Src, UploadSession } from "./types";
+import type { Account, Backend, ChatRef, FileMeta, FinishOpts, RawItem, Src, UploadSession, ChatMediaKind } from "./types";
 import { MissingChunkError } from "./types";
 
 const resumeStore = createStore(`${NS}-tg-resume`, "uploads");
@@ -81,6 +81,11 @@ export class TelegramBackend implements Backend {
   ) {}
 
   private peer(src: Src): any {
+    if (src.startsWith("chat:")) {
+      const p = this.chats.get(src.slice(5));
+      if (!p) throw new Error("Open the chat again to load its files.");
+      return p;
+    }
     if (src === "saved" || this.dest === "saved" || !this.channel) return new Api.InputPeerSelf();
     return new Api.InputPeerChannel({
       channelId: bigInt(this.channel.id),
@@ -377,6 +382,109 @@ export class TelegramBackend implements Backend {
       const id = String(d.id);
       this.chats.set(id, d.inputEntity);
       out.push({ id, title: d.title || d.name || "Chat", kind });
+    }
+    return out;
+  }
+
+  // ---- Telegram chats: read any group, channel or chat ---------------------------------------
+
+  async browseChats(): Promise<ChatRef[]> {
+    const out: ChatRef[] = [];
+    const dialogs = await this.client.getDialogs({ limit: 500 });
+    for (const d of dialogs as any[]) {
+      const e: any = d.entity;
+      if (!e) continue;
+      let kind: ChatRef["kind"];
+      if (e instanceof Api.User) {
+        if (e.self || e.deleted) continue;
+        kind = e.bot ? "bot" : "user";
+      } else if (e instanceof Api.Chat) {
+        if (e.deactivated || e.left) continue;
+        kind = "group";
+      } else if (e instanceof Api.Channel) {
+        if (this.channel && e.id.toString() === this.channel.id) continue; // the storage channel itself
+        if (e.left) continue;
+        kind = e.megagroup ? "group" : "channel";
+      } else continue;
+      const id = String(d.id);
+      this.chats.set(id, d.inputEntity);
+      out.push({ id, title: d.title || d.name || "Chat", kind });
+    }
+    return out;
+  }
+
+  async chatMedia(chatId: string, o: { kind: ChatMediaKind; query?: string; before?: number }) {
+    if (!this.chats.has(chatId)) await this.browseChats();
+    const peer = this.chats.get(chatId);
+    if (!peer) throw new Error("That chat isn't available any more.");
+    const filters: Record<string, any> = {
+      video: Api.InputMessagesFilterVideo, photo: Api.InputMessagesFilterPhotos,
+      file: Api.InputMessagesFilterDocument, music: Api.InputMessagesFilterMusic,
+    };
+    const limit = 60;
+    const params: any = { limit };
+    if (o.before) params.offsetId = o.before;
+    if (filters[o.kind]) params.filter = new filters[o.kind]();
+    if (o.query?.trim()) params.search = o.query.trim();
+    const msgs = (await this.client.getMessages(peer, params)) as any[];
+    const src = `chat:${chatId}` as Src;
+    const items: RawItem[] = [];
+    for (const m of msgs) {
+      if (!(m instanceof Api.Message)) continue;
+      const raw = this.toRaw(m, src);
+      if (!raw || raw.folderMarker) continue;
+      // Other people's captions aren't Nimbus details: keep a Nimbus name if it has one, show the rest as text.
+      if (raw.meta?.n && !raw.meta.vk) raw.name = raw.meta.n;
+      raw.meta = null;
+      if (m.message) raw.text = String(m.message).slice(0, 400);
+      this.cache.set(`${src}:${m.id}`, m);
+      items.push(raw);
+    }
+    return { items, next: msgs.length === limit ? msgs[msgs.length - 1]?.id : undefined };
+  }
+
+  async copyFromChat(items: RawItem[]): Promise<(RawItem | null)[]> {
+    const out: (RawItem | null)[] = items.map(() => null);
+    const bySrc = new Map<string, number[]>();
+    items.forEach((it, i) => bySrc.set(it.src, [...(bySrc.get(it.src) || []), i]));
+    for (const [src, idx] of bySrc) {
+      for (let k = 0; k < idx.length; k += 100) {
+        const batch = idx.slice(k, k + 100);
+        const randomId = batch.map(() => generateRandomLong());
+        let res: any;
+        try {
+          res = await this.client.invoke(
+            new Api.messages.ForwardMessages({
+              fromPeer: this.peer(src as Src),
+              toPeer: this.peer("main"),
+              id: batch.map((i) => items[i].id),
+              randomId,
+              dropAuthor: true,
+              dropMediaCaptions: true, // the details line is written next
+            }),
+          );
+        } catch (e) {
+          if (/FORWARDS_RESTRICTED|NOFORWARDS/i.test(errText(e))) {
+            throw new Error("This chat doesn't allow forwarding, so its files can't be copied. You can still open and download them.");
+          }
+          throw e;
+        }
+        const newId = new Map<string, number>();
+        const msgs = new Map<number, Api.Message>();
+        for (const u of res?.updates || []) {
+          if (u instanceof Api.UpdateMessageID) newId.set(u.randomId.toString(), u.id);
+          else if ((u instanceof Api.UpdateNewChannelMessage || u instanceof Api.UpdateNewMessage) && u.message instanceof Api.Message) msgs.set(u.message.id, u.message);
+        }
+        batch.forEach((i, j) => {
+          const id = newId.get(randomId[j].toString());
+          const m = id === undefined ? undefined : msgs.get(id);
+          const raw = m ? this.toRaw(m, "main") : null;
+          if (m && raw) {
+            this.cache.set(`main:${m.id}`, m);
+            out[i] = raw;
+          }
+        });
+      }
     }
     return out;
   }

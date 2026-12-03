@@ -5,7 +5,7 @@
 import { createStore, del, get, keys, set } from "idb-keyval";
 import { CHUNK, NS } from "../config";
 import { buildCaption, parseCaption } from "./meta";
-import type { Account, Backend, ChatRef, FileMeta, FinishOpts, MediaInfo, RawItem, Src, UploadSession } from "./types";
+import type { Account, Backend, ChatMediaKind, ChatRef, FileMeta, FinishOpts, MediaInfo, RawItem, Src, UploadSession } from "./types";
 
 const store = createStore(`${NS}-demo`, "data");
 
@@ -89,7 +89,7 @@ export class DemoBackend implements Backend {
   }
 
   async list(onProgress?: (n: number) => void) {
-    const r = await this.records();
+    const r = (await this.records()).filter((x) => !x.src.startsWith("chat:")); // demo chats aren't storage
     onProgress?.(r.length);
     return r.map((x) => this.toRaw(x));
   }
@@ -237,7 +237,100 @@ export class DemoBackend implements Backend {
     /* demo data stays until "Clear demo data" */
   }
 
+  // ---- Telegram chats (demo: a few sample chats with pictures and documents) -------------------
+
+  async browseChats(): Promise<ChatRef[]> {
+    await this.seedChats();
+    return DEMO_CHATS;
+  }
+
+  private async seedChats() {
+    if (await get("chats-seeded", store)) return;
+    await set("chats-seeded", true, store);
+    const add = async (chat: string, name: string, mime: string, blob: Blob, caption = "", media?: MediaInfo) =>
+      this.mutate(async (all) => {
+        const id = await this.nextId();
+        await set(`blob:chat:${chat}:${id}`, blob, store);
+        const pic = mime.startsWith("image/");
+        if (pic) await set(`thumb:chat:${chat}:${id}`, blob, store); // like Telegram's own thumbnails
+        all.push({ src: `chat:${chat}` as Src, id, date: Date.now() - (100 - id) * 3600_000, name, size: blob.size, mime, caption, hasThumb: pic, media });
+      });
+    const photos = ["Harbour at dawn", "Night market", "Mountain road", "Old cinema", "Rain on glass", "City lights"];
+    for (const [i, t] of photos.entries()) {
+      const b = await demoPicture(t, i);
+      if (b) await add("demo-photos", `${t}.jpg`, "image/jpeg", b, `${t} · shot on film`, { w: 960, h: 640 });
+    }
+    await add("demo-club", "Watch list.txt", "text/plain", new Blob(["Lantern Road\nGlass Harbor\nNight Shift S1\n"], { type: "text/plain" }), "This month's picks");
+    await add("demo-club", "Club rules.txt", "text/plain", new Blob(["Be kind. No spoilers before Sunday.\n"], { type: "text/plain" }));
+    const poster = await demoPicture("Movie night", 7);
+    if (poster) await add("demo-club", "Movie night poster.jpg", "image/jpeg", poster, "Friday 8 pm", { w: 960, h: 640 });
+  }
+
+  async chatMedia(chatId: string, o: { kind: ChatMediaKind; query?: string; before?: number }) {
+    await this.seedChats();
+    const q = (o.query || "").trim().toLowerCase();
+    const kindOk = (m: string) =>
+      o.kind === "all" || (o.kind === "video" ? m.startsWith("video/") : o.kind === "photo" ? m.startsWith("image/") : o.kind === "music" ? m.startsWith("audio/") : !m.startsWith("image/"));
+    const list = (await this.records())
+      .filter((r) => r.src === `chat:${chatId}` && (!o.before || r.id < o.before) && kindOk(r.mime) && (!q || `${r.name} ${r.caption}`.toLowerCase().includes(q)))
+      .sort((a, b) => b.id - a.id);
+    const page = list.slice(0, 60);
+    const items = page.map((r) => ({ ...this.toRaw(r), meta: null, text: parseCaption(r.caption) ? undefined : r.caption || undefined }));
+    return { items, next: list.length > 60 ? page[page.length - 1].id : undefined };
+  }
+
+  async copyFromChat(items: RawItem[]): Promise<(RawItem | null)[]> {
+    const out: (RawItem | null)[] = [];
+    for (const it of items) {
+      const blob: Blob | undefined = await get(`blob:${it.src}:${it.id}`, store);
+      if (!blob) {
+        out.push(null);
+        continue;
+      }
+      const rec = await this.mutate(async (all) => {
+        const id = await this.nextId();
+        await set(`blob:main:${id}`, blob, store);
+        const r: DemoRecord = { src: "main", id, date: Date.now(), name: it.name, size: blob.size, mime: it.mime, caption: "", hasThumb: false, media: it.media };
+        all.push(r);
+        return r;
+      });
+      out.push(this.toRaw(rec));
+    }
+    return out;
+  }
+
   static async clearAll() {
     for (const k of await keys(store)) await del(k, store);
   }
+}
+
+const DEMO_CHATS: ChatRef[] = [
+  { id: "demo-club", title: "Movie club", kind: "group" },
+  { id: "demo-photos", title: "Photo drops", kind: "channel" },
+  { id: "demo-friend", title: "Alex (demo)", kind: "user" },
+];
+
+/** A sample picture for the demo chats (null where there's no canvas, e.g. tests in Node). */
+async function demoPicture(title: string, i: number): Promise<Blob | null> {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = 960;
+  c.height = 640;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  const hues = [18, 200, 140, 280, 220, 330, 45, 260];
+  const h = hues[i % hues.length];
+  const grad = g.createLinearGradient(0, 0, 0, 640);
+  grad.addColorStop(0, `hsl(${h} 70% 62%)`);
+  grad.addColorStop(1, `hsl(${(h + 40) % 360} 55% 18%)`);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 960, 640);
+  g.fillStyle = `hsl(${(h + 180) % 360} 80% 80%)`;
+  g.beginPath();
+  g.arc(300 + i * 70, 250, 90, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = "rgba(255,255,255,0.92)";
+  g.font = "bold 56px sans-serif";
+  g.fillText(title, 48, 580);
+  return new Promise((res) => c.toBlob((b) => res(b), "image/jpeg", 0.85));
 }

@@ -23,6 +23,7 @@ import { FileSheet } from "./ui/FileSheet";
 import { Files } from "./ui/Files";
 import { Home } from "./ui/Home";
 import { Insights } from "./ui/Insights";
+import { Chats } from "./ui/Chats";
 import { TagDialog } from "./ui/TagDialog";
 import { Login } from "./ui/Login";
 import { Media } from "./ui/Media";
@@ -232,7 +233,7 @@ function Shell() {
       <Viewer />
       <input id="nimbus-file-input" type="file" multiple hidden onChange={(e) => {
         const t = getUploadTarget();
-        startUploads(Array.from(e.target.files || []), t.folder, t.src, !!t.vault);
+        startUploads(Array.from(e.target.files || []), t.folder, t.src === "saved" ? "saved" : "main", !!t.vault);
         e.target.value = "";
       }} />
       <input id="nimbus-dir-input" type="file" multiple hidden {...({ webkitdirectory: "", directory: "" } as any)} onChange={(e) => {
@@ -291,6 +292,7 @@ function Shell() {
         </BottomNavigation>
       </Box>
       {page === "insights" && <Insights />}
+      {page === "chats" && <Chats />}
       {overlays}
     </Box>
   );

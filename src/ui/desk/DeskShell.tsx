@@ -7,6 +7,7 @@ import { useSettings } from "../../core/settings";
 import { actDelete, actDeleteForever, actRename } from "../actions";
 import { Files } from "../Files";
 import { Insights } from "../Insights";
+import { Chats } from "../Chats";
 import { Settings } from "../Settings";
 import { setUI, ui, useUI } from "../store";
 import { Transfers } from "../Transfers";
@@ -147,6 +148,7 @@ export function DeskShell() {
           {showDetails && <DetailsPane />}
         </Box>
         {page === "insights" && <Insights />}
+        {page === "chats" && <Chats />}
         {!showDetails && <SelectionBar />}
         <DropOverlay />
       </Box>

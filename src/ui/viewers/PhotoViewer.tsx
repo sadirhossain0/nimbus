@@ -11,7 +11,10 @@ import { useFileUrl } from "./open";
 export function PhotoViewer({ file, list }: { file: CloudFile; list: CloudFile[] }) {
   const liveFiles = useLibrary((s) => s.files);
   const vaultFiles = useLibrary((s) => s.vaultFiles);
-  const photos = list.map((p) => (p.vault ? vaultFiles : liveFiles).find((f) => f.key === p.key)).filter((f): f is CloudFile => !!f && !f.trashed);
+  // Library photos follow the library (renamed, rotated, deleted); photos from a Telegram chat stay as given.
+  const photos = list
+    .map((p) => (p.src.startsWith("chat:") ? p : (p.vault ? vaultFiles : liveFiles).find((f) => f.key === p.key)))
+    .filter((f): f is CloudFile => !!f && !f.trashed);
   const [idx, setIdx] = useState(() => Math.max(0, photos.findIndex((f) => f.key === file.key)));
   const cur = photos[Math.min(idx, photos.length - 1)];
   // Turned a quarter: the picture's width is limited by the screen's height and the other way round.
