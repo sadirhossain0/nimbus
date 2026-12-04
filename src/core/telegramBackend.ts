@@ -130,7 +130,7 @@ export class TelegramBackend implements Backend {
       const big = media.photo.sizes.filter((s: any) => s.w && s.h).sort((a: any, b: any) => b.w * b.h - a.w * a.h)[0] as any;
       return { ...base, name: `photo_${msg.id}.jpg`, size, mime: "image/jpeg", hasThumb: true, media: big ? { w: big.w, h: big.h } : undefined };
     }
-    if (!media && (meta?.k === "folder" || meta?.k === "vault" || meta?.k === "prefs")) {
+    if (!media && (meta?.k === "folder" || meta?.k === "vault" || meta?.k === "prefs" || meta?.k === "links")) {
       return { ...base, name: "", size: 0, mime: "", hasThumb: false, folderMarker: true };
     }
     return null;
@@ -515,8 +515,8 @@ export class TelegramBackend implements Backend {
     return this.dest === "channel" && this.channel ? `-100${this.channel.id}` : null;
   }
 
-  async addBotAdmin(username: string): Promise<string> {
-    if (!this.channelId()) throw new Error("The downloader bot posts into your private channel. Switch Storage destination to the private channel first.");
+  async addBotAdmin(username: string, rank = "Downloader"): Promise<string> {
+    if (!this.channelId()) throw new Error("The bot posts into your private channel. Switch Storage destination to the private channel first.");
     const name = username.trim().replace(/^(https?:\/\/)?t\.me\//i, "").replace(/^@/, "").split(/[/?]/)[0];
     if (!/^[a-z0-9_]{4,32}$/i.test(name)) throw new Error("Enter the bot's username, like @my_downloader_bot.");
     let res: any;
@@ -533,10 +533,37 @@ export class TelegramBackend implements Backend {
         channel: new Api.InputChannel({ channelId: bigInt(this.channel!.id), accessHash: bigInt(this.channel!.hash) }),
         userId: new Api.InputUser({ userId: user.id, accessHash: user.accessHash! }),
         adminRights: new Api.ChatAdminRights({ postMessages: true }),
-        rank: "Downloader",
+        rank,
       }),
     );
     return user.firstName || `@${name}`;
+  }
+
+  async pin(item: RawItem) {
+    await this.client.invoke(new Api.messages.UpdatePinnedMessage({ peer: this.peer(item.src), id: item.id, silent: true }));
+  }
+
+  /** Notes live in Saved Messages, which only your own apps can read (bots never see it). */
+  /** Notes the app keeps in Saved Messages (newest first): found by searching for their tag, or,
+   * if search misses (it works on words), among the latest messages. */
+  private async noteMessages(tag: string): Promise<Api.Message[]> {
+    const mine = (msgs: any[]) => msgs.filter((m) => m instanceof Api.Message && !m.media && typeof m.message === "string" && m.message.includes(tag)) as Api.Message[];
+    const found = mine((await this.client.getMessages(new Api.InputPeerSelf(), { search: tag, limit: 10 })) as any[]);
+    if (found.length) return found;
+    return mine((await this.client.getMessages(new Api.InputPeerSelf(), { limit: 100 })) as any[]);
+  }
+
+  async note(tag: string): Promise<string | null> {
+    const [m] = await this.noteMessages(tag);
+    if (!m) return null;
+    const text = m.message;
+    return text.slice(text.lastIndexOf(tag) + tag.length).trim();
+  }
+
+  async setNote(tag: string, text: string | null) {
+    const old = await this.noteMessages(tag);
+    if (text !== null) await this.client.sendMessage(new Api.InputPeerSelf(), { message: text, parseMode: PLAIN, silent: true } as any);
+    if (old.length) await this.client.deleteMessages(new Api.InputPeerSelf(), old.map((m) => m.id), { revoke: true });
   }
 
   async addMarker(meta: FileMeta): Promise<RawItem> {

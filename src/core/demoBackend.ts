@@ -34,8 +34,24 @@ function locked<T>(fn: () => Promise<T>): Promise<T> {
 /** Artificial network delay per chunk (ms), for testing progress, cancel and resume. */
 const demoDelay = () => Number(localStorage.getItem(`${NS}-demo-delay`) || 0);
 
+const testBots = () => !!(globalThis as any).__NIMBUS_TEST_BOTS__;
+
 export class DemoBackend implements Backend {
   kind = "demo" as const;
+
+  constructor() {
+    // Tests only: what the stand-in Bot API copies into "the channel" is stored here, like a file
+    // the bot posted (an empty body of the given size).
+    if (testBots()) {
+      (globalThis as any).__nimbusBotCopy = (o: { caption: string; name: string; mime: string; size: number }) =>
+        this.mutate(async (all) => {
+          const id = await this.nextId();
+          await set(`blob:main:${id}`, new Blob([new Uint8Array(o.size)], { type: o.mime }), store);
+          all.push({ src: "main", id, date: Date.now(), name: o.name, size: o.size, mime: o.mime, caption: o.caption, hasThumb: false });
+          return id;
+        });
+    }
+  }
 
   async account(): Promise<Account> {
     return { id: "demo", name: "Demo user", username: "demo" };
@@ -213,12 +229,31 @@ export class DemoBackend implements Backend {
     await set("sent", log, store);
   }
 
+  // Tests only: with __NIMBUS_TEST_BOTS__ set, the demo acts like channel storage for the bots
+  // (upload links), so the flow can run against a stand-in Bot API.
   channelId() {
-    return null;
+    return testBots() ? "-1001234567890" : null;
   }
 
-  async addBotAdmin(): Promise<string> {
-    throw new Error("The downloader bot works with your Telegram account, not the demo.");
+  async addBotAdmin(username: string, rank?: string): Promise<string> {
+    if (!testBots()) throw new Error("Bots work with your Telegram account, not the demo.");
+    ((globalThis as any).__nimbusBotAdmins ||= []).push({ username, rank });
+    return username.replace(/^@/, "");
+  }
+
+  async pin(item: RawItem) {
+    const rec = (await this.records()).find((r) => r.src === item.src && r.id === item.id);
+    // Kept across reloads, like a real pin; the stand-in Bot API reads it from here.
+    if (rec && testBots()) localStorage.setItem(`${NS}-test-pinned`, rec.caption);
+  }
+
+  async note(tag: string): Promise<string | null> {
+    return ((await get(`note:${tag}`, store)) as string | undefined) ?? null;
+  }
+
+  async setNote(tag: string, text: string | null) {
+    if (text === null) await del(`note:${tag}`, store);
+    else await set(`note:${tag}`, text.slice(text.lastIndexOf(tag) + tag.length).trim(), store);
   }
 
   async addMarker(meta: FileMeta) {

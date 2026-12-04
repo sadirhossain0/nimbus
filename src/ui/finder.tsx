@@ -63,6 +63,7 @@ const SETTINGS: SettingEntry[] = [
   S("Cache", "Clear cache", ["thumbnails", "streaming cache", "free space", "memory"], <CleaningServicesRounded />),
   S("Cache", "Clear recent & continue-watching history", ["history", "recent files", "continue watching"], <HistoryRounded />),
   S("App updates", "Check for updates automatically", ["auto update", "new version", "releases"], <SystemUpdateRounded />),
+  S("Upload links", "Upload links", ["file request", "receive files", "collect files", "share folder", "upload bot", "bot token", "botfather"], <SmartToyRounded />),
   S("Downloader bot", "Downloader bot", ["leech", "bot", "downloads"], <SmartToyRounded />),
   S("About", "About Nimbus", ["version", "app info"], <InfoRounded />),
 ];

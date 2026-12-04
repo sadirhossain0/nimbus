@@ -53,6 +53,8 @@ interface UIState {
   renameMany: CloudFile[] | null;
   /** Desktop: right-click menu of a folder. */
   fctx: { x: number; y: number; path: string } | null;
+  /** Upload link dialog for this folder. */
+  linkFolder: string | null;
 }
 
 export type LbScope = { scope: "all" | "fav" | "added" | "video" | "offline" | "album" | "places"; folder?: string };
@@ -87,6 +89,7 @@ export const useUI = create<UIState>(() => ({
   lbKind: "all",
   ctx: null,
   fctx: null,
+  linkFolder: null,
   historyOf: null,
   renameMany: null,
 }));

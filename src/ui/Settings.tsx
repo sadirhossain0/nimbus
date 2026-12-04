@@ -31,6 +31,7 @@ import { BackupSettings } from "./BackupSettings";
 import { backupAvailable } from "../core/backup";
 import { PrefsBackupRows } from "./PrefsBackup";
 import { settingId } from "./finder";
+import { UploadLinksSettings } from "./UploadLinks";
 
 /** Connect the downloader bot: it posts its downloads into the Nimbus channel. */
 function BotSection() {
@@ -204,6 +205,8 @@ export function Settings() {
           <ListItemText primary="Trash" secondary={`${files.filter((f) => f.trashed).length} file(s) — restore or delete forever`} />
         </ListItemButton>
       </Section>
+
+      <Section title="Upload links"><UploadLinksSettings /></Section>
 
       <BotSection />
 

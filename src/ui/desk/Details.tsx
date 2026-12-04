@@ -1,5 +1,5 @@
 // Studio's details pane, the right-click menu and the floating bar for selected files.
-import {
+import { LinkRounded,
   AddRounded, CloseRounded, ContentCopyRounded, DeleteForeverRounded, DeleteRounded, DownloadRounded, DriveFileMoveRounded,
   EditRounded, LocalOfferRounded, OpenInNewRounded, RestoreFromTrashRounded, SendRounded, ShareRounded, StarBorderRounded,
   ArchiveRounded, OfflinePinRounded, InfoOutlined, MoreHorizRounded, CreateNewFolderRounded, RotateRightRounded,
@@ -287,6 +287,7 @@ export function FolderMenu() {
         if (name?.trim()) await busy("Creating folder…", () => createFolder(joinPath(fctx.path, name.replace(/\//g, "-"))));
       })}><ListItemIcon><CreateNewFolderRounded fontSize="small" /></ListItemIcon>New folder inside</MenuItem>
       {!special && <MenuItem onClick={run(() => actRenameFolder(fctx.path))}><ListItemIcon><EditRounded fontSize="small" /></ListItemIcon>Rename</MenuItem>}
+      {!special && <MenuItem onClick={run(() => setUI({ linkFolder: fctx.path }))}><ListItemIcon><LinkRounded fontSize="small" /></ListItemIcon>Upload link…</MenuItem>}
       {!special && <Divider />}
       {!special && <MenuItem onClick={run(() => actDeleteFolder(fctx.path))} sx={{ color: "error.main" }}><ListItemIcon sx={{ color: "error.main" }}><DeleteRounded fontSize="small" /></ListItemIcon>Delete folder</MenuItem>}
     </Menu>

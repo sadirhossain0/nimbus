@@ -149,7 +149,8 @@ export function addItem(item: RawItem) {
   setItems([...S().items.filter((i) => itemKey(i) !== itemKey(item)), item]);
 }
 
-function replaceItems(changed: RawItem[], removed: RawItem[] = []) {
+/** Replace changed items and drop removed ones in one step. */
+export function replaceItems(changed: RawItem[], removed: RawItem[] = []) {
   const drop = new Set([...changed, ...removed].map(itemKey));
   setItems([...S().items.filter((i) => !drop.has(itemKey(i))), ...changed]);
 }

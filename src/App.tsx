@@ -33,6 +33,8 @@ import { DESK_QUERY, busy, choose, confirm, getUploadTarget, go, notify, pickUpl
 import { VersionsDialog } from "./ui/VersionsDialog";
 import { WhatsNewDialog } from "./ui/WhatsNew";
 import { RenameManyDialog } from "./ui/RenameMany";
+import { onUploadSaved, watchUploadBot } from "./core/uploadBot";
+import { UploadLinkDialog } from "./ui/UploadLinks";
 import { Transfers } from "./ui/Transfers";
 import { useVaultLock } from "./ui/Vault";
 import { SendDialog } from "./ui/SendDialog";
@@ -205,6 +207,12 @@ function Shell() {
     };
   }, []);
 
+  // Upload links: answer the upload bot while the app is open, and say when files come in.
+  useEffect(() => {
+    onUploadSaved((n, folder, from) => notify(`${n === 1 ? "A file" : `${n} files`} from ${from} arrived in ${folder}`));
+    watchUploadBot();
+  }, []);
+
   // Files shared to the app from Android's share sheet (installed web app or APK).
   useEffect(() => {
     const intake = () =>
@@ -232,6 +240,7 @@ function Shell() {
       <UploadMenu />
       <TagDialog />
       <SendDialog />
+      <UploadLinkDialog />
       <Viewer />
       <input id="nimbus-file-input" type="file" multiple hidden onChange={(e) => {
         const t = getUploadTarget();

@@ -1,10 +1,11 @@
+import { dropLinks, linkList, moveLinks } from "../core/uploadLinks";
 import { createSHA256 } from "hash-wasm";
 import { createZip } from "../core/archive";
 import {
   copyFiles, deleteFolder, deleteForever, emptyTrash, moveFiles, renameFile, renameFolder, restoreFiles, rotateFiles, toggleFavorite,
   trashFiles, useLibrary,
 } from "../core/library";
-import { baseName, joinPath, parentPath } from "../core/meta";
+import { baseName, isUnder, joinPath, parentPath } from "../core/meta";
 import { readAll, readRange } from "../core/reader";
 import { requireAuth } from "../core/security";
 import { settings } from "../core/settings";
@@ -162,14 +163,20 @@ export async function actRenameFolder(path: string) {
   const name = await prompt("Rename folder", "Folder name", baseName(path), { ok: "Rename" });
   if (!name?.trim() || name === baseName(path)) return;
   if (!(await requireAuth("Rename folder"))) return;
-  await busy("Renaming folder…", () => renameFolder(path, joinPath(parentPath(path), name.replace(/\//g, "-"))));
+  const to = joinPath(parentPath(path), name.replace(/\//g, "-"));
+  if (!(await busyOk("Renaming folder…", () => renameFolder(path, to)))) return;
+  // Its upload links follow it, so files people send keep landing in it.
+  await moveLinks(path, to).catch((e) => notify(`The folder was renamed, but its upload links still point to the old name: ${e?.message || e}`));
 }
 
 export async function actDeleteFolder(path: string) {
-  if (!(await confirm("Delete folder?", `"${baseName(path)}" and everything in it will move to Trash.`, "Delete", true))) return;
+  const links = linkList().links.filter((l) => isUnder(l.p, path)).length;
+  const more = links ? ` ${links === 1 ? "Its upload link stops" : `Its ${links} upload links stop`} working.` : "";
+  if (!(await confirm("Delete folder?", `"${baseName(path)}" and everything in it will move to Trash.${more}`, "Delete", true))) return;
   if (!(await requireAuth("Delete folder"))) return;
-  await busy("Deleting folder…", () => deleteFolder(path));
+  if (!(await busyOk("Deleting folder…", () => deleteFolder(path)))) return;
   setUI({ folder: parentPath(path) });
+  if (links) await dropLinks(path).catch((e) => notify(`The folder was deleted, but its upload links still work: ${e?.message || e}`));
 }
 
 /** Zip the selected cloud files (optionally with a password), then upload the zip or save it. */
