@@ -36,8 +36,9 @@ interface BotState {
 }
 
 const KEY = `${NS}-upload-bot`;
-/** Tag of the note in Saved Messages; the same for both apps, so one bot serves both. */
-export const NOTE_TAG = "nimbus-upload-bot:";
+/** Tag of the note in Saved Messages; the same for both apps, so one bot serves both. A hashtag,
+ * because Telegram's search finds a hashtag exactly. */
+export const NOTE_TAG = "#nimbusuploadbot";
 const API = "https://api.telegram.org";
 
 function loadLocal(): BotInfo | null {
@@ -136,7 +137,7 @@ async function withRetry<T>(fn: () => Promise<T>, signal: AbortSignal): Promise<
 const TOKEN_RE = /^\d{5,15}:[A-Za-z0-9_-]{30,64}$/;
 
 function noteText(info: BotInfo) {
-  return `🤖 Upload bot for Nimbus and Nimbus TV (@${info.username}). This message holds the bot's key: keep it private, and delete it to disconnect the bot everywhere.\n${NOTE_TAG}${JSON.stringify({ t: info.token, id: info.id, u: info.username, n: info.name })}`;
+  return `🤖 Upload bot for Nimbus and Nimbus TV (@${info.username}). This message holds the bot's key: keep it private, and delete it to disconnect the bot everywhere.\n${NOTE_TAG} ${JSON.stringify({ t: info.token, id: info.id, u: info.username, n: info.name })}`;
 }
 
 /** Connect the bot from its token: check it, make it an admin of the channel, save it, start answering. */
@@ -500,7 +501,6 @@ function fileOf(m: any): { name: string } | null {
   if (m.video) return { name: m.video.file_name || `video_${t}.mp4` };
   if (m.audio) return { name: m.audio.file_name || `${[m.audio.performer, m.audio.title].filter(Boolean).join(" - ") || `audio_${t}`}.mp3` };
   if (m.voice) return { name: `voice_${t}.ogg` };
-  if (m.video_note) return { name: `video_note_${t}.mp4` };
   if (m.photo) return { name: `photo_${t}.jpg` };
   return null;
 }
@@ -513,6 +513,11 @@ async function handle(info: BotInfo, u: any, signal: AbortSignal) {
   const text: string = m.text || "";
   if (/^\/start(\s|$|@)/.test(text)) return welcome(info, chat, text.split(/\s+/)[1], signal);
   const file = fileOf(m);
+  if (m.video_note) {
+    // A round video can't carry a caption, so it would arrive without its folder.
+    await say(token, chat, "Round video messages can't be saved. Send it as a normal video instead.", signal);
+    return;
+  }
   if (!file) {
     if (Date.now() - (hinted.get(chat) || 0) > 600000) {
       hinted.set(chat, Date.now());

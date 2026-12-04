@@ -77,5 +77,12 @@ export async function moveLinks(from: string, to: string) {
   await saveLinks(links.map((l) => (isUnder(l.p, from) ? { ...l, p: normPath(to + l.p.slice(normPath(from).length)) } : l)));
 }
 
+/** A folder was deleted: links into it (or folders inside it) go too, so nobody fills it again. */
+export async function dropLinks(folder: string) {
+  const { links } = linkList();
+  if (!links.some((l) => isUnder(l.p, folder))) return;
+  await saveLinks(links.filter((l) => !isUnder(l.p, folder)));
+}
+
 /** Links for one folder, newest first. */
 export const linksFor = (links: UploadLink[], folder: string) => links.filter((l) => l.p === normPath(folder)).sort((a, b) => b.t - a.t);

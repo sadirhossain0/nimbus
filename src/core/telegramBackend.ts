@@ -544,9 +544,13 @@ export class TelegramBackend implements Backend {
   }
 
   /** Notes live in Saved Messages, which only your own apps can read (bots never see it). */
+  /** Notes the app keeps in Saved Messages (newest first): found by searching for their tag, or,
+   * if search misses (it works on words), among the latest messages. */
   private async noteMessages(tag: string): Promise<Api.Message[]> {
-    const msgs = (await this.client.getMessages(new Api.InputPeerSelf(), { search: tag, limit: 10 })) as any[];
-    return msgs.filter((m) => m instanceof Api.Message && !m.media && typeof m.message === "string" && m.message.includes(tag));
+    const mine = (msgs: any[]) => msgs.filter((m) => m instanceof Api.Message && !m.media && typeof m.message === "string" && m.message.includes(tag)) as Api.Message[];
+    const found = mine((await this.client.getMessages(new Api.InputPeerSelf(), { search: tag, limit: 10 })) as any[]);
+    if (found.length) return found;
+    return mine((await this.client.getMessages(new Api.InputPeerSelf(), { limit: 100 })) as any[]);
   }
 
   async note(tag: string): Promise<string | null> {

@@ -39,6 +39,20 @@ const testBots = () => !!(globalThis as any).__NIMBUS_TEST_BOTS__;
 export class DemoBackend implements Backend {
   kind = "demo" as const;
 
+  constructor() {
+    // Tests only: what the stand-in Bot API copies into "the channel" is stored here, like a file
+    // the bot posted (an empty body of the given size).
+    if (testBots()) {
+      (globalThis as any).__nimbusBotCopy = (o: { caption: string; name: string; mime: string; size: number }) =>
+        this.mutate(async (all) => {
+          const id = await this.nextId();
+          await set(`blob:main:${id}`, new Blob([new Uint8Array(o.size)], { type: o.mime }), store);
+          all.push({ src: "main", id, date: Date.now(), name: o.name, size: o.size, mime: o.mime, caption: o.caption, hasThumb: false });
+          return id;
+        });
+    }
+  }
+
   async account(): Promise<Account> {
     return { id: "demo", name: "Demo user", username: "demo" };
   }
