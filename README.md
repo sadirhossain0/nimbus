@@ -63,7 +63,8 @@ behaves like a normal app with its own icon. It also works on a computer.
   settings go into your own Telegram (a small hidden message; the newest 10 are kept) or into a
   file, and come back on a new device or after reinstalling. Your files, tags and vault already
   live in Telegram; where files are stored and your login are never part of a backup.
-- Duplicate finder, file info, PDF reader, text viewer
+- Duplicate finder (with *Select extra copies*: one of each set stays, the one you starred, tagged
+  or wrote a note on, else the oldest), file info, PDF reader, text viewer
 
 **ZIP & RAR**
 - Browse archives without downloading them (ZIP), preview files inside

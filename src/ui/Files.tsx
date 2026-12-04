@@ -34,6 +34,17 @@ export const MODE_TITLES: Record<FilesMode, string> = {
 };
 const EXAMPLES = ["videos this week", "pdf from last month", "over 1 GB", "photos from 2025", "starred"];
 
+
+/**
+ * Duplicate finder: every copy but one in a set, ready to send to Trash. Kept: a complete one (no
+ * missing parts), the one you starred, tagged or wrote a note on, else the oldest (the original).
+ */
+export function extraCopies(group: CloudFile[]): CloudFile[] {
+  const marked = (f: CloudFile) => (f.missing.length ? 0 : 8) + (f.fav ? 4 : 0) + (f.tags.length ? 2 : 0) + (f.note ? 1 : 0);
+  const keep = [...group].sort((a, b) => marked(b) - marked(a) || a.date - b.date || a.key.localeCompare(b.key))[0];
+  return group.filter((f) => f !== keep);
+}
+
 export function sortFiles(list: CloudFile[], key: SortKey, desc: boolean) {
   const cmp: Record<SortKey, (a: CloudFile, b: CloudFile) => number> = {
     date: (a, b) => a.date - b.date,
@@ -360,9 +371,14 @@ function FileBrowser() {
           </Alert>
         )}
         {mode === "duplicates" && groups.length > 0 && (
-          <Typography variant="body2" color="text.secondary" sx={{ px: 1.5, pb: 1 }}>
-            {groups.length} sets of duplicates · {fmtSize(groups.reduce((s, g) => s + g[0].size * (g.length - 1), 0))} could be freed
-          </Typography>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap", px: 1.5, pb: 1 }}>
+            <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 200 }}>
+              {groups.length} sets of duplicates · {fmtSize(groups.reduce((s, g) => s + g[0].size * (g.length - 1), 0))} could be freed
+            </Typography>
+            <Button size="small" variant="outlined" data-testid="select-extra-copies" onClick={() => setUI({ selected: groups.flatMap(extraCopies).map((f) => f.key) })}>
+              Select extra copies
+            </Button>
+          </Box>
         )}
 
         {subfolders.length > 0 && (
