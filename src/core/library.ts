@@ -164,9 +164,15 @@ export function requireOnline() {
 
 /** Apply a metadata change to every stored part of a file. */
 async function patchFile(file: CloudFile, patch: Partial<FileMeta>) {
+  const changed: RawItem[] = [];
+  await writeMeta(file, patch, changed);
+  replaceItems(changed);
+}
+
+/** Write a metadata change to Telegram without touching the library yet; the written parts are added to `changed`. */
+async function writeMeta(file: CloudFile, patch: Partial<FileMeta>, changed: RawItem[]) {
   requireOnline();
   const { backend } = S();
-  const changed: RawItem[] = [];
   if (file.vault) {
     // Re-encrypt the details; only key, split and trash/favorite fields stay readable.
     for (const part of [...file.parts, ...(file.extraParts || [])]) {
@@ -180,7 +186,6 @@ async function patchFile(file: CloudFile, patch: Partial<FileMeta>) {
       rememberPlain(raw, inner);
       changed.push({ ...raw, meta: outer });
     }
-    replaceItems(changed);
     return;
   }
   for (const part of [...file.parts, ...(file.extraParts || [])]) {
@@ -192,7 +197,6 @@ async function patchFile(file: CloudFile, patch: Partial<FileMeta>) {
     await backend!.updateMeta(part, meta, meta.n || part.name);
     changed.push({ ...part, meta });
   }
-  replaceItems(changed);
 }
 
 export async function moveFiles(files: CloudFile[], folder: string) {
@@ -446,8 +450,14 @@ export async function deleteAllVersions() {
 /** Make an earlier version the current one again (the current one becomes an earlier version). */
 export async function restoreVersion(version: CloudFile, current: CloudFile) {
   const id = current.lineage || version.lineage || lineageId();
-  await patchFile(version, { vl: id, vo: undefined, p: current.folder, n: current.name, x: undefined });
-  await patchFile(current, { vl: id, vo: Date.now() });
+  // Write both, then update the library once, so it never shows two current copies in between.
+  const changed: RawItem[] = [];
+  try {
+    await writeMeta(version, { vl: id, vo: undefined, p: current.folder, n: current.name, x: undefined }, changed);
+    await writeMeta(current, { vl: id, vo: Date.now() }, changed);
+  } finally {
+    replaceItems(changed);
+  }
 }
 
 export async function emptyTrash() {
