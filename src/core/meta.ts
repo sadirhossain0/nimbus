@@ -40,6 +40,9 @@ export function buildCaption(displayName: string, meta: FileMeta): string {
   } else if (meta.k === "links") {
     // A text message (up to 4096 characters), pinned so the upload bot can read it.
     return `🔗 ${APP_NAME} upload links. The app keeps this list pinned; don't unpin or delete it.\n${json}`;
+  } else if (meta.k === "profiles") {
+    // A text message (up to 4096 characters).
+    return `👤 ${APP_NAME} profiles. The app keeps this list; don't delete it.\n${json}`;
   } else if (meta.k === "vault") {
     head = "🔐 Nimbus private vault key (encrypted). Don't delete this message: without it, vault files can't be opened.";
   } else if (meta.vk) {

@@ -323,14 +323,26 @@ export async function sendFilesToChat(files: CloudFile[], chatId: string) {
   await S().backend!.sendToChat(files.flatMap((f) => f.parts), chatId);
 }
 
-/** Save watch progress on the video's first part (merged into its current details). Best effort. */
-export async function saveWatchProgress(file: CloudFile, wp: [number, number, number]) {
+/**
+ * Save watch progress on the video's first part (merged into its current details). Best effort.
+ * Nimbus TV profiles other than the first keep theirs under their id.
+ */
+export async function saveWatchProgress(file: CloudFile, wp: [number, number, number], profile = "main") {
   const { backend, offline } = S();
   if (!backend || offline || file.vault) return;
   const first = file.parts[0];
   const part = S().items.find((i) => itemKey(i) === itemKey(first)) || first;
-  const meta = { ...(part.meta || { v: 1, p: file.folder }), wp } as FileMeta;
+  const meta = { ...(part.meta || { v: 1, p: file.folder }) } as FileMeta;
+  if (profile === "main") meta.wp = wp;
+  else meta.wpp = { ...meta.wpp, [profile]: wp };
   if (file.partCount === 1 && !meta.n && file.name !== part.name) meta.n = file.name;
+  // Too long for the caption: other profiles' oldest positions make room (they still have theirs on their devices).
+  while (!metaFits(meta) && meta.wpp) {
+    const old = Object.entries(meta.wpp).filter(([id]) => id !== profile).sort((a, b) => a[1][2] - b[1][2])[0];
+    if (!old) break;
+    const { [old[0]]: _, ...rest } = meta.wpp;
+    meta.wpp = rest;
+  }
   if (!metaFits(meta)) return;
   await backend.updateMeta(part, meta, meta.n || part.name);
   replaceItems([{ ...part, meta }]);
