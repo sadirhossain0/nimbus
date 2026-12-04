@@ -185,7 +185,9 @@ Telegram storage engine. It can sign in with your Nimbus login on the same devic
 
 Every Nimbus checks [GitHub Releases](https://github.com/sadirhossain0/nimbus/releases) when it
 starts (at most every 12 hours; turn it off in Settings → App updates), and Settings has a
-**Check for updates** button.
+**Check for updates** button. Before you update, it shows what's new in every version since
+yours (update now, later, or skip that version); after updating, *What's new* shows once, and
+Settings → *What's new in …* shows it again any time. The notes come from `RELEASE_NOTES.md`.
 
 - **Android:** tap **Update**: the new APK downloads and Android's installer opens. The first time,
   Android asks you to allow Nimbus to install apps. You always confirm the install yourself.
@@ -193,8 +195,8 @@ starts (at most every 12 hours; turn it off in Settings → App updates), and Se
 - **Web app:** reloads into the newest version.
 
 **Publishing a new version** (for whoever maintains the repo):
-1. Raise `"version"` in `package.json` (e.g. `1.3.0`), write what's new in `RELEASE_NOTES.md`
-   (the app shows it in the update prompt) and commit.
+1. Raise `"version"` in `package.json` (e.g. `1.3.0`), write what's new under a `**Nimbus <version>**`
+   heading in `RELEASE_NOTES.md` (the release text and the app's *What's new* come from it) and commit.
 2. Push the commit (or merge it into `main`).
 3. The **Release** workflow notices the new version, builds Windows and Mac installers and, if the Android signing secrets
    are set, the APK, then publishes them as release `v1.3.0`. All installed apps then see it.

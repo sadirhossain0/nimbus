@@ -1,4 +1,5 @@
-**Nimbus (next version)**
+**Nimbus 1.5.0**
+- **What's new, before and after updating:** when an update is offered, see what's new in every version since yours and update now, later, or skip that version. After updating, what's new shows once; Settings → What's new any time. GitHub releases now list just that version's changes.
 - **One search for everything:** the search box now also finds settings ("dark mode", "PIN", "clear cache"), things to do ("empty trash", "storage insights", "new folder", "check for updates") and your Telegram chats, next to files, folders and tags. A setting opens Settings on its section; a chat opens in Telegram chats. Small typos are forgiven ("setings").
 - On a computer: arrow keys and Enter pick a result, and Ctrl/⌘+K opens search in the Lightbox layout too.
 - **Duplicate finder → Select extra copies:** selects every copy but one in each set, ready for Trash. The one you starred, tagged or wrote a note on stays, else the oldest; a copy with missing parts never stays over a complete one.
