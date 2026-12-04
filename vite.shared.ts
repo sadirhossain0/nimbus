@@ -1,6 +1,6 @@
 /** Build pieces shared by Nimbus and Nimbus TV. */
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import type { Plugin } from "vite";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
 
@@ -24,11 +24,14 @@ export const precacheList = (): Plugin => ({
 /** The app's RELEASE_NOTES.md, built in for "What's new": `import notes from "virtual:release-notes"`. */
 export const releaseNotes = (): Plugin => {
   let root = process.cwd();
+  let build = false;
   const id = "\0virtual:release-notes";
   return {
     name: "nimbus-release-notes",
     configResolved(c) {
-      root = c.root;
+      // Next to the app's vite.config.ts, wherever the build is started from.
+      root = c.configFile ? dirname(c.configFile) : c.root;
+      build = c.command === "build";
     },
     resolveId: (s) => (s === "virtual:release-notes" ? id : undefined),
     load(s) {
@@ -39,7 +42,8 @@ export const releaseNotes = (): Plugin => {
       try {
         md = readFileSync(file, "utf8");
       } catch {
-        /* no notes: "What's new" stays empty */
+        // A release without notes would show an empty "What's new": stop the build instead.
+        if (build) this.error(`RELEASE_NOTES.md not found at ${file}`);
       }
       return `export default ${JSON.stringify(md)};`;
     },
