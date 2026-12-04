@@ -128,11 +128,33 @@ export function disconnect() {
   useLibrary.setState({ backend: null, account: null, items: [], files: [], folders: ["/"], lastSync: 0, offline: false, vaultFiles: [], vaultStatus: "none" });
 }
 
-/** Full sync: re-reads every stored message, so deleted/edited messages are picked up too. */
-export async function sync() {
-  const { backend, syncing } = S();
-  if (!backend || syncing) return;
+let running: { gen: number; done: Promise<void> } | null = null;
+let rerun: Promise<void> | null = null;
+
+/**
+ * Full sync: re-reads every stored message, so deleted/edited messages are picked up too. Asked for
+ * while one is running (for the same storage), it goes once more after that one, which may have read
+ * the messages before the change that asked; the promise settles when that second one is done.
+ */
+export function sync(): Promise<void> {
+  if (!S().backend) return Promise.resolve();
+  if (running && running.gen === generation) {
+    return (rerun ||= running.done.then(() => {
+      rerun = null;
+      return sync();
+    }));
+  }
   const gen = generation;
+  const done: Promise<void> = listAll(gen).finally(() => {
+    if (running?.done === done) running = null;
+  });
+  running = { gen, done };
+  return done;
+}
+
+async function listAll(gen: number) {
+  const { backend } = S();
+  if (!backend) return;
   changedDuringSync = new Map();
   removedDuringSync = new Set();
   useLibrary.setState({ syncing: true, syncCount: 0, error: "" });
