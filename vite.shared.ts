@@ -1,4 +1,6 @@
 /** Build pieces shared by Nimbus and Nimbus TV. */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { Plugin } from "vite";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
 
@@ -18,3 +20,28 @@ export const precacheList = (): Plugin => ({
     this.emitFile({ type: "asset", fileName: "precache.json", source: JSON.stringify(files) });
   },
 });
+
+/** The app's RELEASE_NOTES.md, built in for "What's new": `import notes from "virtual:release-notes"`. */
+export const releaseNotes = (): Plugin => {
+  let root = process.cwd();
+  const id = "\0virtual:release-notes";
+  return {
+    name: "nimbus-release-notes",
+    configResolved(c) {
+      root = c.root;
+    },
+    resolveId: (s) => (s === "virtual:release-notes" ? id : undefined),
+    load(s) {
+      if (s !== id) return;
+      const file = resolve(root, "RELEASE_NOTES.md");
+      this.addWatchFile(file);
+      let md = "";
+      try {
+        md = readFileSync(file, "utf8");
+      } catch {
+        /* no notes: "What's new" stays empty */
+      }
+      return `export default ${JSON.stringify(md)};`;
+    },
+  };
+};

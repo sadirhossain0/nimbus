@@ -14,6 +14,7 @@ import { useOffline } from "../../core/offline";
 import { useSettings, type SortKey } from "../../core/settings";
 import { useTransfers } from "../../core/transfers";
 import { dismissUpdate, installUpdate, useUpdates } from "../../core/updates";
+import { showWhatsNew } from "../../core/whatsNew";
 import type { CloudFile } from "../../core/types";
 import { actEmptyTrash, actPaste } from "../actions";
 import { Empty, fmtDate, fmtSize, fmtTime } from "../common";
@@ -133,7 +134,7 @@ export function Notices() {
       {error && <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert>}
       {update.available && update.latest && update.dismissed !== update.latest.version && (
         <Alert severity="success" sx={{ mb: 2 }} data-testid="update-banner" onClose={() => dismissUpdate(update.latest!.version)}
-          action={<Button color="inherit" size="small" onClick={async () => { const m = await installUpdate(update.latest!); if (m) notify(m); }}>Update</Button>}>
+          action={<><Button color="inherit" size="small" data-testid="banner-whats-new" onClick={() => showWhatsNew("update")}>What's new</Button><Button color="inherit" size="small" onClick={async () => { const m = await installUpdate(update.latest!); if (m) notify(m); }}>Update</Button></>}>
           Nimbus {update.latest.version} is available
         </Alert>
       )}

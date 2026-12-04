@@ -3,14 +3,25 @@
  * A release is "newer" when its tag (v1.2.0) is above the version this build was made from.
  */
 import { create } from "zustand";
-import { APP_VERSION, FLAVOR, UPDATE_REPO, NS } from "../config";
+import { APP_NAME, APP_VERSION, FLAVOR, UPDATE_REPO, NS } from "../config";
 import { native } from "./android";
+import { releaseText } from "./releaseNotes";
 import { settings } from "./settings";
+
+/** One version's notes, from its GitHub release. */
+export interface Change {
+  version: string;
+  date: string;
+  notes: string;
+}
 
 export interface Release {
   version: string;
   name: string;
+  /** What's new in this version. */
   notes: string;
+  /** What's new in every version after the one running here, newest first (when it's an update). */
+  changes?: Change[];
   page: string;
   published: string;
   apk?: string;
@@ -69,10 +80,11 @@ export async function fetchLatest(): Promise<Release | null> {
   const tvFile = (n: string) => /(^|[-_ .])tv([-_ .]|$)/i.test(n);
   const assets: { name: string; browser_download_url: string }[] = (r.assets || []).filter((a: any) => tvFile(a.name) === (FLAVOR === "tv"));
   const find = (re: RegExp) => assets.find((a) => re.test(a.name))?.browser_download_url;
+  const version = String(r.tag_name || "").replace(/^v/, "");
   return {
-    version: String(r.tag_name || "").replace(/^v/, ""),
+    version,
     name: r.name || r.tag_name,
-    notes: r.body || "",
+    notes: releaseText(r.body || "", APP_NAME, version),
     page: r.html_url,
     published: r.published_at,
     apk: find(/\.apk$/i),
@@ -82,11 +94,34 @@ export async function fetchLatest(): Promise<Release | null> {
   };
 }
 
+/** The notes of every release after `since`, newest first. */
+export async function fetchChanges(since: string): Promise<Change[]> {
+  const res = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases?per_page=30`, {
+    headers: { Accept: "application/vnd.github+json" },
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+  const list: any[] = await res.json();
+  return list
+    .filter((r) => !r.draft && !r.prerelease)
+    .map((r) => {
+      const version = String(r.tag_name || "").replace(/^v/, "");
+      return { version, date: r.published_at || "", notes: releaseText(r.body || "", APP_NAME, version) };
+    })
+    .filter((c) => compareVersions(c.version, since) > 0)
+    .sort((a, b) => compareVersions(b.version, a.version));
+}
+
 export async function checkForUpdates(): Promise<Release | null> {
   useUpdates.setState({ checking: true, error: "" });
   try {
     const latest = await fetchLatest();
     const available = !!latest && compareVersions(latest.version, APP_VERSION) > 0;
+    // Skipped a version or two? Show what's new in all of them, so it's clear what updating brings.
+    if (latest && available) {
+      const changes = await fetchChanges(APP_VERSION).catch(() => [] as Change[]);
+      latest.changes = changes.length ? changes : [{ version: latest.version, date: latest.published, notes: latest.notes }];
+    }
     localStorage.setItem(LAST, String(Date.now()));
     useUpdates.setState({ latest, available, lastCheck: Date.now() });
     return available ? latest : null;
