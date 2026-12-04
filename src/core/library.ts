@@ -60,7 +60,13 @@ export function cachedAccount(): Account | null {
 
 const S = () => useLibrary.getState();
 const itemKey = (i: RawItem) => `${i.src}:${i.id}`;
-let addedDuringSync: RawItem[] = [];
+/**
+ * Changes made here while a sync reads the list from Telegram (it may have read those messages
+ * before the change): put back on top of what it read, so an upload, a delete, a move or a watch
+ * position made meanwhile doesn't flip back until the next sync.
+ */
+let changedDuringSync = new Map<string, RawItem>();
+let removedDuringSync = new Set<string>();
 /** Bumped on every connect, so a sync started for a previous storage is ignored. */
 let generation = 0;
 
@@ -127,13 +133,14 @@ export async function sync() {
   const { backend, syncing } = S();
   if (!backend || syncing) return;
   const gen = generation;
-  addedDuringSync = [];
+  changedDuringSync = new Map();
+  removedDuringSync = new Set();
   useLibrary.setState({ syncing: true, syncCount: 0, error: "" });
   try {
-    const items = await backend.list((n) => gen === generation && useLibrary.setState({ syncCount: n }));
+    const listed = await backend.list((n) => gen === generation && useLibrary.setState({ syncCount: n }));
     if (gen !== generation) return; // storage changed while syncing
-    const seen = new Set(items.map(itemKey));
-    for (const it of addedDuringSync) if (!seen.has(itemKey(it))) items.push(it);
+    const items = listed.filter((i) => !removedDuringSync.has(itemKey(i)) && !changedDuringSync.has(itemKey(i)));
+    items.push(...changedDuringSync.values());
     setItems(items);
     useLibrary.setState({ lastSync: Date.now() });
     reconcileOffline(S().items).catch(() => {});
@@ -144,13 +151,26 @@ export async function sync() {
   }
 }
 
+function noteDuringSync(changed: RawItem[], removed: RawItem[]) {
+  if (!S().syncing) return;
+  for (const i of removed) {
+    changedDuringSync.delete(itemKey(i));
+    removedDuringSync.add(itemKey(i));
+  }
+  for (const i of changed) {
+    removedDuringSync.delete(itemKey(i));
+    changedDuringSync.set(itemKey(i), i);
+  }
+}
+
 export function addItem(item: RawItem) {
-  if (S().syncing) addedDuringSync.push(item);
+  noteDuringSync([item], []);
   setItems([...S().items.filter((i) => itemKey(i) !== itemKey(item)), item]);
 }
 
 /** Replace changed items and drop removed ones in one step. */
 export function replaceItems(changed: RawItem[], removed: RawItem[] = []) {
+  noteDuringSync(changed, removed);
   const drop = new Set([...changed, ...removed].map(itemKey));
   setItems([...S().items.filter((i) => !drop.has(itemKey(i))), ...changed]);
 }

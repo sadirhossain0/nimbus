@@ -106,6 +106,10 @@ export class DemoBackend implements Backend {
 
   async list(onProgress?: (n: number) => void) {
     const r = (await this.records()).filter((x) => !x.src.startsWith("chat:")); // demo chats aren't storage
+    // Tests: a slow listing (it reflects the messages as they were when it started, like Telegram's paging).
+    const slow = Number(localStorage.getItem(`${NS}-demo-list-delay`) || 0);
+    if (slow) await sleep(slow);
+    if (localStorage.getItem(`${NS}-demo-list-fail`)) throw new Error("Demo: listing failed (test)");
     onProgress?.(r.length);
     return r.map((x) => this.toRaw(x));
   }
