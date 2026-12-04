@@ -31,6 +31,7 @@ import { AuthDialog, LockScreen } from "./ui/Security";
 import { Settings } from "./ui/Settings";
 import { DESK_QUERY, busy, choose, confirm, getUploadTarget, go, notify, pickUpload, prompt, setUI, ui, useUI, type Tab } from "./ui/store";
 import { VersionsDialog } from "./ui/VersionsDialog";
+import { WhatsNewDialog } from "./ui/WhatsNew";
 import { RenameManyDialog } from "./ui/RenameMany";
 import { Transfers } from "./ui/Transfers";
 import { useVaultLock } from "./ui/Vault";
@@ -225,6 +226,7 @@ function Shell() {
   const overlays = (
     <>
       <FileSheet />
+      <WhatsNewDialog />
       <VersionsDialog />
       <RenameManyDialog />
       <UploadMenu />

@@ -30,6 +30,13 @@ function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = ui();
+      // Ctrl/Cmd+K where the page has no search box (Lightbox): open the search over everything.
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && !document.querySelector("[data-testid=search-input]")) {
+        e.preventDefault();
+        setUI({ tab: "files", mode: "browse", category: "all", folder: "/", page: null, selected: [], searchOpen: true });
+        setTimeout(() => document.querySelector<HTMLInputElement>("[data-testid=search-input]")?.focus(), 60);
+        return;
+      }
       if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !typing(e.target)) {
         e.preventDefault();
         return e.key === "ArrowLeft" ? navBack() : navForward();

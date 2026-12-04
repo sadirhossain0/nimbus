@@ -11,6 +11,7 @@ import { baseName, isUnder, joinPath, parentPath } from "../core/meta";
 import { useSettings } from "../core/settings";
 import { useTransfers } from "../core/transfers";
 import { dismissUpdate, installUpdate, useUpdates } from "../core/updates";
+import { showWhatsNew } from "../core/whatsNew";
 import type { Category, CloudFile } from "../core/types";
 import { actDeleteFolder, actFavorite, actRenameFolder } from "./actions";
 import { CATEGORIES, CategoryIcon, FileRow, fmtDate, fmtSize, fmtTime, useCategoryColor, useThumb } from "./common";
@@ -190,7 +191,7 @@ export function Home() {
       {error && <Alert severity="warning" sx={{ mt: 1.5 }}>{error}</Alert>}
       {update.available && update.latest && update.dismissed !== update.latest.version && (
         <Alert severity="success" sx={{ mt: 1.5 }} data-testid="update-banner" onClose={() => dismissUpdate(update.latest!.version)}
-          action={<Button color="inherit" onClick={async () => { const m = await installUpdate(update.latest!); if (m) notify(m); }}>Update</Button>}>
+          action={<><Button color="inherit" data-testid="banner-whats-new" onClick={() => showWhatsNew("update")}>What's new</Button><Button color="inherit" onClick={async () => { const m = await installUpdate(update.latest!); if (m) notify(m); }}>Update</Button></>}>
           Nimbus {update.latest.version} is available
         </Alert>
       )}

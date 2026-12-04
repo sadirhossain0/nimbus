@@ -2,7 +2,7 @@ import {
   AccountCircleRounded, BackupRounded, BookmarkRounded, BrightnessMediumRounded, CleaningServicesRounded, CloudQueueRounded,
   DeleteRounded, FingerprintRounded, FolderCopyRounded, InfoRounded, LockRounded, LogoutRounded, PaletteRounded, PinRounded,
   ScienceRounded, SecurityRounded, ShieldRounded, SmartToyRounded, ContentCopyRounded, SyncRounded, UploadRounded, WarningAmberRounded, PlayCircleRounded, StorageRounded, InsightsRounded,
-  SystemUpdateRounded, GitHub,
+  SystemUpdateRounded, GitHub, NewReleasesRounded,
 } from "@mui/icons-material";
 import {
   Alert, Avatar, Box, Button, Card, Divider, List, ListItem, ListItemButton, ListItemIcon, ListItemText, ListSubheader,
@@ -10,7 +10,9 @@ import {
 } from "@mui/material";
 import { useEffect, useState } from "react";
 import { APP_NAME, APP_VERSION, MAX_PART_MB, MAX_PART_MB_PREMIUM, UPDATE_REPO } from "../config";
-import { checkForUpdates, installUpdate, platformName, useUpdates } from "../core/updates";
+import { checkForUpdates, dismissUpdate, installUpdate, platformName, useUpdates } from "../core/updates";
+import { showWhatsNew } from "../core/whatsNew";
+import { ChangesList } from "./WhatsNew";
 import { DemoBackend } from "../core/demoBackend";
 import { clearHistory as clearPlayback } from "../core/history";
 import { sync, useLibrary } from "../core/library";
@@ -28,6 +30,7 @@ import { LayoutPicker } from "./desk/LayoutPicker";
 import { BackupSettings } from "./BackupSettings";
 import { backupAvailable } from "../core/backup";
 import { PrefsBackupRows } from "./PrefsBackup";
+import { settingId } from "./finder";
 
 /** Connect the downloader bot: it posts its downloads into the Nimbus channel. */
 function BotSection() {
@@ -72,7 +75,7 @@ function BotSection() {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <Card sx={{ mb: 2 }}>
+    <Card sx={{ mb: 2, scrollMarginTop: 16 }} id={settingId(title)}>
       <List subheader={<ListSubheader sx={{ bgcolor: "transparent", fontWeight: 700, lineHeight: "40px" }}>{title}</ListSubheader>} disablePadding>
         {children}
       </List>
@@ -104,9 +107,21 @@ function UpdateRow() {
         <ListItemIcon><SystemUpdateRounded color={u.available ? "success" : "inherit"} /></ListItemIcon>
         <ListItemText primary="Check for updates" secondary={status} />
       </ListItem>
-      {u.available && u.latest?.notes && (
-        <ListItem><Typography variant="body2" color="text.secondary" sx={{ whiteSpace: "pre-wrap", maxHeight: 160, overflow: "auto", width: "100%" }}>{u.latest.notes}</Typography></ListItem>
+      {u.available && u.latest && (
+        <ListItem sx={{ display: "block" }}>
+          <Typography variant="body2" fontWeight={700} sx={{ mb: 1 }}>What's new since {APP_VERSION}</Typography>
+          <Box sx={{ maxHeight: 260, overflow: "auto", pr: 1 }}>
+            <ChangesList changes={u.latest.changes || [{ version: u.latest.version, date: u.latest.published, notes: u.latest.notes }]} />
+          </Box>
+          {u.dismissed !== u.latest.version && (
+            <Button size="small" color="inherit" data-testid="settings-skip-version" onClick={() => dismissUpdate(u.latest!.version)}>Skip this version</Button>
+          )}
+        </ListItem>
       )}
+      <ListItemButton data-testid="whats-new-this" onClick={() => showWhatsNew("this")}>
+        <ListItemIcon><NewReleasesRounded /></ListItemIcon>
+        <ListItemText primary={`What's new in ${APP_VERSION}`} secondary="Release notes of the version you're using" />
+      </ListItemButton>
       <ListItemButton component="a" href={`https://github.com/${UPDATE_REPO}/releases`} target="_blank" rel="noopener">
         <ListItemIcon><GitHub /></ListItemIcon>
         <ListItemText primary="Releases on GitHub" secondary={`github.com/${UPDATE_REPO}`} />

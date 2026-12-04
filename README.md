@@ -52,6 +52,9 @@ behaves like a normal app with its own icon. It also works on a computer.
 **File manager**
 - All / Photos / Videos / Audio / Documents / Archives / Other
 - Search, sort (date, name, size, type), grid and list views
+- **One search for everything:** files, folders and #tags, plus settings ("dark mode", "PIN"),
+  things to do ("empty trash", "storage insights", "new folder") and your Telegram chats. Settings
+  open on their section; arrow keys and Enter pick a result. Small typos are forgiven.
 - Favorites, Recent, Trash (restore or delete forever)
 - Multi-select (long-press): move, copy, cut/paste clipboard, download, delete, zip
 - **Rename many files at once:** name + number ("Trip 01.jpg", "Trip 02.jpg"…), replace text, or
@@ -60,7 +63,8 @@ behaves like a normal app with its own icon. It also works on a computer.
   settings go into your own Telegram (a small hidden message; the newest 10 are kept) or into a
   file, and come back on a new device or after reinstalling. Your files, tags and vault already
   live in Telegram; where files are stored and your login are never part of a backup.
-- Duplicate finder, file info, PDF reader, text viewer
+- Duplicate finder (with *Select extra copies*: one of each set stays, the one you starred, tagged
+  or wrote a note on, else the oldest), file info, PDF reader, text viewer
 
 **ZIP & RAR**
 - Browse archives without downloading them (ZIP), preview files inside
@@ -161,7 +165,7 @@ with a layout made for big screens. Pick the style you like in **Settings → Ap
   slider and quick selection.
 
 Click to select, double-click to open, Ctrl/⌘- or Shift-click to select several, right-click for all
-actions, Delete to move to trash, Ctrl/⌘+A to select all, Ctrl/⌘+K to search, Alt+←/→ or the mouse's
+actions, Delete to move to trash, Ctrl/⌘+A to select all, Ctrl/⌘+K to search everything (in Lightbox too), Alt+←/→ or the mouse's
 side buttons to go back and forward, and drop files anywhere in the window to upload them. The web
 app uses the same layouts on a computer; phones and narrow windows keep the phone layout.
 
@@ -181,7 +185,9 @@ Telegram storage engine. It can sign in with your Nimbus login on the same devic
 
 Every Nimbus checks [GitHub Releases](https://github.com/sadirhossain0/nimbus/releases) when it
 starts (at most every 12 hours; turn it off in Settings → App updates), and Settings has a
-**Check for updates** button.
+**Check for updates** button. Before you update, it shows what's new in every version since
+yours (update now, later, or skip that version); after updating, *What's new* shows once, and
+Settings → *What's new in …* shows it again any time. The notes come from `RELEASE_NOTES.md`.
 
 - **Android:** tap **Update**: the new APK downloads and Android's installer opens. The first time,
   Android asks you to allow Nimbus to install apps. You always confirm the install yourself.
@@ -189,8 +195,8 @@ starts (at most every 12 hours; turn it off in Settings → App updates), and Se
 - **Web app:** reloads into the newest version.
 
 **Publishing a new version** (for whoever maintains the repo):
-1. Raise `"version"` in `package.json` (e.g. `1.3.0`), write what's new in `RELEASE_NOTES.md`
-   (the app shows it in the update prompt) and commit.
+1. Raise `"version"` in `package.json` (e.g. `1.3.0`), write what's new under a `**Nimbus <version>**`
+   heading in `RELEASE_NOTES.md` (the release text and the app's *What's new* come from it) and commit.
 2. Push the commit (or merge it into `main`).
 3. The **Release** workflow notices the new version, builds Windows and Mac installers and, if the Android signing secrets
    are set, the APK, then publishes them as release `v1.3.0`. All installed apps then see it.
