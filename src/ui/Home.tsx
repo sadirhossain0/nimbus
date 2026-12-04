@@ -43,8 +43,9 @@ function SuggestedCard({ file, why }: { file: CloudFile; why: string }) {
   return (
     <Card component="button" onClick={() => openFile(file)} data-testid="suggested-card"
       sx={{ p: 0, overflow: "hidden", textAlign: "left", cursor: "pointer", bgcolor: "background.paper", color: "text.primary", font: "inherit", minWidth: 0 }}>
-      <Box sx={{ height: 96, position: "relative", display: "grid", placeItems: "center", bgcolor: url ? "action.hover" : bg, color: fg }}>
-        {url ? <Box component="img" src={url} alt="" sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <Icon sx={{ fontSize: 32 }} />}
+      <Box sx={{ height: 96, position: "relative", overflow: "hidden", display: "grid", placeItems: "center", bgcolor: url ? "action.hover" : bg, color: fg }}>
+        {/* absolute: in the grid, a percentage height would let a tall photo grow past 96px over the name */}
+        {url ? <Box component="img" src={url} alt="" sx={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} /> : <Icon sx={{ fontSize: 32 }} />}
         {file.category === "video" && (
           <Box sx={{ position: "absolute", width: 38, height: 38, borderRadius: "50%", bgcolor: "rgba(0,0,0,.5)", color: "#fff", display: "grid", placeItems: "center" }}>
             <PlayArrowRounded />
