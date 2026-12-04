@@ -9,7 +9,12 @@ export interface FileMeta {
   v: 1;
   /** "folder" for empty-folder markers, "vault" for the private vault's key message, "links" for
    *  the list of upload links (kept pinned in the storage channel, where the upload bot reads it). */
-  k?: "folder" | "vault" | "prefs" | "links";
+  k?: "folder" | "vault" | "prefs" | "links" | "profiles";
+  /** Nimbus TV's profiles (k: "profiles"): who watches, each with their own progress. */
+  pr?: Profile[];
+  /** With the profiles: titles allowed for kids profiles whatever their rating, and titles hidden from them. */
+  ka?: string[];
+  kb?: string[];
   /** The upload links (k: "links"), the owner's first name as guests see it, and when it was saved (ms). */
   lk?: UploadLink[];
   o?: string;
@@ -53,6 +58,8 @@ export interface FileMeta {
   as?: AssetInfo;
   /** Nimbus TV: watch progress [position s, duration s, updated ms], on the first part only. */
   wp?: [number, number, number];
+  /** Nimbus TV: the same for profiles other than the first, by profile id. */
+  wpp?: Record<string, [number, number, number]>;
   /** Version history: lineage id shared by a file and its earlier versions. */
   vl?: string;
   /** Version history: an earlier version, replaced at this time (ms); hidden from the file list. */
@@ -262,6 +269,20 @@ export interface Backend {
   /** The storage channel's ID as bots and tools write it (-100…), or null for Saved Messages. */
   channelId(): string | null;
   logout(): Promise<void>;
+}
+
+/** A Nimbus TV profile. The first one ("main") keeps the progress that was there before profiles. */
+export interface Profile {
+  /** "main", or a random id (never reused, so a deleted profile's leftovers stay unread). */
+  id: string;
+  /** Name. */
+  n: string;
+  /** Picture: an index into the app's avatar list. */
+  a: number;
+  /** Kids profile. */
+  kid?: 1;
+  /** PIN lock: a hash of the profile id and its PIN (a gate on this shared list, not a secret). */
+  pin?: string;
 }
 
 /** An upload link: people who open it can send files into one folder through the upload bot. */
