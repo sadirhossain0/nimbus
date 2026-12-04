@@ -7,8 +7,15 @@ export type Category = "photo" | "video" | "audio" | "document" | "archive" | "o
 /** Metadata stored as JSON on the last line of each Telegram caption. */
 export interface FileMeta {
   v: 1;
-  /** "folder" for empty-folder markers, "vault" for the private vault's key message. */
-  k?: "folder" | "vault" | "prefs";
+  /** "folder" for empty-folder markers, "vault" for the private vault's key message, "links" for
+   *  the list of upload links (kept pinned in the storage channel, where the upload bot reads it). */
+  k?: "folder" | "vault" | "prefs" | "links";
+  /** The upload links (k: "links"), the owner's first name as guests see it, and when it was saved (ms). */
+  lk?: UploadLink[];
+  o?: string;
+  at?: number;
+  /** Sent in through an upload link: link code, the sender's chat and message with the bot, sender's name. */
+  ul?: { c: string; g: number; m: number; b?: string };
   /** A settings backup (k: "prefs"). */
   pf?: PrefsData;
   /** Folder path, e.g. "/Movies/2026". */
@@ -164,6 +171,8 @@ export interface CloudFile {
   extraParts?: RawItem[];
   /** Stored encrypted in the private vault. */
   vault?: boolean;
+  /** Who sent it in through an upload link. */
+  from?: string;
   partCount: number;
   /** Indexes of parts that are expected but missing in Telegram. */
   missing: number[];
@@ -242,11 +251,32 @@ export interface Backend {
   copyFromChat?(items: RawItem[]): Promise<(RawItem | null)[]>;
   /** Send stored files to a chat as your own messages (no "forwarded from", no Nimbus captions). */
   sendToChat(items: RawItem[], chatId: string): Promise<void>;
-  /** Make a bot an admin of the storage channel so it can post into it (downloader bot). */
-  addBotAdmin(username: string): Promise<string>;
+  /** Make a bot an admin of the storage channel so it can post into it (downloader and upload bots). */
+  addBotAdmin(username: string, rank?: string): Promise<string>;
+  /** Pin a message of the storage channel without a notification (the upload link list). */
+  pin?(item: RawItem): Promise<void>;
+  /** A private note in Saved Messages, found by its tag (shared by both apps and every device). */
+  note?(tag: string): Promise<string | null>;
+  /** Replace that note, or remove it (null). */
+  setNote?(tag: string, text: string | null): Promise<void>;
   /** The storage channel's ID as bots and tools write it (-100…), or null for Saved Messages. */
   channelId(): string | null;
   logout(): Promise<void>;
+}
+
+/** An upload link: people who open it can send files into one folder through the upload bot. */
+export interface UploadLink {
+  /** Code in the link (t.me/<bot>?start=<code>): which app and channel, plus a random part. */
+  c: string;
+  /** Folder the files go into. */
+  p: string;
+  /** Name guests see; the folder's name if not set. */
+  n?: string;
+  /** Created and expiry times (ms); no expiry when not set. */
+  t: number;
+  x?: number;
+  /** Turned off (kept so it can be turned on again). */
+  off?: 1;
 }
 
 /** A backup of an app's settings and preferences (see prefsBackup.ts). */

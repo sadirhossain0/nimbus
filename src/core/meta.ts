@@ -37,6 +37,9 @@ export function buildCaption(displayName: string, meta: FileMeta): string {
     // A text message (up to 4096 characters), so the whole line always fits.
     const when = meta.pf ? new Date(meta.pf.at).toISOString().slice(0, 16).replace("T", " ") : "";
     return `⚙️ ${APP_NAME} settings backup ${when} UTC${meta.pf?.dev ? ` · ${meta.pf.dev}` : ""}\nRestore it in the app: Settings → Backup & restore.\n${json}`;
+  } else if (meta.k === "links") {
+    // A text message (up to 4096 characters), pinned so the upload bot can read it.
+    return `🔗 ${APP_NAME} upload links. The app keeps this list pinned; don't unpin or delete it.\n${json}`;
   } else if (meta.k === "vault") {
     head = "🔐 Nimbus private vault key (encrypted). Don't delete this message: without it, vault files can't be opened.";
   } else if (meta.vk) {
@@ -130,11 +133,14 @@ export function assemble(items: RawItem[]): { files: CloudFile[]; folders: strin
   const folders = new Set<string>(["/"]);
   const singles: CloudFile[] = [];
   const groups = new Map<string, RawItem[]>();
+  // Two devices answering the upload bot at once can store the same sent file twice: one file, the
+  // oldest copy read, the other kept with it (moved and deleted together).
+  const sent = new Map<string, CloudFile>();
 
   for (const it of items) {
     const meta = it.meta;
     if (it.folderMarker) {
-      if (meta && meta.k !== "vault" && meta.k !== "prefs" && !meta.x) addFolderChain(folders, meta.p);
+      if (meta && (!meta.k || meta.k === "folder") && !meta.x) addFolderChain(folders, meta.p);
       continue;
     }
     // Encrypted vault items are only listed (decrypted) inside the vault.
@@ -143,6 +149,17 @@ export function assemble(items: RawItem[]): { files: CloudFile[]; folders: strin
       const k = `${it.src}:${meta.g}`;
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k)!.push(it);
+      continue;
+    }
+    const sentKey = meta?.ul ? `${it.src}:${meta.ul.g}:${meta.ul.m}` : "";
+    const twin = sentKey ? sent.get(sentKey) : undefined;
+    if (twin) {
+      const keep = twin.parts[0].id <= it.id;
+      const [main, extra] = keep ? [twin.parts[0], it] : [it, twin.parts[0]];
+      twin.parts = [main];
+      twin.key = `m:${main.src}:${main.id}`;
+      twin.extraParts = [...(twin.extraParts || []), extra];
+      if (!keep) twin.date = main.date;
       continue;
     }
     const name = meta?.n || it.name;
@@ -167,10 +184,12 @@ export function assemble(items: RawItem[]): { files: CloudFile[]; folders: strin
       old: meta?.vo,
       rot: meta?.ro,
       geo: meta?.gp,
+      from: meta?.ul?.b,
       parts: [it],
       partCount: 1,
       missing: [],
     });
+    if (sentKey) sent.set(sentKey, singles[singles.length - 1]);
   }
 
   const files = singles;

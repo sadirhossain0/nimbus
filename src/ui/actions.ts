@@ -1,3 +1,4 @@
+import { moveLinks } from "../core/uploadLinks";
 import { createSHA256 } from "hash-wasm";
 import { createZip } from "../core/archive";
 import {
@@ -162,7 +163,10 @@ export async function actRenameFolder(path: string) {
   const name = await prompt("Rename folder", "Folder name", baseName(path), { ok: "Rename" });
   if (!name?.trim() || name === baseName(path)) return;
   if (!(await requireAuth("Rename folder"))) return;
-  await busy("Renaming folder…", () => renameFolder(path, joinPath(parentPath(path), name.replace(/\//g, "-"))));
+  const to = joinPath(parentPath(path), name.replace(/\//g, "-"));
+  if (!(await busyOk("Renaming folder…", () => renameFolder(path, to)))) return;
+  // Its upload links follow it, so files people send keep landing in it.
+  await moveLinks(path, to).catch((e) => notify(`The folder was renamed, but its upload links still point to the old name: ${e?.message || e}`));
 }
 
 export async function actDeleteFolder(path: string) {

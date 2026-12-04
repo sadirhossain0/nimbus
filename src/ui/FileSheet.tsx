@@ -79,6 +79,7 @@ export function FileSheet() {
             </Box>
           )}
           {file.note && <Typography variant="body2" sx={{ mt: 0.75, whiteSpace: "pre-wrap" }}>{file.note}</Typography>}
+          {file.from && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }} noWrap>Sent by {file.from} through an upload link</Typography>}
         </Box>
       </Box>
       <List sx={{ px: 1, pb: 2 }}>
