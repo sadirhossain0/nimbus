@@ -20,4 +20,14 @@ contextBridge.exposeInMainWorld("NimbusDesktop", {
         onChanged: (cb) => ipcRenderer.on("backup-changed", (_e, id) => cb(id)),
       }
     : undefined,
+  // Phone remote (Nimbus TV only): serve the remote page on the local network, pass its commands in.
+  remote: process.argv.includes("--nimbus-remote")
+    ? {
+        start: (token, port) => ipcRenderer.invoke("remote:start", String(token), Number(port) || 0),
+        stop: () => ipcRenderer.invoke("remote:stop"),
+        state: (json) => ipcRenderer.send("remote:state", String(json)),
+        onCommand: (cb) => ipcRenderer.on("remote-cmd", (_e, json) => cb(String(json))),
+        onClients: (cb) => ipcRenderer.on("remote-clients", (_e, n) => cb(Number(n) || 0)),
+      }
+    : undefined,
 });
