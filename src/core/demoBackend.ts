@@ -5,8 +5,8 @@
 import { createStore, del, get, keys, set } from "idb-keyval";
 import { CHUNK, NS } from "../config";
 import { buildCaption, parseCaption } from "./meta";
-import type { Account, Backend, ChatMediaKind, ChatRef, FileMeta, FinishOpts, IncomingShare, MediaInfo, RawItem, ShareRef, Src, UploadSession } from "./types";
-import { ShareGoneError } from "./types";
+import type { Account, Backend, ChatMediaKind, ChatRef, FileMeta, FinishOpts, IncomingShare, MediaInfo, PartyMessage, PartyRef, RawItem, ShareRef, Src, UploadSession } from "./types";
+import { PartyEndedError, ShareGoneError } from "./types";
 
 const store = createStore(`${NS}-demo`, "data");
 
@@ -48,6 +48,19 @@ interface DemoChannel {
   deleted?: boolean;
 }
 
+interface DemoParty {
+  id: string;
+  hash: string;
+  title: string;
+  link: string;
+  mine: boolean;
+  joined: boolean;
+  date: number;
+  msgs: PartyMessage[];
+  left?: boolean;
+  ended?: boolean;
+}
+
 export class DemoBackend implements Backend {
   kind = "demo" as const;
 
@@ -57,6 +70,22 @@ export class DemoBackend implements Backend {
     if ((globalThis as any).__NIMBUS_TEST_SHARES__) {
       (globalThis as any).__nimbusDemoShareExport = (id: string) => this.exportShare(id);
       (globalThis as any).__nimbusDemoShareImport = (data: any) => this.importShare(data);
+    }
+    // Tests only: watch parties between two browsers. The test plays Telegram's server: it takes what
+    // each browser sends (__nimbusDemoPartyOut), numbers it, and hands it to every browser
+    // (__nimbusDemoPartyIn). Without the switch, a party is just this browser's (it numbers its own).
+    if ((globalThis as any).__NIMBUS_TEST_PARTY__) {
+      this.partyServer = false;
+      (globalThis as any).__nimbusDemoPartyOut = () => this.outbox.splice(0);
+      (globalThis as any).__nimbusDemoPartyIn = (events: any[]) => this.partyIn(events);
+      (globalThis as any).__nimbusDemoPartyExport = (id: string) => {
+        const p = this.parties.get(id);
+        return p && { id: p.id, hash: p.hash, title: p.title, link: p.link, date: p.date };
+      };
+      (globalThis as any).__nimbusDemoPartyImport = (p: any) => {
+        // `joined`: as if the link was opened in Telegram (the app finds it among your chats).
+        if (!this.parties.has(p.id)) this.parties.set(p.id, { ...p, mine: false, joined: !!p.joined, msgs: [] });
+      };
     }
     if (testBots()) {
       (globalThis as any).__nimbusBotCopy = (o: { caption: string; name: string; mime: string; size: number }) =>
@@ -377,6 +406,96 @@ export class DemoBackend implements Backend {
     if (!c || c.deleted) throw new Error("This invite link doesn't work any more. Ask for a new one.");
     if (c.left) await this.saveChannels(all.map((x) => (x === c ? { ...x, left: false } : x)));
     return { id: c.id, hash: c.hash, title: c.title };
+  }
+
+  // ---- watch parties (in memory: a party lasts while the app is open) --------------------------
+  private parties = new Map<string, DemoParty>();
+  private partyEars = new Map<string, Set<() => void>>();
+  /** Without a test playing the server, this browser numbers its own messages. */
+  private partyServer = true;
+  private outbox: any[] = [];
+  private sent = new Map<string, (id: number) => void>();
+
+  private partyOf(p: PartyRef): DemoParty {
+    const x = this.parties.get(p.id);
+    if (!x || x.ended || x.left || !x.joined) throw new PartyEndedError();
+    return x;
+  }
+  private hear(id: string) {
+    for (const cb of this.partyEars.get(id) || []) setTimeout(cb, 0);
+  }
+  /** Tests: what the server hands out. `quiet`: no live hint (the app has to read the group to see it). */
+  private partyIn(events: any[]) {
+    for (const ev of events) {
+      const p = this.parties.get(ev.party);
+      if (!p) continue;
+      if (ev.end) p.ended = true;
+      else if (!p.msgs.some((m) => m.id === ev.id)) {
+        p.msgs.push({ id: ev.id, text: ev.text, date: ev.date, from: ev.from });
+        p.msgs.sort((a, b) => a.id - b.id);
+      }
+      if (ev.nonce && this.sent.has(ev.nonce)) {
+        this.sent.get(ev.nonce)!(ev.id);
+        this.sent.delete(ev.nonce);
+      }
+      if (!ev.quiet) this.hear(ev.party);
+    }
+  }
+
+  async createParty(title: string, first: string) {
+    const id = String(Math.floor(1e9 + Math.random() * 9e9));
+    const p: DemoParty = { id, hash: "demo", title, link: `https://t.me/+party${id}`, mine: true, joined: true, date: Date.now(), msgs: [] };
+    this.parties.set(id, p);
+    if (!this.partyServer) this.outbox.push({ party: id, created: { id, hash: p.hash, title, link: p.link, date: p.date } });
+    await this.sendParty(p, first);
+    return { id, hash: p.hash, link: p.link };
+  }
+
+  async joinParty(link: string) {
+    const p = [...this.parties.values()].find((x) => x.link === link.trim() && !x.ended);
+    if (!p) throw new Error("This invite link doesn't work any more. Ask for a new one.");
+    p.joined = true;
+    p.left = false;
+    return { id: p.id, hash: p.hash, title: p.title };
+  }
+
+  async findParties() {
+    return [...this.parties.values()].filter((p) => p.joined && !p.left && !p.ended).map((p) => ({ id: p.id, hash: p.hash, title: p.title, mine: p.mine, date: p.date }));
+  }
+
+  async partyMessages(ref: PartyRef, after: number): Promise<PartyMessage[]> {
+    // Like Telegram: the newest 100 after it (a long gap skips the oldest), oldest first.
+    return this.partyOf(ref).msgs.filter((m) => m.id > after).slice(-100);
+  }
+
+  async sendParty(ref: PartyRef, text: string): Promise<number> {
+    const p = this.partyOf(ref);
+    if (this.partyServer) {
+      const id = (p.msgs[p.msgs.length - 1]?.id || 0) + 1;
+      p.msgs.push({ id, text, date: Date.now(), from: "demo" });
+      this.hear(p.id);
+      return id;
+    }
+    const nonce = Math.random().toString(36).slice(2);
+    this.outbox.push({ party: p.id, nonce, text, date: Date.now(), from: "demo" });
+    return new Promise<number>((res) => this.sent.set(nonce, res));
+  }
+
+  onParty(ref: PartyRef, cb: () => void) {
+    if (!this.partyEars.has(ref.id)) this.partyEars.set(ref.id, new Set());
+    this.partyEars.get(ref.id)!.add(cb);
+    return () => this.partyEars.get(ref.id)?.delete(cb);
+  }
+
+  async leaveParty(ref: PartyRef) {
+    const p = this.parties.get(ref.id);
+    if (p) p.left = true;
+  }
+
+  async endParty(ref: PartyRef) {
+    const p = this.parties.get(ref.id);
+    if (p) p.ended = true;
+    if (!this.partyServer) this.outbox.push({ party: ref.id, end: true });
   }
 
   async leaveShare(ch: ShareRef) {

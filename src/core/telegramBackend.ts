@@ -11,12 +11,13 @@ import { createStore, del, get, set } from "idb-keyval";
 import { Api, TelegramClient } from "telegram";
 import { CustomFile } from "telegram/client/uploads";
 import { generateRandomBytes, generateRandomLong, readBigIntFromBuffer } from "telegram/Helpers";
+import { Raw } from "telegram/events";
 import { StringSession } from "telegram/sessions";
 import { getFileInfo } from "telegram/Utils";
 import { APP_NAME, CHANNEL_TITLE, CHUNK, META_TAG, NS } from "../config";
-import { buildCaption, guessMime, parseCaption, SHARE_SUFFIX } from "./meta";
-import type { Account, Backend, ChatRef, FileMeta, FinishOpts, IncomingShare, RawItem, ShareRef, Src, UploadSession, ChatMediaKind } from "./types";
-import { MissingChunkError, ShareGoneError } from "./types";
+import { buildCaption, guessMime, parseCaption, PARTY_SUFFIX, SHARE_SUFFIX } from "./meta";
+import type { Account, Backend, ChatRef, FileMeta, FinishOpts, IncomingShare, PartyMessage, PartyRef, RawItem, ShareRef, Src, UploadSession, ChatMediaKind } from "./types";
+import { MissingChunkError, PartyEndedError, ShareGoneError } from "./types";
 
 const resumeStore = createStore(`${NS}-tg-resume`, "uploads");
 /** Telegram keeps uploaded-but-unsent parts for a limited time; don't resume older uploads. */
@@ -724,46 +725,52 @@ export class TelegramBackend implements Backend {
   }
 
   async joinShare(link: string): Promise<IncomingShare> {
+    const c = await this.joinByLink(link, SHARE_SUFFIX, "broadcast", `That link isn't for a ${APP_NAME} shared library.`);
+    const ch: IncomingShare = { id: c.id.toString(), hash: c.accessHash!.toString(), title: c.title };
+    this.openShare(ch);
+    return ch;
+  }
+
+  /**
+   * Join a channel (`broadcast`) or group (`megagroup`) by its invite link, only if it's named with
+   * `suffix`: the invite is looked at before joining, so a link to some other chat isn't joined by mistake.
+   */
+  private async joinByLink(link: string, suffix: string, kind: "broadcast" | "megagroup", notOurs: string): Promise<Api.Channel> {
     const hash = inviteHash(link);
     if (!hash) throw new Error("That isn't an invite link. It looks like t.me/+AbCdEf…");
-    const bad = (e: unknown) => {
-      const t = errText(e);
-      if (/INVITE_HASH_EXPIRED|INVITE_HASH_INVALID|INVITE_HASH_EMPTY/.test(t)) return new Error("This invite link doesn't work any more. Ask for a new one.");
-      return e;
-    };
-    // Look before joining: a link to some other channel or group isn't joined by mistake.
-    let chats: any[] = [];
+    const expired = (t: string) => /INVITE_HASH_EXPIRED|INVITE_HASH_INVALID|INVITE_HASH_EMPTY/.test(t);
     let info: any;
     try {
       info = await this.client.invoke(new Api.messages.CheckChatInvite({ hash }));
     } catch (e) {
-      throw bad(e);
+      if (expired(errText(e))) throw new Error("This invite link doesn't work any more. Ask for a new one.");
+      throw e;
     }
     // Already in it, a preview of it (not joined yet), or its name.
-    const title = info instanceof Api.ChatInviteAlready || info instanceof Api.ChatInvitePeek ? (info.chat as any)?.title : info instanceof Api.ChatInvite && info.broadcast ? info.title : "";
-    if (!String(title || "").endsWith(SHARE_SUFFIX)) throw new Error(`That link isn't for a ${APP_NAME} shared library.`);
-    if (info instanceof Api.ChatInviteAlready) chats = [info.chat];
-    if (!chats.length) try {
-      const res: any = await this.client.invoke(new Api.messages.ImportChatInvite({ hash }));
-      chats = res?.chats || [];
-    } catch (e) {
-      const t = errText(e);
-      if (t.includes("USER_ALREADY_PARTICIPANT")) {
-        const r: any = await this.client.invoke(new Api.messages.CheckChatInvite({ hash }));
-        chats = r?.chat ? [r.chat] : [];
-      } else if (/INVITE_HASH_EXPIRED|INVITE_HASH_INVALID|INVITE_HASH_EMPTY/.test(t)) {
-        throw new Error("This invite link doesn't work any more. Ask for a new one.");
-      } else if (t.includes("INVITE_REQUEST_SENT")) {
-        throw new Error("Your request to join was sent. Try again once it's accepted.");
-      } else if (t.includes("CHANNELS_TOO_MUCH")) {
-        throw new Error("You're in too many Telegram channels and groups. Leave one, then try again.");
-      } else throw e;
+    const title = info instanceof Api.ChatInviteAlready || info instanceof Api.ChatInvitePeek ? (info.chat as any)?.title : info instanceof Api.ChatInvite && info[kind] ? info.title : "";
+    if (!String(title || "").endsWith(suffix)) throw new Error(notOurs);
+    let chats: any[] = info instanceof Api.ChatInviteAlready ? [info.chat] : [];
+    if (!chats.length) {
+      try {
+        const res: any = await this.client.invoke(new Api.messages.ImportChatInvite({ hash }));
+        chats = res?.chats || [];
+      } catch (e) {
+        const t = errText(e);
+        if (t.includes("USER_ALREADY_PARTICIPANT")) {
+          const r: any = await this.client.invoke(new Api.messages.CheckChatInvite({ hash }));
+          chats = r?.chat ? [r.chat] : [];
+        } else if (expired(t)) {
+          throw new Error("This invite link doesn't work any more. Ask for a new one.");
+        } else if (t.includes("INVITE_REQUEST_SENT")) {
+          throw new Error("Your request to join was sent. Try again once it's accepted.");
+        } else if (t.includes("CHANNELS_TOO_MUCH")) {
+          throw new Error("You're in too many Telegram channels and groups. Leave one, then try again.");
+        } else throw e;
+      }
     }
     const c = chats.find((x) => x instanceof Api.Channel) as Api.Channel | undefined;
-    if (!c || !c.broadcast || !String(c.title || "").endsWith(SHARE_SUFFIX)) throw new Error(`That link isn't for a ${APP_NAME} shared library.`);
-    const ch: IncomingShare = { id: c.id.toString(), hash: c.accessHash!.toString(), title: c.title };
-    this.openShare(ch);
-    return ch;
+    if (!c || !c[kind] || !String(c.title || "").endsWith(suffix)) throw new Error(notOurs);
+    return c;
   }
 
   async leaveShare(ch: ShareRef) {
@@ -773,6 +780,102 @@ export class TelegramBackend implements Backend {
       if (!/CHANNEL_INVALID|CHANNEL_PRIVATE|USER_NOT_PARTICIPANT/.test(errText(e))) throw e;
     }
     this.shares.delete(ch.id);
+  }
+
+  // ---- Nimbus TV watch parties ------------------------------------------------------------------
+
+  async createParty(title: string, first: string): Promise<PartyRef & { link: string }> {
+    const res: any = await this.client.invoke(
+      new Api.channels.CreateChannel({
+        title: title.slice(0, 128),
+        about: `A ${APP_NAME} watch party. ${APP_NAME} keeps everyone's video in step; it ends when the one who started it ends it.`,
+        megagroup: true,
+      }),
+    );
+    const c = res.chats?.find((x: any) => x instanceof Api.Channel) as Api.Channel | undefined;
+    if (!c) throw new Error("Telegram didn't make the party's group. Try again.");
+    const p: PartyRef = { id: c.id.toString(), hash: c.accessHash!.toString() };
+    try {
+      // New members see what came before (the app doesn't rely on it, but it helps).
+      await this.client.invoke(new Api.channels.TogglePreHistoryHidden({ channel: inputChannel(p), enabled: false })).catch(() => {});
+      const id = await this.sendParty(p, first);
+      await this.client.invoke(new Api.messages.UpdatePinnedMessage({ peer: sharePeer(p), id, silent: true })).catch(() => {});
+      const inv: any = await this.client.invoke(new Api.messages.ExportChatInvite({ peer: sharePeer(p), title: APP_NAME }));
+      if (!inv?.link) throw new Error("Telegram didn't make an invite link. Try again.");
+      return { ...p, link: String(inv.link) };
+    } catch (e) {
+      await this.endParty(p).catch(() => {});
+      throw e;
+    }
+  }
+
+  async joinParty(link: string): Promise<PartyRef & { title: string }> {
+    const c = await this.joinByLink(link, PARTY_SUFFIX, "megagroup", `That link isn't for a ${APP_NAME} watch party.`);
+    return { id: c.id.toString(), hash: c.accessHash!.toString(), title: c.title };
+  }
+
+  async findParties() {
+    const out: (PartyRef & { title: string; mine: boolean; date: number })[] = [];
+    const dialogs = await this.client.getDialogs({ limit: 200 });
+    for (const d of dialogs as any[]) {
+      const e: any = d.entity;
+      if (!(e instanceof Api.Channel) || !e.megagroup || e.left) continue;
+      if (!String(e.title || "").endsWith(PARTY_SUFFIX)) continue;
+      out.push({ id: e.id.toString(), hash: e.accessHash!.toString(), title: e.title, mine: !!e.creator, date: (e.date || 0) * 1000 });
+    }
+    return out;
+  }
+
+  async partyMessages(p: PartyRef, after: number): Promise<PartyMessage[]> {
+    let msgs: any[];
+    try {
+      msgs = (await this.client.getMessages(sharePeer(p), { minId: after, limit: 100 })) as any[];
+    } catch (e) {
+      if (/CHANNEL_INVALID|CHANNEL_PRIVATE|CHAT_FORBIDDEN|USER_BANNED_IN_CHANNEL/.test(errText(e))) throw new PartyEndedError();
+      throw e;
+    }
+    return msgs
+      .filter((m) => m instanceof Api.Message && m.id > after && typeof m.message === "string")
+      .map((m: Api.Message) => ({ id: m.id, text: m.message, date: m.date * 1000, from: (m.fromId as any)?.userId?.toString() }))
+      .sort((a, b) => a.id - b.id);
+  }
+
+  async sendParty(p: PartyRef, text: string): Promise<number> {
+    try {
+      const m = (await this.client.sendMessage(sharePeer(p), { message: text, parseMode: PLAIN, silent: true } as any)) as Api.Message;
+      return m.id;
+    } catch (e) {
+      if (/CHANNEL_INVALID|CHANNEL_PRIVATE|CHAT_FORBIDDEN|USER_BANNED_IN_CHANNEL|CHAT_WRITE_FORBIDDEN/.test(errText(e))) throw new PartyEndedError();
+      throw e;
+    }
+  }
+
+  onParty(p: PartyRef, cb: () => void): () => void {
+    // A hint only: the app also reads the group every few seconds, in case updates don't come.
+    const handler = (u: any) => {
+      const peer = u?.message?.peerId;
+      if ((u instanceof Api.UpdateNewChannelMessage || u instanceof Api.UpdateEditChannelMessage) && peer?.channelId?.toString() === p.id) cb();
+      else if (u instanceof Api.UpdateChannel && u.channelId?.toString() === p.id) cb();
+    };
+    const event = new Raw({});
+    this.client.addEventHandler(handler, event);
+    return () => this.client.removeEventHandler(handler, event);
+  }
+
+  async leaveParty(p: PartyRef) {
+    try {
+      await this.client.invoke(new Api.channels.LeaveChannel({ channel: inputChannel(p) }));
+    } catch (e) {
+      if (!/CHANNEL_INVALID|CHANNEL_PRIVATE|USER_NOT_PARTICIPANT/.test(errText(e))) throw e;
+    }
+  }
+
+  async endParty(p: PartyRef) {
+    try {
+      await this.client.invoke(new Api.channels.DeleteChannel({ channel: inputChannel(p) }));
+    } catch (e) {
+      if (!/CHANNEL_INVALID|CHANNEL_PRIVATE/.test(errText(e))) throw e;
+    }
   }
 
   async logout() {
