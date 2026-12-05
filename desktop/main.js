@@ -53,6 +53,8 @@ function createWindow() {
   });
   // The phone remote talks to this window; it stops with it (the page starts it again when it loads).
   if (TV) win.on("closed", () => stopRemote());
+  // The drive is answered by this window; it stops with it (the page starts it again when it loads).
+  else win.on("closed", () => stopDrive());
   win.loadURL(`${ORIGIN}/index.html`);
   // Links to other sites (my.telegram.org, GitHub) open in the normal browser.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -320,6 +322,53 @@ function remoteIpc() {
   });
 }
 
+// ---- Nimbus as a drive (Nimbus only) -------------------------------------------------
+// A read-only WebDAV server on 127.0.0.1 (see dav.js). What's in the drive comes from the app
+// window, which holds the Telegram connection: each question goes there and its answer comes back.
+
+let drive = null; // { server, token }
+const asks = new Map(); // id -> { resolve, reject, timer }
+let askSeq = 0;
+
+function askWindow(op, args) {
+  if (!win || win.isDestroyed()) return Promise.reject(new Error("Nimbus isn't open."));
+  const id = ++askSeq;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      asks.delete(id);
+      reject(new Error("Nimbus didn't answer in time."));
+    }, op === "read" ? 120000 : 30000);
+    asks.set(id, { resolve, reject, timer });
+    win.webContents.send("dav-ask", id, op, args);
+  });
+}
+
+function stopDrive() {
+  if (!drive) return;
+  drive.server.close();
+  drive.server.closeAllConnections?.();
+  drive = null;
+}
+
+function driveIpc() {
+  ipcMain.handle("dav:start", async (_e, token, port) => {
+    stopDrive();
+    const r = await require("./dav").startDav(String(token), Math.max(0, Math.min(65535, Number(port) || 0)), askWindow);
+    if (r.error) return { error: r.error };
+    drive = { server: r.server, token };
+    return { port: r.port, url: r.url };
+  });
+  ipcMain.handle("dav:stop", () => stopDrive());
+  ipcMain.on("dav:answer", (_e, id, ok, value) => {
+    const a = asks.get(id);
+    if (!a) return;
+    asks.delete(id);
+    clearTimeout(a.timer);
+    if (ok) a.resolve(value);
+    else a.reject(Object.assign(new Error(String(value)), value === "ENOENT" ? { code: "ENOENT" } : {}));
+  });
+}
+
 app.whenReady().then(() => {
   // Downloads normally show the usual "Save as" dialog; tests can save them automatically.
   if (process.env.NIMBUS_DOWNLOAD_DIR) {
@@ -347,6 +396,7 @@ app.whenReady().then(() => {
 
   if (!TV) {
     backupIpc();
+    driveIpc();
     backups().then((l) => l.forEach(watch));
   } else remoteIpc();
   ipcMain.on("open-external", (_e, url) => {
