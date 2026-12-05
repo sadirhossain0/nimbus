@@ -29,6 +29,8 @@ import { busy, confirm, go, notify, setUI, useUI } from "./store";
 import { LayoutPicker } from "./desk/LayoutPicker";
 import { BackupSettings } from "./BackupSettings";
 import { DriveSettings } from "./DriveSettings";
+import { PhotoSearchSettings } from "./PhotoSearchSettings";
+import { photoSearchAvailable } from "../core/photoAI";
 import { driveAvailable } from "../core/drive";
 import { backupAvailable } from "../core/backup";
 import { cameraAvailable } from "../core/cameraRoll";
@@ -219,6 +221,8 @@ export function Settings() {
       {backupAvailable() && <Section title="Folder backup"><BackupSettings /></Section>}
 
       {driveAvailable() && <Section title="Nimbus as a drive"><DriveSettings /></Section>}
+
+      {photoSearchAvailable() && <Section title="Photo search"><PhotoSearchSettings /></Section>}
 
       <Section title="Uploads & file splitting">
         <ListItem secondaryAction={

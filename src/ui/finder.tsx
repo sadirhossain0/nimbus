@@ -3,9 +3,10 @@
  * (upload, empty trash, storage insights…) and Telegram chats. Settings open on their section,
  * highlighted; actions run the same code as their buttons, with the same confirmations.
  */
-import { WorkspacesRounded } from "@mui/icons-material";
+import { ImageSearchRounded, WorkspacesRounded } from "@mui/icons-material";
 import { spacesAvailable } from "../core/spaces";
 import { driveAvailable } from "../core/drive";
+import { photoSearchAvailable } from "../core/photoAI";
 import {
   AccountCircleRounded, BackupRounded, BrightnessMediumRounded, BookmarkAddRounded, CleaningServicesRounded, CloudQueueRounded,
   CameraAltRounded, CreateNewFolderRounded, DeleteSweepRounded, DeleteRounded, DriveFolderUploadRounded, FolderCopyRounded, ForumRounded, LanRounded,
@@ -50,6 +51,7 @@ const SETTINGS: SettingEntry[] = [
   S("Storage destination", "Storage destination", ["private channel", "saved messages", "where files are stored"], <CloudQueueRounded />),
   S("Folder backup", "Folder backup", ["back up a folder", "watch folder", "sync folder", "computer"], <FolderCopyRounded />, backupAvailable),
   S("Nimbus as a drive", "Nimbus as a drive", ["network drive", "map drive", "webdav", "explorer", "finder", "mount", "connect to server"], <LanRounded />, driveAvailable),
+  S("Photo search", "Search photos by what's in them", ["photo search", "find photos", "ai", "image search", "what's in the photo", "objects", "scenes"], <ImageSearchRounded />, photoSearchAvailable),
   S("Camera backup", "Camera backup", ["back up photos", "camera roll", "gallery", "auto upload", "phone photos", "videos"], <CameraAltRounded />, cameraAvailable),
   S("Uploads & file splitting", "Split big files", ["file splitting", "part size", "chunk", "premium", "2 gb", "4 gb", "uploads"], <UploadRounded />),
   S("Uploads & file splitting", "Files uploaded at once", ["parallel", "simultaneous", "speed", "uploads"], <UploadRounded />),

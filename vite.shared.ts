@@ -49,3 +49,23 @@ export const releaseNotes = (): Plugin => {
     },
   };
 };
+
+/** The small ONNX runtime loader that photo search's worker imports by URL (its WebAssembly is downloaded only when turned on). */
+export const onnxGlue = (): Plugin => {
+  const name = "ort/ort-wasm-simd-threaded.jsep.mjs";
+  const file = () => readFileSync(resolve(process.cwd(), "node_modules/@huggingface/transformers/dist/ort-wasm-simd-threaded.jsep.mjs"));
+  return {
+    name: "nimbus-onnx-glue",
+    buildStart() {
+      if (this.meta.watchMode) return;
+      this.emitFile({ type: "asset", fileName: name, source: file() });
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (!req.url?.split("?")[0].endsWith("/" + name)) return next();
+        res.setHeader("Content-Type", "text/javascript");
+        res.end(file());
+      });
+    },
+  };
+};
