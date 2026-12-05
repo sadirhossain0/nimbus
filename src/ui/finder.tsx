@@ -5,7 +5,7 @@
  */
 import {
   AccountCircleRounded, BackupRounded, BrightnessMediumRounded, BookmarkAddRounded, CleaningServicesRounded, CloudQueueRounded,
-  CreateNewFolderRounded, DeleteSweepRounded, DeleteRounded, DriveFolderUploadRounded, FolderCopyRounded, ForumRounded,
+  CameraAltRounded, CreateNewFolderRounded, DeleteSweepRounded, DeleteRounded, DriveFolderUploadRounded, FolderCopyRounded, ForumRounded,
   GroupsRounded, InfoRounded, InsightsRounded, LockRounded, OfflinePinRounded, PaletteRounded, PersonRounded, PlayCircleRounded,
   RestoreFromTrashRounded, ShieldRounded, SmartToyRounded, StarRounded, SwapVertRounded, SyncRounded, SystemUpdateRounded,
   TuneRounded, UploadFileRounded, UploadRounded, WarningAmberRounded, HistoryRounded, CampaignRounded, BookmarkRounded,
@@ -15,6 +15,7 @@ import { ListItemButton, ListItemIcon, ListItemText, ListSubheader } from "@mui/
 import { useEffect, useState, type ReactNode } from "react";
 import { isAndroidApp } from "../core/android";
 import { backupAvailable } from "../core/backup";
+import { cameraAvailable } from "../core/cameraRoll";
 import { chatsAvailable, telegramChats } from "../core/chats";
 import { rank, type Entry } from "../core/finder";
 import { createFolder, lockVault, sync, useLibrary } from "../core/library";
@@ -45,6 +46,7 @@ const SETTINGS: SettingEntry[] = [
   S("Telegram account", "Log out", ["sign out", "logout", "leave demo", "switch account"], <AccountCircleRounded />),
   S("Storage destination", "Storage destination", ["private channel", "saved messages", "where files are stored"], <CloudQueueRounded />),
   S("Folder backup", "Folder backup", ["back up a folder", "watch folder", "sync folder", "computer"], <FolderCopyRounded />, backupAvailable),
+  S("Camera backup", "Camera backup", ["back up photos", "camera roll", "gallery", "auto upload", "phone photos", "videos"], <CameraAltRounded />, cameraAvailable),
   S("Uploads & file splitting", "Split big files", ["file splitting", "part size", "chunk", "premium", "2 gb", "4 gb", "uploads"], <UploadRounded />),
   S("Uploads & file splitting", "Files uploaded at once", ["parallel", "simultaneous", "speed", "uploads"], <UploadRounded />),
   S("Uploads & file splitting", "Integrity checksum (SHA-256)", ["hash", "verify", "checksum"], <ShieldRounded />),

@@ -1,6 +1,7 @@
 // Folder backup (Windows/Mac app): files in chosen folders are uploaded and kept up to date. New files
 // are added; a changed file is uploaded as a new version of the one in Nimbus (identical content is
 // skipped). One-way: nothing on the computer is changed or deleted. Runs while the app is open.
+// The phone's camera backup (cameraRoll.ts) plugs into the same runner through registerBackupBridge.
 import { create } from "zustand";
 import { NS } from "../config";
 import { useLibrary } from "./library";
@@ -14,27 +15,39 @@ export interface Backup {
   cloud: string;
   paused?: boolean;
   added: number;
+  /** Never upload as a new version of a file with the same name (camera names like IMG_0001.jpg repeat). */
+  keepBoth?: boolean;
 }
-interface Bridge {
+export interface BackupBridge {
   list(): Promise<Backup[]>;
   add(cloud?: string): Promise<Backup | null>;
   update(id: string, patch: Partial<Backup>): Promise<Backup | null>;
   remove(id: string): Promise<void>;
-  scan(id: string, account: string): Promise<{ total?: number; todo?: { rel: string; size: number; mtime: number }[]; error?: string }>;
+  /** `hold`: why nothing is uploaded right now although there's something to do (e.g. waiting for Wi-Fi). */
+  scan(id: string, account: string): Promise<{ total?: number; todo?: { rel: string; size: number; mtime: number }[]; error?: string; hold?: string }>;
   read(id: string, rel: string, start: number, end: number): Promise<Uint8Array>;
   ack(id: string, account: string, rel: string, size: number, mtime: number): Promise<void>;
   onChanged(cb: (id: string) => void): void;
+  /** A reason to stop for now (checked between batches), e.g. "Waiting for Wi-Fi". */
+  hold?(): string | undefined;
+  /** A URL the app can load the file from (video thumbnails), when not ./__local/… */
+  url?(id: string, rel: string): string;
 }
-const bridge = (): Bridge | undefined => (window as any).NimbusDesktop?.backup;
-export const backupAvailable = () => !!bridge();
+let other: BackupBridge | undefined;
+export const registerBackupBridge = (b: BackupBridge) => void (other = b);
+const bridge = (): BackupBridge | undefined => (window as any).NimbusDesktop?.backup || other;
+/** Folder backup (Windows/Mac app). */
+export const backupAvailable = () => !!(window as any).NimbusDesktop?.backup;
 
 export interface BackupStatus {
-  state: "idle" | "scanning" | "uploading" | "error" | "paused";
+  state: "idle" | "scanning" | "uploading" | "error" | "paused" | "waiting";
   total: number;
   /** Files waiting or uploading in this round. */
   left: number;
   last?: number;
   error?: string;
+  /** Why it's waiting (state "waiting"). */
+  hold?: string;
 }
 export const useBackups = create<{ list: Backup[]; status: Record<string, BackupStatus> }>(() => ({ list: [], status: {} }));
 
@@ -60,7 +73,7 @@ export class LocalFile extends LocalSlice {
     this.f = this;
     this.name = rel.split("/").pop()!;
     this.type = guessMime(this.name);
-    this.localUrl = `./__local/${backupId}/${rel.split("/").map(encodeURIComponent).join("/")}`;
+    this.localUrl = bridge()?.url?.(backupId, rel) ?? `./__local/${backupId}/${rel.split("/").map(encodeURIComponent).join("/")}`;
   }
 }
 
@@ -94,14 +107,20 @@ export async function runBackup(id: string) {
   running.add(id);
   const account = accountKey();
   try {
-    setStatus(id, { state: "scanning", error: undefined });
+    setStatus(id, { state: "scanning", error: undefined, hold: undefined });
     const r = await bridge()!.scan(id, account);
     if (r.error) return setStatus(id, { state: "error", error: r.error, left: 0 });
     const todo = r.todo || [];
+    if (r.hold) return setStatus(id, { state: "waiting", hold: r.hold, total: r.total || 0, left: todo.length });
     setStatus(id, { state: todo.length ? "uploading" : "idle", total: r.total || 0, left: todo.length, last: todo.length ? undefined : Date.now() });
     // Upload in small batches; each file is recorded as backed up only once it's stored.
     for (let i = 0; i < todo.length; i += BATCH) {
       if (useBackups.getState().list.find((x) => x.id === id)?.paused || !allowed()) break;
+      const hold = bridge()!.hold?.();
+      if (hold) {
+        setStatus(id, { state: "waiting", hold, left: todo.length - i });
+        return;
+      }
       const batch = todo.slice(i, i + BATCH);
       await new Promise<void>((resolve) => {
         let left = batch.length;
@@ -118,7 +137,7 @@ export async function runBackup(id: string) {
         for (const [folder, list] of byFolder) {
           const here = new Map(useLibrary.getState().files.filter((x) => !x.trashed && !x.vault && x.src === "main" && x.folder === folder).map((x) => [x.name, x.key]));
           enqueueUploads(list as unknown as File[], folder, "main", false, {
-            supersede: (file) => here.get(file.name),
+            supersede: (file) => (b.keepBoth ? undefined : here.get(file.name)),
             onDone: (file) => {
               const lf = file as unknown as LocalFile;
               bridge()!.ack(id, account, lf.rel, lf.size, lf.lastModified).finally(one);

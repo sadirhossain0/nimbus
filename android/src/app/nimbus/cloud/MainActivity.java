@@ -73,6 +73,7 @@ public class MainActivity extends Activity {
     private volatile String fullscreenOrientation = "landscape";
     private volatile boolean lightBars = false;
     private HostListener host;
+    private CameraRoll camera;
 
     private final Map<String, Uri> sharedUris = new HashMap<>();
     private final Map<String, byte[]> sharedTexts = new HashMap<>();
@@ -106,7 +107,7 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                return serve(request.getUrl());
+                return serve(request.getUrl(), request.getRequestHeaders());
             }
 
             @Override
@@ -125,11 +126,12 @@ public class MainActivity extends Activity {
             ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() {
                 @Override
                 public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
-                    return serve(request.getUrl());
+                    return serve(request.getUrl(), request.getRequestHeaders());
                 }
             });
         }
         web.setWebChromeClient(new Chrome());
+        camera = new CameraRoll(this, web);
         web.addJavascriptInterface(new Bridge(), "NimbusAndroid");
         // Nimbus TV only: the native video player (its class is only in that app).
         try {
@@ -146,7 +148,7 @@ public class MainActivity extends Activity {
 
     // ---- serving the bundled app ------------------------------------------------
 
-    private WebResourceResponse serve(Uri url) {
+    private WebResourceResponse serve(Uri url, Map<String, String> requestHeaders) {
         if (url == null || !HOST.equals(url.getHost())) return null;
         String path = url.getPath();
         if (path == null || path.isEmpty() || path.equals("/")) path = "/index.html";
@@ -168,6 +170,11 @@ public class MainActivity extends Activity {
                 String type = getContentResolver().getType(src);
                 InputStream in = getContentResolver().openInputStream(src);
                 return new WebResourceResponse(type != null ? type : "application/octet-stream", null, 200, "OK", headers, in);
+            }
+            if (path.startsWith(CameraRoll.PREFIX)) {
+                // Camera backup reads a photo or video (in pieces, with Range).
+                WebResourceResponse r = camera.serve(path, requestHeaders, headers);
+                return r != null ? r : notFound(headers);
             }
             if (path.startsWith("/__stream/")) return null; // answered by the service worker
             InputStream in = getAssets().open("www" + path);
@@ -354,6 +361,41 @@ public class MainActivity extends Activity {
     // ---- JavaScript bridge (window.NimbusAndroid) --------------------------------
 
     private class Bridge {
+        // ---- camera backup (see CameraRoll) ----
+        @JavascriptInterface
+        public String mediaAccess() {
+            return camera.access();
+        }
+
+        @JavascriptInterface
+        public void askMediaAccess() {
+            runOnUiThread(() -> camera.ask());
+        }
+
+        @JavascriptInterface
+        public String mediaList(double after, int limit) {
+            return camera.list((long) after, Math.max(1, Math.min(limit, 2000)));
+        }
+
+        /** Android's page for this app, where access to photos can be changed. */
+        @JavascriptInterface
+        public void openAppSettings() {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+            } catch (Exception ignored) {
+            }
+        }
+
+        @JavascriptInterface
+        public boolean unmetered() {
+            return camera.unmetered();
+        }
+
+        @JavascriptInterface
+        public void watchMedia(final boolean on) {
+            runOnUiThread(() -> camera.watch(on));
+        }
+
         @JavascriptInterface
         public String takeShared() {
             synchronized (pendingShares) {
@@ -597,6 +639,19 @@ public class MainActivity extends Activity {
         } else {
             moveTaskToBack(true); // keep running (music keeps playing) instead of closing
         }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code == CameraRoll.ASK) camera.result();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Access may have been changed in Android's settings meanwhile.
+        if (camera != null) camera.result();
     }
 
     @Override
