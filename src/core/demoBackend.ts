@@ -5,7 +5,8 @@
 import { createStore, del, get, keys, set } from "idb-keyval";
 import { CHUNK, NS } from "../config";
 import { buildCaption, parseCaption } from "./meta";
-import type { Account, Backend, ChatMediaKind, ChatRef, FileMeta, FinishOpts, MediaInfo, RawItem, Src, UploadSession } from "./types";
+import type { Account, Backend, ChatMediaKind, ChatRef, FileMeta, FinishOpts, IncomingShare, MediaInfo, RawItem, ShareRef, Src, UploadSession } from "./types";
+import { ShareGoneError } from "./types";
 
 const store = createStore(`${NS}-demo`, "data");
 
@@ -36,12 +37,27 @@ const demoDelay = () => Number(localStorage.getItem(`${NS}-demo-delay`) || 0);
 
 const testBots = () => !!(globalThis as any).__NIMBUS_TEST_BOTS__;
 
+interface DemoChannel {
+  id: string;
+  hash: string;
+  title: string;
+  /** Made in this browser (the owner's side). */
+  creator: boolean;
+  link?: string;
+  left?: boolean;
+  deleted?: boolean;
+}
+
 export class DemoBackend implements Backend {
   kind = "demo" as const;
 
   constructor() {
     // Tests only: what the stand-in Bot API copies into "the channel" is stored here, like a file
     // the bot posted (an empty body of the given size).
+    if ((globalThis as any).__NIMBUS_TEST_SHARES__) {
+      (globalThis as any).__nimbusDemoShareExport = (id: string) => this.exportShare(id);
+      (globalThis as any).__nimbusDemoShareImport = (data: any) => this.importShare(data);
+    }
     if (testBots()) {
       (globalThis as any).__nimbusBotCopy = (o: { caption: string; name: string; mime: string; size: number }) =>
         this.mutate(async (all) => {
@@ -105,7 +121,7 @@ export class DemoBackend implements Backend {
   }
 
   async list(onProgress?: (n: number) => void) {
-    const r = (await this.records()).filter((x) => !x.src.startsWith("chat:")); // demo chats aren't storage
+    const r = (await this.records()).filter((x) => x.src === "main" || x.src === "saved"); // demo chats and shares aren't storage
     // Tests: a slow listing (it reflects the messages as they were when it started, like Telegram's paging).
     const slow = Number(localStorage.getItem(`${NS}-demo-list-delay`) || 0);
     if (slow) await sleep(slow);
@@ -274,6 +290,135 @@ export class DemoBackend implements Backend {
 
   async logout() {
     /* demo data stays until "Clear demo data" */
+  }
+
+  // ---- Nimbus TV shared libraries (demo: channels kept in this browser) -------------------------
+  // A friend is another account, so the demo can't really share. Tests copy a channel from one
+  // browser's demo to another with __nimbusDemoShareExport / __nimbusDemoShareImport (only when
+  // __NIMBUS_TEST_SHARES__ is set).
+
+  private async channels(): Promise<DemoChannel[]> {
+    return (await get("share-channels", store)) || [];
+  }
+
+  private async saveChannels(c: DemoChannel[]) {
+    await set("share-channels", c, store);
+  }
+
+  private async channel(id: string): Promise<DemoChannel | undefined> {
+    return (await this.channels()).find((c) => c.id === id && !c.deleted);
+  }
+
+  openShare() {
+    /* nothing to set up */
+  }
+
+  async createShare(title: string, about: FileMeta) {
+    const id = String(1_000_000_000 + Math.floor(Math.random() * 1_000_000_000));
+    const link = `https://t.me/+demo${id}`;
+    await this.saveChannels([...(await this.channels()), { id, hash: "demo", title, creator: true, link }]);
+    await this.mutate(async (all) => {
+      all.push({ src: `share:${id}`, id: await this.nextId(), date: Date.now(), name: "", size: 0, mime: "", caption: buildCaption("", about), hasThumb: false, folderMarker: true });
+    });
+    return { id, hash: "demo", link };
+  }
+
+  async deleteShare(ch: ShareRef) {
+    await this.saveChannels((await this.channels()).map((c) => (c.id === ch.id ? { ...c, deleted: true } : c)));
+    const gone = (await this.records()).filter((r) => r.src === `share:${ch.id}`);
+    await this.remove(gone.map((r) => this.toRaw(r)));
+  }
+
+  async shareItems(ch: ShareRef): Promise<RawItem[]> {
+    const c = await this.channel(ch.id);
+    if (!c || (!c.creator && c.left)) throw new ShareGoneError();
+    return (await this.records()).filter((r) => r.src === `share:${ch.id}`).map((r) => this.toRaw(r));
+  }
+
+  async copyToShare(ch: ShareRef, items: RawItem[], metas: { meta: FileMeta; name: string }[]) {
+    if (!(await this.channel(ch.id))) throw new ShareGoneError();
+    const src = `share:${ch.id}` as Src;
+    return this.mutate(async (all) => {
+      const out: (RawItem | null)[] = [];
+      for (const [i, it] of items.entries()) {
+        const r = all.find((x) => x.src === it.src && x.id === it.id);
+        if (!r || (it.src !== "main" && it.src !== "saved")) {
+          out.push(null);
+          continue;
+        }
+        const id = await this.nextId();
+        const blob = await get(`blob:${it.src}:${it.id}`, store);
+        if (blob) await set(`blob:${src}:${id}`, blob, store);
+        const thumb = await get(`thumb:${it.src}:${it.id}`, store);
+        if (thumb) await set(`thumb:${src}:${id}`, thumb, store);
+        const c: DemoRecord = { ...r, src, id, date: Date.now(), caption: buildCaption(metas[i].name, metas[i].meta) };
+        all.push(c);
+        out.push(this.toRaw(c));
+      }
+      return out;
+    });
+  }
+
+  async editInShare(ch: ShareRef, item: RawItem, meta: FileMeta, name: string) {
+    await this.updateMeta({ ...item, src: `share:${ch.id}` }, meta, name);
+  }
+
+  async removeFromShare(ch: ShareRef, items: RawItem[]) {
+    await this.remove(items.map((i) => ({ ...i, src: `share:${ch.id}` as Src })));
+  }
+
+  async findShares(): Promise<IncomingShare[]> {
+    return (await this.channels()).filter((c) => !c.creator && !c.left && !c.deleted).map(({ id, hash, title }) => ({ id, hash, title }));
+  }
+
+  async joinShare(link: string): Promise<IncomingShare> {
+    const all = await this.channels();
+    const c = all.find((x) => x.link && link.trim().replace(/^https?:\/\//, "") === x.link.replace(/^https?:\/\//, ""));
+    if (!c || c.deleted) throw new Error("This invite link doesn't work any more. Ask for a new one.");
+    if (c.left) await this.saveChannels(all.map((x) => (x === c ? { ...x, left: false } : x)));
+    return { id: c.id, hash: c.hash, title: c.title };
+  }
+
+  async leaveShare(ch: ShareRef) {
+    await this.saveChannels((await this.channels()).map((c) => (c.id === ch.id ? { ...c, left: true } : c)));
+  }
+
+  /** Tests: everything in one of this browser's share channels, files included. */
+  async exportShare(id: string) {
+    const channel = (await this.channels()).find((c) => c.id === id);
+    const records = (await this.records()).filter((r) => r.src === `share:${id}`);
+    const blobs: Record<string, { type: string; b64: string }> = {};
+    for (const r of records) {
+      for (const k of [`blob:${r.src}:${r.id}`, `thumb:${r.src}:${r.id}`]) {
+        const b: Blob | undefined = await get(k, store);
+        if (!b) continue;
+        const bytes = new Uint8Array(await b.arrayBuffer());
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        blobs[k] = { type: b.type, b64: btoa(bin) };
+      }
+    }
+    return { channel, records, blobs };
+  }
+
+  /** Tests: put another browser's share channel here, as one this account joined (or mark it deleted). */
+  async importShare(data: { channel?: DemoChannel; records: DemoRecord[]; blobs: Record<string, { type: string; b64: string }> }) {
+    if (!data.channel) return;
+    const ch = { ...data.channel, creator: false };
+    const others = (await this.channels()).filter((c) => c.id !== ch.id);
+    const was = (await this.channels()).find((c) => c.id === ch.id);
+    await this.saveChannels([...others, { ...ch, left: was ? was.left : !!data.channel.left }]);
+    const src = `share:${ch.id}`;
+    await this.mutate(async (all) => {
+      const keep = all.filter((r) => r.src !== src);
+      all.splice(0, all.length, ...keep, ...(ch.deleted ? [] : data.records));
+    });
+    for (const [k, v] of Object.entries(data.blobs)) {
+      const bin = atob(v.b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      await set(k, new Blob([bytes], { type: v.type }), store);
+    }
   }
 
   // ---- Telegram chats (demo: a few sample chats with pictures and documents) -------------------

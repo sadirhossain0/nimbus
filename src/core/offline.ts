@@ -134,9 +134,12 @@ export async function removeOffline(fileKey: string) {
 }
 
 /** Drop copies whose messages are gone (deleted here, in Telegram, or replaced). */
-export async function reconcileOffline(items: RawItem[]) {
+export async function reconcileOffline(items: RawItem[], which: "own" | "shared" = "own") {
   const live = new Set(items.map((i) => pk(i)));
   for (const [k, m] of [...metas]) {
+    // Files shared with you (Nimbus TV) aren't in your storage's list: they're checked against their share's.
+    const shared = m.parts.some((p) => p.src.startsWith("share:"));
+    if (shared !== (which === "shared")) continue;
     if (m.parts.some((p) => !live.has(pk(p)))) await removeOffline(k);
   }
 }
