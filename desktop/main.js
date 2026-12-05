@@ -48,9 +48,11 @@ function createWindow() {
     icon: path.join(WWW, "icon-512.png"),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true,
-      additionalArguments: [...(MAC_INSET ? ["--nimbus-inset"] : []), ...(TV ? [] : ["--nimbus-backup"])],
+      additionalArguments: [...(MAC_INSET ? ["--nimbus-inset"] : []), ...(TV ? ["--nimbus-remote"] : ["--nimbus-backup"])],
     },
   });
+  // The phone remote talks to this window; it stops with it (the page starts it again when it loads).
+  if (TV) win.on("closed", () => stopRemote());
   win.loadURL(`${ORIGIN}/index.html`);
   // Links to other sites (my.telegram.org, GitHub) open in the normal browser.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -224,6 +226,100 @@ function backupIpc() {
   });
 }
 
+// ---- phone remote (Nimbus TV only) ---------------------------------------------------
+// While it's switched on in Settings, a phone on the same network opens the remote page this app
+// serves (http://<this computer>:<port>/<code>, from the QR code) and steers the app from there.
+// Only that page and its two endpoints exist, and only under the pairing code; anything else is
+// "not found". The page sends commands (POST .../cmd), and gets what's on screen as server-sent
+// events (GET .../events). The app checks every command; this only passes them on.
+
+let remote = null; // { server, token, clients: Set<response>, state, ping }
+const send = (channel, ...args) => win && !win.isDestroyed() && win.webContents.send(channel, ...args);
+
+function lanAddresses() {
+  const out = [];
+  for (const list of Object.values(require("os").networkInterfaces())) {
+    for (const a of list || []) if ((a.family === "IPv4" || a.family === 4) && !a.internal) out.push(a.address);
+  }
+  return out;
+}
+
+function stopRemote() {
+  if (!remote) return;
+  const r = remote;
+  remote = null;
+  clearInterval(r.ping);
+  for (const res of r.clients) res.destroy();
+  r.clients.clear();
+  r.server.close();
+  r.server.closeAllConnections?.();
+  send("remote-clients", 0);
+}
+
+function startRemote(token, port) {
+  stopRemote();
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return Promise.resolve({ error: "Not a valid pairing code." });
+  const r = { token, clients: new Set(), state: "{}", ping: null };
+  const base = `/${token}`;
+  const head = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" };
+  const clients = () => remote === r && send("remote-clients", r.clients.size);
+  r.server = require("http").createServer((req, res) => {
+    const u = (req.url || "").split("?")[0];
+    if (req.method === "GET" && (u === base || u === base + "/")) {
+      fs.readFile(path.join(WWW, "remote.html"), (err, data) => {
+        if (err) return res.writeHead(404, head).end();
+        res.writeHead(200, { ...head, "Content-Type": "text/html; charset=utf-8" }).end(data);
+      });
+    } else if (req.method === "GET" && u === base + "/events") {
+      if (r.clients.size >= 8) return res.writeHead(503, head).end();
+      res.writeHead(200, { ...head, "Content-Type": "text/event-stream" });
+      res.write(`data: ${r.state}\n\n`);
+      r.clients.add(res);
+      clients();
+      res.on("close", () => {
+        r.clients.delete(res);
+        clients();
+      });
+    } else if (req.method === "POST" && u === base + "/cmd") {
+      let body = "";
+      req.setEncoding("utf8");
+      req.on("data", (d) => {
+        body += d;
+        if (body.length > 4096) req.destroy();
+      });
+      req.on("end", () => {
+        res.writeHead(204, head).end();
+        if (remote === r) send("remote-cmd", body);
+      });
+    } else res.writeHead(404, head).end();
+  });
+  return new Promise((resolve) => {
+    const listen = (p) => {
+      r.server.once("error", (e) => {
+        if (p && e.code === "EADDRINUSE") return listen(0); // the usual port is taken: any free one
+        resolve({ error: String(e.message || e) });
+      });
+      r.server.listen(p, "0.0.0.0", () => {
+        remote = r;
+        r.ping = setInterval(() => r.clients.forEach((c) => c.write(": ping\n\n")), 15000);
+        const at = r.server.address().port;
+        resolve({ port: at, urls: lanAddresses().map((a) => `http://${a}:${at}/${token}`) });
+      });
+    };
+    listen(port);
+  });
+}
+
+function remoteIpc() {
+  ipcMain.handle("remote:start", (_e, token, port) => startRemote(String(token), Math.max(0, Math.min(65535, Number(port) || 0))));
+  ipcMain.handle("remote:stop", () => stopRemote());
+  ipcMain.on("remote:state", (_e, json) => {
+    if (!remote || typeof json !== "string" || json.length > 16384 || /[\r\n]/.test(json)) return;
+    remote.state = json;
+    for (const c of remote.clients) c.write(`data: ${json}\n\n`);
+  });
+}
+
 app.whenReady().then(() => {
   // Downloads normally show the usual "Save as" dialog; tests can save them automatically.
   if (process.env.NIMBUS_DOWNLOAD_DIR) {
@@ -252,7 +348,7 @@ app.whenReady().then(() => {
   if (!TV) {
     backupIpc();
     backups().then((l) => l.forEach(watch));
-  }
+  } else remoteIpc();
   ipcMain.on("open-external", (_e, url) => {
     if (/^https:\/\//.test(url)) shell.openExternal(url);
   });
