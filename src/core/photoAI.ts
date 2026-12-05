@@ -300,7 +300,7 @@ const texts = new Map<string, Promise<Float32Array>>();
 /** Raw closeness depends on the picture as much as on the words (busy pictures are "close" to everything),
  *  so each photo is measured against how close it is to a neutral phrase. Above this, it shows the words. */
 const NEUTRAL = "something";
-const GAIN = 0.02;
+const GAIN = 0.015;
 /** How far below the best match a photo may score and still be shown. */
 const MARGIN = 0.035;
 const MAX = 120;

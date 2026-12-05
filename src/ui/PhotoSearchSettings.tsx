@@ -34,7 +34,7 @@ export function PhotoSearchSettings() {
               )}
               {phase === "ready" || phase === "index" ? (
                 <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 1 }}>
-                  Search words in English work best. New photos are added while Nimbus is open.
+                  Things and places work best ("dog", "pizza", "snow", "Eiffel Tower"); English words only. New photos are added while Nimbus is open.
                 </Typography>
               ) : null}
             </>

@@ -32,21 +32,19 @@ export function PhotoMatches({ words, pool }: { words: string; pool: CloudFile[]
     return () => { live = false; clearTimeout(t); };
     // `done` re-runs the search as more photos are looked at
   }, [words, pool, ready, phase === "index" ? Math.floor(done / 25) : done]);
-  if (!words.trim() || !ready || !canSearchPhotos()) return null;
+  if (!words.trim() || !ready || !canSearchPhotos() || !hits.length) return null;
   return (
     <Box sx={{ px: 1, pb: 1 }} data-testid="photo-matches">
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, py: 1 }}>
         <AutoAwesomeRounded fontSize="small" color="primary" />
         <Typography variant="subtitle2" sx={{ flex: 1 }} noWrap>
-          {hits.length ? `Photos showing “${words.trim()}”` : `No photos look like “${words.trim()}”`}
+          Photos showing “{words.trim()}”
         </Typography>
         {phase === "index" && <Typography variant="caption" color="text.secondary">{done} of {total} photos looked at</Typography>}
       </Box>
-      {hits.length > 0 && (
-        <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(96px, 1fr))", gap: 0.5 }}>
-          {hits.map((f) => <Cell key={f.key} file={f} list={hits} score={scores[f.key]} />)}
-        </Box>
-      )}
+      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(96px, 1fr))", gap: 0.5 }}>
+        {hits.map((f) => <Cell key={f.key} file={f} list={hits} score={scores[f.key]} />)}
+      </Box>
     </Box>
   );
 }
