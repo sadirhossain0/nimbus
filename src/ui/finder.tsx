@@ -3,6 +3,8 @@
  * (upload, empty trash, storage insights…) and Telegram chats. Settings open on their section,
  * highlighted; actions run the same code as their buttons, with the same confirmations.
  */
+import { WorkspacesRounded } from "@mui/icons-material";
+import { spacesAvailable } from "../core/spaces";
 import {
   AccountCircleRounded, BackupRounded, BrightnessMediumRounded, BookmarkAddRounded, CleaningServicesRounded, CloudQueueRounded,
   CameraAltRounded, CreateNewFolderRounded, DeleteSweepRounded, DeleteRounded, DriveFolderUploadRounded, FolderCopyRounded, ForumRounded,
@@ -124,6 +126,7 @@ const ACTIONS: ActionEntry[] = [
     () => go("files", { mode: "vault", category: "all", query: "", searchOpen: false, page: null })),
   A("lock-vault", "Lock the private vault", ["close vault"], <LockRounded />, () => { lockVault(); notify("Vault locked"); }, () => useLibrary.getState().vaultStatus === "unlocked"),
   A("insights", "Storage insights", ["space used", "largest files", "big files", "usage", "clean up"], <InsightsRounded />, () => setUI({ page: "insights", query: "", searchOpen: false })),
+  A("spaces", "Shared spaces", ["share folder", "shared folder", "family", "team", "invite", "collaborate", "together"], <WorkspacesRounded />, () => setUI({ page: "spaces", query: "", searchOpen: false }), spacesAvailable),
   A("chats", "Telegram chats", ["groups", "channels", "browse chats", "copy from chat"], <ForumRounded />, () => setUI({ page: "chats", query: "", searchOpen: false }), chatsAvailable),
   A("transfers", "Transfers", ["uploads", "downloads", "progress", "queue"], <SwapVertRounded />, () => go("transfers", { query: "", searchOpen: false })),
   A("sync", "Sync now", ["refresh", "reload"], <SyncRounded />, () => busy("Syncing…", sync)),

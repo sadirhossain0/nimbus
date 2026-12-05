@@ -15,8 +15,8 @@ import { Raw } from "telegram/events";
 import { StringSession } from "telegram/sessions";
 import { getFileInfo } from "telegram/Utils";
 import { APP_NAME, CHANNEL_TITLE, CHUNK, META_TAG, NS } from "../config";
-import { buildCaption, guessMime, parseCaption, PARTY_SUFFIX, SHARE_SUFFIX } from "./meta";
-import type { Account, Backend, ChatRef, FileMeta, FinishOpts, IncomingShare, PartyMessage, PartyRef, RawItem, ShareRef, Src, UploadSession, ChatMediaKind } from "./types";
+import { buildCaption, guessMime, parseCaption, PARTY_SUFFIX, SHARE_SUFFIX, SPACE_SUFFIX } from "./meta";
+import type { Account, Backend, ChatRef, FileMeta, FinishOpts, IncomingShare, PartyMessage, PartyRef, RawItem, ShareRef, SpaceInfo, SpacePerson, SpaceRef, Src, UploadSession, ChatMediaKind } from "./types";
 import { MissingChunkError, PartyEndedError, ShareGoneError } from "./types";
 
 const resumeStore = createStore(`${NS}-tg-resume`, "uploads");
@@ -92,6 +92,7 @@ export class TelegramBackend implements Backend {
       if (!ch) throw new Error("This shared library isn't available any more.");
       return sharePeer(ch);
     }
+    if (src.startsWith("space:")) return sharePeer(this.spaceOf(src));
     if (src !== "main" && src !== "saved") throw new Error(`Unknown storage: ${src}`);
     if (src === "saved" || this.dest === "saved" || !this.channel) return new Api.InputPeerSelf();
     return new Api.InputPeerChannel({
@@ -260,6 +261,7 @@ export class TelegramBackend implements Backend {
           }),
           message: buildCaption(o.displayName, o.meta),
           randomId: generateRandomLong(),
+          silent: o.src.startsWith("space:"), // a shared space doesn't buzz everyone for each file
         }),
       );
     } catch (e: any) {
@@ -645,7 +647,11 @@ export class TelegramBackend implements Backend {
 
   async copyToShare(ch: ShareRef, items: RawItem[], metas: { meta: FileMeta; name: string }[]): Promise<(RawItem | null)[]> {
     this.openShare(ch);
-    const to = `share:${ch.id}` as Src;
+    return this.forwardInto(sharePeer(ch), `share:${ch.id}` as Src, items, metas);
+  }
+
+  /** Forward your own stored files into a share or space without your captions, then write theirs. */
+  private async forwardInto(toPeer: any, to: Src, items: RawItem[], metas: { meta: FileMeta; name: string }[]): Promise<(RawItem | null)[]> {
     const out: (RawItem | null)[] = items.map(() => null);
     const bySrc = new Map<string, number[]>();
     items.forEach((it, i) => bySrc.set(it.src, [...(bySrc.get(it.src) || []), i]));
@@ -657,7 +663,7 @@ export class TelegramBackend implements Backend {
         const res: any = await this.client.invoke(
           new Api.messages.ForwardMessages({
             fromPeer: this.peer(src as Src),
-            toPeer: sharePeer(ch),
+            toPeer,
             id: batch.map((i) => items[i].id),
             randomId,
             dropAuthor: true, // no "forwarded from" your storage
@@ -677,7 +683,7 @@ export class TelegramBackend implements Backend {
           if (!m) continue;
           // A copy whose caption fails stays without one; it's removed the next time the share is checked.
           try {
-            const edited = (await this.client.editMessage(sharePeer(ch), { message: m.id, text: buildCaption(metas[i].name, metas[i].meta), parseMode: PLAIN })) as Api.Message;
+            const edited = (await this.client.editMessage(toPeer, { message: m.id, text: buildCaption(metas[i].name, metas[i].meta), parseMode: PLAIN })) as Api.Message;
             const raw = this.toRaw(edited instanceof Api.Message ? edited : m, to);
             if (raw) {
               if (!(edited instanceof Api.Message)) raw.meta = metas[i].meta;
@@ -780,6 +786,181 @@ export class TelegramBackend implements Backend {
       if (!/CHANNEL_INVALID|CHANNEL_PRIVATE|USER_NOT_PARTICIPANT/.test(errText(e))) throw e;
     }
     this.shares.delete(ch.id);
+  }
+
+  // ---- Nimbus shared spaces ----------------------------------------------------------------------
+
+  private spaces = new Map<string, SpaceRef>();
+
+  private spaceOf(src: Src | string): SpaceRef {
+    const ch = this.spaces.get(String(src).replace(/^space:/, ""));
+    if (!ch) throw new Error("Open the space again to load its files.");
+    return ch;
+  }
+
+  private spaceInfo(c: any): SpaceInfo {
+    const ref = { id: c.id.toString(), hash: c.accessHash!.toString() };
+    this.spaces.set(ref.id, ref);
+    return { ...ref, title: String(c.title || "").slice(0, -SPACE_SUFFIX.length) || "Space", mine: !!c.creator, open: !c.defaultBannedRights?.sendMedia };
+  }
+
+  async createSpace(title: string): Promise<SpaceInfo & { link: string }> {
+    const res: any = await this.client.invoke(
+      new Api.channels.CreateChannel({
+        title: (title.trim().slice(0, 100) || "Shared space") + SPACE_SUFFIX,
+        about: `A shared space in ${APP_NAME}: files everyone here keeps together. Open it in ${APP_NAME} to see them in folders.`,
+        megagroup: true,
+      }),
+    );
+    const c = res.chats?.find((x: any) => x instanceof Api.Channel) as Api.Channel | undefined;
+    if (!c) throw new Error("Telegram didn't make the space's group. Try again.");
+    const info = this.spaceInfo(c);
+    try {
+      // People who join later see everything that's already there.
+      await this.client.invoke(new Api.channels.TogglePreHistoryHidden({ channel: inputChannel(info), enabled: false })).catch(() => {});
+      return { ...info, link: await this.spaceLink(info) };
+    } catch (e) {
+      await this.deleteSpace(info).catch(() => {});
+      throw e;
+    }
+  }
+
+  async spaceLink(sp: SpaceRef) {
+    const inv: any = await this.client.invoke(new Api.messages.ExportChatInvite({ peer: sharePeer(sp), title: APP_NAME }));
+    if (!inv?.link) throw new Error("Telegram didn't make an invite link. Try again.");
+    return String(inv.link);
+  }
+
+  async findSpaces(): Promise<SpaceInfo[]> {
+    const out: SpaceInfo[] = [];
+    for (const d of (await this.client.getDialogs({ limit: 500 })) as any[]) {
+      const e: any = d.entity;
+      if (!(e instanceof Api.Channel) || !e.megagroup || e.left || !String(e.title || "").endsWith(SPACE_SUFFIX)) continue;
+      out.push(this.spaceInfo(e));
+    }
+    return out;
+  }
+
+  async joinSpace(link: string): Promise<SpaceInfo> {
+    const c = await this.joinByLink(link, SPACE_SUFFIX, "megagroup", `That link isn't for a ${APP_NAME} shared space.`);
+    // The invite's copy of the group may not say who can post: read it again.
+    const full: any = await this.client.invoke(new Api.channels.GetChannels({ id: [new Api.InputChannel({ channelId: c.id, accessHash: c.accessHash! })] })).catch(() => null);
+    return this.spaceInfo(full?.chats?.find((x: any) => x instanceof Api.Channel) || c);
+  }
+
+  async spaceItems(sp: SpaceRef): Promise<RawItem[]> {
+    this.spaces.set(sp.id, { id: sp.id, hash: sp.hash });
+    const src = `space:${sp.id}` as Src;
+    const out: RawItem[] = [];
+    try {
+      for await (const msg of this.client.iterMessages(sharePeer(sp), { limit: undefined })) {
+        const m = msg as Api.Message;
+        if (!(m instanceof Api.Message)) continue;
+        const raw = this.toRaw(m, src);
+        if (!raw) continue;
+        const who: any = (m as any).sender;
+        raw.by = m.senderId?.toString() || "";
+        raw.byName = who?.firstName || who?.title || "Someone";
+        this.cache.set(`${src}:${m.id}`, m);
+        out.push(raw);
+      }
+    } catch (e) {
+      if (/CHANNEL_INVALID|CHANNEL_PRIVATE|CHAT_FORBIDDEN|USER_BANNED_IN_CHANNEL/.test(errText(e))) throw new ShareGoneError();
+      throw e;
+    }
+    return out;
+  }
+
+  async spacePeople(sp: SpaceRef): Promise<SpacePerson[]> {
+    const res: any = await this.client.invoke(
+      new Api.channels.GetParticipants({ channel: inputChannel(sp), filter: new Api.ChannelParticipantsRecent(), offset: 0, limit: 200, hash: bigInt(0) }),
+    );
+    const users = new Map<string, any>((res?.users || []).map((u: any) => [u.id.toString(), u]));
+    return (res?.participants || []).map((p: any) => {
+      const id = p.userId.toString();
+      const u = users.get(id);
+      return { id, name: [u?.firstName, u?.lastName].filter(Boolean).join(" ") || u?.username || "Someone", owner: p instanceof Api.ChannelParticipantCreator };
+    });
+  }
+
+  async setSpaceOpen(sp: SpaceRef, open: boolean) {
+    const no = !open;
+    await this.client.invoke(
+      new Api.messages.EditChatDefaultBannedRights({
+        peer: sharePeer(sp),
+        bannedRights: new Api.ChatBannedRights({
+          untilDate: 0, sendMessages: no, sendMedia: no, sendPhotos: no, sendVideos: no, sendDocs: no, sendAudios: no, sendVoices: no,
+          sendRoundvideos: no, sendPlain: no, sendStickers: no, sendGifs: no, sendGames: no, sendInline: no, sendPolls: no,
+          changeInfo: true, pinMessages: true,
+        }),
+      }),
+    ).catch((e) => {
+      if (!errText(e).includes("CHAT_NOT_MODIFIED")) throw e;
+    });
+  }
+
+  async editInSpace(item: RawItem, meta: FileMeta, name: string): Promise<RawItem> {
+    const sp = this.spaceOf(item.src);
+    const keep = (m: Api.Message) => ({ ...(this.toRaw(m, item.src) || item), meta, by: item.by, byName: item.byName });
+    try {
+      const m = (await this.client.editMessage(sharePeer(sp), { message: item.id, text: buildCaption(name, meta), parseMode: PLAIN })) as Api.Message;
+      this.cache.delete(`${item.src}:${item.id}`);
+      return m instanceof Api.Message ? keep(m) : { ...item, meta };
+    } catch (e) {
+      const t = errText(e);
+      if (t.includes("MESSAGE_NOT_MODIFIED")) return { ...item, meta };
+      if (/MESSAGE_AUTHOR_REQUIRED|CHAT_ADMIN_REQUIRED|MESSAGE_ID_INVALID/.test(t)) throw new Error("Only the person who added this can change it.");
+      if (!t.includes("MESSAGE_EDIT_TIME_EXPIRED")) throw e;
+    }
+    // Too late to edit: post the same file again (nothing is uploaded) with the new details, then remove the old one.
+    const old = await this.message(item);
+    const md: any = old.media;
+    let media: any;
+    if (md instanceof Api.MessageMediaDocument && md.document instanceof Api.Document) {
+      media = new Api.InputMediaDocument({ id: new Api.InputDocument({ id: md.document.id, accessHash: md.document.accessHash, fileReference: md.document.fileReference }) });
+    } else if (md instanceof Api.MessageMediaPhoto && md.photo instanceof Api.Photo) {
+      media = new Api.InputMediaPhoto({ id: new Api.InputPhoto({ id: md.photo.id, accessHash: md.photo.accessHash, fileReference: md.photo.fileReference }) });
+    } else throw new Error("This can't be changed any more.");
+    const randomId = generateRandomLong();
+    const res: any = await this.client.invoke(new Api.messages.SendMedia({ peer: sharePeer(sp), media, message: buildCaption(name, meta), randomId, silent: true }));
+    const sent = (res?.updates || []).find((u: any) => (u instanceof Api.UpdateNewChannelMessage || u instanceof Api.UpdateNewMessage) && u.message instanceof Api.Message)?.message as Api.Message | undefined;
+    if (!sent) throw new Error("Telegram didn't keep the change. Try again.");
+    await this.client.deleteMessages(sharePeer(sp), [item.id], { revoke: true }).catch(() => {});
+    this.cache.delete(`${item.src}:${item.id}`);
+    this.cache.set(`${item.src}:${sent.id}`, sent);
+    return keep(sent);
+  }
+
+  async removeFromSpace(items: RawItem[]) {
+    const bySrc = new Map<string, number[]>();
+    for (const i of items) bySrc.set(i.src, [...(bySrc.get(i.src) || []), i.id]);
+    for (const [src, ids] of bySrc) {
+      const sp = this.spaceOf(src);
+      for (let i = 0; i < ids.length; i += 100) {
+        try {
+          await this.client.deleteMessages(sharePeer(sp), ids.slice(i, i + 100), { revoke: true });
+        } catch (e) {
+          if (/MESSAGE_DELETE_FORBIDDEN|CHAT_ADMIN_REQUIRED/.test(errText(e))) throw new Error("Only the person who added it, or the space's owner, can delete it.");
+          throw e;
+        }
+      }
+      ids.forEach((id) => this.cache.delete(`${src}:${id}`));
+    }
+  }
+
+  async copyToSpace(sp: SpaceRef, items: RawItem[], metas: { meta: FileMeta; name: string }[]) {
+    this.spaces.set(sp.id, { id: sp.id, hash: sp.hash });
+    return this.forwardInto(sharePeer(sp), `space:${sp.id}` as Src, items, metas);
+  }
+
+  async leaveSpace(sp: SpaceRef) {
+    await this.leaveShare(sp);
+    this.spaces.delete(sp.id);
+  }
+
+  async deleteSpace(sp: SpaceRef) {
+    await this.deleteShare(sp);
+    this.spaces.delete(sp.id);
   }
 
   // ---- Nimbus TV watch parties ------------------------------------------------------------------

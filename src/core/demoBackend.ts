@@ -4,8 +4,9 @@
  */
 import { createStore, del, get, keys, set } from "idb-keyval";
 import { CHUNK, NS } from "../config";
+import { SpaceServer, type Me, type SpaceMsg } from "./demoSpaceServer";
 import { buildCaption, parseCaption } from "./meta";
-import type { Account, Backend, ChatMediaKind, ChatRef, FileMeta, FinishOpts, IncomingShare, MediaInfo, PartyMessage, PartyRef, RawItem, ShareRef, Src, UploadSession } from "./types";
+import type { Account, Backend, ChatMediaKind, ChatRef, FileMeta, FinishOpts, IncomingShare, MediaInfo, PartyMessage, PartyRef, RawItem, ShareRef, SpaceInfo, SpacePerson, SpaceRef, Src, UploadSession } from "./types";
 import { PartyEndedError, ShareGoneError } from "./types";
 
 const store = createStore(`${NS}-demo`, "data");
@@ -36,6 +37,44 @@ function locked<T>(fn: () => Promise<T>): Promise<T> {
 const demoDelay = () => Number(localStorage.getItem(`${NS}-demo-delay`) || 0);
 
 const testBots = () => !!(globalThis as any).__NIMBUS_TEST_BOTS__;
+
+/** Who you are in the demo (tests with two browsers make each a different person). */
+const demoMe = (): Me => (globalThis as any).__NIMBUS_TEST_ME__ || { id: "demo", name: "Demo user" };
+const spaceId = (src: string) => src.replace(/^space:/, "");
+const spaceBlobs = new Map<string, Blob>();
+function spaceRaw(src: Src | string, m: Omit<SpaceMsg, "b64" | "thumb64">): RawItem {
+  return {
+    src: src as Src, id: m.id, date: m.date, name: m.name, size: m.size, mime: m.mime, meta: parseCaption(m.caption),
+    hasThumb: m.hasThumb, media: m.media, by: m.by, byName: m.byName,
+  };
+}
+/** The same messages as the Telegram backend gives for these errors. */
+function spaceError(t: string) {
+  const msg: Record<string, string> = {
+    CHANNEL_INVALID: "This space was deleted.",
+    CHANNEL_PRIVATE: "You're not in this space any more.",
+    INVITE_HASH_EXPIRED: "This invite link doesn't work any more. Ask for a new one.",
+    CHAT_WRITE_FORBIDDEN: "Only the owner can add files to this space.",
+    MESSAGE_AUTHOR_REQUIRED: "Only the person who added this can change it.",
+    MESSAGE_DELETE_FORBIDDEN: "Only the person who added it, or the space's owner, can delete it.",
+    CHAT_ADMIN_REQUIRED: "Only the space's owner can do that.",
+  };
+  if (t === "CHANNEL_INVALID" || t === "CHANNEL_PRIVATE") return Object.assign(new ShareGoneError(), { errorMessage: t });
+  // Friendly ones are plain errors, as the Telegram backend throws them; the rest keep their code.
+  return msg[t] ? new Error(msg[t]) : Object.assign(new Error(t), { errorMessage: t });
+}
+async function toB64(b: Blob) {
+  const bytes = new Uint8Array(await b.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+function fromB64(s: string, type: string) {
+  const bin = atob(s);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type });
+}
 
 interface DemoChannel {
   id: string;
@@ -99,7 +138,8 @@ export class DemoBackend implements Backend {
   }
 
   async account(): Promise<Account> {
-    return { id: "demo", name: "Demo user", username: "demo" };
+    const me = demoMe();
+    return { id: me.id, name: me.name, username: "demo" };
   }
 
   destinationLabel() {
@@ -187,6 +227,17 @@ export class DemoBackend implements Backend {
       chunks.push(c);
     }
     const blob = new Blob(chunks, { type: o.mime });
+    if (o.src.startsWith("space:")) {
+      const m: Omit<SpaceMsg, "id" | "date" | "by" | "byName"> = {
+        name: o.name, size: blob.size, mime: o.mime, caption: buildCaption(o.displayName, o.meta), hasThumb: !!o.thumb,
+        media: o.video ? { w: o.video.w, h: o.video.h, dur: o.video.duration } : o.image ? { w: o.image.w, h: o.image.h } : undefined,
+        b64: await toB64(blob), thumb64: o.thumb ? await toB64(o.thumb) : undefined,
+      };
+      const sent = await this.space("post", spaceId(o.src), m);
+      for (let i = 0; i < s.totalParts; i++) await del(`chunk:${tag}:${i}`, store);
+      if (s.resumeKey) await del(`resume:${s.resumeKey}`, store);
+      return spaceRaw(o.src, sent);
+    }
     const rec = await this.mutate(async (all) => {
       const id = await this.nextId();
       await set(`blob:${o.src}:${id}`, blob, store);
@@ -207,7 +258,7 @@ export class DemoBackend implements Backend {
   async readChunks(item: RawItem, first: number, count: number) {
     const delay = demoDelay();
     if (delay) await sleep(delay);
-    const blob: Blob = await get(`blob:${item.src}:${item.id}`, store);
+    const blob: Blob = await this.blobOf(item);
     if (!blob) throw new Error("File not found in demo storage");
     const out: Uint8Array[] = [];
     for (let i = first; i < first + count; i++) {
@@ -219,7 +270,113 @@ export class DemoBackend implements Backend {
   }
 
   async thumbnail(item: RawItem) {
+    if (item.src.startsWith("space:")) {
+      const t = await this.space("file", spaceId(item.src), item.id, true);
+      return t ? fromB64(t, "image/jpeg") : null;
+    }
     return ((await get(`thumb:${item.src}:${item.id}`, store)) as Blob) || null;
+  }
+
+  /** A stored file's contents (a space's come from the space's stand-in server). */
+  private async blobOf(item: RawItem): Promise<Blob> {
+    if (!item.src.startsWith("space:")) return get(`blob:${item.src}:${item.id}`, store);
+    const k = `${item.src}:${item.id}`;
+    let b = spaceBlobs.get(k);
+    if (!b) {
+      b = fromB64(await this.space("file", spaceId(item.src), item.id), item.mime);
+      spaceBlobs.set(k, b);
+    }
+    return b;
+  }
+
+  // ---- Nimbus shared spaces (demo: a stand-in for Telegram's side, see demoSpaceServer.ts) ------
+  // In the app it lives in this browser. Tests with two browsers set __nimbusSpaceCall to reach one
+  // server they share, and __NIMBUS_TEST_ME__ so each browser is a different person.
+
+  private async space(op: string, ...args: any[]): Promise<any> {
+    const me = demoMe();
+    const remote = (globalThis as any).__nimbusSpaceCall;
+    try {
+      if (remote) {
+        const r = await remote(op, me, args);
+        if (r && typeof r === "object" && "__error" in r) throw Object.assign(new Error(r.__error), { errorMessage: r.__error });
+        return r?.__value;
+      }
+      return await locked(async () => {
+        const srv = new SpaceServer(await get("space-server", store));
+        const out = srv.call(op, me, args);
+        await set("space-server", srv.s, store);
+        return out;
+      });
+    } catch (e: any) {
+      throw spaceError(String(e?.errorMessage || e?.message || e));
+    }
+  }
+
+  async createSpace(title: string): Promise<SpaceInfo & { link: string }> {
+    return this.space("create", (title.trim().slice(0, 100) || "Shared space"));
+  }
+  async findSpaces(): Promise<SpaceInfo[]> {
+    return this.space("find");
+  }
+  async joinSpace(link: string): Promise<SpaceInfo> {
+    if (!/t\.me\/\+|joinchat/.test(link)) throw new Error("That isn't an invite link. It looks like t.me/+AbCdEf…");
+    return this.space("join", link);
+  }
+  async spaceItems(sp: SpaceRef): Promise<RawItem[]> {
+    const src = `space:${sp.id}` as Src;
+    return ((await this.space("items", sp.id)) as SpaceMsg[]).map((m) => spaceRaw(src, m));
+  }
+  async spacePeople(sp: SpaceRef): Promise<SpacePerson[]> {
+    return this.space("people", sp.id);
+  }
+  async spaceLink(sp: SpaceRef): Promise<string> {
+    return this.space("link", sp.id);
+  }
+  async setSpaceOpen(sp: SpaceRef, open: boolean) {
+    await this.space("setOpen", sp.id, open);
+  }
+  async editInSpace(item: RawItem, meta: FileMeta, name: string): Promise<RawItem> {
+    const id = spaceId(item.src);
+    try {
+      return { ...spaceRaw(item.src, await this.space("edit", id, item.id, buildCaption(name, meta))), meta };
+    } catch (e: any) {
+      if (e?.errorMessage === "MESSAGE_NOT_MODIFIED") return { ...item, meta };
+      if (e?.errorMessage !== "MESSAGE_EDIT_TIME_EXPIRED") throw e;
+    }
+    // Too late to edit (as on Telegram): post the same file again, then remove the old one.
+    const sent = await this.space("repost", id, item.id, buildCaption(name, meta));
+    await this.space("remove", id, [item.id]).catch(() => {});
+    return { ...spaceRaw(item.src, sent), meta };
+  }
+  async removeFromSpace(items: RawItem[]) {
+    const by = new Map<string, number[]>();
+    for (const i of items) by.set(spaceId(i.src), [...(by.get(spaceId(i.src)) || []), i.id]);
+    for (const [id, ids] of by) await this.space("remove", id, ids);
+  }
+  async copyToSpace(sp: SpaceRef, items: RawItem[], metas: { meta: FileMeta; name: string }[]) {
+    const out: (RawItem | null)[] = [];
+    for (const [i, it] of items.entries()) {
+      if (it.src !== "main" && it.src !== "saved") throw new Error("Only your own files can be shared.");
+      const blob: Blob | undefined = await get(`blob:${it.src}:${it.id}`, store);
+      if (!blob) {
+        out.push(null);
+        continue;
+      }
+      const thumb: Blob | undefined = await get(`thumb:${it.src}:${it.id}`, store);
+      const sent = await this.space("post", sp.id, {
+        name: it.name, size: blob.size, mime: it.mime, caption: buildCaption(metas[i].name, metas[i].meta), hasThumb: !!thumb, media: it.media,
+        b64: await toB64(blob), thumb64: thumb ? await toB64(thumb) : undefined,
+      });
+      out.push(spaceRaw(`space:${sp.id}` as Src, sent));
+    }
+    return out;
+  }
+  async leaveSpace(sp: SpaceRef) {
+    await this.space("leave", sp.id);
+  }
+  async deleteSpace(sp: SpaceRef) {
+    await this.space("remove_group", sp.id);
   }
 
   async updateMeta(item: RawItem, meta: FileMeta, displayName: string) {
@@ -585,7 +742,7 @@ export class DemoBackend implements Backend {
   async copyFromChat(items: RawItem[]): Promise<(RawItem | null)[]> {
     const out: (RawItem | null)[] = [];
     for (const it of items) {
-      const blob: Blob | undefined = await get(`blob:${it.src}:${it.id}`, store);
+      const blob: Blob | undefined = await this.blobOf(it).catch(() => undefined);
       if (!blob) {
         out.push(null);
         continue;

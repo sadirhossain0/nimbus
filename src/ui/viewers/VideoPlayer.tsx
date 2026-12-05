@@ -36,8 +36,10 @@ export function VideoPlayer({ file, list }: { file: CloudFile; list: CloudFile[]
   const [resumed, setResumed] = useState<number | null>(null);
   const lastSave = useRef(0);
   const all = useLibrary((s) => (file.vault ? s.vaultFiles : s.files));
+  // Subtitles next to it in your own folders (a chat's or a space's video doesn't borrow yours).
+  const theirs = cur.src.startsWith("chat:") || cur.src.startsWith("space:");
   const subs = all
-    .filter((f) => !f.trashed && f.folder === cur.folder && ["srt", "vtt"].includes(extOf(f.name)))
+    .filter((f) => !theirs && !f.trashed && f.folder === cur.folder && ["srt", "vtt"].includes(extOf(f.name)))
     .sort((a, b) => Number(stem(b.name).startsWith(stem(cur.name))) - Number(stem(a.name).startsWith(stem(cur.name))));
 
   useEffect(() => {
