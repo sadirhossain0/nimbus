@@ -67,6 +67,24 @@ const itemKey = (i: RawItem) => `${i.src}:${i.id}`;
  */
 let changedDuringSync = new Map<string, RawItem>();
 let removedDuringSync = new Set<string>();
+/**
+ * Saved to Telegram but not put in the library yet (a quiet `saveWatchProgress`: a watch position the
+ * app already has on screen, so the library isn't rebuilt for it). Captions written after it start
+ * from it, so it isn't lost; the next change made here puts it in the library, and the next sync
+ * reads it from Telegram.
+ */
+let quiet = new Map<string, RawItem>();
+/** A stored message with its quiet change, if it has one. */
+const withQuiet = (p: RawItem) => quiet.get(itemKey(p)) || p;
+/** A stored message as it is now: with a quiet change, else as in the library. */
+const current = (p: RawItem) => quiet.get(itemKey(p)) || S().items.find((i) => itemKey(i) === itemKey(p)) || p;
+/** The library's items with the quiet changes in (which then aren't quiet any more). */
+function itemsNow() {
+  if (!quiet.size) return S().items;
+  const items = S().items.map((i) => quiet.get(itemKey(i)) || i);
+  quiet = new Map();
+  return items;
+}
 /** Bumped on every connect, so a sync started for a previous storage is ignored. */
 let generation = 0;
 
@@ -101,6 +119,7 @@ export async function connect(backend: Backend, opts: { offline?: boolean; accou
   setReaderBackend(backend);
   lockVaultKeys();
   generation++;
+  quiet = new Map();
   // Drop the previous storage's items first: message ids only mean something in their own chat.
   useLibrary.setState({ items: [], files: [], versions: [], folders: ["/"], lastSync: 0, syncing: false });
   const account = opts.offline && opts.account ? opts.account : await backend.account();
@@ -124,6 +143,7 @@ export function backOnline() {
 export function disconnect() {
   lockVaultKeys();
   generation++;
+  quiet = new Map();
   setReaderBackend(null);
   useLibrary.setState({ backend: null, account: null, items: [], files: [], folders: ["/"], lastSync: 0, offline: false, vaultFiles: [], vaultStatus: "none" });
 }
@@ -163,6 +183,8 @@ async function listAll(gen: number) {
     if (gen !== generation) return; // storage changed while syncing
     const items = listed.filter((i) => !removedDuringSync.has(itemKey(i)) && !changedDuringSync.has(itemKey(i)));
     items.push(...changedDuringSync.values());
+    // Quiet changes are in what Telegram listed, or were made during the sync (and are put back above).
+    quiet = new Map();
     setItems(items);
     useLibrary.setState({ lastSync: Date.now() });
     reconcileOffline(S().items).catch(() => {});
@@ -187,14 +209,14 @@ function noteDuringSync(changed: RawItem[], removed: RawItem[]) {
 
 export function addItem(item: RawItem) {
   noteDuringSync([item], []);
-  setItems([...S().items.filter((i) => itemKey(i) !== itemKey(item)), item]);
+  setItems([...itemsNow().filter((i) => itemKey(i) !== itemKey(item)), item]);
 }
 
 /** Replace changed items and drop removed ones in one step. */
 export function replaceItems(changed: RawItem[], removed: RawItem[] = []) {
   noteDuringSync(changed, removed);
   const drop = new Set([...changed, ...removed].map(itemKey));
-  setItems([...S().items.filter((i) => !drop.has(itemKey(i))), ...changed]);
+  setItems([...itemsNow().filter((i) => !drop.has(itemKey(i))), ...changed]);
 }
 
 export const OFFLINE_EDIT = "You're offline. Connect to the internet to make changes.";
@@ -240,7 +262,8 @@ async function writeMeta(file: CloudFile, patch: Partial<FileMeta>, changed: Raw
     }
     return;
   }
-  for (const part of [...file.parts, ...(file.extraParts || [])]) {
+  for (const p0 of [...file.parts, ...(file.extraParts || [])]) {
+    const part = withQuiet(p0);
     const meta: FileMeta = { ...(part.meta || { v: 1, p: file.folder }), ...patch } as FileMeta;
     for (const k of Object.keys(meta) as (keyof FileMeta)[]) if (meta[k] === undefined) delete meta[k];
     if (file.partCount === 1 && !meta.n && file.name !== part.name) meta.n = file.name;
@@ -267,7 +290,7 @@ export async function moveWithDetails(file: CloudFile, folder: string, md: FileM
   const { backend } = S();
   const changed: RawItem[] = [];
   for (const [i, p0] of [...file.parts, ...(file.extraParts || [])].entries()) {
-    const part = S().items.find((x) => itemKey(x) === itemKey(p0)) || p0;
+    const part = current(p0);
     const meta = { ...(part.meta || { v: 1, p: file.folder }), p: normPath(folder) } as FileMeta;
     if (i === 0) {
       if (md) meta.md = md;
@@ -331,7 +354,8 @@ export async function copyFiles(files: CloudFile[], folder: string) {
   const added: RawItem[] = [];
   for (const f of files) {
     const group = f.partCount > 1 ? Math.random().toString(36).slice(2, 12) : undefined;
-    for (const part of f.parts) {
+    for (const p0 of f.parts) {
+      const part = withQuiet(p0);
       const meta: FileMeta = { ...(part.meta || { v: 1, p: f.folder }), p: normPath(folder) } as FileMeta;
       if (group) meta.g = group;
       if (f.partCount === 1 && f.name !== part.name) meta.n = f.name;
@@ -380,13 +404,14 @@ export async function sendFilesToChat(files: CloudFile[], chatId: string) {
 
 /**
  * Save watch progress on the video's first part (merged into its current details). Best effort.
- * Nimbus TV profiles other than the first keep theirs under their id.
+ * Nimbus TV profiles other than the first keep theirs under their id. `quiet`: to Telegram only, not
+ * into the library yet (see `quiet` above): for a position saved while the video plays, which would
+ * otherwise rebuild every screen for something the app already shows.
  */
-export async function saveWatchProgress(file: CloudFile, wp: [number, number, number], profile = "main") {
+export async function saveWatchProgress(file: CloudFile, wp: [number, number, number], profile = "main", opts: { quiet?: boolean } = {}) {
   const { backend, offline } = S();
   if (!backend || offline || file.vault || isShared(file)) return;
-  const first = file.parts[0];
-  const part = S().items.find((i) => itemKey(i) === itemKey(first)) || first;
+  const part = current(file.parts[0]);
   const meta = { ...(part.meta || { v: 1, p: file.folder }) } as FileMeta;
   if (profile === "main") meta.wp = wp;
   else meta.wpp = { ...meta.wpp, [profile]: wp };
@@ -399,8 +424,12 @@ export async function saveWatchProgress(file: CloudFile, wp: [number, number, nu
     meta.wpp = rest;
   }
   if (!metaFits(meta)) return;
+  const gen = generation;
   await backend.updateMeta(part, meta, meta.n || part.name);
-  replaceItems([{ ...part, meta }]);
+  if (!opts.quiet) return replaceItems([{ ...part, meta }]);
+  if (gen !== generation) return; // another storage since: message ids mean something else there
+  noteDuringSync([{ ...part, meta }], []);
+  quiet.set(itemKey(part), { ...part, meta });
 }
 
 /** Store a small file (artwork, subtitles) in one go, without the transfer queue. */
@@ -422,8 +451,7 @@ export async function setMediaDetails(file: CloudFile, md: FileMeta["md"]) {
   requireOwn([file]);
   requireOnline();
   const { backend } = S();
-  const first = file.parts[0];
-  const part = S().items.find((i) => itemKey(i) === itemKey(first)) || first;
+  const part = current(file.parts[0]);
   const meta = { ...(part.meta || { v: 1, p: file.folder }), md } as FileMeta;
   if (!md) delete meta.md;
   if (file.partCount === 1 && !meta.n && file.name !== part.name) meta.n = file.name;
