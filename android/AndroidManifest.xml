@@ -7,6 +7,13 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Lets "Check for updates" open Android's installer for a newer Nimbus APK -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Camera backup: read photos and videos (Android 13+ asks for each; older versions use storage) -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- Keeps the place a photo was taken in the copy that is backed up (for the photo map) -->
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
 
     <application
         android:label="Nimbus"

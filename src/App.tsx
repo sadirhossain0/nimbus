@@ -13,6 +13,7 @@ import { joinPath, normPath } from "./core/meta";
 import { restore } from "./core/session";
 import { useSecurity } from "./core/security";
 import { autoCheck } from "./core/updates";
+import "./core/cameraRoll"; // camera backup on Android: registers itself with the backup runner
 import { startBackups } from "./core/backup";
 import { useSettings } from "./core/settings";
 import { initServiceWorker, takeSharedFiles } from "./core/stream";

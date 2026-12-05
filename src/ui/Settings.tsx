@@ -29,6 +29,8 @@ import { busy, confirm, go, notify, setUI, useUI } from "./store";
 import { LayoutPicker } from "./desk/LayoutPicker";
 import { BackupSettings } from "./BackupSettings";
 import { backupAvailable } from "../core/backup";
+import { cameraAvailable } from "../core/cameraRoll";
+import { CameraBackup } from "./CameraBackup";
 import { PrefsBackupRows } from "./PrefsBackup";
 import { settingId } from "./finder";
 import { UploadLinksSettings } from "./UploadLinks";
@@ -205,6 +207,8 @@ export function Settings() {
           <ListItemText primary="Trash" secondary={`${files.filter((f) => f.trashed).length} file(s) — restore or delete forever`} />
         </ListItemButton>
       </Section>
+
+      {cameraAvailable() && <Section title="Camera backup"><CameraBackup /></Section>}
 
       <Section title="Upload links"><UploadLinksSettings /></Section>
 
