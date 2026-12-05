@@ -27,6 +27,9 @@ export function isUnder(path: string, folder: string) {
   return a === b || (b === "/" ? true : a.startsWith(b + "/"));
 }
 
+/** Shared libraries' channels are named "<name> · Nimbus TV": how a friend's app finds them among their chats. */
+export const SHARE_SUFFIX = ` · ${APP_NAME}`;
+
 /** Caption = short readable lines + the JSON metadata line (always kept whole, always last). */
 export function buildCaption(displayName: string, meta: FileMeta): string {
   const json = META_TAG + JSON.stringify(meta);
@@ -46,6 +49,12 @@ export function buildCaption(displayName: string, meta: FileMeta): string {
   } else if (meta.k === "mylist") {
     // A text message (up to 4096 characters).
     return `📌 ${APP_NAME} My List of one profile. The app keeps this list; don't delete it.\n${json}`;
+  } else if (meta.k === "share") {
+    // A text message (up to 4096 characters).
+    return `🎬 ${APP_NAME} shared library “${meta.sd?.n || ""}”. The app keeps this; don't delete it (Stop sharing in the app instead).\n${json}`;
+  } else if (meta.k === "about") {
+    // The first message of a shared library's channel (pinned): what friends see when they open it in Telegram.
+    return `🎬 ${meta.o ? `${meta.o} shares` : "Shared"} “${meta.n || ""}” with you. Watch it in ${APP_NAME}, signed in with this Telegram account: it shows up in your library.\n${json}`;
   } else if (meta.k === "vault") {
     head = "🔐 Nimbus private vault key (encrypted). Don't delete this message: without it, vault files can't be opened.";
   } else if (meta.vk) {

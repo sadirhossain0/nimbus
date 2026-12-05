@@ -14,9 +14,9 @@ import { generateRandomBytes, generateRandomLong, readBigIntFromBuffer } from "t
 import { StringSession } from "telegram/sessions";
 import { getFileInfo } from "telegram/Utils";
 import { APP_NAME, CHANNEL_TITLE, CHUNK, META_TAG, NS } from "../config";
-import { buildCaption, guessMime, parseCaption } from "./meta";
-import type { Account, Backend, ChatRef, FileMeta, FinishOpts, RawItem, Src, UploadSession, ChatMediaKind } from "./types";
-import { MissingChunkError } from "./types";
+import { buildCaption, guessMime, parseCaption, SHARE_SUFFIX } from "./meta";
+import type { Account, Backend, ChatRef, FileMeta, FinishOpts, IncomingShare, RawItem, ShareRef, Src, UploadSession, ChatMediaKind } from "./types";
+import { MissingChunkError, ShareGoneError } from "./types";
 
 const resumeStore = createStore(`${NS}-tg-resume`, "uploads");
 /** Telegram keeps uploaded-but-unsent parts for a limited time; don't resume older uploads. */
@@ -86,6 +86,12 @@ export class TelegramBackend implements Backend {
       if (!p) throw new Error("Open the chat again to load its files.");
       return p;
     }
+    if (src.startsWith("share:")) {
+      const ch = this.shares.get(src.slice(6));
+      if (!ch) throw new Error("This shared library isn't available any more.");
+      return sharePeer(ch);
+    }
+    if (src !== "main" && src !== "saved") throw new Error(`Unknown storage: ${src}`);
     if (src === "saved" || this.dest === "saved" || !this.channel) return new Api.InputPeerSelf();
     return new Api.InputPeerChannel({
       channelId: bigInt(this.channel.id),
@@ -130,7 +136,7 @@ export class TelegramBackend implements Backend {
       const big = media.photo.sizes.filter((s: any) => s.w && s.h).sort((a: any, b: any) => b.w * b.h - a.w * a.h)[0] as any;
       return { ...base, name: `photo_${msg.id}.jpg`, size, mime: "image/jpeg", hasThumb: true, media: big ? { w: big.w, h: big.h } : undefined };
     }
-    if (!media && (meta?.k === "folder" || meta?.k === "vault" || meta?.k === "prefs" || meta?.k === "links" || meta?.k === "profiles" || meta?.k === "mylist")) {
+    if (!media && (meta?.k === "folder" || meta?.k === "vault" || meta?.k === "prefs" || meta?.k === "links" || meta?.k === "profiles" || meta?.k === "mylist" || meta?.k === "share" || meta?.k === "about")) {
       return { ...base, name: "", size: 0, mime: "", hasThumb: false, folderMarker: true };
     }
     return null;
@@ -573,6 +579,202 @@ export class TelegramBackend implements Backend {
     return raw;
   }
 
+  // ---- Nimbus TV shared libraries --------------------------------------------------------------
+
+  private shares = new Map<string, ShareRef>();
+
+  openShare(ch: ShareRef) {
+    this.shares.set(ch.id, { id: ch.id, hash: ch.hash });
+  }
+
+  async createShare(title: string, about: FileMeta): Promise<ShareRef & { link: string }> {
+    const res: any = await this.client.invoke(
+      new Api.channels.CreateChannel({
+        title: title.slice(0, 128),
+        about: `Shared with ${APP_NAME}. Open it in ${APP_NAME} with this Telegram account.`,
+        broadcast: true,
+      }),
+    );
+    const c = res.chats?.find((x: any) => x instanceof Api.Channel) as Api.Channel | undefined;
+    if (!c) throw new Error("Telegram didn't create the channel. Try again.");
+    const ch: ShareRef = { id: c.id.toString(), hash: c.accessHash!.toString() };
+    this.openShare(ch);
+    try {
+      // The about message comes first (friends who open the channel in Telegram read it), pinned.
+      const msg = (await this.client.sendMessage(sharePeer(ch), { message: buildCaption("", about), parseMode: PLAIN, silent: true } as any)) as Api.Message;
+      await this.client.invoke(new Api.messages.UpdatePinnedMessage({ peer: sharePeer(ch), id: msg.id, silent: true })).catch(() => {});
+      const inv: any = await this.client.invoke(new Api.messages.ExportChatInvite({ peer: sharePeer(ch), title: "Nimbus TV" }));
+      if (!inv?.link) throw new Error("Telegram didn't make an invite link. Try again.");
+      return { ...ch, link: String(inv.link) };
+    } catch (e) {
+      // Don't leave a half-made channel behind.
+      await this.deleteShare(ch).catch(() => {});
+      throw e;
+    }
+  }
+
+  async deleteShare(ch: ShareRef) {
+    try {
+      await this.client.invoke(new Api.channels.DeleteChannel({ channel: inputChannel(ch) }));
+    } catch (e) {
+      if (!/CHANNEL_INVALID|CHANNEL_PRIVATE/.test(errText(e))) throw e; // already gone
+    }
+    this.shares.delete(ch.id);
+  }
+
+  async shareItems(ch: ShareRef): Promise<RawItem[]> {
+    this.openShare(ch);
+    const src = `share:${ch.id}` as Src;
+    const out: RawItem[] = [];
+    try {
+      for await (const msg of this.client.iterMessages(sharePeer(ch), { limit: undefined })) {
+        const m = msg as Api.Message;
+        if (!(m instanceof Api.Message)) continue;
+        const raw = this.toRaw(m, src);
+        if (!raw) continue;
+        this.cache.set(`${src}:${m.id}`, m);
+        out.push(raw);
+      }
+    } catch (e) {
+      if (/CHANNEL_INVALID|CHANNEL_PRIVATE|CHAT_FORBIDDEN|USER_BANNED_IN_CHANNEL/.test(errText(e))) throw new ShareGoneError();
+      throw e;
+    }
+    return out;
+  }
+
+  async copyToShare(ch: ShareRef, items: RawItem[], metas: { meta: FileMeta; name: string }[]): Promise<(RawItem | null)[]> {
+    this.openShare(ch);
+    const to = `share:${ch.id}` as Src;
+    const out: (RawItem | null)[] = items.map(() => null);
+    const bySrc = new Map<string, number[]>();
+    items.forEach((it, i) => bySrc.set(it.src, [...(bySrc.get(it.src) || []), i]));
+    for (const [src, idx] of bySrc) {
+      if (src !== "main" && src !== "saved") throw new Error("Only your own files can be shared.");
+      for (let k = 0; k < idx.length; k += 100) {
+        const batch = idx.slice(k, k + 100);
+        const randomId = batch.map(() => generateRandomLong());
+        const res: any = await this.client.invoke(
+          new Api.messages.ForwardMessages({
+            fromPeer: this.peer(src as Src),
+            toPeer: sharePeer(ch),
+            id: batch.map((i) => items[i].id),
+            randomId,
+            dropAuthor: true, // no "forwarded from" your storage
+            dropMediaCaptions: true, // your captions (watch progress, notes) stay behind; the share's are written next
+            silent: true,
+          }),
+        );
+        const newId = new Map<string, number>();
+        const msgs = new Map<number, Api.Message>();
+        for (const u of res?.updates || []) {
+          if (u instanceof Api.UpdateMessageID) newId.set(u.randomId.toString(), u.id);
+          else if ((u instanceof Api.UpdateNewChannelMessage || u instanceof Api.UpdateNewMessage) && u.message instanceof Api.Message) msgs.set(u.message.id, u.message);
+        }
+        for (const [j, i] of batch.entries()) {
+          const id = newId.get(randomId[j].toString());
+          const m = id === undefined ? undefined : msgs.get(id);
+          if (!m) continue;
+          // A copy whose caption fails stays without one; it's removed the next time the share is checked.
+          try {
+            const edited = (await this.client.editMessage(sharePeer(ch), { message: m.id, text: buildCaption(metas[i].name, metas[i].meta), parseMode: PLAIN })) as Api.Message;
+            const raw = this.toRaw(edited instanceof Api.Message ? edited : m, to);
+            if (raw) {
+              if (!(edited instanceof Api.Message)) raw.meta = metas[i].meta;
+              this.cache.set(`${to}:${m.id}`, edited instanceof Api.Message ? edited : m);
+              out[i] = raw;
+            }
+          } catch (e) {
+            if (/FLOOD/.test(errText(e))) throw e;
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  async editInShare(ch: ShareRef, item: RawItem, meta: FileMeta, name: string) {
+    this.openShare(ch);
+    try {
+      await this.client.editMessage(sharePeer(ch), { message: item.id, text: buildCaption(name, meta), parseMode: PLAIN });
+    } catch (e) {
+      if (!errText(e).includes("MESSAGE_NOT_MODIFIED")) throw e;
+    }
+    this.cache.delete(`share:${ch.id}:${item.id}`);
+  }
+
+  async removeFromShare(ch: ShareRef, items: RawItem[]) {
+    this.openShare(ch);
+    const ids = items.map((i) => i.id);
+    for (let i = 0; i < ids.length; i += 100) {
+      await this.client.deleteMessages(sharePeer(ch), ids.slice(i, i + 100), { revoke: true });
+    }
+    ids.forEach((id) => this.cache.delete(`share:${ch.id}:${id}`));
+  }
+
+  async findShares(): Promise<IncomingShare[]> {
+    const out: IncomingShare[] = [];
+    const dialogs = await this.client.getDialogs({ limit: 500 });
+    for (const d of dialogs as any[]) {
+      const e: any = d.entity;
+      if (!(e instanceof Api.Channel) || !e.broadcast || e.creator || e.left) continue;
+      if (!String(e.title || "").endsWith(SHARE_SUFFIX)) continue;
+      out.push({ id: e.id.toString(), hash: e.accessHash!.toString(), title: e.title });
+    }
+    return out;
+  }
+
+  async joinShare(link: string): Promise<IncomingShare> {
+    const hash = inviteHash(link);
+    if (!hash) throw new Error("That isn't an invite link. It looks like t.me/+AbCdEf…");
+    const bad = (e: unknown) => {
+      const t = errText(e);
+      if (/INVITE_HASH_EXPIRED|INVITE_HASH_INVALID|INVITE_HASH_EMPTY/.test(t)) return new Error("This invite link doesn't work any more. Ask for a new one.");
+      return e;
+    };
+    // Look before joining: a link to some other channel or group isn't joined by mistake.
+    let chats: any[] = [];
+    let info: any;
+    try {
+      info = await this.client.invoke(new Api.messages.CheckChatInvite({ hash }));
+    } catch (e) {
+      throw bad(e);
+    }
+    // Already in it, a preview of it (not joined yet), or its name.
+    const title = info instanceof Api.ChatInviteAlready || info instanceof Api.ChatInvitePeek ? (info.chat as any)?.title : info instanceof Api.ChatInvite && info.broadcast ? info.title : "";
+    if (!String(title || "").endsWith(SHARE_SUFFIX)) throw new Error(`That link isn't for a ${APP_NAME} shared library.`);
+    if (info instanceof Api.ChatInviteAlready) chats = [info.chat];
+    if (!chats.length) try {
+      const res: any = await this.client.invoke(new Api.messages.ImportChatInvite({ hash }));
+      chats = res?.chats || [];
+    } catch (e) {
+      const t = errText(e);
+      if (t.includes("USER_ALREADY_PARTICIPANT")) {
+        const r: any = await this.client.invoke(new Api.messages.CheckChatInvite({ hash }));
+        chats = r?.chat ? [r.chat] : [];
+      } else if (/INVITE_HASH_EXPIRED|INVITE_HASH_INVALID|INVITE_HASH_EMPTY/.test(t)) {
+        throw new Error("This invite link doesn't work any more. Ask for a new one.");
+      } else if (t.includes("INVITE_REQUEST_SENT")) {
+        throw new Error("Your request to join was sent. Try again once it's accepted.");
+      } else if (t.includes("CHANNELS_TOO_MUCH")) {
+        throw new Error("You're in too many Telegram channels and groups. Leave one, then try again.");
+      } else throw e;
+    }
+    const c = chats.find((x) => x instanceof Api.Channel) as Api.Channel | undefined;
+    if (!c || !c.broadcast || !String(c.title || "").endsWith(SHARE_SUFFIX)) throw new Error(`That link isn't for a ${APP_NAME} shared library.`);
+    const ch: IncomingShare = { id: c.id.toString(), hash: c.accessHash!.toString(), title: c.title };
+    this.openShare(ch);
+    return ch;
+  }
+
+  async leaveShare(ch: ShareRef) {
+    try {
+      await this.client.invoke(new Api.channels.LeaveChannel({ channel: inputChannel(ch) }));
+    } catch (e) {
+      if (!/CHANNEL_INVALID|CHANNEL_PRIVATE|USER_NOT_PARTICIPANT/.test(errText(e))) throw e;
+    }
+    this.shares.delete(ch.id);
+  }
+
   async logout() {
     try {
       await this.client.invoke(new Api.auth.LogOut());
@@ -580,6 +782,16 @@ export class TelegramBackend implements Backend {
       await this.client.disconnect();
     }
   }
+}
+
+const sharePeer = (ch: ShareRef) => new Api.InputPeerChannel({ channelId: bigInt(ch.id), accessHash: bigInt(ch.hash) });
+const inputChannel = (ch: ShareRef) => new Api.InputChannel({ channelId: bigInt(ch.id), accessHash: bigInt(ch.hash) });
+
+/** The part of an invite link Telegram needs: t.me/+HASH, t.me/joinchat/HASH, tg://join?invite=HASH, or the hash itself. */
+export function inviteHash(link: string): string | null {
+  const s = link.trim();
+  const m = s.match(/(?:t\.me|telegram\.me|telegram\.dog)\/(?:\+|joinchat\/)([A-Za-z0-9_-]{8,})/i) || s.match(/[?&]invite=([A-Za-z0-9_-]{8,})/i) || s.match(/^\+?([A-Za-z0-9_-]{16,})$/);
+  return m ? m[1] : null;
 }
 
 function findSentMessage(result: any): Api.Message | null {

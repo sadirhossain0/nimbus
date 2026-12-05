@@ -7,7 +7,7 @@ import {
   type Inner, decryptMissing, isVaultMarker, lockVaultKeys, markerCreated, newVault, rememberPlain, rewrap, sealInner,
   tryUnlock, unlockedMarker, vaultUnlocked, vaultView,
 } from "./vaultCrypto";
-import type { Account, Backend, CloudFile, FileMeta, RawItem } from "./types";
+import type { Account, Backend, CloudFile, FileMeta, RawItem, Src } from "./types";
 import { CHUNK, NS } from "../config";
 
 const indexStore = createStore(`${NS}-index`, "index");
@@ -221,6 +221,15 @@ export function replaceItems(changed: RawItem[], removed: RawItem[] = []) {
 
 export const OFFLINE_EDIT = "You're offline. Connect to the internet to make changes.";
 
+/** Shared with you (Nimbus TV): it lives in someone else's channel, so it's read-only here. */
+export const isShared = (f: { src: Src }) => f.src.startsWith("share:");
+export const SHARED_EDIT = "This is shared with you, so it can't be changed here.";
+
+/** Changes to stored files: never to ones shared with you (their messages are someone else's). */
+function requireOwn(files: CloudFile[]) {
+  if (files.some(isShared)) throw new Error(SHARED_EDIT);
+}
+
 /** Changes need Telegram; fail at once instead of waiting on a dead connection. */
 export function requireOnline() {
   if (S().offline) throw new Error(OFFLINE_EDIT);
@@ -235,6 +244,7 @@ async function patchFile(file: CloudFile, patch: Partial<FileMeta>) {
 
 /** Write a metadata change to Telegram without touching the library yet; the written parts are added to `changed`. */
 async function writeMeta(file: CloudFile, patch: Partial<FileMeta>, changed: RawItem[]) {
+  requireOwn([file]);
   requireOnline();
   const { backend } = S();
   if (file.vault) {
@@ -274,6 +284,7 @@ export async function moveFiles(files: CloudFile[], folder: string) {
  * `md` undefined removes the details.
  */
 export async function moveWithDetails(file: CloudFile, folder: string, md: FileMeta["md"]) {
+  requireOwn([file]);
   requireOnline();
   if (file.vault) throw new Error("Vault files can't be sorted.");
   const { backend } = S();
@@ -321,6 +332,7 @@ export async function restoreFiles(files: CloudFile[]) {
 }
 
 export async function deleteForever(files: CloudFile[]) {
+  requireOwn(files);
   requireOnline();
   // Earlier versions go with the last file of their lineage (no hidden leftovers in Telegram).
   const going = new Set(files.map((f) => f.key));
@@ -335,6 +347,7 @@ export async function deleteForever(files: CloudFile[]) {
 }
 
 export async function copyFiles(files: CloudFile[], folder: string) {
+  requireOwn(files);
   requireOnline();
   if (files.some((f) => f.vault)) throw new Error("Vault files can't be copied out of the vault.");
   const { backend } = S();
@@ -397,7 +410,7 @@ export async function sendFilesToChat(files: CloudFile[], chatId: string) {
  */
 export async function saveWatchProgress(file: CloudFile, wp: [number, number, number], profile = "main", opts: { quiet?: boolean } = {}) {
   const { backend, offline } = S();
-  if (!backend || offline || file.vault) return;
+  if (!backend || offline || file.vault || isShared(file)) return;
   const part = current(file.parts[0]);
   const meta = { ...(part.meta || { v: 1, p: file.folder }) } as FileMeta;
   if (profile === "main") meta.wp = wp;
@@ -435,6 +448,7 @@ export async function uploadSmall(blob: Blob, name: string, mime: string, meta: 
 
 /** Update a file's details (Nimbus TV: title, season, episode…). */
 export async function setMediaDetails(file: CloudFile, md: FileMeta["md"]) {
+  requireOwn([file]);
   requireOnline();
   const { backend } = S();
   const part = current(file.parts[0]);

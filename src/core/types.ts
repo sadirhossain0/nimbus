@@ -1,5 +1,5 @@
 /** Where a file lives: the main storage (private channel or Saved Messages) or Quick Save. */
-export type Src = "main" | "saved" | `chat:${string}`;
+export type Src = "main" | "saved" | `chat:${string}` | `share:${string}`;
 /** Which media of a Telegram chat to list (Telegram chats). */
 export type ChatMediaKind = "all" | "video" | "photo" | "file" | "music";
 export type Category = "photo" | "video" | "audio" | "document" | "archive" | "other";
@@ -9,7 +9,11 @@ export interface FileMeta {
   v: 1;
   /** "folder" for empty-folder markers, "vault" for the private vault's key message, "links" for
    *  the list of upload links (kept pinned in the storage channel, where the upload bot reads it). */
-  k?: "folder" | "vault" | "prefs" | "links" | "profiles" | "mylist";
+  k?: "folder" | "vault" | "prefs" | "links" | "profiles" | "mylist" | "share" | "about";
+  /** Nimbus TV: one of your shared libraries (k: "share"), kept in your storage. */
+  sd?: ShareDef;
+  /** In a shared library's channel: the stored message this is a copy of ("main:123"). */
+  so?: string;
   /** Nimbus TV's profiles (k: "profiles"): who watches, each with their own progress. */
   pr?: Profile[];
   /** A Nimbus TV profile's My List (k: "mylist"): whose (profile id), and its titles as short hashes, oldest first. */
@@ -18,7 +22,8 @@ export interface FileMeta {
   /** With the profiles: titles allowed for kids profiles whatever their rating, and titles hidden from them. */
   ka?: string[];
   kb?: string[];
-  /** The upload links (k: "links"), the owner's first name as guests see it, and when it was saved (ms). */
+  /** The upload links (k: "links"), the owner's first name as guests see it, and when it was saved (ms).
+   *  A shared library's about message (k: "about") has the owner's first name and the share's name (n). */
   lk?: UploadLink[];
   o?: string;
   at?: number;
@@ -216,6 +221,13 @@ export interface FinishOpts {
   image?: { w: number; h: number } | null;
 }
 
+/** Reading a shared library failed because its channel is gone (deleted, or you were removed). */
+export class ShareGoneError extends Error {
+  constructor() {
+    super("This shared library was stopped.");
+  }
+}
+
 /** Thrown by finishUpload when Telegram reports a chunk it never received. */
 export class MissingChunkError extends Error {
   constructor(public index: number) {
@@ -271,6 +283,28 @@ export interface Backend {
   setNote?(tag: string, text: string | null): Promise<void>;
   /** The storage channel's ID as bots and tools write it (-100…), or null for Saved Messages. */
   channelId(): string | null;
+  // ---- Nimbus TV shared libraries ----
+  /** A new private channel for a shared library, with an about message (pinned) and an invite link. */
+  createShare?(title: string, about: FileMeta): Promise<ShareRef & { link: string }>;
+  /** Delete a share's channel: everyone in it loses it. */
+  deleteShare?(ch: ShareRef): Promise<void>;
+  /** Read a share's channel (items of source `share:<id>`). Sets it up for reading too, as openShare does. */
+  shareItems?(ch: ShareRef): Promise<RawItem[]>;
+  /** Let this storage read a share's files (streaming, pictures) without listing it first. */
+  openShare?(ch: ShareRef): void;
+  /** Copy stored items into a share's channel, each with its own caption (Telegram forwards them:
+   *  nothing is uploaded again). Returns the copies in the same order (null where one didn't arrive). */
+  copyToShare?(ch: ShareRef, items: RawItem[], metas: { meta: FileMeta; name: string }[]): Promise<(RawItem | null)[]>;
+  /** Rewrite a copy's caption. */
+  editInShare?(ch: ShareRef, item: RawItem, meta: FileMeta, name: string): Promise<void>;
+  /** Delete copies from a share's channel. */
+  removeFromShare?(ch: ShareRef, items: RawItem[]): Promise<void>;
+  /** Channels shared with you, among your chats (by their name; check their about message). */
+  findShares?(): Promise<IncomingShare[]>;
+  /** Join a shared library with its invite link. */
+  joinShare?(link: string): Promise<IncomingShare>;
+  /** Leave one. */
+  leaveShare?(ch: ShareRef): Promise<void>;
   logout(): Promise<void>;
 }
 
@@ -286,6 +320,39 @@ export interface Profile {
   kid?: 1;
   /** PIN lock: a hash of the profile id and its PIN (a gate on this shared list, not a secret). */
   pin?: string;
+}
+
+/** A shared library's Telegram channel. The access hash is per account: each side keeps its own. */
+export interface ShareRef {
+  id: string;
+  hash: string;
+}
+
+/** A channel shared with you: one you joined and didn't create, that looks like a shared library. */
+export interface IncomingShare extends ShareRef {
+  title: string;
+}
+
+/**
+ * Nimbus TV: a library you share. Its titles are copied (forwarded, not uploaded again) into a
+ * channel of its own, without your watch history; friends join that channel with its invite link.
+ */
+export interface ShareDef {
+  /** Random id. */
+  id: string;
+  /** Name (friends see it). */
+  n: string;
+  /** The channel. */
+  ch: string;
+  ah: string;
+  /** Invite link. */
+  lk?: string;
+  /** Whole sections shared ("movies", "series", "anime"): what's added to them later is shared too. */
+  cs?: string[];
+  /** Single titles, as short hashes (as My List keeps them). */
+  ti?: string[];
+  /** Created (ms). */
+  t: number;
 }
 
 /** An upload link: people who open it can send files into one folder through the upload bot. */
