@@ -8,15 +8,19 @@ import { useThumb } from "../common";
 import { setUI } from "../store";
 import { useFileUrl } from "./open";
 
+const notMine = (f: CloudFile) => f.src.startsWith("chat:") || f.src.startsWith("space:");
+
 export function PhotoViewer({ file, list }: { file: CloudFile; list: CloudFile[] }) {
   const liveFiles = useLibrary((s) => s.files);
   const vaultFiles = useLibrary((s) => s.vaultFiles);
   // Library photos follow the library (renamed, rotated, deleted); photos from a chat or a shared space stay as given.
   const photos = list
-    .map((p) => (p.src.startsWith("chat:") || p.src.startsWith("space:") ? p : (p.vault ? vaultFiles : liveFiles).find((f) => f.key === p.key)))
+    .map((p) => (notMine(p) ? p : (p.vault ? vaultFiles : liveFiles).find((f) => f.key === p.key)))
     .filter((f): f is CloudFile => !!f && !f.trashed);
   const [idx, setIdx] = useState(() => Math.max(0, photos.findIndex((f) => f.key === file.key)));
   const cur = photos[Math.min(idx, photos.length - 1)];
+  // Rotate, star and delete are for your own files (not a chat's or a shared space's).
+  const own = !!cur && !notMine(cur);
   // Turned a quarter: the picture's width is limited by the screen's height and the other way round.
   const side = cur?.rot === 90 || cur?.rot === 270;
   const { url, error } = useFileUrl(cur || null, 100 * 1024 * 1024);
@@ -113,10 +117,10 @@ export function PhotoViewer({ file, list }: { file: CloudFile; list: CloudFile[]
       <Box sx={{ ...bar, bottom: 0, justifyContent: "space-around", background: "linear-gradient(transparent, #000a)", pb: "max(10px, env(safe-area-inset-bottom))" }}>
         <IconButton color="inherit" onClick={() => actDownload([cur])} aria-label="Download"><DownloadRounded /></IconButton>
         <IconButton color="inherit" onClick={() => actShare(cur)} aria-label="Share"><ShareRounded /></IconButton>
-        <IconButton color="inherit" onClick={() => actRotate([cur], 90)} aria-label="Rotate"><RotateRightRounded /></IconButton>
-        <IconButton color="inherit" onClick={() => actFavorite(cur)} aria-label="Favorite">{cur.fav ? <StarRounded sx={{ color: "#f0c674" }} /> : <StarBorderRounded />}</IconButton>
+        {own && <IconButton color="inherit" onClick={() => actRotate([cur], 90)} aria-label="Rotate"><RotateRightRounded /></IconButton>}
+        {own && <IconButton color="inherit" onClick={() => actFavorite(cur)} aria-label="Favorite">{cur.fav ? <StarRounded sx={{ color: "#f0c674" }} /> : <StarBorderRounded />}</IconButton>}
         <IconButton color="inherit" onClick={() => setUI({ viewer: { kind: "info", file: cur } })} aria-label="Info"><InfoRounded /></IconButton>
-        <IconButton color="inherit" onClick={() => actDelete([cur])} aria-label="Delete"><DeleteRounded /></IconButton>
+        {own && <IconButton color="inherit" onClick={() => actDelete([cur])} aria-label="Delete"><DeleteRounded /></IconButton>}
       </Box>
     </Box>
   );

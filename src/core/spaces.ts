@@ -6,7 +6,8 @@
  *  - you can rename and move what you added; the owner can also delete anyone's files;
  *  - people in a space see each other's Telegram names (it's a group).
  * Space files never enter your own library: captions here are written by other people, so only a
- * few fields of them are read (folder, name, split parts) and paths are normalised.
+ * few fields of them are read (folder, name, split parts) and paths are normalised. A checksum
+ * someone wrote isn't kept: it could make the duplicate finder take their file for a copy of yours.
  */
 import { create } from "zustand";
 import { NS } from "../config";
@@ -64,7 +65,6 @@ export function cleanMeta(m: FileMeta | null): FileMeta {
     out.c = m.c;
     if (typeof m.t === "number" && m.t >= 0) out.t = m.t;
   }
-  if (typeof m.h === "string" && /^[0-9a-f]{64}$/.test(m.h)) out.h = m.h;
   return out;
 }
 
@@ -72,7 +72,8 @@ export function cleanMeta(m: FileMeta | null): FileMeta {
 export function viewOf(items: RawItem[], myId: string, extraFolders: string[] = []): Pick<SpaceView, "files" | "folders" | "items"> {
   const clean = items.filter((i) => !i.folderMarker).map((i) => ({ ...i, meta: cleanMeta(i.meta) }));
   const byPart = new Map(clean.map((i) => [`${i.src}:${i.id}`, i]));
-  const a = assemble(clean);
+  // Parts of a split file only join parts from the same person (nobody can slip a piece into yours).
+  const a = assemble(clean.map((i) => (i.meta.g ? { ...i, meta: { ...i.meta, g: `${i.by || ""}/${i.meta.g}` } } : i)));
   const files: SpaceFile[] = a.files.map((f) => {
     const first = byPart.get(`${f.parts[0].src}:${f.parts[0].id}`);
     return { ...f, by: first?.by || "", byName: first?.byName || "Someone", mine: !!myId && first?.by === myId };
@@ -268,7 +269,6 @@ export async function saveToNimbus(files: SpaceFile[], folder: string): Promise<
       const meta: FileMeta = { v: 1, p: normPath(folder) };
       if (group) Object.assign(meta, { g: group, i, c: parts.length, t: f.size, n: f.name });
       else if (raw!.name !== f.name) meta.n = f.name;
-      if (f.hash) meta.h = f.hash;
       await b.updateMeta(raw!, meta, group ? "" : f.name);
       addItem({ ...raw!, meta });
     }

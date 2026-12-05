@@ -20,6 +20,12 @@ import { Empty, FileRow, FolderRow, fileSecondary, fmtDate } from "./common";
 import { choose, confirm, go, notify, pickFolder, prompt, setUI, useUI } from "./store";
 import { openFile } from "./viewers/open";
 
+/** Copy a link; where the clipboard can't be used, show the link so it can be copied by hand. */
+function copyLink(l: string, done = "Link copied") {
+  if (!navigator.clipboard) return notify(l);
+  navigator.clipboard.writeText(l).then(() => notify(done), () => notify(l));
+}
+
 const errText = (e: any) => String(e?.errorMessage || e?.message || e);
 async function attempt(fn: () => Promise<unknown>) {
   try {
@@ -184,16 +190,12 @@ function SpaceScreen({ space, onBack }: { space: SpaceInfo; onBack: () => void }
             const l = await inviteLink(space.id);
             const pick = await choose("Invite people", `Anyone with this link can join “${space.title}”, see its files and (unless you choose otherwise) add their own. They open it in Telegram or paste it in Nimbus → Shared spaces.\n\n${l}`, [
               { label: "Copy link", value: "copy", primary: true },
+              ...(navigator.share ? [{ label: "Share…", value: "share" }] : []),
               { label: "New link (stops nobody)", value: "new" },
             ]);
-            if (pick === "copy") {
-              await navigator.clipboard?.writeText(l).catch(() => {});
-              notify("Link copied");
-            }
-            if (pick === "new") {
-              await navigator.clipboard?.writeText(await inviteLink(space.id, true)).catch(() => {});
-              notify("New link copied");
-            }
+            if (pick === "copy") copyLink(l);
+            if (pick === "share") await navigator.share({ title: space.title, text: `Join “${space.title}” in Nimbus`, url: l }).catch(() => {});
+            if (pick === "new") copyLink(await inviteLink(space.id, true), "New link copied");
           })}><GroupAddRounded /></IconButton></Tooltip>
         )}
         <Tooltip title="People"><IconButton aria-label="People" data-testid="space-people" onClick={() => setPeople((p) => !p)}><PeopleAltRounded /></IconButton></Tooltip>
