@@ -199,20 +199,30 @@ const camera: BackupBridge = {
     }
     const doneIds = await loadDone(account);
     // Names already in each month folder (after a reinstall, or another phone backing up the same photos).
-    const files = useLibrary.getState().files;
-    const inCloud = (month: string, name: string, size: number) => {
-      const folder = normPath(joinPath(p.cloud, month));
-      return files.some((f) => !f.trashed && !f.vault && f.src === "main" && f.folder === folder && f.size === size && sameName(f.name, name));
-    };
+    const byFolder = new Map<string, { name: string; size: number }[]>();
+    for (const f of useLibrary.getState().files) {
+      if (f.trashed || f.vault || f.src !== "main") continue;
+      const list = byFolder.get(f.folder);
+      if (list) list.push({ name: f.name, size: f.size });
+      else byFolder.set(f.folder, [{ name: f.name, size: f.size }]);
+    }
+    const inCloud = (month: string, name: string, size: number) =>
+      (byFolder.get(normPath(joinPath(p.cloud, month))) || []).some((f) => f.size === size && sameName(f.name, name));
     const r = plan(items, p, doneIds, inCloud);
     for (const m of r.already) markDone(account, m.id);
-    current = r.byRel;
+    // Kept from earlier scans too: a retried upload still finds its photo.
+    for (const [rel, m] of r.byRel) current.set(rel, m);
     const todo = [...r.byRel].map(([rel, m]) => ({ rel, size: m.size, mtime: m.taken }));
     const why = todo.length ? hold() : undefined;
     held = !!why;
     return { total: r.total, todo, hold: why };
   },
   async read(_id, rel, start, end) {
+    // Turned off, paused or off Wi-Fi: uploads still finishing stop here instead of reading on.
+    const p = useCamera.getState().prefs;
+    if (!p.on || p.paused) throw new Error("Camera backup is off.");
+    const why = hold();
+    if (why) throw new Error(why);
     const res = await fetch(this.url!(CAMERA_ID, rel), { headers: { Range: `bytes=${start}-${end - 1}` } });
     if (!res.ok) throw new Error(res.status === 404 ? "The photo is no longer on the phone." : `Couldn't read the photo (${res.status}).`);
     const buf = new Uint8Array(await res.arrayBuffer());
