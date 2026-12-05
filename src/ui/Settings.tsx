@@ -28,6 +28,8 @@ import { PinSetup } from "./Security";
 import { busy, confirm, go, notify, setUI, useUI } from "./store";
 import { LayoutPicker } from "./desk/LayoutPicker";
 import { BackupSettings } from "./BackupSettings";
+import { DriveSettings } from "./DriveSettings";
+import { driveAvailable } from "../core/drive";
 import { backupAvailable } from "../core/backup";
 import { cameraAvailable } from "../core/cameraRoll";
 import { CameraBackup } from "./CameraBackup";
@@ -215,6 +217,8 @@ export function Settings() {
       <BotSection />
 
       {backupAvailable() && <Section title="Folder backup"><BackupSettings /></Section>}
+
+      {driveAvailable() && <Section title="Nimbus as a drive"><DriveSettings /></Section>}
 
       <Section title="Uploads & file splitting">
         <ListItem secondaryAction={

@@ -20,6 +20,15 @@ contextBridge.exposeInMainWorld("NimbusDesktop", {
         onChanged: (cb) => ipcRenderer.on("backup-changed", (_e, id) => cb(id)),
       }
     : undefined,
+  // Nimbus as a drive (Nimbus only): a read-only WebDAV server on this computer, answered by the app.
+  drive: process.argv.includes("--nimbus-backup")
+    ? {
+        start: (token, port) => ipcRenderer.invoke("dav:start", String(token), Number(port) || 0),
+        stop: () => ipcRenderer.invoke("dav:stop"),
+        onAsk: (cb) => ipcRenderer.on("dav-ask", (_e, id, op, args) => cb(id, op, args)),
+        answer: (id, ok, value) => ipcRenderer.send("dav:answer", id, !!ok, value),
+      }
+    : undefined,
   // Phone remote (Nimbus TV only): serve the remote page on the local network, pass its commands in.
   remote: process.argv.includes("--nimbus-remote")
     ? {

@@ -5,9 +5,10 @@
  */
 import { WorkspacesRounded } from "@mui/icons-material";
 import { spacesAvailable } from "../core/spaces";
+import { driveAvailable } from "../core/drive";
 import {
   AccountCircleRounded, BackupRounded, BrightnessMediumRounded, BookmarkAddRounded, CleaningServicesRounded, CloudQueueRounded,
-  CameraAltRounded, CreateNewFolderRounded, DeleteSweepRounded, DeleteRounded, DriveFolderUploadRounded, FolderCopyRounded, ForumRounded,
+  CameraAltRounded, CreateNewFolderRounded, DeleteSweepRounded, DeleteRounded, DriveFolderUploadRounded, FolderCopyRounded, ForumRounded, LanRounded,
   GroupsRounded, InfoRounded, InsightsRounded, LockRounded, OfflinePinRounded, PaletteRounded, PersonRounded, PlayCircleRounded,
   RestoreFromTrashRounded, ShieldRounded, SmartToyRounded, StarRounded, SwapVertRounded, SyncRounded, SystemUpdateRounded,
   TuneRounded, UploadFileRounded, UploadRounded, WarningAmberRounded, HistoryRounded, CampaignRounded, BookmarkRounded,
@@ -48,6 +49,7 @@ const SETTINGS: SettingEntry[] = [
   S("Telegram account", "Log out", ["sign out", "logout", "leave demo", "switch account"], <AccountCircleRounded />),
   S("Storage destination", "Storage destination", ["private channel", "saved messages", "where files are stored"], <CloudQueueRounded />),
   S("Folder backup", "Folder backup", ["back up a folder", "watch folder", "sync folder", "computer"], <FolderCopyRounded />, backupAvailable),
+  S("Nimbus as a drive", "Nimbus as a drive", ["network drive", "map drive", "webdav", "explorer", "finder", "mount", "connect to server"], <LanRounded />, driveAvailable),
   S("Camera backup", "Camera backup", ["back up photos", "camera roll", "gallery", "auto upload", "phone photos", "videos"], <CameraAltRounded />, cameraAvailable),
   S("Uploads & file splitting", "Split big files", ["file splitting", "part size", "chunk", "premium", "2 gb", "4 gb", "uploads"], <UploadRounded />),
   S("Uploads & file splitting", "Files uploaded at once", ["parallel", "simultaneous", "speed", "uploads"], <UploadRounded />),
