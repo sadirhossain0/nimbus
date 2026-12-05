@@ -261,6 +261,7 @@ export class TelegramBackend implements Backend {
           }),
           message: buildCaption(o.displayName, o.meta),
           randomId: generateRandomLong(),
+          silent: o.src.startsWith("space:"), // a shared space doesn't buzz everyone for each file
         }),
       );
     } catch (e: any) {
