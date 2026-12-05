@@ -9,9 +9,12 @@ export interface FileMeta {
   v: 1;
   /** "folder" for empty-folder markers, "vault" for the private vault's key message, "links" for
    *  the list of upload links (kept pinned in the storage channel, where the upload bot reads it). */
-  k?: "folder" | "vault" | "prefs" | "links" | "profiles";
+  k?: "folder" | "vault" | "prefs" | "links" | "profiles" | "mylist";
   /** Nimbus TV's profiles (k: "profiles"): who watches, each with their own progress. */
   pr?: Profile[];
+  /** A Nimbus TV profile's My List (k: "mylist"): whose (profile id), and its titles as short hashes, oldest first. */
+  pi?: string;
+  ml?: string[];
   /** With the profiles: titles allowed for kids profiles whatever their rating, and titles hidden from them. */
   ka?: string[];
   kb?: string[];

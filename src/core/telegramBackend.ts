@@ -130,7 +130,7 @@ export class TelegramBackend implements Backend {
       const big = media.photo.sizes.filter((s: any) => s.w && s.h).sort((a: any, b: any) => b.w * b.h - a.w * a.h)[0] as any;
       return { ...base, name: `photo_${msg.id}.jpg`, size, mime: "image/jpeg", hasThumb: true, media: big ? { w: big.w, h: big.h } : undefined };
     }
-    if (!media && (meta?.k === "folder" || meta?.k === "vault" || meta?.k === "prefs" || meta?.k === "links" || meta?.k === "profiles")) {
+    if (!media && (meta?.k === "folder" || meta?.k === "vault" || meta?.k === "prefs" || meta?.k === "links" || meta?.k === "profiles" || meta?.k === "mylist")) {
       return { ...base, name: "", size: 0, mime: "", hasThumb: false, folderMarker: true };
     }
     return null;
