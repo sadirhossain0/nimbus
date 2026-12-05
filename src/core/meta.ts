@@ -29,6 +29,8 @@ export function isUnder(path: string, folder: string) {
 
 /** Shared libraries' channels are named "<name> · Nimbus TV": how a friend's app finds them among their chats. */
 export const SHARE_SUFFIX = ` · ${APP_NAME}`;
+/** A watch party's group name ends with this. */
+export const PARTY_SUFFIX = ` · ${APP_NAME} party`;
 
 /** Caption = short readable lines + the JSON metadata line (always kept whole, always last). */
 export function buildCaption(displayName: string, meta: FileMeta): string {

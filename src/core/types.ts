@@ -228,6 +228,13 @@ export class ShareGoneError extends Error {
   }
 }
 
+/** A watch party's group is gone (ended by whoever made it, or you were removed). */
+export class PartyEndedError extends Error {
+  constructor() {
+    super("The watch party ended.");
+  }
+}
+
 /** Thrown by finishUpload when Telegram reports a chunk it never received. */
 export class MissingChunkError extends Error {
   constructor(public index: number) {
@@ -305,6 +312,27 @@ export interface Backend {
   joinShare?(link: string): Promise<IncomingShare>;
   /** Leave one. */
   leaveShare?(ch: ShareRef): Promise<void>;
+
+  // ---- Nimbus TV watch parties: a small Telegram group each; the app writes and reads its own lines.
+  /** Make a party's group (named `title`, which ends in PARTY_SUFFIX), post `first` in it (pinned), and make its invite link. */
+  createParty?(title: string, first: string): Promise<PartyRef & { link: string }>;
+  /** Join a party with its invite link (only a group named like a party). */
+  joinParty?(link: string): Promise<PartyRef & { title: string }>;
+  /** Party groups you're in, among your chats (by their name). `mine`: you made it. `date`: when it was made or joined (ms). */
+  findParties?(): Promise<(PartyRef & { title: string; mine: boolean; date: number })[]>;
+  /**
+   * Messages after `after` (a message id), oldest first: the newest 100 of them when there are more
+   * (older ones are skipped). Throws PartyEndedError when the group is gone.
+   */
+  partyMessages?(p: PartyRef, after: number): Promise<PartyMessage[]>;
+  /** Post a line (silently). Returns its message id. */
+  sendParty?(p: PartyRef, text: string): Promise<number>;
+  /** Be told (as soon as Telegram says) that something new is there; read it with partyMessages. Returns a stop function. */
+  onParty?(p: PartyRef, cb: () => void): () => void;
+  /** Leave a party's group. */
+  leaveParty?(p: PartyRef): Promise<void>;
+  /** Delete a party's group (the one who made it). */
+  endParty?(p: PartyRef): Promise<void>;
   logout(): Promise<void>;
 }
 
@@ -326,6 +354,19 @@ export interface Profile {
 export interface ShareRef {
   id: string;
   hash: string;
+}
+
+/** A watch party's Telegram group. */
+export type PartyRef = ShareRef;
+
+/** A message in a party's group. */
+export interface PartyMessage {
+  id: number;
+  text: string;
+  /** Sent at (ms, Telegram's clock). */
+  date: number;
+  /** Sender's Telegram user id. */
+  from?: string;
 }
 
 /** A channel shared with you: one you joined and didn't create, that looks like a shared library. */
