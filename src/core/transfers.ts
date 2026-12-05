@@ -245,6 +245,8 @@ async function runUpload(id: string) {
 }
 
 const randomId = () => Math.random().toString(36).slice(2, 12);
+let spaceStored: (raw: RawItem) => void = () => {};
+export const setSpaceStored = (fn: (raw: RawItem) => void) => void (spaceStored = fn);
 const hooks = new Map<string, { file: File; onDone?: UploadOptions["onDone"]; onFail?: UploadOptions["onFail"] }>();
 
 async function sha256Of(file: File, signal: AbortSignal) {
@@ -407,7 +409,9 @@ async function upload(t: Transfer, file: File, signal: AbortSignal): Promise<str
       }
     }
     if (inner) rememberPlain(raw, inner);
-    addItem(raw);
+    // A shared space's files aren't part of your library (see spaces.ts).
+    if (raw.src.startsWith("space:")) spaceStored(raw);
+    else addItem(raw);
     base += part.size;
     rec.doneSplits.push(k);
     if (hasher && !last) rec.hashState = hasher.save();

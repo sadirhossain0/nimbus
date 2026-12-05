@@ -1,5 +1,5 @@
 /** Where a file lives: the main storage (private channel or Saved Messages) or Quick Save. */
-export type Src = "main" | "saved" | `chat:${string}` | `share:${string}`;
+export type Src = "main" | "saved" | `chat:${string}` | `share:${string}` | `space:${string}`;
 /** Which media of a Telegram chat to list (Telegram chats). */
 export type ChatMediaKind = "all" | "video" | "photo" | "file" | "music";
 export type Category = "photo" | "video" | "audio" | "document" | "archive" | "other";
@@ -153,6 +153,9 @@ export interface RawItem {
   raw?: RawItem;
   /** Telegram chats: the message's own text (its caption), shown with the file. */
   text?: string;
+  /** Shared spaces: who added it (Telegram user id and first name). */
+  by?: string;
+  byName?: string;
 }
 
 /** A logical file as the user sees it (split parts joined together). */
@@ -308,6 +311,30 @@ export interface Backend {
   removeFromShare?(ch: ShareRef, items: RawItem[]): Promise<void>;
   /** Channels shared with you, among your chats (by their name; check their about message). */
   findShares?(): Promise<IncomingShare[]>;
+  // ---- Nimbus shared spaces (items have source `space:<id>`; uploads go there with finishUpload) ----
+  /** A new space (a supergroup with history visible to people who join later) and its invite link. */
+  createSpace?(title: string): Promise<SpaceInfo & { link: string }>;
+  /** Spaces you made or joined, among your chats. */
+  findSpaces?(): Promise<SpaceInfo[]>;
+  /** Join a space with its invite link (only links to a space are joined). */
+  joinSpace?(link: string): Promise<SpaceInfo>;
+  /** Everything in a space: files and folder markers, each with who added it. Throws ShareGoneError when it's gone. */
+  spaceItems?(s: SpaceRef): Promise<RawItem[]>;
+  spacePeople?(s: SpaceRef): Promise<SpacePerson[]>;
+  /** A new invite link (owner). */
+  spaceLink?(s: SpaceRef): Promise<string>;
+  /** Owner: whether everyone can add files, or only the owner. */
+  setSpaceOpen?(s: SpaceRef, open: boolean): Promise<void>;
+  /** Change the details of a file you added. Telegram only allows editing for a while: after that the
+   *  file is posted again with the new details and the old message removed, so the result may be a new item. */
+  editInSpace?(item: RawItem, meta: FileMeta, name: string): Promise<RawItem>;
+  /** Your own items, or anyone's if you're the owner. */
+  removeFromSpace?(items: RawItem[]): Promise<void>;
+  /** Copy your own stored files into a space (forwarded: nothing is uploaded again; your captions stay behind). */
+  copyToSpace?(s: SpaceRef, items: RawItem[], metas: { meta: FileMeta; name: string }[]): Promise<(RawItem | null)[]>;
+  leaveSpace?(s: SpaceRef): Promise<void>;
+  /** Owner: delete the space for everyone. */
+  deleteSpace?(s: SpaceRef): Promise<void>;
   /** Join a shared library with its invite link. */
   joinShare?(link: string): Promise<IncomingShare>;
   /** Leave one. */
@@ -367,6 +394,22 @@ export interface PartyMessage {
   date: number;
   /** Sender's Telegram user id. */
   from?: string;
+}
+
+/** Nimbus shared space: a Telegram group (supergroup) where everyone in it keeps files together. */
+export type SpaceRef = ShareRef;
+export interface SpaceInfo extends SpaceRef {
+  /** The name people gave it (the group's title without the suffix). */
+  title: string;
+  /** You made it (you're its owner). */
+  mine: boolean;
+  /** Everyone in it can add files (else only the owner). */
+  open: boolean;
+}
+export interface SpacePerson {
+  id: string;
+  name: string;
+  owner: boolean;
 }
 
 /** A channel shared with you: one you joined and didn't create, that looks like a shared library. */

@@ -1,3 +1,5 @@
+import { WorkspacesRounded } from "@mui/icons-material";
+import { spacesAvailable } from "../core/spaces";
 import {
   ArchiveRounded, ContentCopyRounded, ContentCutRounded, DeleteRounded, DownloadRounded, DriveFileMoveRounded,
   EditRounded, InfoRounded, OpenInNewRounded, ShareRounded, StarBorderRounded, StarRounded, LocalOfferRounded,
@@ -6,7 +8,7 @@ import {
 import { Box, Chip, Drawer, List, ListItemButton, ListItemIcon, ListItemText, Typography } from "@mui/material";
 import { useLibrary, versionsOf } from "../core/library";
 import { useOffline } from "../core/offline";
-import { actClipboard, actCopy, actDelete, actDeleteForever, actDownload, actFavorite, actKeepOffline, actMove, actRemoveOffline, actRename, actRotate, actShare, actZip } from "./actions";
+import { actAddToSpace, actClipboard, actCopy, actDelete, actDeleteForever, actDownload, actFavorite, actKeepOffline, actMove, actRemoveOffline, actRename, actRotate, actShare, actZip } from "./actions";
 import { FileThumb, fileSecondary } from "./common";
 import { setUI, useUI } from "./store";
 import type { CloudFile } from "../core/types";
@@ -38,6 +40,7 @@ export function fileActions(file: CloudFile, offline: boolean, saving: number | 
     { icon: <EditRounded />, label: "Rename", run: () => actRename(file) },
     { icon: <DriveFileMoveRounded />, label: "Move to…", run: () => actMove([file]) },
     { icon: <ContentCopyRounded />, label: "Copy to…", run: () => actCopy([file]) },
+    ...(file.vault || !spacesAvailable() ? [] : [{ icon: <WorkspacesRounded />, label: "Add to a shared space…", run: () => actAddToSpace([file]) }]),
     { icon: <ContentCutRounded />, label: "Cut (paste in another folder)", run: () => actClipboard([file], "cut") },
     { icon: <ArchiveRounded />, label: "Compress to ZIP", run: () => actZip([file], file.folder) },
     ...(versionsOf(file).length ? [{ icon: <HistoryRounded />, label: `Version history (${versionsOf(file).length} earlier)`, run: () => setUI({ historyOf: file }) }] : []),

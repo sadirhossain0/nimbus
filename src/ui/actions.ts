@@ -14,10 +14,30 @@ import { downloadFile, saveBlob, shareFile } from "../core/stream";
 import { enqueueUploads, finishDownload, progressDownload, startDownload } from "../core/transfers";
 import type { CloudFile } from "../core/types";
 import { fmtSize } from "./common";
-import { busy, busyOk, confirm, notify, pickFolder, prompt, setUI, ui } from "./store";
+import { busy, busyOk, choose, confirm, notify, pickFolder, prompt, setUI, ui } from "./store";
+import { addToSpace, loadSpaces, useSpaces } from "../core/spaces";
 import { NS } from "../config";
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+/** Copy files into one of your shared spaces (the top folder; move them there afterwards). */
+export async function actAddToSpace(files: CloudFile[]) {
+  if (files.some((f) => f.vault)) return notify("Files in your vault can't be shared.");
+  await loadSpaces();
+  const list = (useSpaces.getState().list || []).filter((s) => s.open || s.mine);
+  if (!list.length) {
+    if (await confirm("No shared spaces yet", "Make a space first (or join one), then add files to it.", "Open Shared spaces")) setUI({ page: "spaces" });
+    return;
+  }
+  const id = await choose(`Add ${plural(files.length, "file")} to a space`, "They're copied into the space. Your own files stay as they are, and their tags and notes aren't shared.",
+    list.map((s) => ({ label: s.title, value: s.id })));
+  if (!id) return;
+  const n = await busy("Adding…", () => addToSpace(id, files, "/"));
+  if (n === undefined) return;
+  setUI({ selected: [] });
+  const title = list.find((s) => s.id === id)?.title;
+  notify(n === files.length ? `Added to “${title}”` : `Added ${n} of ${files.length} to “${title}”`, { label: "Open", run: () => setUI({ page: "spaces", spaceTarget: id }) });
+}
 
 export async function actDelete(files: CloudFile[]) {
   if (!files.length) return;

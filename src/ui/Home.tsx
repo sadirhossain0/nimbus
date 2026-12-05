@@ -1,3 +1,5 @@
+import { WorkspacesRounded } from "@mui/icons-material";
+import { spacesAvailable } from "../core/spaces";
 import {
   BookmarkRounded, CreateNewFolderRounded, FolderRounded, GridViewRounded, MoreVertRounded, PlayArrowRounded,
   RestoreRounded, SearchRounded, ShieldOutlined, ViewListRounded, ForumRounded,
@@ -160,6 +162,11 @@ export function Home() {
         <IconButton aria-label="Search" data-testid="home-search" onClick={() => go("files", { searchOpen: true, mode: "browse", category: "all", query: "" })}>
           <SearchRounded />
         </IconButton>
+        {spacesAvailable() && (
+          <IconButton aria-label="Shared spaces" data-testid="home-spaces" onClick={() => setUI({ page: "spaces" })}>
+            <WorkspacesRounded />
+          </IconButton>
+        )}
         {chatsAvailable() && (
           <IconButton aria-label="Telegram chats" data-testid="home-chats" onClick={() => setUI({ page: "chats" })}>
             <ForumRounded />
