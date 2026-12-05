@@ -1,4 +1,6 @@
 // The two sidebars: Studio (files first) and Lightbox (photos first).
+import { WorkspacesRounded } from "@mui/icons-material";
+import { spacesAvailable } from "../../core/spaces";
 import {
   AddRounded, BookmarkRounded, DeleteOutlineRounded, DescriptionRounded, FolderCopyRounded, FolderRounded, HistoryRounded,
   HomeRounded, ImageRounded, InsightsRounded, LibraryMusicRounded, LockRounded, MoreHorizRounded, OfflinePinRounded,
@@ -165,6 +167,7 @@ export function StudioSidebar() {
       <NavItem icon={<StarRounded />} label="Favorites" count={c.fav} active={w.files("favorites")} onClick={() => go("files", { mode: "favorites", category: "all", query: "" })} testid="nav-starred" />
       <NavItem icon={<BookmarkRounded />} label="Quick Save" count={c.quick} active={inFolder(QUICK_SAVE)} onClick={() => openFolder(QUICK_SAVE)} testid="nav-quick" />
       {chatsAvailable() && <NavItem icon={<ForumRounded />} label="Telegram chats" active={w.page === "chats"} onClick={() => setUI({ page: "chats" })} testid="nav-chats" />}
+      {spacesAvailable() && <NavItem icon={<WorkspacesRounded />} label="Shared spaces" active={w.page === "spaces"} onClick={() => setUI({ page: "spaces" })} testid="nav-spaces" />}
 
       <Label>Library</Label>
       <NavItem icon={<FolderRounded />} label="All files" count={c.all} active={w.tab === "files" && w.mode === "browse" && w.folder === "/" && w.category === "all"} onClick={() => openFolder("/")} testid="nav-files" />
@@ -199,6 +202,7 @@ export function LightboxSidebar() {
       <NavItem icon={<StarRounded />} label="Favorites" count={c.favMedia} active={on("fav")} onClick={() => lbGo({ scope: "fav" })} testid="nav-starred" />
       <NavItem icon={<HistoryRounded />} label="Recently added" active={on("added")} onClick={() => lbGo({ scope: "added" })} testid="nav-added" />
       {chatsAvailable() && <NavItem icon={<ForumRounded />} label="Telegram chats" active={w.page === "chats"} onClick={() => setUI({ page: "chats" })} testid="nav-chats" />}
+      {spacesAvailable() && <NavItem icon={<WorkspacesRounded />} label="Shared spaces" active={w.page === "spaces"} onClick={() => setUI({ page: "spaces" })} testid="nav-spaces" />}
       <NavItem icon={<VideocamRounded />} label="Videos" count={c.video} active={on("video")} onClick={() => lbGo({ scope: "video" })} testid="nav-videos" />
       <NavItem icon={<PlaceRounded />} label="Places" active={on("places")} onClick={() => lbGo({ scope: "places" })} testid="nav-places" />
       <NavItem icon={<OfflinePinRounded />} label={`On ${deviceWord()}`} count={c.offlineMedia} active={on("offline")} onClick={() => lbGo({ scope: "offline" })} testid="nav-offline" />

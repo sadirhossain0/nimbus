@@ -1,3 +1,5 @@
+import { WorkspacesRounded } from "@mui/icons-material";
+import { spacesAvailable } from "../core/spaces";
 import {
   ArchiveRounded, ArrowBackRounded, CloseRounded, ContentCopyRounded, ContentCutRounded, ContentPasteRounded,
   CreateNewFolderRounded, DeleteForeverRounded, DeleteRounded, DownloadRounded, DriveFileMoveRounded, FolderCopyRounded,
@@ -18,7 +20,7 @@ import { Vault } from "./Vault";
 import { emptyFilters, hasFilters, matches, mergeFilters, parseQuery, removePart, type Filters } from "../core/search";
 import { useSettings, type SortKey } from "../core/settings";
 import type { CloudFile } from "../core/types";
-import {
+import { actAddToSpace,
   actClipboard, actCopy, actDelete, actDeleteFolder, actDeleteForever, actDownload, actEmptyTrash, actFavorite,
   actFavoriteMany, actKeepOffline, actMove, actPaste, actRemoveOffline, actRenameFolder, actRestore, actZip,
 } from "./actions";
@@ -275,6 +277,7 @@ function FileBrowser() {
           <IconButton onClick={() => actMove(selFiles)} aria-label="Move"><DriveFileMoveRounded /></IconButton>
           <IconButton onClick={(e) => setCopyEl(e.currentTarget)} aria-label="Copy or cut"><ContentCopyRounded /></IconButton>
           <IconButton onClick={() => actDownload(selFiles)} aria-label="Download"><DownloadRounded /></IconButton>
+          {spacesAvailable() && <IconButton onClick={() => actAddToSpace(selFiles)} aria-label="Add to a shared space" data-testid="sel-to-space"><WorkspacesRounded /></IconButton>}
           <IconButton onClick={() => actDelete(selFiles)} aria-label="Delete"><DeleteRounded /></IconButton>
         </>
       )}

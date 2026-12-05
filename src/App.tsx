@@ -24,6 +24,7 @@ import { Files } from "./ui/Files";
 import { Home } from "./ui/Home";
 import { Insights } from "./ui/Insights";
 import { Chats } from "./ui/Chats";
+import { Spaces } from "./ui/Spaces";
 import { TagDialog } from "./ui/TagDialog";
 import { Login } from "./ui/Login";
 import { Media } from "./ui/Media";
@@ -304,6 +305,7 @@ function Shell() {
       </Box>
       {page === "insights" && <Insights />}
       {page === "chats" && <Chats />}
+      {page === "spaces" && <Spaces />}
       {overlays}
     </Box>
   );

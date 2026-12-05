@@ -10,7 +10,9 @@ import { useLibrary, versionsOf } from "../../core/library";
 import { baseName } from "../../core/meta";
 import { useOffline } from "../../core/offline";
 import type { CloudFile } from "../../core/types";
-import {
+import { WorkspacesRounded } from "@mui/icons-material";
+import { spacesAvailable } from "../../core/spaces";
+import { actAddToSpace,
   actCopy, actDelete, actDeleteForever, actDownload, actFavorite, actFavoriteMany, actKeepOffline, actMove, actRemoveOffline,
   actDeleteFolder, actRename, actRenameFolder, actRestore, actRotate, actShare, actZip,
 } from "../actions";
@@ -174,6 +176,7 @@ function Many({ files }: { files: CloudFile[] }) {
             <BigAction icon={<DownloadRounded />} label="Download" onClick={() => actDownload(files)} />
             {!files.some((f) => f.vault) && <BigAction icon={<SendRounded />} label="Send" onClick={() => setUI({ sendTarget: files })} />}
             {!files.some((f) => f.vault) && <BigAction icon={<DriveFileMoveRounded />} label="Move" onClick={() => actMove(files)} />}
+            {!files.some((f) => f.vault) && spacesAvailable() && <BigAction icon={<WorkspacesRounded />} label="To a space" onClick={() => actAddToSpace(files)} />}
             <BigAction icon={<StarBorderRounded />} label="Favorite" onClick={() => actFavoriteMany(files)} />
             {!files.some((f) => f.vault) && <BigAction icon={<LocalOfferRounded />} label="Tag" onClick={() => setUI({ tagTarget: files })} />}
             <BigAction icon={<DeleteRounded />} label="Delete" onClick={() => (files.some((f) => f.vault) ? actDeleteForever(files) : actDelete(files))} />
@@ -244,6 +247,7 @@ export function ContextMenu() {
         { icon: <EditRounded />, label: "Rename…", run: () => setUI({ renameMany: list }) },
         { icon: <DriveFileMoveRounded />, label: "Move to…", run: () => actMove(list) },
         { icon: <ContentCopyRounded />, label: "Copy to…", run: () => actCopy(list) },
+        ...(spacesAvailable() ? [{ icon: <WorkspacesRounded />, label: "Add to a shared space…", run: () => actAddToSpace(list) }] : []),
         { icon: <ArchiveRounded />, label: "Compress to ZIP", run: () => actZip(list, list[0].folder) },
       ]),
       { icon: <DeleteRounded />, label: isVault ? "Delete forever" : "Move to trash", run: () => (isVault ? actDeleteForever(list) : actDelete(list)), danger: true },

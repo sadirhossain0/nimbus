@@ -23,9 +23,11 @@ interface UIState {
   /** Filters picked in the filter sheet (typed phrases are parsed from `query`). */
   filters: Filters;
   /** Full-screen pages shown over the tabs. */
-  page: "insights" | "chats" | null;
+  page: "insights" | "chats" | "spaces" | null;
   /** Chats page: open this chat (picked in search). */
   chatTarget: ChatRef | null;
+  /** Shared spaces page: open this space. */
+  spaceTarget: string | null;
   tagTarget: CloudFile[] | null;
   /** Files being sent to a Telegram chat. */
   sendTarget: CloudFile[] | null;
@@ -73,6 +75,7 @@ export const useUI = create<UIState>(() => ({
   filters: emptyFilters(),
   page: null,
   chatTarget: null,
+  spaceTarget: null,
   tagTarget: null,
   sendTarget: null,
   selected: [],

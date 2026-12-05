@@ -164,7 +164,8 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
 export function thumbKey(file: CloudFile) {
   const p = file.parts[0];
   const { backend, account } = useLibrary.getState();
-  return `${backend?.kind}:${account?.id}:${p.src === "saved" ? "saved" : backend?.storageId()}:${p.id}`;
+  // Message ids only mean something in their own chat: other chats (spaces, shares) get their own keys.
+  return `${backend?.kind}:${account?.id}:${p.src === "main" ? backend?.storageId() : p.src}:${p.id}`;
 }
 
 // ---- turned pictures (photos rotated in the app; the stored file stays as it is) ----
