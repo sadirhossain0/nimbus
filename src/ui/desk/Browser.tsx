@@ -1,4 +1,5 @@
 // Studio's pages: Home (folders + recent files) and the file browser (grid or list).
+import { PhotoMatches } from "../PhotoMatches";
 import {
   ArrowDownwardRounded, ArrowUpwardRounded, CloseRounded, ContentCopyRounded, ContentCutRounded, ContentPasteRounded,
   CreateNewFolderRounded, DeleteSweepRounded, FolderCopyRounded, FolderOpenRounded, HistoryRounded, OfflinePinRounded,
@@ -205,7 +206,7 @@ export function StudioHome() {
 export function DeskBrowser() {
   const d = useDesk();
   const { folder, mode, query, clipboard, filters: sheetFilters } = useUI();
-  const { parsed, searching, flat, list, groups, subfolders, folderCounts } = useBrowseData();
+  const { parsed, searching, flat, list, groups, subfolders, folderCounts, photoWords, photoPool } = useBrowseData();
   const folderSizes = useLibrary((s) => s.files);
   useEffect(() => {
     setVisible(list);
@@ -229,6 +230,7 @@ export function DeskBrowser() {
           {list.length} result{list.length === 1 ? "" : "s"} · {fmtSize(list.reduce((s, f) => s + f.size, 0))}
         </Typography>
       )}
+      {photoWords && <Box sx={{ mx: -1, mb: 2 }}><PhotoMatches words={photoWords} pool={photoPool} /></Box>}
       {clipboard && mode === "browse" && !flat && (
         <Alert severity="info" icon={clipboard.mode === "cut" ? <ContentCutRounded /> : <ContentCopyRounded />} sx={{ mb: 2 }}
           action={<><Button color="inherit" size="small" startIcon={<ContentPasteRounded />} onClick={() => actPaste(folder)}>Paste here</Button><IconButton color="inherit" size="small" onClick={() => setUI({ clipboard: null })} aria-label="Cancel"><CloseRounded /></IconButton></>}>

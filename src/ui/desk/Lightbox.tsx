@@ -1,4 +1,5 @@
 // Lightbox: photos and videos in justified rows by day, with zoom, filters and quick selection.
+import { PhotoMatches } from "../PhotoMatches";
 import { CloseRounded, PhotoLibraryRounded, PhotoSizeSelectSmallRounded, SearchRounded, StarRounded, FileUploadOutlined } from "@mui/icons-material";
 import { Box, Button, Chip, CircularProgress, IconButton, InputBase, Slider, Tooltip, Typography } from "@mui/material";
 import { useLibrary } from "../../core/library";
@@ -218,6 +219,10 @@ function MediaGrid({ withTitle }: { withTitle: boolean }) {
     const when = lb.scope === "added" ? (f: CloudFile) => f.date : whenOf;
     return [...m].sort((a, b) => when(b) - when(a));
   }, [inScope, kind, q, lb.scope]);
+  // Photos that show the search words (photo search by content)
+  const qp = useMemo(() => parseQuery(q), [q]);
+  const photoWords = qp.words.join(" ");
+  const photoPool = useMemo(() => (photoWords && kind !== "video" ? inScope.filter((f) => f.category === "photo" && matches(f, qp.filters, [])) : []), [photoWords, inScope, kind, qp]);
   useEffect(() => {
     setVisible(shown);
     return () => setVisible([]);
@@ -282,6 +287,7 @@ function MediaGrid({ withTitle }: { withTitle: boolean }) {
       </Box>
       <Box ref={box}>
         {lb.scope === "all" && kind === "all" && !q.trim() && <MemoriesRow big />}
+        {photoWords && kind !== "video" && <Box sx={{ mx: -1, mb: 2 }}><PhotoMatches words={photoWords} pool={photoPool} /></Box>}
         {groups.map((g) => (
           <Box key={g.key} component="section" sx={{ mb: 3, contentVisibility: "auto", containIntrinsicSize: `auto ${zoom * 2}px` } as any} data-testid="lb-day">
             <Box sx={{ display: "flex", alignItems: "baseline", gap: 1.25, mb: 1.25 }}>

@@ -25,6 +25,7 @@ import { actAddToSpace,
   actFavoriteMany, actKeepOffline, actMove, actPaste, actRemoveOffline, actRenameFolder, actRestore, actZip,
 } from "./actions";
 import { CATEGORIES, Empty, FileRow, FileThumb, FileTile, FolderRow, fileSecondary, fmtDate, fmtSize } from "./common";
+import { PhotoMatches } from "./PhotoMatches";
 import { FilterSheet } from "./FilterSheet";
 import { HitGroup, clearActive, suggestionKeys, useFinderHits } from "./finder";
 import { busy, go, openFolder, prompt, setUI, useUI, type FilesMode } from "./store";
@@ -206,13 +207,17 @@ export function useBrowseData() {
     return { list, groups, subfolders };
   }, [files, live, folders, mode, folder, filters, parsed, sort, sortDesc, flat, offlineKeys]);
 
+  // Photos that show the search words (photo search by content), found among those the filters allow.
+  const photoWords = mode === "browse" ? parsed.words.join(" ") : "";
+  const photoPool = useMemo(() => (photoWords ? live.filter((f) => f.category === "photo" && matches(f, filters, [])) : []), [photoWords, live, filters]);
+
   const folderCounts = useMemo(() => {
     const m = new Map<string, number>();
     for (const f of live) m.set(f.folder, (m.get(f.folder) || 0) + 1);
     for (const p of folders) if (p !== "/") m.set(parentPath(p), (m.get(parentPath(p)) || 0) + 1);
     return m;
   }, [live, folders]);
-  return { live, parsed, filters, searching, flat, list, groups, subfolders, folderCounts, offlineKeys, folders, files };
+  return { live, parsed, filters, searching, flat, list, groups, subfolders, folderCounts, offlineKeys, folders, files, photoWords, photoPool };
 }
 
 function FileBrowser() {
@@ -226,7 +231,7 @@ function FileBrowser() {
   const [sheet, setSheet] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const sugg = useRef<HTMLDivElement>(null);
-  const { live, parsed, searching, flat, list, groups, subfolders, folderCounts, offlineKeys, folders } = useBrowseData();
+  const { live, parsed, searching, flat, list, groups, subfolders, folderCounts, offlineKeys, folders, photoWords, photoPool } = useBrowseData();
 
   const selecting = selected.length > 0;
   const selFiles = list.filter((f) => selected.includes(f.key));
@@ -353,6 +358,7 @@ function FileBrowser() {
             {list.length} result{list.length === 1 ? "" : "s"} · {fmtSize(list.reduce((s, f) => s + f.size, 0))}
           </Typography>
         )}
+        {photoWords && <PhotoMatches words={photoWords} pool={photoPool} />}
         {mode === "browse" && !flat && crumbs.length > 0 && (
           <Breadcrumbs sx={{ px: 1.5, pb: 1 }} maxItems={4}>
             <Link component="button" underline="hover" onClick={() => setUI({ folder: "/" })}>Home</Link>

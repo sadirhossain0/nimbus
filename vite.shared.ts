@@ -16,7 +16,8 @@ export const precacheList = (): Plugin => ({
   name: "nimbus-precache-list",
   apply: "build",
   generateBundle(_opts, bundle) {
-    const files = Object.keys(bundle).filter((f) => !f.endsWith(".map"));
+    // Photo search's engine is only fetched by those who turn it on.
+    const files = Object.keys(bundle).filter((f) => !f.endsWith(".map") && !/photoAI\.worker|ort-wasm/.test(f));
     this.emitFile({ type: "asset", fileName: "precache.json", source: JSON.stringify(files) });
   },
 });
@@ -46,6 +47,26 @@ export const releaseNotes = (): Plugin => {
         if (build) this.error(`RELEASE_NOTES.md not found at ${file}`);
       }
       return `export default ${JSON.stringify(md)};`;
+    },
+  };
+};
+
+/** The small ONNX runtime loader that photo search's worker imports by URL (its WebAssembly is downloaded only when turned on). */
+export const onnxGlue = (): Plugin => {
+  const name = "ort/ort-wasm-simd-threaded.jsep.mjs";
+  const file = () => readFileSync(resolve(process.cwd(), "node_modules/@huggingface/transformers/dist/ort-wasm-simd-threaded.jsep.mjs"));
+  return {
+    name: "nimbus-onnx-glue",
+    buildStart() {
+      if (this.meta.watchMode) return;
+      this.emitFile({ type: "asset", fileName: name, source: file() });
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (!req.url?.split("?")[0].endsWith("/" + name)) return next();
+        res.setHeader("Content-Type", "text/javascript");
+        res.end(file());
+      });
     },
   };
 };

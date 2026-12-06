@@ -119,6 +119,10 @@ export async function switchDestination(dest: "channel" | "saved") {
   if (backend instanceof TelegramBackend) await startTelegram(backend.client);
 }
 
+const logoutHooks: (() => Promise<void>)[] = [];
+/** Run on sign-out (features that keep things on this device register here, so they stay out of apps that don't use them). */
+export const onLogout = (f: () => Promise<void>) => void logoutHooks.push(f);
+
 export async function logout() {
   const { backend } = useLibrary.getState();
   try {
@@ -130,6 +134,7 @@ export async function logout() {
   localStorage.removeItem(`${NS}-mode`);
   localStorage.removeItem(`${NS}-account`);
   await wipeOffline().catch(() => {});
+  for (const f of logoutHooks) await f().catch(() => {});
   useSettings.getState().set({ channel: undefined });
   disconnect();
 }
