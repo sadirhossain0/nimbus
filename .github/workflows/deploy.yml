@@ -16,6 +16,11 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+# Photo search pulls in onnxruntime-node (unused: the app runs the WebAssembly build). Its install
+# script downloads GPU binaries that no longer exist, which fails `npm ci`; skip that download.
+env:
+  ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+
 jobs:
   build:
     runs-on: ubuntu-latest
