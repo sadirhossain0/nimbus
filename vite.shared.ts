@@ -16,8 +16,8 @@ export const precacheList = (): Plugin => ({
   name: "nimbus-precache-list",
   apply: "build",
   generateBundle(_opts, bundle) {
-    // Photo search's engine is only fetched by those who turn it on.
-    const files = Object.keys(bundle).filter((f) => !f.endsWith(".map") && !/photoAI\.worker|ort-wasm/.test(f));
+    // Photo search's and people in photos' engines are only fetched by those who turn them on.
+    const files = Object.keys(bundle).filter((f) => !f.endsWith(".map") && !/photoAI\.worker|people\.worker|ort-wasm/.test(f));
     this.emitFile({ type: "asset", fileName: "precache.json", source: JSON.stringify(files) });
   },
 });

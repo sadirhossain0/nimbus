@@ -30,6 +30,8 @@ import { LayoutPicker } from "./desk/LayoutPicker";
 import { BackupSettings } from "./BackupSettings";
 import { DriveSettings } from "./DriveSettings";
 import { PhotoSearchSettings } from "./PhotoSearchSettings";
+import { PeopleSettings } from "./PeopleSettings";
+import { peopleAvailable } from "../core/people";
 import { photoSearchAvailable } from "../core/photoAI";
 import { driveAvailable } from "../core/drive";
 import { backupAvailable } from "../core/backup";
@@ -223,6 +225,8 @@ export function Settings() {
       {driveAvailable() && <Section title="Nimbus as a drive"><DriveSettings /></Section>}
 
       {photoSearchAvailable() && <Section title="Photo search"><PhotoSearchSettings /></Section>}
+
+      {peopleAvailable() && <Section title="People in photos"><PeopleSettings /></Section>}
 
       <Section title="Uploads & file splitting">
         <ListItem secondaryAction={

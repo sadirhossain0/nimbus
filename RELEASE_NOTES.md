@@ -1,4 +1,5 @@
 **Nimbus 1.7.0**
+- **People in photos:** see your photos by who's in them. Turn it on under People (in the sidebar on computers, Media → People on phones) or in Settings → People in photos: about 10 MB is downloaded once (31 MB if photo search isn't on), then faces are found and grouped on your device, while Nimbus is open. Anyone seen in at least two photos shows up; tap them to see all their photos. Add a name, join two people who are the same person, take out photos that aren't them, or hide someone. Faces and names stay on this device: they aren't sent anywhere, aren't in settings backups, and are deleted when you log out. Vault photos are never looked at.
 - **Linux:** Nimbus for Linux, as a `.deb` (Ubuntu, Debian, Mint…) and an AppImage for any distribution, from the release page. Check for updates gets the same kind you installed. Settings → *Open Nimbus as a drive* says how to open it in Files (GNOME) or Dolphin (KDE).
 
 **Nimbus 1.6.0**
