@@ -39,7 +39,7 @@ export function chunkCacheSize() {
 const ck = (item: RawItem, i: number) => `${item.src}:${item.id}:${i}`;
 
 /** Fetch chunks [first, first+count) of one stored part, using the cache and batching misses. */
-async function chunks(item: RawItem, first: number, count: number): Promise<Uint8Array[]> {
+async function chunks(item: RawItem, first: number, count: number, keep = true): Promise<Uint8Array[]> {
   const out: Uint8Array[] = new Array(count);
   let i = 0;
   while (i < count) {
@@ -75,7 +75,7 @@ async function chunks(item: RawItem, first: number, count: number): Promise<Uint
         return arr[j];
       });
       inflight.set(k, p);
-      p.then((d) => remember(k, d), () => {}).finally(() => inflight.delete(k));
+      p.then((d) => keep && remember(k, d), () => {}).finally(() => inflight.delete(k));
     }
     const arr = await batch;
     for (let j = 0; j < run; j++) out[i + j] = arr[j];
@@ -85,7 +85,7 @@ async function chunks(item: RawItem, first: number, count: number): Promise<Uint
 }
 
 /** Bytes [start, end) of a logical file. Split files are read across their parts. */
-export async function readRange(file: CloudFile, start: number, end: number): Promise<Uint8Array> {
+export async function readRange(file: CloudFile, start: number, end: number, keep = true): Promise<Uint8Array> {
   if (!backend) throw new Error("Not connected");
   end = Math.min(end, file.size);
   if (end <= start) return new Uint8Array();
@@ -105,7 +105,7 @@ export async function readRange(file: CloudFile, start: number, end: number): Pr
       const lb = b - partStart;
       const first = Math.floor(la / CHUNK);
       const last = Math.floor((lb - 1) / CHUNK);
-      const data = await chunks(part, first, last - first + 1);
+      const data = await chunks(part, first, last - first + 1, keep);
       let pos = a - start;
       for (let c = first; c <= last; c++) {
         const chunk = cipher ? await ctr(cipher, partStart + c * CHUNK, data[c - first]) : data[c - first];
@@ -128,12 +128,12 @@ export function prefetch(file: CloudFile, pos: number, bytes = 2 * CHUNK) {
   readRange(file, pos, Math.min(file.size, pos + bytes)).catch(() => {});
 }
 
-/** Whole file as a Blob (used for small files, archives, PDFs). */
-export async function readAll(file: CloudFile, onProgress?: (done: number) => void): Promise<Blob> {
+/** Whole file as a Blob (used for small files, archives, PDFs). `keep: false` leaves the chunk cache as it was. */
+export async function readAll(file: CloudFile, onProgress?: (done: number) => void, keep = true): Promise<Blob> {
   const parts: Uint8Array[] = [];
   const step = 8 * CHUNK;
   for (let pos = 0; pos < file.size; pos += step) {
-    parts.push(await readRange(file, pos, Math.min(file.size, pos + step)));
+    parts.push(await readRange(file, pos, Math.min(file.size, pos + step), keep));
     onProgress?.(Math.min(file.size, pos + step));
   }
   return new Blob(parts, { type: file.mime });

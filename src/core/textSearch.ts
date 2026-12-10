@@ -51,19 +51,23 @@ const PREFS = `${NS}-ocr`;
 type Entry = { t: string; e?: 1 };
 export type TextPhase = "off" | "download" | "index" | "ready" | "error";
 
-function readPrefs(): { on: boolean; langs: Lang[] } {
+function readPrefs(): { on: boolean; langs: Lang[]; mobile: boolean } {
   try {
     const p = JSON.parse(localStorage.getItem(PREFS) || "{}");
     const langs = (Array.isArray(p.langs) ? p.langs : []).filter((l: string) => l in LANGS);
-    return { on: !!p.on, langs: langs.length ? langs : ["eng"] };
+    return { on: !!p.on, langs: langs.length ? langs : ["eng"], mobile: !!p.mobile };
   } catch {
-    return { on: false, langs: ["eng"] };
+    return { on: false, langs: ["eng"], mobile: false };
   }
 }
 
 export const useTextSearch = create<{
   on: boolean;
   langs: Lang[];
+  /** Also download files to read them while on mobile data. */
+  mobile: boolean;
+  /** Waiting for Wi-Fi (on mobile data, or Data Saver is on). */
+  waitingWifi: boolean;
   phase: TextPhase;
   got: number;
   size: number;
@@ -72,7 +76,13 @@ export const useTextSearch = create<{
   /** Photos can't be read (the engine didn't download); PDFs still are. */
   photoError: string;
   error: string;
-}>(() => ({ ...readPrefs(), phase: "off", got: 0, size: 0, done: 0, total: 0, photoError: "", error: "" }));
+}>(() => ({ ...readPrefs(), waitingWifi: false, phase: "off", got: 0, size: 0, done: 0, total: 0, photoError: "", error: "" }));
+
+/** On mobile data or with Data Saver on (where the device says so; computers usually don't). */
+const metered = () => {
+  const c = (navigator as any).connection;
+  return !!c && (c.saveData === true || c.type === "cellular");
+};
 
 export const textSearchAvailable = () => FLAVOR === "nimbus" && typeof WebAssembly === "object" && typeof Worker === "function" && typeof indexedDB === "object";
 
@@ -89,6 +99,12 @@ export const readable = (f: CloudFile) =>
 
 let ocr: Worker | null = null;
 let seq = 0;
+/** The reader's worker stopped (out of memory, for one): it's started again before the next photo. */
+let crashed = false;
+class Crash extends Error {}
+/** Photos read by this worker; it's started fresh now and then so its memory doesn't creep up. */
+let readCount = 0;
+const RECYCLE = 150;
 const waiting = new Map<number, { ok: (v: any) => void; no: (e: Error) => void }>();
 
 /** Runs in a plain worker started from the checked engine: Tesseract's own API, nothing else. */
@@ -104,6 +120,8 @@ function workerMain() {
         api = new M.TessBaseAPI();
         if (api.Init(null, d.langs.map((l: any) => l.code).join("+"), 1)) throw new Error("The text reader couldn't start.");
         api.SetVariable("user_defined_dpi", "150");
+        // automatic layout: reads receipts and screenshots well, and finds nothing in a photo with no writing
+        api.SetPageSegMode(3);
         (self as any).postMessage({ id: d.id, ok: true });
       } else if (d.op === "read") {
         M.FS.writeFile("/input", d.png);
@@ -171,10 +189,14 @@ async function startEngine(my: number) {
     e.data.error ? h.no(new Error(e.data.error)) : h.ok(e.data.ok);
   };
   w.onerror = (e) => {
-    for (const h of waiting.values()) h.no(new Error(e.message || "The text reader stopped."));
+    e.preventDefault?.();
+    crashed = true;
+    for (const h of waiting.values()) h.no(new Crash(e.message || "The text reader stopped."));
     waiting.clear();
   };
   ocr = w;
+  crashed = false;
+  readCount = 0;
   const data = await Promise.all(langs.map(async (l, i) => ({ code: l, data: await gunzip(bytes[i + 1]) })));
   await call({ op: "init", langs: data }, data.map((d) => d.data.buffer));
   URL.revokeObjectURL(mainUrl);
@@ -186,7 +208,11 @@ async function startEngine(my: number) {
 /** Keeps letters, numbers and the line breaks between them; drops what OCR makes of patterns and noise. */
 function tidy(raw: string, max: number) {
   const lines = raw.split(/\n+/).map((l) =>
-    l.split(/\s+/).filter((w) => (w.match(/[\p{L}\p{N}]/gu) || []).length >= 2 && (w.match(/[\p{L}\p{N}]/gu) || []).length >= w.length / 2).join(" "),
+    l.split(/\s+/).filter((w) => {
+      // letters, numbers and the marks that are part of letters (Bangla vowel signs, accents)
+      const n = (w.match(/[\p{L}\p{N}\p{M}]/gu) || []).length;
+      return n >= 2 && n >= w.length / 2;
+    }).join(" "),
   );
   return lines.filter(Boolean).join("\n").slice(0, max);
 }
@@ -205,6 +231,7 @@ async function readPhoto(blob: Blob): Promise<string> {
   img.close();
   const png = new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
   const { text, conf } = await call<{ text: string; conf: number }>({ op: "read", png }, [png.buffer]);
+  readCount++;
   // a photo with no writing in it gives a few guesses with low confidence
   return conf < 45 ? "" : tidy(text, MAX_TEXT.photo);
 }
@@ -237,6 +264,7 @@ let loaded = false;
 let gen = 0;
 let starting: Promise<void> | null = null;
 const failed = new Set<string>();
+const crashes = new Map<string, number>();
 /** Files just uploaded from this device: read from here instead of downloading them again. */
 const fresh = new Map<string, Blob>();
 const FRESH_MAX = 30;
@@ -265,7 +293,7 @@ function todo() {
 /** Forget files that are gone, trashed or moved to the vault. */
 async function prune() {
   const { backend, account, files } = useLibrary.getState();
-  if (!backend || !account) return;
+  if (!backend || !account || !files.length) return; // not loaded yet: keep everything
   const mine = `${backend.kind}:${account.id}:`;
   const keep = new Set(files.filter(readable).map(thumbKey));
   for (const k of [...texts.keys()]) {
@@ -289,17 +317,43 @@ async function indexLoop(my: number) {
       pruned = lib.files;
       await prune();
     }
-    if (!need.length || isNetworkOff() || !lib.account || busy()) {
+    if (ocr && (crashed || readCount >= RECYCLE)) {
+      // a fresh worker: after a crash, or now and then to keep its memory in check
+      stopEngine();
+      try {
+        await startEngine(my);
+      } catch (e: any) {
+        if (my !== gen) return;
+        stopEngine();
+        useTextSearch.setState({ photoError: `Text in photos can't be read right now: ${String(e?.message || e)}. PDFs are still searched.` });
+      }
+      continue;
+    }
+    const wifiWait = metered() && !useTextSearch.getState().mobile;
+    if (useTextSearch.getState().waitingWifi !== wifiWait) useTextSearch.setState({ waitingWifi: wifiWait });
+    // just uploaded first (no download needed), then newest
+    const f = need.find((x) => fresh.has(x.key)) || (wifiWait ? undefined : need.sort((a, b) => b.date - a.date)[0]);
+    if (!f || isNetworkOff() || !lib.account || busy()) {
       await sleep(3000);
       continue;
     }
-    // just uploaded first (no download), then newest
-    const f = need.find((x) => fresh.has(x.key)) || need.sort((a, b) => b.date - a.date)[0];
     const key = thumbKey(f);
     const t0 = performance.now();
+    // 1. the file's bytes: trouble here is the connection's, so it's tried again later
+    let blob: Blob;
     try {
-      const blob = fresh.get(f.key) || (await readAll(f));
-      fresh.delete(f.key);
+      blob = fresh.get(f.key) || (await readAll(f, undefined, false));
+    } catch (err: any) {
+      if (my !== gen) return;
+      const m = String(err?.message || err);
+      const flood = m.match(/FLOOD_WAIT_(\d+)|wait of (\d+)/i);
+      // Telegram asked to slow down: wait as long as it says; otherwise a minute, then later files first
+      await sleep(flood ? Math.min(600, Number(flood[1] || flood[2]) + 5) * 1000 : 60000);
+      continue;
+    }
+    fresh.delete(f.key);
+    // 2. reading it: a file that can't be read (damaged, password-protected) isn't tried again
+    try {
       const t = isPdf(f) ? await readPdf(blob) : await readPhoto(blob);
       if (my !== gen) return;
       const e: Entry = { t };
@@ -307,18 +361,12 @@ async function indexLoop(my: number) {
       await set(key, e, textStore).catch(() => {});
     } catch (err: any) {
       if (my !== gen) return;
-      const m = String(err?.message || err);
-      if (/FLOOD|wait of \d+/i.test(m)) {
-        // Telegram asked to slow down
-        const s = Number(m.match(/(\d+)/)?.[1]) || 60;
-        await sleep(Math.min(600, s + 5) * 1000);
+      if ((err instanceof Crash || /stopped|no engine/.test(String(err?.message))) && (crashes.get(key) || 0) < 2) {
+        // the reader, not the file: read it again with a fresh reader (twice at most)
+        crashes.set(key, (crashes.get(key) || 0) + 1);
+        crashed = true;
         continue;
       }
-      if (/Not connected|offline|network|timed? ?out/i.test(m)) {
-        await sleep(15000);
-        continue;
-      }
-      // can't be read (damaged, password-protected, a format the browser can't open): don't try again
       failed.add(key);
       const e: Entry = { t: "", e: 1 };
       texts.set(key, e);
@@ -329,8 +377,9 @@ async function indexLoop(my: number) {
   }
 }
 
-function savePrefs(p: { on?: boolean; langs?: Lang[] }) {
-  const next = { on: useTextSearch.getState().on, langs: useTextSearch.getState().langs, ...p };
+function savePrefs(p: { on?: boolean; langs?: Lang[]; mobile?: boolean }) {
+  const { on, langs, mobile } = useTextSearch.getState();
+  const next = { on, langs, mobile, ...p };
   try {
     localStorage.setItem(PREFS, JSON.stringify(next));
   } catch {
@@ -395,6 +444,9 @@ export async function setTextSearch(on: boolean) {
     useTextSearch.setState({ phase: "off", done: 0, total: 0 });
   }
 }
+
+/** Also download files to read them on mobile data. */
+export const setTextMobile = (mobile: boolean) => savePrefs({ mobile });
 
 /** Choose the languages read in photos. Photos read before are read again. */
 export async function setTextLangs(langs: Lang[]) {

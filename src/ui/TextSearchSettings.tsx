@@ -1,16 +1,17 @@
 // Settings → Text in photos and PDFs: find files by the words written in them, worked out on this device.
 import { TextSnippetRounded } from "@mui/icons-material";
 import { Alert, Box, Button, Checkbox, FormControlLabel, LinearProgress, ListItem, ListItemIcon, ListItemText, Switch, Typography } from "@mui/material";
-import { LANGS, removeTextSearch, setTextLangs, setTextSearch, useTextSearch, type Lang } from "../core/textSearch";
+import { LANGS, removeTextSearch, setTextLangs, setTextMobile, setTextSearch, useTextSearch, type Lang } from "../core/textSearch";
 import { confirm, notify } from "./store";
 
 const mb = (n: number) => `${Math.max(1, Math.round(n / 1e6))} MB`;
 
 export function TextSearchSettings() {
-  const { on, langs, phase, got, size, done, total, error, photoError } = useTextSearch();
+  const { on, langs, mobile, waitingWifi, phase, got, size, done, total, error, photoError } = useTextSearch();
   const engineMb = mb(3.9e6 + langs.reduce((s, l) => s + LANGS[l].size, 0));
   const status =
     phase === "download" ? (size ? `Downloading the text reader… ${mb(got)} of ${mb(size)}` : "Getting ready…")
+    : phase === "index" && waitingWifi ? `Waiting for Wi-Fi · ${done} of ${total} read`
     : phase === "index" ? `Reading your photos and PDFs… ${done} of ${total}`
     : phase === "ready" ? `Ready · ${total} file${total === 1 ? "" : "s"}`
     : "";
@@ -47,8 +48,10 @@ export function TextSearchSettings() {
                 control={<Checkbox size="small" checked={langs.includes(l)} disabled={langs.length === 1 && langs.includes(l)} onChange={(e) => toggle(l, e.target.checked)} inputProps={{ "data-testid": `ocr-lang-${l}` } as any} />} />
             ))}
           </Box>
+          <FormControlLabel sx={{ mt: 0.5 }} label="Also on mobile data"
+            control={<Checkbox size="small" checked={mobile} onChange={(e) => setTextMobile(e.target.checked)} inputProps={{ "data-testid": "ocr-mobile" } as any} />} />
           <Typography variant="caption" color="text.secondary" component="div">
-            PDFs are searched in any language. Vault files are never read. Photos are downloaded one at a time to read them, after your own uploads and downloads.
+            Each file is downloaded once to read it, so on a big library this can be a lot of data. PDFs are searched in any language. Vault files are never read. Photos are downloaded one at a time to read them, after your own uploads and downloads.
           </Typography>
         </Box>
       )}
