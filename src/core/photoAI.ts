@@ -9,23 +9,20 @@ import { FLAVOR, NS } from "../config";
 import { useLibrary } from "./library";
 import { isNetworkOff } from "./offline";
 import { onLogout } from "./session";
+import { aiPrefOn, ortGlueUrl, ortRuntime, removeOrtRuntime } from "./ortRuntime";
 import { thumbKey, thumbUrl } from "./thumbs";
 import type { CloudFile } from "./types";
 
 export const AI_MODEL = "Xenova/clip-vit-base-patch32"; // OpenAI CLIP ViT-B/32, MIT licence
 const AI_REVISION = "6b7c523703ae26e39be4b03774966f8571c7f523";
-const RUNTIME = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/ort-wasm-simd-threaded.jsep.wasm";
-const RUNTIME_SHA256 = "c46655e8a94afc45338d4cb2b840475f88e5012d524509916e505079c00bfa39";
 const INDEX_VERSION = `${AI_MODEL}@${AI_REVISION}/q8/1`;
 /** About how much is downloaded the first time (model parts + runtime). */
 export const DOWNLOAD_MB = 170;
 
 // Tests point these at local copies.
 const host = () => localStorage.getItem(`${NS}-photoai-host`) || "https://huggingface.co/";
-const runtimeUrl = () => localStorage.getItem(`${NS}-photoai-runtime`) || RUNTIME;
 
 const vecStore = createStore(`${NS}-photoai`, "vecs");
-const rtStore = createStore(`${NS}-photoai-runtime`, "runtime");
 const PREFS = `${NS}-photoai`;
 
 type Vec = { q: Int8Array; s: number; r: number };
@@ -95,33 +92,14 @@ function makeWorker() {
   return w;
 }
 
-const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 let rtSize = 0;
 
 /** The runtime (WebAssembly), downloaded once and checked against its known fingerprint. */
-async function runtime(): Promise<ArrayBuffer> {
-  const kept = await get<ArrayBuffer>("wasm", rtStore).catch(() => undefined);
-  if (kept && hex(await crypto.subtle.digest("SHA-256", kept)) === RUNTIME_SHA256) return kept;
-  const res = await fetch(runtimeUrl());
-  if (!res.ok || !res.body) throw new Error(`Download failed (${res.status})`);
-  const size = Number(res.headers.get("content-length")) || 21_600_000;
-  rtSize = size;
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let got = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    got += value.length;
-    usePhotoAI.setState({ got, size: Math.max(size, got) });
-  }
-  const buf = new Uint8Array(got);
-  let at = 0;
-  for (const c of chunks) buf.set(c, at), (at += c.length);
-  if (hex(await crypto.subtle.digest("SHA-256", buf)) !== RUNTIME_SHA256) throw new Error("The download didn't match what was expected. Try again later.");
-  await set("wasm", buf.buffer, rtStore).catch(() => {});
-  return buf.buffer;
+function runtime(): Promise<ArrayBuffer> {
+  return ortRuntime((got, size) => {
+    rtSize = size;
+    usePhotoAI.setState({ got, size });
+  });
 }
 
 // ---- index ----
@@ -235,7 +213,7 @@ export function startPhotoSearch(): Promise<void> {
       const wasm = await runtime();
       if (my !== gen) return;
       worker ??= makeWorker();
-      const mjs = new URL("ort/ort-wasm-simd-threaded.jsep.mjs", document.baseURI).href;
+      const mjs = ortGlueUrl();
       await call({ op: "init", host: host(), model: AI_MODEL, revision: AI_REVISION, mjs, wasm });
       if (my !== gen) return;
       await loadIndex();
@@ -279,7 +257,7 @@ export async function removePhotoSearch() {
   vecs.clear();
   loaded = false;
   await clear(vecStore).catch(() => {});
-  await clear(rtStore).catch(() => {});
+  if (!aiPrefOn("people")) await removeOrtRuntime(); // people in photos still needs it
   await globalThis.caches?.delete("transformers-cache").catch(() => {});
   usePhotoAI.setState({ phase: "off", done: 0, total: 0, got: 0, size: 0, error: "" });
 }

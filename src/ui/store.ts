@@ -59,7 +59,7 @@ interface UIState {
   linkFolder: string | null;
 }
 
-export type LbScope = { scope: "all" | "fav" | "added" | "video" | "offline" | "album" | "places"; folder?: string };
+export type LbScope = { scope: "all" | "fav" | "added" | "video" | "offline" | "album" | "places" | "people"; folder?: string; /** People: the person shown. */ person?: string };
 
 /** Wide enough for a sidebar, and used with a mouse or trackpad: the desktop layouts. */
 export const DESK_QUERY = "(min-width: 1000px) and (pointer: fine)";

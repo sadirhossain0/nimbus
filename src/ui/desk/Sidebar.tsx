@@ -1,5 +1,6 @@
 // The two sidebars: Studio (files first) and Lightbox (photos first).
-import { WorkspacesRounded } from "@mui/icons-material";
+import { FaceRounded, WorkspacesRounded } from "@mui/icons-material";
+import { peopleAvailable } from "../../core/people";
 import { spacesAvailable } from "../../core/spaces";
 import {
   AddRounded, BookmarkRounded, DeleteOutlineRounded, DescriptionRounded, FolderCopyRounded, FolderRounded, HistoryRounded,
@@ -173,6 +174,7 @@ export function StudioSidebar() {
       <NavItem icon={<FolderRounded />} label="All files" count={c.all} active={w.tab === "files" && w.mode === "browse" && w.folder === "/" && w.category === "all"} onClick={() => openFolder("/")} testid="nav-files" />
       <NavItem icon={<ImageRounded />} label="Photos" count={c.photo} active={media("all")} onClick={() => go("media", { lb: { scope: "all" }, lbKind: "photo" })} testid="nav-photos" />
       <NavItem icon={<VideocamRounded />} label="Videos" count={c.video} active={media("video")} onClick={() => go("media", { lb: { scope: "video" }, lbKind: "all" })} testid="nav-videos" />
+      {peopleAvailable() && <NavItem icon={<FaceRounded />} label="People" active={media("people")} onClick={() => go("media", { lb: { scope: "people" }, lbKind: "all" })} testid="nav-people" />}
       <NavItem icon={<PlaceRounded />} label="Places" active={media("places")} onClick={() => go("media", { lb: { scope: "places" }, lbKind: "all" })} testid="nav-places" />
       <NavItem icon={<LibraryMusicRounded />} label="Music" count={c.audio} active={w.files("browse", "audio")} onClick={() => go("files", { mode: "browse", category: "audio", folder: "/", query: "" })} testid="nav-music" />
       <NavItem icon={<DescriptionRounded />} label="Documents" count={c.document} active={w.files("browse", "document")} onClick={() => go("files", { mode: "browse", category: "document", folder: "/", query: "" })} testid="nav-documents" />
@@ -204,6 +206,7 @@ export function LightboxSidebar() {
       {chatsAvailable() && <NavItem icon={<ForumRounded />} label="Telegram chats" active={w.page === "chats"} onClick={() => setUI({ page: "chats" })} testid="nav-chats" />}
       {spacesAvailable() && <NavItem icon={<WorkspacesRounded />} label="Shared spaces" active={w.page === "spaces"} onClick={() => setUI({ page: "spaces" })} testid="nav-spaces" />}
       <NavItem icon={<VideocamRounded />} label="Videos" count={c.video} active={on("video")} onClick={() => lbGo({ scope: "video" })} testid="nav-videos" />
+      {peopleAvailable() && <NavItem icon={<FaceRounded />} label="People" active={on("people")} onClick={() => lbGo({ scope: "people" })} testid="nav-people" />}
       <NavItem icon={<PlaceRounded />} label="Places" active={on("places")} onClick={() => lbGo({ scope: "places" })} testid="nav-places" />
       <NavItem icon={<OfflinePinRounded />} label={`On ${deviceWord()}`} count={c.offlineMedia} active={on("offline")} onClick={() => lbGo({ scope: "offline" })} testid="nav-offline" />
 
