@@ -48,7 +48,7 @@ function createWindow() {
     icon: path.join(WWW, "icon-512.png"),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true,
-      additionalArguments: [...(MAC_INSET ? ["--nimbus-inset"] : []), ...(TV ? ["--nimbus-remote"] : ["--nimbus-backup"])],
+      additionalArguments: [...(MAC_INSET ? ["--nimbus-inset"] : []), ...(process.env.APPIMAGE ? ["--nimbus-appimage"] : []), ...(TV ? ["--nimbus-remote"] : ["--nimbus-backup"])],
     },
   });
   // The phone remote talks to this window; it stops with it (the page starts it again when it loads).

@@ -103,7 +103,11 @@ jobs:
             build: npm run dist:win
           - os: macos-latest
             build: npm run dist:mac
+          - os: ubuntu-latest
+            build: npm run dist:linux
     runs-on: ${{ matrix.os }}
+    # A failed Linux build leaves the AppImage and .deb out; it doesn't hold up the Windows and Mac release.
+    continue-on-error: ${{ matrix.os == 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -123,6 +127,8 @@ jobs:
           path: |
             desktop/release/*.exe
             desktop/release/*.dmg
+            desktop/release/*.AppImage
+            desktop/release/*.deb
 
   publish:
     needs: [version, android, desktop]
