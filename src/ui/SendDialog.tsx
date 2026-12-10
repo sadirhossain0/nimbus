@@ -1,3 +1,4 @@
+import { rememberNames } from "../core/problems";
 import { BookmarkRounded, CampaignRounded, CloseRounded, GroupsRounded, PersonRounded, SearchRounded, SmartToyRounded } from "@mui/icons-material";
 import {
   Alert, Avatar, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, InputBase, List,
@@ -32,7 +33,7 @@ export function SendDialog() {
     setErr("");
     setQ("");
     setPick(null);
-    backend.listChats().then(setChats, (e) => setErr(String(e?.errorMessage || e?.message || e)));
+    backend.listChats().then((c) => { rememberNames(c.map((x) => x.title)); setChats(c); }, (e) => setErr(String(e?.errorMessage || e?.message || e)));
   }, [target]);
 
   const shown = useMemo(() => {

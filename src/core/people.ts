@@ -11,6 +11,7 @@ import { useLibrary } from "./library";
 import { isNetworkOff } from "./offline";
 import { aiPrefOn, fetchChecked, hasOrtRuntime, hex, ortGlueUrl, ortRuntime, removeOrtRuntime } from "./ortRuntime";
 import { onLogout } from "./session";
+import { addNameSource } from "./problems";
 import { canPreview, previewUrl, thumbKey, thumbUrl } from "./thumbs";
 import { quantize, type GFace, type Group, type Named, type QVec } from "./faceMath";
 import type { CloudFile } from "./types";
@@ -421,3 +422,6 @@ export function initPeople() {
     if (s.account && s.account.id !== p.account?.id) void startPeople();
   });
 }
+
+// "Report a problem": the names given to people never go in a report.
+addNameSource(() => Object.values(usePeople.getState().names).map((n) => n.name));

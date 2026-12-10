@@ -9,6 +9,7 @@
  * few fields of them are read (folder, name, split parts) and paths are normalised. A checksum
  * someone wrote isn't kept: it could make the duplicate finder take their file for a copy of yours.
  */
+import { addNameSource } from "./problems";
 import { create } from "zustand";
 import { NS } from "../config";
 import { requireOnline, useLibrary, addItem } from "./library";
@@ -311,3 +312,14 @@ export async function addToSpace(id: string, files: CloudFile[], folder: string)
 }
 
 export const pathIn = (folder: string, name: string) => joinPath(folder, name);
+
+// "Report a problem": space titles, and the folders and people in them, never go in a report.
+addNameSource(() => {
+  const { list, views } = useSpaces.getState();
+  const out: string[] = (list || []).map((s) => s.title);
+  for (const v of Object.values(views)) {
+    for (const f of v.files) out.push(f.name, f.byName || "");
+    for (const d of v.folders) out.push(...d.split("/"));
+  }
+  return out;
+});
