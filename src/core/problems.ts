@@ -256,7 +256,8 @@ export function buildReport(note: string, seed: Problem | null, list = useProble
   if (url.length > 7500) url = enc(title, body.replace(/```[\s\S]*?```/g, "").replace(/<details>[\s\S]*?<\/details>/, ""));
   if (url.length > 7500) url = enc(title, body.slice(0, 2500) + "\n…");
   // For a QR code on a TV: just the title and the device, short enough to scan easily.
-  const short = enc(title, [note.trim() ? note.trim().slice(0, 300) : "### What happened\n", main ? `Error: ${main.message.slice(0, 200)}` : "", about].join("\n\n"));
+  const short = `${base}?labels=bug&title=${encodeURIComponent(title.slice(0, 90))}&body=${encodeURIComponent(
+    `What happened:\n\n${main ? `Error: ${main.message.slice(0, 120)}\n` : ""}${APP_NAME} ${APP_VERSION} · ${platform()} · ${system()}`)}`;
   return { title, body, url, short };
 }
 
