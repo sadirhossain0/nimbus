@@ -43,9 +43,18 @@ function save(list: Problem[]) {
 
 // ---------- taking out anything personal ----------
 
-// The names this app knows (files, folders, the vault, the account) are taken out wherever they
-// appear, quoted or not. Other screens can add theirs (chat titles, a TV library's names).
-const nameSources: (() => string[])[] = [
+// The names this app knows (files, folders, tags, the vault, the account, chats seen this session)
+// are taken out wherever they appear, quoted or not. Other parts add theirs with addNameSource
+// (people, shared spaces, a TV app's profiles).
+const remembered = new Set<string>();
+/** Names seen on screen that live nowhere else (chat titles): remembered until the app closes. */
+export function rememberNames(names: (string | undefined)[]) {
+  for (const n of names) if (n) remembered.add(n);
+}
+// File names that are everyday words: removing those would remove "Error" from every message.
+const COMMON = new Set("error image photo video file files document untitled download downloads test new copy main index data backup photos videos music camera documents screenshot recording audio notes work home".split(" "));
+
+const nameSources: (() => Iterable<string>)[] = [
   () => {
     const { files, vaultFiles, folders, account } = useLibrary.getState();
     const out: string[] = [];
@@ -53,41 +62,63 @@ const nameSources: (() => string[])[] = [
       out.push(f.name);
       const dot = f.name.lastIndexOf(".");
       if (dot > 2) out.push(f.name.slice(0, dot));
+      for (const t of f.tags || []) out.push(t);
     }
     for (const d of folders) out.push(...d.split("/"));
     if (account) out.push(account.name, ...account.name.split(/\s+/), account.username || "", account.phone || "");
     return out;
   },
+  () => remembered,
 ];
-export const addNameSource = (f: () => string[]) => void nameSources.push(f);
+export const addNameSource = (f: () => Iterable<string>) => void nameSources.push(f);
 
-function knownNames(): string[] {
+/** Strips the punctuation around a word or phrase, the way it sits in a sentence. */
+const bare = (t: string) => t.replace(/^[\s"'“”‘’«»()[\]{}<>,;:!?]+|[\s"'“”‘’«»()[\]{}<>,;:!?.]+$/g, "");
+
+/** All known names, lower-cased, once per error. No cap: a lookup per phrase, whatever the library's size. */
+function nameSet(): { set: Set<string>; longest: number } {
   const set = new Set<string>();
+  let longest = 1;
   for (const src of nameSources) {
     try {
-      for (const n of src()) if (n && n.trim().length >= 3) set.add(n.trim().toLowerCase());
+      for (const raw of src()) {
+        const n = bare(String(raw || "")).toLowerCase();
+        if (n.length < 3 || COMMON.has(n) || /^\d+$/.test(n)) continue;
+        set.add(n);
+        longest = Math.max(longest, Math.min(12, n.split(/\s+/).length));
+      }
     } catch {
       /* a source that isn't ready yet */
     }
   }
-  return [...set].sort((a, b) => b.length - a.length).slice(0, 20000);
+  return { set, longest };
 }
 
+let names: ReturnType<typeof nameSet> | null = null;
+
+/** Replaces every run of words that is a known name with [name], longest match first. */
 function scrubKnown(text: string): string {
-  let lower = text.toLowerCase();
-  for (const n of knownNames()) {
-    let i = lower.indexOf(n);
-    while (i >= 0) {
-      const before = lower[i - 1], after = lower[i + n.length];
-      const word = (c?: string) => !!c && /[\p{L}\p{N}_]/u.test(c);
-      if (!word(before) && !word(after)) {
-        text = text.slice(0, i) + "[name]" + text.slice(i + n.length);
-        lower = lower.slice(0, i) + "[name]" + lower.slice(i + n.length);
-        i = lower.indexOf(n, i + 6);
-      } else i = lower.indexOf(n, i + 1);
+  const { set, longest } = names || nameSet();
+  if (!set.size) return text;
+  const tokens = text.split(/(\s+)/); // words at even places, the spaces between them at odd places
+  const out: string[] = [];
+  for (let i = 0; i < tokens.length; ) {
+    if (i % 2) { out.push(tokens[i]); i++; continue; }
+    let hit = 0;
+    for (let n = Math.min(longest, Math.ceil((tokens.length - i) / 2)); n >= 1 && !hit; n--) {
+      const phrase = tokens.slice(i, i + 2 * n - 1).join("");
+      let core = bare(phrase);
+      if (!set.has(core.toLowerCase())) core = core.replace(/['’]s$/i, ""); // "Nadia's"
+      if (core.length >= 3 && set.has(core.toLowerCase())) {
+        const at = phrase.indexOf(core);
+        out.push(phrase.slice(0, at) + "[name]" + phrase.slice(at + core.length));
+        hit = 2 * n - 1;
+      }
     }
+    if (hit) i += hit;
+    else { out.push(tokens[i]); i++; }
   }
-  return text;
+  return out.join("");
 }
 
 /** Removes names, ids, addresses and device paths from one line of text. */
@@ -97,14 +128,14 @@ export function scrub(text: string): string {
     // web addresses: keep only the app's own scripts (their file name says where the error is)
     .replace(/\b(?:https?|file|blob|nimbus|capacitor):\/\/[^\s)'"]+/gi, (u) => {
       const own = /\/assets\/[\w.-]+\.js(?::\d+:\d+)?$/.exec(u);
-      return own ? own[0].replace(/-[\w]{6,}\.js/, ".js") : "[link]";
+      return own ? own[0] : "[link]";
     })
     // Windows, Mac and Linux paths
     .replace(/[A-Za-z]:\\[^\s:'"]+/g, "[path]")
     .replace(/(?:^|[\s(])\/(?:Users|home|root|data|storage|private|var|mnt|sdcard)\/[^\s:'")]+/g, (m) => m[0] === "/" ? "[path]" : m[0] + "[path]")
     // anything in quotes is usually a name: "Holiday.jpg", 'Family chat'
     .replace(/"[^"\n]{1,200}"/g, '"…"')
-    .replace(/'[^'\n]{1,200}'/g, "'…'")
+    .replace(/(^|[^\p{L}\p{N}])'([^'\n]{1,200})'(?![\p{L}\p{N}])/gu, "$1'…'")
     .replace(/“[^”\n]{1,200}”/g, "“…”")
     // file names
     .replace(/[^\s/\\:'"()[\]]+\.(?:jpe?g|png|gif|webp|heic|heif|avif|bmp|tiff?|mp4|mkv|mov|avi|webm|m4v|3gp|mp3|m4a|flac|wav|ogg|opus|aac|pdf|docx?|xlsx?|pptx?|txt|zip|rar|7z|tar|gz|apk|exe|dmg|srt|vtt|ass|json|csv)\b/gi, "[file]")
@@ -133,6 +164,8 @@ export function setWhere(w: string) {
 
 const IGNORE = /ResizeObserver loop|AbortError|The (?:operation|user) (?:was )?abort|Failed to fetch|NetworkError|Load failed|network error|Script error\.?$|cancell?ed|play\(\) request was interrupted|NotAllowedError/i;
 
+const QUIET = /FLOOD_WAIT|FLOOD_PREMIUM_WAIT|TIMEOUT|timed? ?out|Not connected|disconnect|Connection (?:closed|lost|reset)|reconnect|WebSocket|socket hang up|offline|AUTH_KEY_DUPLICATED|RPC_CALL_FAIL|-503/i;
+
 let lastToast = 0;
 
 /** Keeps an error for "Report a problem". `quiet` keeps it without the "Something went wrong" message. */
@@ -140,15 +173,23 @@ export function recordProblem(err: unknown, opts: { quiet?: boolean; where?: str
   const e = err as any;
   const raw = e instanceof Error ? e.message : typeof e === "string" ? e : e?.message || (() => { try { return JSON.stringify(e); } catch { return String(e); } })();
   if (!raw || IGNORE.test(raw) || IGNORE.test(e?.name || "")) return;
-  const p: Problem = {
-    at: Date.now(),
-    message: scrub(`${e?.name && e.name !== "Error" ? e.name + ": " : ""}${raw}`),
-    stack: scrubStack(e?.stack || ""),
-    where: opts.where || where,
-  };
+  names = nameSet();
+  let p: Problem;
+  try {
+    p = {
+      at: Date.now(),
+      message: scrub(`${e?.name && e.name !== "Error" ? e.name + ": " : ""}${raw}`),
+      stack: scrubStack(e?.stack || ""),
+      where: opts.where || where,
+    };
+  } finally {
+    names = null;
+  }
+  // Connection trouble (Telegram reconnecting, a timeout, no internet) is kept without the message.
+  const quiet = opts.quiet || !navigator.onLine || QUIET.test(raw);
   const list = [p, ...useProblems.getState().list.filter((x) => x.message !== p.message)].slice(0, KEEP);
   save(list);
-  const showToast = !opts.quiet && Date.now() - lastToast > 60_000;
+  const showToast = !quiet && Date.now() - lastToast > 60_000;
   if (showToast) lastToast = Date.now();
   useProblems.setState({ list, ...(showToast ? { toast: p } : {}) });
 }
@@ -219,7 +260,8 @@ function system() {
 
 const fmt = (t: number) => new Date(t).toISOString().replace("T", " ").slice(0, 16) + " UTC";
 
-export type Report = { title: string; body: string; url: string; short: string };
+/** `trimmed`: the details didn't all fit in the link (Windows allows 2081 characters), so the person pastes them. */
+export type Report = { title: string; body: string; url: string; short: string; trimmed: boolean };
 
 /** What the person will see on GitHub. `note` is their own description, which they typed and can read. */
 export function buildReport(note: string, seed: Problem | null, list = useProblems.getState().list): Report {
@@ -252,13 +294,25 @@ export function buildReport(note: string, seed: Problem | null, list = useProble
   const base = `https://github.com/${UPDATE_REPO}/issues/new`;
   const enc = (t: string, b: string) => `${base}?labels=bug&title=${encodeURIComponent(t)}&body=${encodeURIComponent(b)}`;
   // GitHub turns very long addresses away: drop the stacks first, then shorten the rest.
+  // GitHub turns away addresses much over 8000 characters; Windows opens at most 2081 (Electron's shell docs).
+  const max = desktop?.platform === "win32" ? 2000 : 7500;
   let url = enc(title, body);
-  if (url.length > 7500) url = enc(title, body.replace(/```[\s\S]*?```/g, "").replace(/<details>[\s\S]*?<\/details>/, ""));
-  if (url.length > 7500) url = enc(title, body.slice(0, 2500) + "\n…");
+  let trimmed = false;
+  if (url.length > max) url = enc(title, body.replace(/```[\s\S]*?```/g, "").replace(/<details>[\s\S]*?<\/details>/, ""));
+  if (url.length > max) {
+    trimmed = true;
+    const tail = "\n\n…\n\n_The rest didn't fit in the link: paste the copied details here._";
+    let lo = 0, hi = body.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (enc(title, body.slice(0, mid) + tail).length <= max) lo = mid; else hi = mid - 1;
+    }
+    url = enc(title, body.slice(0, lo) + tail);
+  }
   // For a QR code on a TV: just the title and the device, short enough to scan easily.
   const short = `${base}?labels=bug&title=${encodeURIComponent(title.slice(0, 90))}&body=${encodeURIComponent(
     `What happened:\n\n${main ? `Error: ${main.message.slice(0, 120)}\n` : ""}${APP_NAME} ${APP_VERSION} · ${platform()} · ${system()}`)}`;
-  return { title, body, url, short };
+  return { title, body, url, short, trimmed };
 }
 
 /** Opens the GitHub page in the browser (the Android, Windows, Mac and Linux apps hand it to the system). */

@@ -8,13 +8,14 @@ import { APP_NAME } from "../config";
 import { buildReport, closeReport, copyReport, dismissToast, openExternal, openReport, recordProblem, useProblems } from "../core/problems";
 
 /** The report dialog. `renderQr` lets the TV app show a code to scan with a phone instead of opening a browser. */
-export function ReportDialog({ renderQr, tv = false }: { renderQr?: (url: string) => ReactNode; tv?: boolean }) {
+export function ReportDialog({ renderQr, tv = false, canOpen = !tv }: { renderQr?: (url: string) => ReactNode; tv?: boolean; canOpen?: boolean }) {
   const { open, seed, list } = useProblems();
   const [note, setNote] = useState("");
   const [copied, setCopied] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
+  const [pasteNote, setPasteNote] = useState(false);
   useEffect(() => {
-    if (open) { setNote(""); setCopied(false); setShowDetails(false); }
+    if (open) { setNote(""); setCopied(false); setShowDetails(false); setPasteNote(false); }
   }, [open]);
   const report = useMemo(() => (open ? buildReport(note, seed, list) : null), [open, note, seed, list]);
   if (!open || !report) return null;
@@ -54,10 +55,19 @@ export function ReportDialog({ renderQr, tv = false }: { renderQr?: (url: string
           </Collapse>
         </Box>
       </DialogContent>
+      {pasteNote && (
+        <Typography data-testid="report-paste" role="status" sx={{ px: 3, fontSize: 14, color: "success.main" }}>
+          The details were too long for the link, so they're copied. Paste them into the report on GitHub.
+        </Typography>
+      )}
       <DialogActions sx={{ px: 3, pb: 2, flexWrap: "wrap", gap: 1 }}>
         <Button data-nav data-testid="report-copy" startIcon={copied ? <CheckRounded /> : <ContentCopyRounded />} onClick={copy}>{copied ? "Copied" : "Copy details"}</Button>
-        {!tv && (
-          <Button data-nav data-nav-autofocus data-testid="report-open" variant="contained" startIcon={<OpenInNewRounded />} onClick={() => { openExternal(report.url); closeReport(); }}>
+        {canOpen && (
+          <Button data-nav data-nav-autofocus={!tv} data-testid="report-open" variant="contained" startIcon={<OpenInNewRounded />} onClick={async () => {
+            // Too long for one link (Windows): copy everything first, and say to paste it in.
+            if (report.trimmed) { await copyReport(report); setPasteNote(true); openExternal(report.url); }
+            else { openExternal(report.url); closeReport(); }
+          }}>
             Open on GitHub
           </Button>
         )}
@@ -87,7 +97,13 @@ export function ProblemToast({ bottom = 16 }: { bottom?: number | string }) {
 }
 
 /** If a screen fails to draw, show this instead of a blank window. */
-export class AppBoundary extends Component<{ children: ReactNode; renderQr?: (url: string) => ReactNode; tv?: boolean }, { failed: boolean }> {
+/** Lets a test check the crash screen: opening the app with #crash-test makes one screen fail to draw. */
+function CrashTest(): null {
+  if (location.hash === "#crash-test") throw new Error("Crash test");
+  return null;
+}
+
+export class AppBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -96,7 +112,7 @@ export class AppBoundary extends Component<{ children: ReactNode; renderQr?: (ur
     recordProblem(e, { quiet: true });
   }
   render() {
-    if (!this.state.failed) return this.props.children;
+    if (!this.state.failed) return <><CrashTest />{this.props.children}</>;
     return (
       <Box data-testid="app-crashed" sx={{ position: "fixed", inset: 0, display: "grid", placeItems: "center", p: 3, bgcolor: "background.default", color: "text.primary" }}>
         <Box sx={{ maxWidth: 420, textAlign: "center" }} data-nav-layer>
@@ -104,11 +120,10 @@ export class AppBoundary extends Component<{ children: ReactNode; renderQr?: (ur
           <Typography variant="h5" fontWeight={700} sx={{ mt: 1 }}>{APP_NAME} ran into a problem</Typography>
           <Typography color="text.secondary" sx={{ mt: 1 }}>Your files are safe in Telegram. Reloading usually fixes it; telling us helps it not happen again.</Typography>
           <Box sx={{ display: "flex", gap: 1.5, justifyContent: "center", mt: 3, flexWrap: "wrap" }}>
-            <Button data-nav data-nav-autofocus variant="contained" startIcon={<RefreshRounded />} onClick={() => location.reload()}>Reload</Button>
+            <Button data-nav data-nav-autofocus autoFocus data-testid="crash-reload" variant="contained" startIcon={<RefreshRounded />} onClick={() => location.reload()}>Reload</Button>
             <Button data-nav data-testid="crash-report" variant="outlined" startIcon={<BugReportRounded />} onClick={() => openReport()}>Report a problem</Button>
           </Box>
         </Box>
-        <ReportDialog renderQr={this.props.renderQr} tv={this.props.tv} />
       </Box>
     );
   }

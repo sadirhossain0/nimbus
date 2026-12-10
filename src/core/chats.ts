@@ -6,6 +6,7 @@
 import { addItem, requireOnline, useLibrary } from "./library";
 import { assemble, normPath } from "./meta";
 import { registerTempFile } from "./stream";
+import { rememberNames } from "./problems";
 import type { ChatMediaKind, ChatRef, CloudFile, FileMeta, RawItem } from "./types";
 
 export const chatsAvailable = () => !!useLibrary.getState().backend?.browseChats;
@@ -13,7 +14,9 @@ export const chatsAvailable = () => !!useLibrary.getState().backend?.browseChats
 export async function telegramChats(): Promise<ChatRef[]> {
   const b = useLibrary.getState().backend;
   if (!b?.browseChats) return [];
-  return b.browseChats();
+  const list = await b.browseChats();
+  rememberNames(list.map((c) => c.title)); // for "Report a problem": chat titles never go in a report
+  return list;
 }
 
 export interface ChatFile extends CloudFile {
