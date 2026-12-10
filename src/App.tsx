@@ -23,6 +23,8 @@ import { initServiceWorker, takeSharedFiles } from "./core/stream";
 import { enqueueUploads, loadTransferState, useTransfers } from "./core/transfers";
 import { makeTheme } from "./theme";
 import { GlobalDialogs } from "./ui/common";
+import { AppBoundary, ProblemToast, ReportDialog } from "./ui/ReportProblem";
+import { setWhere } from "./core/problems";
 import { FileSheet } from "./ui/FileSheet";
 import { Files } from "./ui/Files";
 import { Home } from "./ui/Home";
@@ -156,6 +158,8 @@ function Shell() {
   const vaultStatus = useLibrary((s) => s.vaultStatus);
   const inVault = tab === "files" && filesMode === "vault";
   useVaultLock();
+  // For "Report a problem": which screen it happened on (just its name).
+  useEffect(() => setWhere(`${desk ? "desktop " : ""}${tab}${inVault ? " (vault)" : ""}${viewer ? " · viewer" : ""}`), [desk, tab, inVault, viewer]);
 
   // Inside the APK: keep the screen on while files are moving, so Android doesn't freeze them.
   useEffect(() => {
@@ -341,11 +345,13 @@ export function App() {
     native?.setBars(theme.palette.background.default, mode === "light");
   }, [theme]);
 
+  const deskMode = useUI((s) => s.desk);
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <GlobalStyles styles={TOP_INSET_CSS} />
       {macInset() && <GlobalStyles styles={MAC_DRAG_CSS} />}
+      <AppBoundary>
       {booting ? (
         <Box sx={{ minHeight: "100dvh", display: "grid", placeItems: "center", textAlign: "center" }}>
           <Box>
@@ -359,7 +365,10 @@ export function App() {
       ) : (
         <Login />
       )}
+      </AppBoundary>
       <GlobalDialogs />
+      <ReportDialog />
+      <ProblemToast bottom={deskMode ? 24 : 88} />
       <AuthDialog />
       <LockScreen />
       {macInset() && (booting || !backend || locked) && <Box sx={{ position: "fixed", top: 0, left: 80, right: 0, height: 28, zIndex: 5000, WebkitAppRegion: "drag" } as any} />}
