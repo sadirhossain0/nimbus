@@ -5,6 +5,7 @@ import { Box, Button, Chip, CircularProgress, IconButton, InputBase, Slider, Too
 import { useLibrary } from "../../core/library";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { MemoriesRow } from "../Memories";
+import { PeoplePage } from "../People";
 import { MapBoundary } from "../MapBoundary";
 import { create } from "zustand";
 import { NS } from "../../config";
@@ -166,9 +167,20 @@ function PlacesPage({ withTitle }: { withTitle: boolean }) {
   );
 }
 
+function PeopleScope({ withTitle }: { withTitle: boolean }) {
+  const person = useUI((s) => s.lb.person);
+  return (
+    <Box sx={{ pt: withTitle ? 3 : 2, pb: 4 }} data-testid="people-page">
+      {withTitle && !person && <Typography component="h1" sx={{ fontSize: 30, fontWeight: 800, letterSpacing: "-.02em", mb: 2.5 }} data-testid="place-title">People</Typography>}
+      <PeoplePage pid={person} setPid={(p) => setUI({ lb: { scope: "people", person: p || undefined } })} />
+    </Box>
+  );
+}
+
 export function MediaView({ withTitle }: { withTitle: boolean }) {
   const scope = useUI((s) => s.lb.scope);
   if (scope === "places") return <PlacesPage withTitle={withTitle} />;
+  if (scope === "people") return <PeopleScope withTitle={withTitle} />;
   return <MediaGrid withTitle={withTitle} />;
 }
 

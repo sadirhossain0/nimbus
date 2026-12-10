@@ -3,12 +3,14 @@ import { Box, Button, LinearProgress, List, Tab, Tabs, Typography } from "@mui/m
 import { Suspense, lazy, useMemo, useState } from "react";
 const PlacesMap = lazy(() => import("./PlacesMap"));
 import { MapBoundary } from "./MapBoundary";
+import { PeoplePage } from "./People";
+import { peopleAvailable } from "../core/people";
 import { allPositions } from "../core/history";
 import { useLibrary } from "../core/library";
 import type { CloudFile } from "../core/types";
 import { actFavorite } from "./actions";
 import { Empty, FileRow, fmtSize, fmtTime, useThumb, CategoryIcon } from "./common";
-import { setUI } from "./store";
+import { setUI, useUI } from "./store";
 import { playQueue, useAudio } from "./viewers/audio";
 import { openFile } from "./viewers/open";
 
@@ -82,7 +84,7 @@ function Timeline({ photos }: { photos: CloudFile[] }) {
 }
 
 export function Media() {
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState(() => (useUI.getState().lb.scope === "people" && peopleAvailable() ? 4 : 0));
   const files = useLibrary((s) => s.files);
   const playingKey = useAudio((s) => s.queue[s.index]?.key);
   const { photos, videos, audio } = useMemo(() => {
@@ -96,11 +98,12 @@ export function Media() {
     <Box sx={{ pb: 16, maxWidth: 900, mx: "auto" }}>
       <Box sx={{ position: "sticky", top: 0, zIndex: 10, bgcolor: "background.default", pt: "max(8px, env(safe-area-inset-top))" }}>
         <Typography variant="h6" sx={{ px: 2, py: 1 }}>Media</Typography>
-        <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="fullWidth">
+        <Tabs value={tab} onChange={(_, v) => setTab(v)} variant={peopleAvailable() ? "scrollable" : "fullWidth"} scrollButtons={false}>
           <Tab label={`Photos · ${photos.length}`} />
           <Tab label={`Videos · ${videos.length}`} />
           <Tab label={`Audio · ${audio.length}`} />
           <Tab label="Places" data-testid="media-places" />
+          {peopleAvailable() && <Tab label="People" value={4} data-testid="media-people" />}
         </Tabs>
       </Box>
       {tab === 0 && (photos.length ? <Timeline photos={photos} /> : <Empty icon={<PhotoLibraryRounded />} title="No photos yet" />)}
@@ -129,6 +132,7 @@ export function Media() {
           <MapBoundary><Suspense fallback={<Box sx={{ p: 4, textAlign: "center" }}>Loading the map…</Box>}><PlacesMap files={files} /></Suspense></MapBoundary>
         </Box>
       )}
+      {tab === 4 && <Box sx={{ p: 2 }}><PeoplePage compact /></Box>}
       {tab === 2 && (audio.length ? (
         <Box sx={{ p: 1 }}>
           <Box sx={{ display: "flex", gap: 1, p: 1 }}>

@@ -17,6 +17,7 @@ import "./core/cameraRoll"; // camera backup on Android: registers itself with t
 import { startBackups } from "./core/backup";
 import { startDrive } from "./core/drive";
 import { initPhotoSearch } from "./core/photoAI";
+import { initPeople } from "./core/people";
 import { useSettings } from "./core/settings";
 import { initServiceWorker, takeSharedFiles } from "./core/stream";
 import { enqueueUploads, loadTransferState, useTransfers } from "./core/transfers";
@@ -74,6 +75,7 @@ function boot() {
       notify(`Couldn't reconnect: ${e?.errorMessage || e?.message || e}`);
     }
     initPhotoSearch();
+    initPeople();
   })());
 }
 
