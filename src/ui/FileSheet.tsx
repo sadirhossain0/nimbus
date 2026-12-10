@@ -1,4 +1,4 @@
-import { WorkspacesRounded } from "@mui/icons-material";
+import { TuneRounded, WorkspacesRounded } from "@mui/icons-material";
 import { spacesAvailable } from "../core/spaces";
 import {
   ArchiveRounded, ContentCopyRounded, ContentCutRounded, DeleteRounded, DownloadRounded, DriveFileMoveRounded,
@@ -37,6 +37,7 @@ export function fileActions(file: CloudFile, offline: boolean, saving: number | 
     { icon: file.fav ? <StarRounded /> : <StarBorderRounded />, label: file.fav ? "Remove from favorites" : "Add to favorites", run: () => actFavorite(file) },
     { icon: <LocalOfferRounded />, label: file.tags.length || file.note ? "Edit tags & note" : "Add tags & note", run: () => setUI({ tagTarget: [file] }) },
     ...(file.category === "photo" ? [{ icon: <RotateRightRounded />, label: "Rotate right", run: () => actRotate([file], 90) }] : []),
+    ...(file.category === "photo" && !file.vault ? [{ icon: <TuneRounded />, label: "Edit photo", run: () => setUI({ viewer: { kind: "edit", file } }) }] : []),
     { icon: <EditRounded />, label: "Rename", run: () => actRename(file) },
     { icon: <DriveFileMoveRounded />, label: "Move to…", run: () => actMove([file]) },
     { icon: <ContentCopyRounded />, label: "Copy to…", run: () => actCopy([file]) },

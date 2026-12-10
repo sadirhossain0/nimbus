@@ -1,4 +1,4 @@
-import { ArrowBackRounded, ChevronLeftRounded, ChevronRightRounded, DeleteRounded, DownloadRounded, InfoRounded, RotateRightRounded, ShareRounded, StarBorderRounded, StarRounded } from "@mui/icons-material";
+import { ArrowBackRounded, ChevronLeftRounded, ChevronRightRounded, DeleteRounded, EditRounded, DownloadRounded, InfoRounded, RotateRightRounded, ShareRounded, StarBorderRounded, StarRounded } from "@mui/icons-material";
 import { Box, CircularProgress, IconButton, Typography } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
 import { useLibrary } from "../../core/library";
@@ -118,6 +118,7 @@ export function PhotoViewer({ file, list }: { file: CloudFile; list: CloudFile[]
         <IconButton color="inherit" onClick={() => actDownload([cur])} aria-label="Download"><DownloadRounded /></IconButton>
         <IconButton color="inherit" onClick={() => actShare(cur)} aria-label="Share"><ShareRounded /></IconButton>
         {own && <IconButton color="inherit" onClick={() => actRotate([cur], 90)} aria-label="Rotate"><RotateRightRounded /></IconButton>}
+        {own && !cur.vault && <IconButton color="inherit" onClick={() => setUI({ viewer: { kind: "edit", file: cur, list: photos } })} aria-label="Edit" data-testid="photo-edit"><EditRounded /></IconButton>}
         {own && <IconButton color="inherit" onClick={() => actFavorite(cur)} aria-label="Favorite">{cur.fav ? <StarRounded sx={{ color: "#f0c674" }} /> : <StarBorderRounded />}</IconButton>}
         <IconButton color="inherit" onClick={() => setUI({ viewer: { kind: "info", file: cur } })} aria-label="Info"><InfoRounded /></IconButton>
         {own && <IconButton color="inherit" onClick={() => actDelete([cur])} aria-label="Delete"><DeleteRounded /></IconButton>}
