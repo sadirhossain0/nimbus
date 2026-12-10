@@ -28,6 +28,8 @@ export interface Release {
   windows?: string;
   macArm?: string;
   macIntel?: string;
+  linux?: string;
+  linuxDeb?: string;
 }
 
 interface UpdateState {
@@ -49,11 +51,11 @@ export const useUpdates = create<UpdateState>(() => ({
   dismissed: localStorage.getItem(`${NS}-update-dismissed`) || "",
 }));
 
-const desktop: { platform: string; arch: string; openExternal(url: string): void } | undefined = (window as any).NimbusDesktop;
+const desktop: { platform: string; arch: string; appImage?: boolean; openExternal(url: string): void } | undefined = (window as any).NimbusDesktop;
 
 export function platformName() {
   if (native) return "Android app";
-  if (desktop) return desktop.platform === "darwin" ? "Mac app" : desktop.platform === "win32" ? "Windows app" : "Desktop app";
+  if (desktop) return desktop.platform === "darwin" ? "Mac app" : desktop.platform === "win32" ? "Windows app" : desktop.platform === "linux" ? "Linux app" : "Desktop app";
   return "Web app";
 }
 
@@ -91,6 +93,8 @@ export async function fetchLatest(): Promise<Release | null> {
     windows: find(/setup.*\.exe$/i) || find(/\.exe$/i),
     macArm: find(/arm64.*\.dmg$/i),
     macIntel: find(/x64.*\.dmg$/i) || find(/\.dmg$/i),
+    linux: find(/\.AppImage$/i),
+    linuxDeb: find(/\.deb$/i),
   };
 }
 
@@ -154,7 +158,7 @@ export async function installUpdate(r: Release): Promise<string> {
     return "Downloading the update… Android will ask you to confirm the install.";
   }
   if (desktop) {
-    const url = desktop.platform === "darwin" ? (desktop.arch === "arm64" ? r.macArm || r.macIntel : r.macIntel || r.macArm) : desktop.platform === "win32" ? r.windows : undefined;
+    const url = desktop.platform === "darwin" ? (desktop.arch === "arm64" ? r.macArm || r.macIntel : r.macIntel || r.macArm) : desktop.platform === "win32" ? r.windows : desktop.platform === "linux" ? (desktop.appImage ? r.linux : r.linuxDeb || r.linux) : undefined;
     desktop.openExternal(url || r.page);
     return url ? "Downloading the installer in your browser. Run it to update." : "Opened the release page.";
   }

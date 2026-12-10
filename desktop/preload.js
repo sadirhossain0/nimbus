@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld("NimbusDesktop", {
   arch: process.arch,
   // Mac window without a title bar: the page leaves room for the window buttons.
   inset: process.argv.includes("--nimbus-inset"),
+  // Linux: running as an AppImage (updates come as an AppImage), else installed from the .deb.
+  appImage: process.argv.includes("--nimbus-appimage"),
   openExternal: (url) => ipcRenderer.send("open-external", String(url)),
   // Folder backup (Nimbus only): pick folders, find new/changed files, read them for upload.
   backup: process.argv.includes("--nimbus-backup")
