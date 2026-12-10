@@ -5,7 +5,7 @@ import type { Category, ChatRef, CloudFile, Src } from "../core/types";
 
 export type Tab = "home" | "files" | "media" | "transfers" | "settings";
 export type FilesMode = "browse" | "favorites" | "recent" | "trash" | "duplicates" | "missing" | "offline" | "vault";
-export type ViewerKind = "photo" | "video" | "pdf" | "archive" | "text" | "info";
+export type ViewerKind = "photo" | "edit" | "video" | "pdf" | "archive" | "text" | "info";
 
 type Dialog =
   | { type: "prompt"; title: string; label: string; value: string; ok?: string; password?: boolean; message?: string; resolve: (v: string | null) => void }
