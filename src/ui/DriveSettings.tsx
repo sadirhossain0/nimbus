@@ -1,10 +1,12 @@
-// Settings → Nimbus as a drive (Windows and Mac apps).
+// Settings → Nimbus as a drive (Windows, Mac and Linux apps).
 import { ContentCopyRounded, LanRounded } from "@mui/icons-material";
 import { Alert, Box, Button, ListItem, ListItemIcon, ListItemText, Switch, TextField, Typography } from "@mui/material";
 import { newDriveAddress, setDrive, useDrive } from "../core/drive";
 import { confirm, notify } from "./store";
 
-const mac = /Mac/i.test(navigator.platform || "") || (globalThis as any).NimbusDesktop?.platform === "darwin";
+const platform: string = (globalThis as any).NimbusDesktop?.platform || "";
+const mac = /Mac/i.test(navigator.platform || "") || platform === "darwin";
+const linux = platform === "linux";
 
 export function DriveSettings() {
   const { on, url, error, busy } = useDrive();
@@ -13,7 +15,7 @@ export function DriveSettings() {
     <>
       <ListItem secondaryAction={<Switch edge="end" checked={on} disabled={busy} onChange={(e) => setDrive(e.target.checked)} inputProps={{ "aria-label": "Open Nimbus as a drive", "data-testid": "drive-on" } as any} />}>
         <ListItemIcon><LanRounded /></ListItemIcon>
-        <ListItemText primary="Open Nimbus as a drive" secondary="Your folders show up in File Explorer or Finder, and other apps can open files straight from Nimbus." />
+        <ListItemText primary="Open Nimbus as a drive" secondary={`Your folders show up in ${linux ? "your file manager" : "File Explorer or Finder"}, and other apps can open files straight from Nimbus.`} />
       </ListItem>
       {error && <Box sx={{ px: 2, pb: 1 }}><Alert severity="warning">{error}</Alert></Box>}
       {on && url && (
@@ -23,7 +25,9 @@ export function DriveSettings() {
             <Button variant="outlined" startIcon={<ContentCopyRounded />} onClick={copy}>Copy</Button>
           </Box>
           <Typography variant="body2" color="text.secondary" component="div">
-            {mac ? (
+            {linux ? (
+              <>In Files (GNOME) choose <b>Other Locations</b> and paste the address under <b>Connect to Server</b>, with <b>dav://</b> in place of <b>http://</b>. In Dolphin (KDE), type it in the address bar with <b>webdav://</b> in place of <b>http://</b>.</>
+            ) : mac ? (
               <>In Finder choose <b>Go → Connect to Server</b> (⌘K), paste the address and choose <b>Connect</b>. If it asks, connect as <b>Guest</b>.</>
             ) : (
               <>In File Explorer, right-click <b>This PC</b> → <b>Map network drive</b>, paste the address as the folder and choose <b>Finish</b>. Windows opens files up to 50 MB this way unless its limit is raised; apps like RaiDrive or rclone have no such limit.</>

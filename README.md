@@ -142,7 +142,7 @@ Back up both somewhere private and never upload them publicly.
 
 ---
 
-## Windows and Mac
+## Windows, Mac and Linux
 
 Download the installer from the [latest release](https://github.com/sadirhossain0/nimbus/releases/latest):
 
@@ -151,6 +151,11 @@ Download the installer from the [latest release](https://github.com/sadirhossain
 - **Mac:** `Nimbus-<version>-mac-arm64.dmg` for Apple Silicon (M1/M2/M3/M4) or `…-mac-x64.dmg` for
   Intel Macs. Drag Nimbus to Applications. The first time, **right-click Nimbus → Open → Open**
   (it isn't notarized by Apple), or allow it under System Settings → Privacy & Security.
+- **Linux (64-bit Intel/AMD):** `Nimbus-<version>-linux-amd64.deb` for Ubuntu, Debian, Mint and
+  others that install `.deb` files (`sudo apt install ./Nimbus-<version>-linux-amd64.deb`), or
+  `Nimbus-<version>-linux-x86_64.AppImage` for any distribution: make it executable
+  (`chmod +x`) and run it. On Ubuntu 24.04 and later the AppImage may close at once because Ubuntu
+  limits the sandbox it uses; use the `.deb` there (or start the AppImage with `--no-sandbox`).
 
 The desktop app is the same Nimbus in its own window: same login, library, streaming and features,
 with a layout made for big screens. Pick the style you like in **Settings → Appearance → Layout**:
@@ -198,7 +203,7 @@ Settings → *What's new in …* shows it again any time. The notes come from `R
 1. Raise `"version"` in `package.json` (e.g. `1.3.0`), write what's new under a `**Nimbus <version>**`
    heading in `RELEASE_NOTES.md` (the release text and the app's *What's new* come from it) and commit.
 2. Push the commit (or merge it into `main`).
-3. The **Release** workflow notices the new version, builds Windows and Mac installers and, if the Android signing secrets
+3. The **Release** workflow notices the new version, builds Windows, Mac and Linux installers and, if the Android signing secrets
    are set, the APK, then publishes them as release `v1.3.0`. All installed apps then see it.
 
 For the APK, add two repository secrets once (Settings → Secrets and variables → Actions):
