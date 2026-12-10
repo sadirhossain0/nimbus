@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { canSearchPhotos, searchPhotos, usePhotoAI } from "../core/photoAI";
 import type { CloudFile } from "../core/types";
 import { CategoryIcon, useThumb } from "./common";
+import { useReportHits } from "./smartHits";
 import { openFile } from "./viewers/open";
 
 function Cell({ file, list, score }: { file: CloudFile; list: CloudFile[]; score?: number }) {
@@ -32,7 +33,9 @@ export function PhotoMatches({ words, pool }: { words: string; pool: CloudFile[]
     return () => { live = false; clearTimeout(t); };
     // `done` re-runs the search as more photos are looked at
   }, [words, pool, ready, phase === "index" ? Math.floor(done / 25) : done]);
-  if (!words.trim() || !ready || !canSearchPhotos() || !hits.length) return null;
+  const show = !!words.trim() && ready && canSearchPhotos() && hits.length > 0;
+  useReportHits("photo", show ? hits.length : 0);
+  if (!show) return null;
   return (
     <Box sx={{ px: 1, pb: 1 }} data-testid="photo-matches">
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, py: 1 }}>

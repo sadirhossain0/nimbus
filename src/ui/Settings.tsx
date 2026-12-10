@@ -31,6 +31,8 @@ import { LayoutPicker } from "./desk/LayoutPicker";
 import { BackupSettings } from "./BackupSettings";
 import { DriveSettings } from "./DriveSettings";
 import { PhotoSearchSettings } from "./PhotoSearchSettings";
+import { TextSearchSettings } from "./TextSearchSettings";
+import { textSearchAvailable } from "../core/textSearch";
 import { PeopleSettings } from "./PeopleSettings";
 import { peopleAvailable } from "../core/people";
 import { photoSearchAvailable } from "../core/photoAI";
@@ -228,6 +230,8 @@ export function Settings() {
       {photoSearchAvailable() && <Section title="Photo search"><PhotoSearchSettings /></Section>}
 
       {peopleAvailable() && <Section title="People in photos"><PeopleSettings /></Section>}
+
+      {textSearchAvailable() && <Section title="Text in photos and PDFs"><TextSearchSettings /></Section>}
 
       <Section title="Uploads & file splitting">
         <ListItem secondaryAction={

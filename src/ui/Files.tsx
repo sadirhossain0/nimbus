@@ -26,6 +26,8 @@ import { actAddToSpace,
 } from "./actions";
 import { CATEGORIES, Empty, FileRow, FileThumb, FileTile, FolderRow, fileSecondary, fmtDate, fmtSize } from "./common";
 import { PhotoMatches } from "./PhotoMatches";
+import { TextMatches } from "./TextMatches";
+import { useAnySmartHits } from "./smartHits";
 import { FilterSheet } from "./FilterSheet";
 import { HitGroup, clearActive, suggestionKeys, useFinderHits } from "./finder";
 import { busy, go, openFolder, prompt, setUI, useUI, type FilesMode } from "./store";
@@ -217,7 +219,13 @@ export function useBrowseData() {
     for (const p of folders) if (p !== "/") m.set(parentPath(p), (m.get(parentPath(p)) || 0) + 1);
     return m;
   }, [live, folders]);
-  return { live, parsed, filters, searching, flat, list, groups, subfolders, folderCounts, offlineKeys, folders, files, photoWords, photoPool };
+  // files with the words written in them, apart from those already found by name
+  const textPool = useMemo(() => {
+    if (!photoWords) return [];
+    const shown = new Set(list.map((f) => f.key));
+    return live.filter((f) => !shown.has(f.key) && matches(f, filters, []));
+  }, [photoWords, live, filters, list]);
+  return { live, parsed, filters, searching, flat, list, groups, subfolders, folderCounts, offlineKeys, folders, files, photoWords, photoPool, textPool };
 }
 
 function FileBrowser() {
@@ -231,7 +239,8 @@ function FileBrowser() {
   const [sheet, setSheet] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const sugg = useRef<HTMLDivElement>(null);
-  const { live, parsed, searching, flat, list, groups, subfolders, folderCounts, offlineKeys, folders, photoWords, photoPool } = useBrowseData();
+  const { live, parsed, searching, flat, list, groups, subfolders, folderCounts, offlineKeys, folders, photoWords, photoPool, textPool } = useBrowseData();
+  const smartHits = useAnySmartHits();
 
   const selecting = selected.length > 0;
   const selFiles = list.filter((f) => selected.includes(f.key));
@@ -353,11 +362,12 @@ function FileBrowser() {
         )}
       </Box>
       <Box sx={{ px: 1 }}>
-        {searching && mode === "browse" && (
+        {searching && mode === "browse" && !(smartHits && !list.length) && (
           <Typography variant="body2" color="text.secondary" sx={{ px: 1.5, pb: 1 }} data-testid="result-count">
             {list.length} result{list.length === 1 ? "" : "s"} · {fmtSize(list.reduce((s, f) => s + f.size, 0))}
           </Typography>
         )}
+        {photoWords && <TextMatches words={photoWords} pool={textPool} />}
         {photoWords && <PhotoMatches words={photoWords} pool={photoPool} />}
         {mode === "browse" && !flat && crumbs.length > 0 && (
           <Breadcrumbs sx={{ px: 1.5, pb: 1 }} maxItems={4}>
@@ -412,7 +422,7 @@ function FileBrowser() {
           : mode === "duplicates" ? <Empty icon={<FolderCopyRounded />} title="No duplicates found" text="Files with the same checksum, or the same name and size, show up here." />
           : mode === "missing" ? <Empty icon={<WarningAmberRounded />} title="All files are complete" text="No split file is missing any parts." />
           : mode === "offline" ? <Empty icon={<OfflinePinRounded />} title="No offline files" text="Open a file's menu and choose “Keep offline” to use it without internet." />
-          : searching ? <Empty icon={<SearchOffRounded />} title="No matches" text="Try fewer words or remove a filter." />
+          : searching ? (smartHits ? null : <Empty icon={<SearchOffRounded />} title="No matches" text="Try fewer words or remove a filter." />)
           : <Empty icon={<FolderOpenRounded />} title="This folder is empty" text="Upload files or create a folder." action={<Button variant="contained" onClick={() => setUI({ uploadMenu: true })}>Upload</Button>} />
         )}
       </Box>

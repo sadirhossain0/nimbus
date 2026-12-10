@@ -1,5 +1,6 @@
 // Lightbox: photos and videos in justified rows by day, with zoom, filters and quick selection.
 import { PhotoMatches } from "../PhotoMatches";
+import { TextMatches } from "../TextMatches";
 import { CloseRounded, PhotoLibraryRounded, PhotoSizeSelectSmallRounded, SearchRounded, StarRounded, FileUploadOutlined } from "@mui/icons-material";
 import { Box, Button, Chip, CircularProgress, IconButton, InputBase, Slider, Tooltip, Typography } from "@mui/material";
 import { useLibrary } from "../../core/library";
@@ -299,6 +300,7 @@ function MediaGrid({ withTitle }: { withTitle: boolean }) {
       </Box>
       <Box ref={box}>
         {lb.scope === "all" && kind === "all" && !q.trim() && <MemoriesRow big />}
+        {photoWords && kind !== "video" && <Box sx={{ mx: -1, mb: 1 }}><TextMatches words={photoWords} pool={photoPool} /></Box>}
         {photoWords && kind !== "video" && <Box sx={{ mx: -1, mb: 2 }}><PhotoMatches words={photoWords} pool={photoPool} /></Box>}
         {groups.map((g) => (
           <Box key={g.key} component="section" sx={{ mb: 3, contentVisibility: "auto", containIntrinsicSize: `auto ${zoom * 2}px` } as any} data-testid="lb-day">

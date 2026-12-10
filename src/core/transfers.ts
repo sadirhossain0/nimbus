@@ -224,6 +224,7 @@ async function runUpload(id: string) {
     finish(id, { status: "done", done: t.size, note: older ? "Replaced, earlier version kept" : undefined });
     hooks.delete(id);
     hook?.onDone?.(file, key);
+    if (key) tellUploaded(file, key);
   } catch (e: any) {
     if (ctl.signal.aborted && ctl.signal.reason === "pause") {
       patch(id, { status: "paused", speed: 0 });
@@ -248,6 +249,18 @@ const randomId = () => Math.random().toString(36).slice(2, 12);
 let spaceStored: (raw: RawItem) => void = () => {};
 export const setSpaceStored = (fn: (raw: RawItem) => void) => void (spaceStored = fn);
 const hooks = new Map<string, { file: File; onDone?: UploadOptions["onDone"]; onFail?: UploadOptions["onFail"] }>();
+const uploadedListeners: ((file: File, key: string) => void)[] = [];
+/** Called after every finished upload, with the file as it was on this device (text search reads it from here). */
+export const onUploaded = (f: (file: File, key: string) => void) => void uploadedListeners.push(f);
+const tellUploaded = (file: File, key: string) => {
+  for (const f of uploadedListeners) {
+    try {
+      f(file, key);
+    } catch (e) {
+      console.error(e);
+    }
+  }
+};
 
 async function sha256Of(file: File, signal: AbortSignal) {
   const h = await createSHA256();
