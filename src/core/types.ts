@@ -343,6 +343,15 @@ export interface Backend {
   removeFromShare?(ch: ShareRef, items: RawItem[]): Promise<void>;
   /** Channels shared with you, among your chats (by their name; check their about message). */
   findShares?(): Promise<IncomingShare[]>;
+  // ---- Nimbus album links (a channel per album; deleteShare removes it) ----
+  /** A new, empty channel for an album link, with a private invite link. */
+  createAlbum?(title: string): Promise<ShareRef & { link: string }>;
+  /** Photos sent as pictures (a gallery in Telegram and on the public web page), up to 10 per post. */
+  albumPhotos?(ch: ShareRef, photos: { name: string; bytes: Uint8Array }[]): Promise<void>;
+  /** Other files (videos, very large or unusual photos) copied over as stored, without your captions. */
+  albumForward?(ch: ShareRef, items: RawItem[]): Promise<void>;
+  /** Public at t.me/<a random name>, or private again (a new invite link). Returns the link to pass on. */
+  albumPublic?(ch: ShareRef, on: boolean): Promise<{ link: string; username?: string }>;
   // ---- Nimbus shared spaces (items have source `space:<id>`; uploads go there with finishUpload) ----
   /** A new space (a supergroup with history visible to people who join later) and its invite link. */
   createSpace?(title: string): Promise<SpaceInfo & { link: string }>;

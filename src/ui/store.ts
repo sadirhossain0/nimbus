@@ -57,6 +57,8 @@ interface UIState {
   fctx: { x: number; y: number; path: string } | null;
   /** Upload link dialog for this folder. */
   linkFolder: string | null;
+  /** Folder whose album link dialog is open. */
+  albumFolder: string | null;
 }
 
 export type LbScope = { scope: "all" | "fav" | "added" | "video" | "offline" | "album" | "places" | "people"; folder?: string; /** People: the person shown. */ person?: string };
@@ -93,6 +95,7 @@ export const useUI = create<UIState>(() => ({
   ctx: null,
   fctx: null,
   linkFolder: null,
+  albumFolder: null,
   historyOf: null,
   renameMany: null,
 }));
