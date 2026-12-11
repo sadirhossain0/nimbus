@@ -83,7 +83,11 @@ export function probeVideo(file: CloudFile): Promise<Probe | null> {
   if (!p) {
     p = b.probe(file.key, file.size).catch((e) => ({ ok: false, error: String(e?.message || e) }) as Probe);
     probes.set(file.key, p);
-    p.then((r) => !r?.ok && probes.delete(file.key)); // try again next time
+    p.then((r) => {
+      if (r?.ok) return;
+      probes.delete(file.key); // try again next time
+      console.warn(`Video engine couldn't look inside a ${file.name.split(".").pop()} file: ${r?.error || "no answer"}`);
+    });
   }
   return p;
 }

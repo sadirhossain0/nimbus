@@ -28,6 +28,8 @@ for (const [name, , args] of SAMPLES) execFileSync(ffmpeg, ["-v", "error", "-y",
   const app = await electron.launch({ executablePath: exe, args: ["--autoplay-policy=no-user-gesture-required", ...(process.platform === "linux" ? ["--no-sandbox"] : [])], env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: "1" } });
   const page = await app.firstWindow();
   await page.waitForLoadState("domcontentloaded");
+  const logs = [];
+  page.on("console", (m) => logs.push(`${m.type()}: ${m.text().slice(0, 400)}`));
   const ns = flavor === "tv" ? "nimbustv" : "nimbus";
   await page.evaluate((ns) => { localStorage.setItem(`${ns}-seen-version`, "99.0.0"); localStorage.setItem(`${ns}-find-skips`, "0"); }, ns);
   await page.reload(); await sleep(2000);
@@ -71,7 +73,9 @@ for (const [name, , args] of SAMPLES) execFileSync(ffmpeg, ["-v", "error", "-y",
       await sleep(400);
     }
     const via = !!s?.src?.includes("127.0.0.1");
-    check(`${name}: picture and sound (${via ? "through the engine" : "as it is"})`, s && s.t > 3 && s.w > 0 && s.a > 0 && !err, JSON.stringify(s) + " " + err);
+    const ok = s && s.t > 3 && s.w > 0 && s.a > 0 && !err;
+    check(`${name}: picture and sound (${via ? "through the engine" : "as it is"})`, ok, JSON.stringify(s) + " " + err);
+    if (!ok) console.log("  page said:\n  " + logs.filter((l) => !/^(log|debug)/.test(l)).slice(-8).join("\n  "));
     if (engine !== null) check(`${name}: ${engine ? "through the engine" : "as it is"}`, via === engine, s?.src);
     if (flavor === "tv") { await page.goBack(); } else { await page.click(`${BOX} [aria-label=Close]`); }
     await sleep(1000);
