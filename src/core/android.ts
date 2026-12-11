@@ -20,6 +20,11 @@ interface NativeBridge {
   otaBooted?(): void;
   /** Starts the app again (new screens are used from a fresh start). */
   restartApp?(): void;
+  /** Small secrets in the Android Keystore (see SecureStore.java); null when absent or unreadable. */
+  secureAvailable?(): boolean;
+  secureGet?(name: string): string | null;
+  secureSet?(name: string, value: string): boolean;
+  secureRemove?(name: string): void;
   biometricAvailable(): boolean;
   authenticate(id: string, title: string): void;
 }

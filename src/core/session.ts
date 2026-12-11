@@ -1,4 +1,4 @@
-/** Telegram login session (kept in this browser) and backend start-up. */
+/** Telegram login session (in the system's protected storage where the app has one) and backend start-up. */
 import { Api } from "telegram";
 import { backOnline, cachedAccount, connect, disconnect, useLibrary } from "./library";
 import { wipeOffline } from "./offline";
@@ -6,6 +6,7 @@ import { DemoBackend } from "./demoBackend";
 import { settings, useSettings } from "./settings";
 import { findOrCreateChannel, makeClient, TelegramBackend } from "./telegramBackend";
 import { NS } from "../config";
+import { readSecret, removeSecret, writeSecret } from "./secureStore";
 
 const KEY = `${NS}-telegram`;
 
@@ -17,18 +18,18 @@ export interface StoredSession {
 
 export function storedSession(): StoredSession | null {
   try {
-    return JSON.parse(localStorage.getItem(KEY) || "null");
+    return JSON.parse(readSecret(KEY) || "null");
   } catch {
     return null;
   }
 }
 
 export function saveSession(s: StoredSession) {
-  localStorage.setItem(KEY, JSON.stringify(s));
+  writeSecret(KEY, JSON.stringify(s));
 }
 
 export function clearSession() {
-  localStorage.removeItem(KEY);
+  removeSecret(KEY);
 }
 
 export const isDemo = () => localStorage.getItem(`${NS}-mode`) === "demo";
