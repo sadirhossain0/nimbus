@@ -220,7 +220,7 @@ function createEngine({ app, ipcMain, getWindow }) {
       const p = spawn(bin, ["-hide_banner", "-nostdin", ...inputArgs(token)], { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
       let s = "";
       p.stderr.on("data", (d) => (s += String(d)));
-      p.on("exit", (code, sig) => resolve(s.trim() ? s : `ffmpeg stopped (${sig || `code ${code}`}) without saying why`));
+      p.on("close", (code, sig) => resolve(s.trim() ? s : `ffmpeg stopped (${sig || `code ${code}`}) without saying why`));
       p.on("error", (err) => resolve(`error: ${err.message}`));
       setTimeout(() => p.kill("SIGKILL"), 60000);
     });

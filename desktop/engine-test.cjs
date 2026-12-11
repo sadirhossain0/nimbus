@@ -24,7 +24,43 @@ const SAMPLES = [
 ];
 for (const [name, , args] of SAMPLES) execFileSync(ffmpeg, ["-v", "error", "-y", ...src, ...args, path.join(dir, name)], { stdio: "inherit" });
 
+// What makes this ffmpeg build stop when looking inside a TS file (Linux CI crashed): printed only.
+async function diagnose() {
+  const http = require("http"), { spawn } = require("child_process");
+  const file = path.join(dir, "Ts.Film.2008.ts");
+  const size = fs.statSync(file).size;
+  const srv = http.createServer((q, r) => {
+    const m = /bytes=(\d+)-(\d*)/.exec(q.headers.range || "");
+    const start = m ? Number(m[1]) : 0, end = m && m[2] ? Number(m[2]) : size - 1;
+    r.writeHead(m ? 206 : 200, { "Content-Length": end - start + 1, "Accept-Ranges": "bytes", "Content-Type": "application/octet-stream", ...(m ? { "Content-Range": `bytes ${start}-${end}/${size}` } : {}) });
+    fs.createReadStream(file, { start, end }).pipe(r);
+  });
+  await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
+  const url = `http://127.0.0.1:${srv.address().port}/in`;
+  let FORMATS = "mpegts";
+  try { FORMATS = require(path.join(__dirname, "engine.js")).FORMATS; } catch { /* the TV copy runs from elsewhere */ }
+  const tries = {
+    "local file": ["-i", file],
+    "local, formats allowed": ["-format_whitelist", FORMATS, "-i", file],
+    "http": ["-i", url],
+    "http, protocols allowed": ["-protocol_whitelist", "http,tcp", "-i", url],
+    "http, as the app does": ["-protocol_whitelist", "http,tcp", "-format_whitelist", FORMATS, "-i", url],
+    "http, as the app does, -f mpegts": ["-protocol_whitelist", "http,tcp", "-format_whitelist", FORMATS, "-f", "mpegts", "-i", url],
+    "http, formats allowed + mpegts only": ["-format_whitelist", "mpegts", "-i", url],
+  };
+  for (const [name, args] of Object.entries(tries)) {
+    const r = await new Promise((ok) => {
+      const p = spawn(ffmpeg, ["-hide_banner", "-nostdin", ...args], { stdio: ["ignore", "ignore", "pipe"] });
+      let e = ""; p.stderr.on("data", (d) => (e += d));
+      p.on("close", (code, sig) => ok(`${sig || "code " + code} ${/Input #0, ([^\n]*)/.exec(e)?.[1]?.slice(0, 60) || e.trim().split("\n").pop()?.slice(0, 120) || ""}`));
+    });
+    console.log(`ffmpeg check (${name}): ${r}`);
+  }
+  srv.close();
+}
+
 (async () => {
+  await diagnose().catch((e) => console.log("ffmpeg check failed:", e.message));
   const app = await electron.launch({ executablePath: exe, args: ["--autoplay-policy=no-user-gesture-required", ...(process.platform === "linux" ? ["--no-sandbox"] : [])], env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: "1" } });
   const page = await app.firstWindow();
   await page.waitForLoadState("domcontentloaded");
