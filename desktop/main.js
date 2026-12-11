@@ -403,9 +403,11 @@ function stopRemote() {
 //    domain name that points at this computer (DNS rebinding).
 //  - A command sent from a browser page must come from the remote page itself (Origin).
 //  - Commands are rate-limited per phone, and an address that keeps guessing wrong paths is shut
-//    out for a while, so the code can't be guessed.
+//    out for a while (50 wrong paths within 10 minutes; favicon and the like don't count).
 const REMOTE_HOST = /^(\d{1,3}(\.\d{1,3}){3}|localhost|\[[0-9a-fA-F:.]+\])(:\d{1,5})?$/;
-const REMOTE_MISSES = 20; // wrong paths before an address is shut out
+const REMOTE_MISSES = 50; // wrong paths within REMOTE_BLOCK_MS before an address is shut out
+// What browsers ask for on their own; not guesses, so not counted.
+const REMOTE_HOUSEKEEPING = /^\/(favicon\.ico|robots\.txt|apple-touch-icon[\w.-]*\.png)$/;
 const REMOTE_BLOCK_MS = 10 * 60 * 1000;
 const REMOTE_BURST = 40; // commands at once…
 const REMOTE_RATE = 20; // …then this many a second
@@ -417,7 +419,7 @@ function remoteGuard() {
     let g = seen.get(ip);
     if (!g) {
       if (seen.size > 1000) seen.clear();
-      seen.set(ip, (g = { misses: 0, until: 0, tokens: REMOTE_BURST, at: Date.now() }));
+      seen.set(ip, (g = { misses: 0, first: 0, until: 0, tokens: REMOTE_BURST, at: Date.now() }));
     }
     return g;
   };
@@ -429,8 +431,14 @@ function remoteGuard() {
       return null;
     },
     originOk: (req) => !req.headers.origin || req.headers.origin === `http://${req.headers.host}`,
-    miss(req) {
+    miss(req, path) {
+      if (REMOTE_HOUSEKEEPING.test(path)) return;
       const g = who(req);
+      const now = Date.now();
+      if (now - g.first > REMOTE_BLOCK_MS) {
+        g.first = now; // misses only add up within a 10-minute window
+        g.misses = 0;
+      }
       if (++g.misses >= REMOTE_MISSES) {
         g.until = Date.now() + REMOTE_BLOCK_MS;
         g.misses = 0;
@@ -490,7 +498,7 @@ function startRemote(token, port) {
         if (remote === r) send("remote-cmd", body);
       });
     } else {
-      guard.miss(req);
+      guard.miss(req, u);
       res.writeHead(404, head).end();
     }
   });
