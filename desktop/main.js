@@ -66,17 +66,36 @@ function createWindow() {
   // The drive is answered by this window; it stops with it (the page starts it again when it loads).
   else win.on("closed", () => stopDrive());
   win.loadURL(`${ORIGIN}/index.html`);
-  // Links to other sites (my.telegram.org, GitHub) open in the normal browser.
+  // Links to other sites (my.telegram.org, GitHub) open in the normal browser. Only https web
+  // pages: never file:, custom app schemes or anything else the system could run.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (!url.startsWith(ORIGIN)) shell.openExternal(url);
+    if (!sameApp(url)) openWeb(url);
     return { action: "deny" };
   });
   win.webContents.on("will-navigate", (e, url) => {
-    if (!url.startsWith(ORIGIN)) {
+    if (!sameApp(url)) {
       e.preventDefault();
-      shell.openExternal(url);
+      openWeb(url);
     }
   });
+}
+
+/** A page of this app (nimbus://app/...), judged on the parsed address rather than its text. */
+function sameApp(url) {
+  try {
+    const u = new URL(url), o = new URL(ORIGIN);
+    return u.protocol === o.protocol && u.host === o.host;
+  } catch {
+    return false;
+  }
+}
+/** Opens an https address in the normal browser; anything else is ignored. */
+function openWeb(url) {
+  try {
+    if (new URL(url).protocol === "https:") shell.openExternal(url);
+  } catch {
+    /* not an address */
+  }
 }
 
 // ---- folder backup (Nimbus only) ---------------------------------------------------
@@ -87,7 +106,33 @@ function createWindow() {
 const BACKUPS = () => path.join(app.getPath("userData"), "backups.json");
 const SKIP = /^(\.|~\$)|^(thumbs\.db|desktop\.ini|icon\r)$|\.(tmp|temp|part|partial|crdownload|download|swp|lock)$/i;
 const readJson = async (f, fallback) => { try { return JSON.parse(await fs.promises.readFile(f, "utf8")); } catch { return fallback; } };
-const writeJson = (f, v) => fs.promises.writeFile(f, JSON.stringify(v));
+
+/** Writes JSON so a crash or power cut mid-write leaves the old file, never half of the new one.
+ *  Writes to the same file wait for each other, so they land in order. */
+const writing = new Map();
+function writeJson(f, v) {
+  const run = async () => {
+    const tmp = `${f}.${process.pid}.tmp`;
+    await fs.promises.writeFile(tmp, JSON.stringify(v));
+    await fs.promises.rename(tmp, f);
+  };
+  const p = (writing.get(f) || Promise.resolve()).catch(() => {}).then(run);
+  writing.set(f, p);
+  p.finally(() => writing.get(f) === p && writing.delete(f)).catch(() => {});
+  return p;
+}
+/** Read-change-write of a JSON file, one at a time per file, so changes arriving together all count. */
+const changing = new Map();
+function updateJson(f, fallback, change) {
+  const p = (changing.get(f) || Promise.resolve()).catch(() => {}).then(async () => {
+    const v = await readJson(f, fallback);
+    change(v);
+    await writeJson(f, v);
+  });
+  changing.set(f, p);
+  p.finally(() => changing.get(f) === p && changing.delete(f)).catch(() => {});
+  return p;
+}
 const watchers = new Map();
 let backupList = null;
 
@@ -109,12 +154,20 @@ async function inside(id, rel) {
   return full;
 }
 
+/** Limits on one backed-up folder, so a loop of links or a huge tree can't stall the app. */
+const MAX_DEPTH = 40;
+const MAX_FILES = 200000;
+
+/** Lists the files under dir. What it had to leave out is counted in out.skipped, so it can be shown. */
 async function walk(dir, base, out, depth = 0) {
-  if (depth > 40 || out.length > 200000) return;
+  out.skipped ||= { unreadable: 0, tooDeep: 0, overLimit: false };
+  if (out.length >= MAX_FILES) return void (out.skipped.overLimit = true);
+  if (depth > MAX_DEPTH) return void out.skipped.tooDeep++;
   let entries;
   try {
     entries = await fs.promises.readdir(dir, { withFileTypes: true });
   } catch {
+    out.skipped.unreadable++;
     return;
   }
   for (const e of entries) {
@@ -125,8 +178,8 @@ async function walk(dir, base, out, depth = 0) {
       try {
         const st = await fs.promises.stat(full);
         out.push({ rel: path.relative(base, full).split(path.sep).join("/"), size: st.size, mtime: Math.floor(st.mtimeMs) });
-      } catch {
-        /* gone meanwhile */
+      } catch (err) {
+        if (err?.code !== "ENOENT") out.skipped.unreadable++; // ENOENT: deleted meanwhile, nothing missed
       }
     }
   }
@@ -217,7 +270,7 @@ function backupIpc() {
       const done = index[f.rel];
       return (!done || done.size !== f.size || done.mtime !== f.mtime) && now - f.mtime > 3000;
     });
-    return { total: all.length, todo };
+    return { total: all.length, todo, skipped: all.skipped };
   });
   ipcMain.handle("backup:read", async (_e, id, rel, start, end) => {
     const full = await inside(id, rel);
@@ -231,10 +284,10 @@ function backupIpc() {
     }
   });
   ipcMain.handle("backup:ack", async (_e, id, account, rel, size, mtime) => {
-    const f = indexFile(id, account);
-    const index = await readJson(f, {});
-    index[rel] = { size, mtime, at: Date.now() };
-    await writeJson(f, index);
+    // Several files finish at once; each must be recorded, or it's uploaded again next time.
+    await updateJson(indexFile(id, account), {}, (index) => {
+      index[rel] = { size, mtime, at: Date.now() };
+    });
   });
 }
 
@@ -586,8 +639,10 @@ app.whenReady().then(() => {
     if (rel.startsWith("/__local/") && !TV) return serveLocal(req, rel);
     // A newer version of the screens that came over the air, where it has the file.
     const fromOta = ota?.file(rel);
-    const file = fromOta || path.normalize(path.join(WWW, rel));
-    if (!fromOta && !file.startsWith(WWW)) return new Response("Forbidden", { status: 403 });
+    const file = fromOta || path.resolve(WWW, "." + rel);
+    // Must be inside WWW itself (a prefix check would also let www-tv through for www).
+    const within = path.relative(WWW, file);
+    if (!fromOta && (!within || within.startsWith("..") || path.isAbsolute(within))) return new Response("Forbidden", { status: 403 });
     try {
       const data = await fs.promises.readFile(file);
       return new Response(data, { headers: { "Content-Type": MIME[path.extname(file).toLowerCase()] || "application/octet-stream", "Cache-Control": "no-cache" } });
@@ -603,9 +658,7 @@ app.whenReady().then(() => {
   } else remoteIpc();
   updateIpc();
   engine = createEngine({ app, ipcMain, getWindow: () => win });
-  ipcMain.on("open-external", (_e, url) => {
-    if (/^https:\/\//.test(url)) shell.openExternal(url);
-  });
+  ipcMain.on("open-external", (_e, url) => openWeb(url));
 
   if (process.platform === "darwin") {
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" }]));

@@ -2,7 +2,7 @@
 import { BackupRounded, MonitorHeartRounded, DeleteOutlineRounded, FolderRounded, PauseRounded, PlayArrowRounded, SyncRounded } from "@mui/icons-material";
 import { Alert, Box, Button, CircularProgress, IconButton, ListItem, Tooltip, Typography } from "@mui/material";
 import { useEffect } from "react";
-import { addBackup, backupAvailable, removeBackup, runBackup, startBackups, updateBackup, useBackups, type Backup, type BackupStatus } from "../core/backup";
+import { addBackup, backupAvailable, removeBackup, runBackup, skippedNote, startBackups, updateBackup, useBackups, type Backup, type BackupStatus } from "../core/backup";
 import { useLibrary } from "../core/library";
 import { fmtDate } from "./common";
 import { confirm, notify, prompt, setUI } from "./store";
@@ -28,6 +28,9 @@ function Row({ b }: { b: Backup }) {
         <Typography variant="body2" sx={{ mt: 0.25, display: "flex", alignItems: "center", gap: 0.75, color: s?.state === "error" ? "error.main" : "text.secondary" }} data-testid="backup-status">
           {busy && <CircularProgress size={12} />}{statusText(s, b)}
         </Typography>
+        {!b.paused && skippedNote(s?.skipped) && (
+          <Typography variant="body2" sx={{ mt: 0.25, color: "warning.main" }} data-testid="backup-skipped">{skippedNote(s?.skipped)}</Typography>
+        )}
       </Box>
       <Tooltip title="Back up now"><span><IconButton onClick={() => runBackup(b.id)} disabled={busy || b.paused} aria-label="Back up now"><SyncRounded /></IconButton></span></Tooltip>
       <Tooltip title={b.paused ? "Resume" : "Pause"}><IconButton onClick={() => updateBackup(b.id, { paused: !b.paused })} aria-label={b.paused ? "Resume backup" : "Pause backup"}>{b.paused ? <PlayArrowRounded /> : <PauseRounded />}</IconButton></Tooltip>

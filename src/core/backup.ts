@@ -25,7 +25,7 @@ export interface BackupBridge {
   update(id: string, patch: Partial<Backup>): Promise<Backup | null>;
   remove(id: string): Promise<void>;
   /** `hold`: why nothing is uploaded right now although there's something to do (e.g. waiting for Wi-Fi). */
-  scan(id: string, account: string): Promise<{ total?: number; todo?: { rel: string; size: number; mtime: number }[]; error?: string; hold?: string }>;
+  scan(id: string, account: string): Promise<{ total?: number; todo?: { rel: string; size: number; mtime: number }[]; error?: string; hold?: string; skipped?: Skipped }>;
   read(id: string, rel: string, start: number, end: number): Promise<Uint8Array>;
   ack(id: string, account: string, rel: string, size: number, mtime: number): Promise<void>;
   onChanged(cb: (id: string) => void): void;
@@ -40,6 +40,23 @@ const bridge = (): BackupBridge | undefined => (window as any).NimbusDesktop?.ba
 /** Folder backup (Windows/Mac app). */
 export const backupAvailable = () => !!(window as any).NimbusDesktop?.backup;
 
+/** What a scan had to leave out: folders it couldn't open, folders nested too deep, or the file limit. */
+export interface Skipped {
+  unreadable: number;
+  tooDeep: number;
+  overLimit: boolean;
+}
+
+/** A short note on what the last scan left out, or "" when it saw everything. */
+export function skippedNote(s?: Skipped): string {
+  if (!s) return "";
+  const parts: string[] = [];
+  if (s.unreadable) parts.push(`${s.unreadable} item${s.unreadable === 1 ? "" : "s"} couldn't be read`);
+  if (s.tooDeep) parts.push(`${s.tooDeep} folder${s.tooDeep === 1 ? " is" : "s are"} nested too deep`);
+  if (s.overLimit) parts.push("the folder has more than 200,000 files, so only the first 200,000 are backed up");
+  return parts.length ? `Skipped: ${parts.join("; ")}.` : "";
+}
+
 export interface BackupStatus {
   state: "idle" | "scanning" | "uploading" | "error" | "paused" | "waiting";
   total: number;
@@ -49,6 +66,8 @@ export interface BackupStatus {
   error?: string;
   /** Why it's waiting (state "waiting"). */
   hold?: string;
+  /** What the last scan couldn't include (see skippedNote). */
+  skipped?: Skipped;
 }
 export const useBackups = create<{ list: Backup[]; status: Record<string, BackupStatus> }>(() => ({ list: [], status: {} }));
 
@@ -122,7 +141,7 @@ export async function runBackup(id: string) {
       recordRun(id, { at, up, failed, hold: r.hold });
       return setStatus(id, { state: "waiting", hold: r.hold, total: r.total || 0, left: todo.length });
     }
-    setStatus(id, { state: todo.length ? "uploading" : "idle", total: r.total || 0, left: todo.length, last: todo.length ? undefined : Date.now() });
+    setStatus(id, { state: todo.length ? "uploading" : "idle", total: r.total || 0, left: todo.length, last: todo.length ? undefined : Date.now(), skipped: r.skipped });
     // Upload in small batches; each file is recorded as backed up only once it's stored.
     for (let i = 0; i < todo.length; i += BATCH) {
       const stop = () => {

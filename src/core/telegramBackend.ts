@@ -43,10 +43,10 @@ export function makeClient(apiId: number, apiHash: string, session = "") {
   });
 }
 
-/** Find this app's private channel, or create it. */
+/** Find this app's private channel, or create it. Every chat is checked first (not just the most
+ *  recent few hundred), so someone with many chats doesn't get a second, empty storage channel. */
 export async function findOrCreateChannel(client: TelegramClient): Promise<ChannelRef> {
-  const dialogs = await client.getDialogs({ limit: 300 });
-  for (const d of dialogs) {
+  for await (const d of client.iterDialogs({})) {
     const e: any = d.entity;
     if (e instanceof Api.Channel && e.title === CHANNEL_TITLE && e.creator && e.broadcast) {
       return { id: e.id.toString(), hash: e.accessHash!.toString(), title: e.title };

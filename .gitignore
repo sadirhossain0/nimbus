@@ -10,3 +10,9 @@ android/nimbus.apk
 android/*.jks
 android/keystore.properties
 android/*.idsig
+
+# Nimbus TV build output from before it moved to its own repository (nimbus-tv builds its own).
+android/build-tv/
+android/libs-tv/
+dist-tv/
+desktop/www-tv/
