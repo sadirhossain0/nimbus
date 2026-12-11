@@ -30,6 +30,9 @@ const ok = (c: unknown, m: string) => { if (c) console.log("ok  ", m); else { fa
   ok(!f.apiId, "two candidate numbers: no guess");
   f = k.findApiKeys(`${H} ${H.replace("0", "1")}`);
   ok(!f.apiHash, "two candidate hashes: no guess");
+  // The TV's phone remote turns line breaks into spaces for a one-line box.
+  f = k.findApiKeys(page.replace(/\n/g, " "));
+  ok(f.apiId === "2040123" && f.apiHash === H, "the whole page on one line: both found");
   f = k.findApiKeys("hello");
   ok(!f.apiId && !f.apiHash, "nothing in plain text");
 
