@@ -661,6 +661,24 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (host instanceof PipListener) ((PipListener) host).onHostUserLeave();
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean inPip, android.content.res.Configuration config) {
+        super.onPictureInPictureModeChanged(inPip, config);
+        if (host instanceof PipListener) ((PipListener) host).onHostPipChanged(inPip);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (host instanceof PipListener) ((PipListener) host).onHostStop();
+    }
+
+    @Override
     protected void onDestroy() {
         if (host != null) host.onHostDestroy();
         if (web != null) {
