@@ -4,7 +4,7 @@ import { assemble, isUnder, metaFits, normPath } from "./meta";
 import { loadOffline, reconcileOffline, setNetworkOff } from "./offline";
 import { setReaderBackend } from "./reader";
 import {
-  type Inner, decryptMissing, isVaultMarker, lockVaultKeys, markerCreated, newVault, rememberPlain, rewrap, sealInner,
+  type Inner, decryptMissing, innerOf, isVaultMarker, lockVaultKeys, markerCreated, newVault, rememberPlain, rewrap, sealInner,
   tryUnlock, unlockedMarker, vaultUnlocked, vaultView,
 } from "./vaultCrypto";
 import type { Account, Backend, CloudFile, FileMeta, RawItem, Src } from "./types";
@@ -281,7 +281,8 @@ async function writeMeta(file: CloudFile, patch: Partial<FileMeta>, changed: Raw
     for (const part of [...file.parts, ...(file.extraParts || [])]) {
       const raw = part.raw!;
       const m = { ...part.meta!, ...patch } as FileMeta;
-      const inner: Inner = { n: m.n || file.name, m: file.mime, p: m.p, h: part.meta?.h, ct: m.ct, tg: m.tg, nt: m.nt };
+      // sz (version-2 files) must carry over: without it the file couldn't be opened.
+      const inner: Inner = { n: m.n || file.name, m: file.mime, p: m.p, h: part.meta?.h, ct: m.ct, tg: m.tg, nt: m.nt, sz: innerOf(raw)?.sz };
       const outer: FileMeta = { ...raw.meta!, x: m.x, f: m.f, ro: m.ro, e: await sealInner(inner) };
       for (const k of Object.keys(outer) as (keyof FileMeta)[]) if (outer[k] === undefined) delete outer[k];
       if (!metaFits(outer)) throw new Error("Too much text for a vault file: shorten the note or remove some tags.");

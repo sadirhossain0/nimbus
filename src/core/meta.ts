@@ -196,7 +196,8 @@ export function assemble(items: RawItem[]): { files: CloudFile[]; folders: strin
       key: `m:${it.src}:${it.id}`,
       src: it.src,
       name,
-      size: it.size,
+      // Vault (version 2): pieces are stored a little bigger; the real size is in the encrypted details.
+      size: meta?.vk && meta.t !== undefined ? meta.t : it.size,
       mime,
       category: categoryOf(name, mime),
       folder: meta?.p || (it.src === "saved" ? "/Quick Save" : "/"),
