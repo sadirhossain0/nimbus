@@ -16,7 +16,7 @@ import { baseName } from "../core/meta";
 import { busy, confirm, notify, setUI, useUI } from "./store";
 
 const PUBLIC_WARNING =
-  "Anyone who gets the link, or finds it, can see these photos in a web browser without Telegram. The link may be forwarded or picked up by search engines.";
+  "Anyone who gets the link, or finds it, can see these photos in a web browser without Telegram. The link may be forwarded or picked up by search engines. Videos keep their file names and any location stored in them.";
 
 function copy(url: string) {
   navigator.clipboard?.writeText(url).then(() => notify("Link copied"), () => notify(url));
@@ -73,12 +73,14 @@ export function AlbumLinkDialog() {
   const folder = useUI((s) => s.albumFolder);
   const links = useAlbumLinks((s) => s.links);
   const loaded = useAlbumLinks((s) => s.loaded);
+  const error = useAlbumLinks((s) => s.error);
   useLibrary((s) => s.files); // count new photos as they arrive
   const [title, setTitle] = useState("");
   const [pub, setPub] = useState("private");
+  // Fresh each time it opens: another device may have changed the list.
   useEffect(() => {
-    if (folder !== null && !loaded) void loadAlbumLinks();
-  }, [folder, loaded]);
+    if (folder !== null) void loadAlbumLinks();
+  }, [folder]);
   if (folder === null) return null;
   const folderName = folder === "/" ? "Home" : baseName(folder);
   const album = links.find((l) => l.folder === folder);
@@ -97,7 +99,7 @@ export function AlbumLinkDialog() {
         {!albumsSupported() ? (
           <Typography color="text.secondary">Album links are available when you're logged in with Telegram.</Typography>
         ) : !loaded ? (
-          <Typography color="text.secondary">Loading…</Typography>
+          <Typography color="text.secondary">{error ? `Can't read your album links right now: ${error}` : "Loading…"}</Typography>
         ) : album ? (
           <>
             <Typography color="text.secondary" sx={{ mb: 1.5 }}>{kind(album)} · {plural(album.count, "item")}</Typography>
@@ -136,9 +138,10 @@ export function AlbumLinkDialog() {
       <DialogActions>
         <Button onClick={close}>{album || !count ? "Done" : "Cancel"}</Button>
         {albumsSupported() && loaded && !album && count > 0 && (
-          <Button variant="contained" data-testid="make-album-link" onClick={() =>
-            busy("Making the album…", () => createAlbumLink(folder, title.trim() || folderName, { public: pub === "public", onProgress: progress("Copying") }))
-          }>Make link</Button>
+          <Button variant="contained" data-testid="make-album-link" onClick={async () => {
+            const r = await busy("Making the album…", () => createAlbumLink(folder, title.trim() || folderName, { public: pub === "public", onProgress: progress("Copying") }));
+            if (r?.publicError) notify(`The album was made with a private link. It couldn't be made public: ${r.publicError}`);
+          }}>Make link</Button>
         )}
       </DialogActions>
     </Dialog>
@@ -148,11 +151,10 @@ export function AlbumLinkDialog() {
 /** Settings → Album links. */
 export function AlbumLinksSettings() {
   const links = useAlbumLinks((s) => s.links);
-  const loaded = useAlbumLinks((s) => s.loaded);
   const backend = useLibrary((s) => s.backend);
   useEffect(() => {
-    if (backend && !loaded) void loadAlbumLinks();
-  }, [backend, loaded]);
+    if (backend) void loadAlbumLinks();
+  }, [backend]);
   return (
     <>
       <ListItem>

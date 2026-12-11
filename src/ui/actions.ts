@@ -1,4 +1,5 @@
 import { dropLinks, linkList, moveLinks } from "../core/uploadLinks";
+import { moveAlbumLinks } from "../core/albumLinks";
 import { createSHA256 } from "hash-wasm";
 import { createZip } from "../core/archive";
 import {
@@ -187,6 +188,7 @@ export async function actRenameFolder(path: string) {
   if (!(await busyOk("Renaming folder…", () => renameFolder(path, to)))) return;
   // Its upload links follow it, so files people send keep landing in it.
   await moveLinks(path, to).catch((e) => notify(`The folder was renamed, but its upload links still point to the old name: ${e?.message || e}`));
+  await moveAlbumLinks(path, to).catch((e) => notify(`The folder was renamed, but its album link still points to the old name: ${e?.message || e}`));
 }
 
 export async function actDeleteFolder(path: string) {
