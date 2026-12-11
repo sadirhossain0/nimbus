@@ -7,7 +7,7 @@ import { addItem, keepAsVersion, useLibrary } from "./library";
 import { fileMime, metaFits, normPath } from "./meta";
 import { settings } from "./settings";
 import { exifInfo, makeThumb } from "./thumbs";
-import { type Inner, ctr, fileCipher, newFileKey, rememberPlain, sealInner, vaultUnlocked } from "./vaultCrypto";
+import { type Inner, PIECE_PLAIN, ctr, fileCipher, newFileKey, rememberPlain, sealInner, sealPiece, sealedSize, vaultUnlocked } from "./vaultCrypto";
 import type { FileMeta, RawItem, Src } from "./types";
 import { MissingChunkError } from "./types";
 
@@ -66,6 +66,8 @@ export interface PendingUpload {
   vault?: boolean;
   vk?: string;
   vname?: string;
+  /** Vault file format: 2 for uploads started with this version; absent (1) for older ones, which resume as 1. */
+  vf?: 2;
 }
 
 interface TState {
@@ -289,19 +291,26 @@ async function upload(t: Transfer, file: File, signal: AbortSignal): Promise<str
     vault: vault || undefined,
   };
   const rec: PendingUpload = (await get(fp, uplStore)) || fresh;
-  const splitBytes = rec.splitMB * MiB;
-  const nSplit = file.size > splitBytes ? Math.ceil(file.size / splitBytes) : 1;
-  if (nSplit > 1 && !rec.group) rec.group = randomId();
   if (vault && !rec.vk) {
     rec.vk = await newFileKey();
     rec.vname = randomId();
+    rec.vf = 2;
   }
+  // Vault v2: each stored chunk is one sealed piece holding PIECE_PLAIN file bytes, so a part of
+  // splitMB stored megabytes holds a little less of the file. Parts always end on a piece boundary.
+  const sealed = vault && rec.vf === 2;
+  const piecesPerSplit = (rec.splitMB * MiB) / CHUNK;
+  const splitBytes = sealed ? piecesPerSplit * PIECE_PLAIN : rec.splitMB * MiB;
+  const stepBytes = sealed ? PIECE_PLAIN : CHUNK;
+  const storedSize = (plain: number) => (sealed ? sealedSize(plain) : plain);
+  const nSplit = file.size > splitBytes ? Math.ceil(file.size / splitBytes) : 1;
+  if (nSplit > 1 && !rec.group) rec.group = randomId();
   await set(fp, rec, uplStore);
   // Same key for the whole file (and after a resume): parts are encrypted at their offset in the file.
   const cipher = vault ? await fileCipher(rec.vk!) : null;
   if (vault) {
     // The encrypted details must fit in Telegram's caption: check before uploading any data.
-    const probe: Inner = { n: file.name, m: fileMime(file), p: "/", h: "0".repeat(64), ct: Date.now() };
+    const probe: Inner = { n: file.name, m: fileMime(file), p: "/", h: "0".repeat(64), ct: Date.now(), ...(sealed ? { sz: file.size } : {}) };
     const m: FileMeta = { v: 1, p: "/", vk: rec.vk, e: await sealInner(probe), g: "x".repeat(10), i: 999, c: 999, t: file.size };
     if (!metaFits(m)) throw new Error("This file's name is too long for the vault. Rename it shorter and try again.");
   }
@@ -342,7 +351,7 @@ async function upload(t: Transfer, file: File, signal: AbortSignal): Promise<str
       : nSplit > 1 ? `${file.name}.${String(k + 1).padStart(3, "0")}` : file.name;
     // The app may have closed right after this part was stored but before it was recorded.
     const stored = rec.group && useLibrary.getState().items.find(
-      (it) => it.src === src && it.meta?.g === rec.group && it.meta?.i === k && it.size === part.size,
+      (it) => it.src === src && it.meta?.g === rec.group && it.meta?.i === k && it.size === storedSize(part.size),
     );
     if (stored) {
       if (hasher) {
@@ -358,13 +367,16 @@ async function upload(t: Transfer, file: File, signal: AbortSignal): Promise<str
       continue;
     }
     // A vault upload's resume key names its file key, so pieces encrypted with another key are never reused.
-    const session = await backend.beginUpload(part.size, partName, vault ? `${fp}#${k}#${rec.vk!.slice(0, 11)}` : `${fp}#${k}`);
+    const session = await backend.beginUpload(storedSize(part.size), partName, vault ? `${fp}#${k}#${rec.vk!.slice(0, 11)}` : `${fp}#${k}`);
     const workers = Math.max(1, Math.min(8, s.workers));
     const inflight = new Set<Promise<void>>();
     let partDone = 0;
     const readChunk = async (i: number) =>
-      new Uint8Array(await part.slice(i * CHUNK, Math.min(part.size, (i + 1) * CHUNK)).arrayBuffer());
-    const seal = (i: number, bytes: Uint8Array) => (cipher ? ctr(cipher, partOffset + i * CHUNK, bytes) : Promise.resolve(bytes));
+      new Uint8Array(await part.slice(i * stepBytes, Math.min(part.size, (i + 1) * stepBytes)).arrayBuffer());
+    const seal = (i: number, bytes: Uint8Array) =>
+      !cipher || !bytes.length ? Promise.resolve(bytes) // an empty file has nothing to seal
+      : sealed ? sealPiece(cipher, k * piecesPerSplit + i, file.size, bytes)
+      : ctr(cipher, partOffset + i * CHUNK, bytes);
 
     // Read sequentially (so the hash sees bytes in order), upload in parallel.
     for (let i = 0; i < session.totalParts; i++) {
@@ -392,11 +404,14 @@ async function upload(t: Transfer, file: File, signal: AbortSignal): Promise<str
     let inner: Inner | null = null;
     if (vault) {
       // Readable: only the wrapped key and how parts fit together. Everything else is encrypted.
-      inner = { n: file.name, m: mime, p: "/" };
+      inner = { n: file.name, m: mime, p: "/", ...(sealed ? { sz: file.size } : {}) };
       if (last && hasher) inner.h = hasher.digest("hex");
       if (taken && k === 0) inner.ct = taken;
       meta = { v: 1, p: "/", vk: rec.vk, e: await sealInner(inner) };
       if (nSplit > 1) Object.assign(meta, { g: rec.group, i: k, c: nSplit, t: file.size });
+      // Also readable for single-part v2 files: an older app that rewrites the encrypted details
+      // (rename, tags) leaves out sz but keeps this. A wrong value only makes the pieces fail their check.
+      else if (sealed) meta.t = file.size;
     } else {
       if (nSplit > 1) Object.assign(meta, { n: file.name, g: rec.group, i: k, c: nSplit, t: file.size });
       if (last && hasher) meta.h = hasher.digest("hex");

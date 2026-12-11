@@ -6,11 +6,21 @@
  *    Both wrapped copies live in one "vault" marker message, so any device can unlock.
  *  master key ──AES-GCM──▶ per-file key (random, 256-bit) + 8-byte nonce   (meta "vk")
  *  master key ──AES-GCM──▶ name, folder, type, checksum, tags, note        (meta "e")
- *  file key ──AES-CTR, counter = nonce ‖ (absolute offset / 16)──▶ file bytes
  *
- * CTR keeps sizes and offsets unchanged, so encrypted files still stream, seek, split into
- * parts and resume exactly like normal ones. The master key is only kept in memory.
+ *  File bytes, version 2 (new uploads):
+ *    the file is cut into pieces of PIECE_PLAIN bytes; each is sealed with AES-GCM under the
+ *    file key, a random 12-byte nonce, and "piece index / file size" as associated data, then
+ *    stored as nonce ‖ ciphertext ‖ tag. A sealed piece is exactly CHUNK bytes (Telegram's
+ *    upload and download unit), so files still stream, seek, split and resume piece by piece.
+ *    Any changed, swapped, missing or cut-off piece fails to open instead of giving wrong bytes.
+ *  File bytes, version 1 (files uploaded before): AES-CTR, counter = nonce ‖ (offset / 16).
+ *    Still read; not protected against tampering, only against reading.
+ *
+ *  Which version a file is comes from the label its key was sealed with (inside the
+ *  authenticated box), never from readable metadata, so a v2 file can't be passed off as v1.
+ *  The master key is only kept in memory.
  */
+import { CHUNK } from "../config";
 import { guessMime, normPath } from "./meta";
 import type { FileMeta, RawItem } from "./types";
 
@@ -176,16 +186,33 @@ export async function rewrap(meta: FileMeta, password: string): Promise<FileMeta
 
 // ---- file contents ----------------------------------------------------------------------
 
-export interface FileCipher {
-  key: CryptoKey;
-  nonce: Uint8Array;
-}
+/** v1: AES-CTR key and nonce. v2: AES-GCM key for sealed pieces. */
+export type FileCipher = { v: 1; key: CryptoKey; nonce: Uint8Array } | { v: 2; key: CryptoKey };
 
-/** A fresh per-file key, wrapped for storage in the file's metadata ("vk"). */
+const FK1 = "nimbus-vault-fk";
+const FK2 = "nimbus-vault-fk2";
+/** Bytes added to each sealed piece: nonce (12) and tag (16). */
+export const PIECE_OVERHEAD = 28;
+/** File bytes in one sealed piece; sealed, it is exactly CHUNK bytes. */
+export const PIECE_PLAIN = CHUNK - PIECE_OVERHEAD;
+export const DAMAGED = "This vault file was changed or damaged in Telegram, so it can't be opened safely.";
+
+/** Stored size of `plain` file bytes in v2 pieces. */
+export const sealedSize = (plain: number) => plain + Math.ceil(plain / PIECE_PLAIN) * PIECE_OVERHEAD;
+
+/** A fresh per-file key (version 2), wrapped for storage in the file's metadata ("vk"). */
 export async function newFileKey(): Promise<string> {
   const fk = rand(32);
+  const box = await seal(need(), fk, FK2);
+  fk.fill(0);
+  return b64(box);
+}
+
+/** A version-1 key; only for tests that check old files still open. */
+export async function newFileKeyV1(): Promise<string> {
+  const fk = rand(32);
   const nonce = rand(8);
-  const box = await seal(need(), fk, "nimbus-vault-fk");
+  const box = await seal(need(), fk, FK1);
   fk.fill(0);
   return b64(cat(nonce, box));
 }
@@ -194,12 +221,24 @@ export function fileCipher(vk: string): Promise<FileCipher> {
   need();
   let p = fileCiphers.get(vk);
   if (!p) {
-    p = (async () => {
+    p = (async (): Promise<FileCipher> => {
       const all = unb64(vk);
-      const fk = await unseal(need(), all.subarray(8), "nimbus-vault-fk");
-      const key = await subtle().importKey("raw", fk, "AES-CTR", false, ["encrypt", "decrypt"]);
-      fk.fill(0);
-      return { key, nonce: all.slice(0, 8) };
+      // The label the key was sealed with decides the format (it can't be changed without the master key).
+      let fk: Uint8Array | null = null;
+      try {
+        fk = await unseal(need(), all, FK2);
+      } catch {
+        /* not a version-2 key */
+      }
+      if (fk) {
+        const key = await subtle().importKey("raw", fk, "AES-GCM", false, ["encrypt", "decrypt"]);
+        fk.fill(0);
+        return { v: 2, key };
+      }
+      const fk1 = await unseal(need(), all.subarray(8), FK1);
+      const key = await subtle().importKey("raw", fk1, "AES-CTR", false, ["encrypt", "decrypt"]);
+      fk1.fill(0);
+      return { v: 1, key, nonce: all.slice(0, 8) };
     })();
     p.catch(() => fileCiphers.delete(vk));
     fileCiphers.set(vk, p);
@@ -207,8 +246,30 @@ export function fileCipher(vk: string): Promise<FileCipher> {
   return p;
 }
 
-/** Encrypt or decrypt (same operation) bytes that start at `offset` in the file. */
+const pieceAad = (index: number, size: number) => te.encode(`nimbus-vault-piece|${index}|${size}`);
+
+/** Seal piece `index` (PIECE_PLAIN bytes, fewer for the last) of a v2 file of `size` bytes. */
+export async function sealPiece(c: FileCipher, index: number, size: number, data: Uint8Array): Promise<Uint8Array> {
+  if (c.v !== 2) throw new Error("Not a version-2 vault key");
+  const iv = rand(12);
+  return cat(iv, new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv, additionalData: pieceAad(index, size) }, c.key, data)));
+}
+
+/** Open piece `index` of a v2 file of `size` bytes; throws DAMAGED if anything about it was changed. */
+export async function openPiece(c: FileCipher, index: number, size: number, box: Uint8Array): Promise<Uint8Array> {
+  if (c.v !== 2) throw new Error("Not a version-2 vault key");
+  const want = Math.min(PIECE_PLAIN, size - index * PIECE_PLAIN);
+  if (want <= 0 || !box || box.length !== want + PIECE_OVERHEAD) throw new Error(DAMAGED);
+  try {
+    return new Uint8Array(await subtle().decrypt({ name: "AES-GCM", iv: box.subarray(0, 12), additionalData: pieceAad(index, size) }, c.key, box.subarray(12)));
+  } catch {
+    throw new Error(DAMAGED);
+  }
+}
+
+/** Encrypt or decrypt (same operation) bytes that start at `offset` in a v1 file. */
 export async function ctr(c: FileCipher, offset: number, data: Uint8Array): Promise<Uint8Array> {
+  if (c.v !== 1) throw new Error("Not a version-1 vault key");
   if (offset % 16) throw new Error("Vault data must start on a 16-byte boundary");
   if (!data.length) return data;
   const counter = new Uint8Array(16);
@@ -231,6 +292,8 @@ export interface Inner {
   ct?: number;
   tg?: string[];
   nt?: string;
+  /** Version-2 files: the whole file's size (authenticated, so it can't be cut short unnoticed). */
+  sz?: number;
 }
 
 export const cleanInner = (i: Inner): Inner => JSON.parse(JSON.stringify(i));
@@ -242,6 +305,9 @@ export async function sealInner(inner: Inner) {
 async function openInner(e: string): Promise<Inner> {
   return JSON.parse(td.decode(await unseal(need(), unb64(e), "nimbus-vault-meta")));
 }
+
+/** The decrypted details of a vault item, if known. */
+export const innerOf = (item: { src: string; id: number }): Inner | undefined => plain.get(itemKey(item));
 
 export function rememberPlain(item: { src: string; id: number }, inner: Inner) {
   plain.set(itemKey(item), cleanInner(inner));
@@ -271,6 +337,9 @@ export function vaultView(items: RawItem[]): RawItem[] {
     const p = plain.get(itemKey(it));
     if (!p) continue;
     const meta: FileMeta = { ...it.meta, n: p.n, p: normPath(p.p || "/"), h: p.h, ct: p.ct, tg: p.tg, nt: p.nt };
+    // Version 2: the real size comes from the encrypted details, not from the stored (bigger) size.
+    // (Details rewritten by an older app have no sz; then the readable t, which pieces check, is used.)
+    if (p.sz !== undefined) meta.t = p.sz;
     for (const k of Object.keys(meta) as (keyof FileMeta)[]) if (meta[k] === undefined) delete meta[k];
     out.push({ ...it, name: p.n, mime: p.m || guessMime(p.n), meta, hasThumb: false, raw: it });
   }

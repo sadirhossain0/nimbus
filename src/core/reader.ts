@@ -2,7 +2,7 @@
 import { CHUNK, MiB } from "../config";
 import { NOT_OFFLINE, hasOfflinePart, isNetworkOff, offlineChunk } from "./offline";
 import { settings } from "./settings";
-import { ctr, fileCipher } from "./vaultCrypto";
+import { DAMAGED, PIECE_PLAIN, type FileCipher, ctr, fileCipher, openPiece } from "./vaultCrypto";
 import type { Backend, CloudFile, RawItem } from "./types";
 
 let backend: Backend | null = null;
@@ -25,6 +25,11 @@ function remember(key: string, data: Uint8Array) {
     cache.delete(k);
     cacheBytes -= v.length;
   }
+}
+
+function forget(key: string) {
+  const v = cache.get(key);
+  if (v && cache.delete(key)) cacheBytes -= v.length;
 }
 
 export function clearChunkCache() {
@@ -92,9 +97,10 @@ export async function readRange(file: CloudFile, start: number, end: number, kee
   if (file.missing.length) {
     throw new Error(`Part ${file.missing[0] + 1} of ${file.partCount} is missing in Telegram.`);
   }
-  const out = new Uint8Array(end - start);
   // Vault files are stored encrypted (cache and offline copies too) and decrypted here.
   const cipher = file.vault ? await fileCipher(file.parts[0].meta!.vk!) : null;
+  if (cipher?.v === 2) return readSealed(file, cipher, start, end, keep);
+  const out = new Uint8Array(end - start);
   let partStart = 0;
   for (const part of file.parts) {
     const partEnd = partStart + part.size;
@@ -119,6 +125,44 @@ export async function readRange(file: CloudFile, start: number, end: number, kee
     partStart = partEnd;
     if (partStart >= end) break;
   }
+  return out;
+}
+
+/** Bytes [start, end) of a version-2 vault file: whole pieces are fetched, checked and opened.
+ *  Each stored chunk is one sealed piece; piece numbers run on across the file's parts. */
+async function readSealed(file: CloudFile, cipher: FileCipher, start: number, end: number, keep: boolean) {
+  const out = new Uint8Array(end - start);
+  const g0 = Math.floor(start / PIECE_PLAIN);
+  const g1 = Math.floor((end - 1) / PIECE_PLAIN);
+  let pos = 0;
+  let base = 0; // first piece number of this part
+  for (const part of file.parts) {
+    const count = Math.ceil(part.size / CHUNK);
+    const a = Math.max(g0, base);
+    const b = Math.min(g1, base + count - 1);
+    if (a <= b) {
+      const data = await chunks(part, a - base, b - a + 1, keep);
+      for (let g = a; g <= b; g++) {
+        let piece: Uint8Array;
+        try {
+          piece = await openPiece(cipher, g, file.size, data[g - a]);
+        } catch (e) {
+          // Don't keep bytes that failed the check; a later read fetches them again.
+          forget(ck(part, g - base));
+          throw e;
+        }
+        const ps = g * PIECE_PLAIN;
+        const from = Math.max(start, ps) - ps;
+        const to = Math.min(end, ps + piece.length) - ps;
+        if (to <= from) throw new Error(DAMAGED);
+        out.set(piece.subarray(from, to), pos);
+        pos += to - from;
+      }
+    }
+    base += count;
+    if (base > g1) break;
+  }
+  if (pos !== out.length) throw new Error(DAMAGED);
   return out;
 }
 
