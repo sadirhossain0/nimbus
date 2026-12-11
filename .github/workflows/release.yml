@@ -130,8 +130,39 @@ jobs:
             desktop/release/*.AppImage
             desktop/release/*.deb
 
+  # The app's screens on their own (no engines, a few MB): the installed apps fetch this in the
+  # background and use it from the next start, without a new installer or APK. The name carries the
+  # native level it needs ("nativeLevel" in package.json); an app that offers less gets a full update.
+  web:
+    needs: version
+    if: needs.version.outputs.exists == 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - name: Build the screens bundle
+        run: |
+          npm ci
+          npm run build
+          V=$(node -p "require('./package.json').version")
+          L=$(node -p "require('./package.json').nativeLevel")
+          # The screens must not need more than this release's own apps offer.
+          D=$(sed -n 's/^const NATIVE_LEVEL = \([0-9]*\);.*/\1/p' desktop/main.js)
+          A=$(sed -n 's/.*static final int NATIVE_LEVEL = \([0-9]*\);.*/\1/p' android/src/app/nimbus/cloud/MainActivity.java)
+          if [ "$L" != "$D" ] || [ "$L" != "$A" ]; then
+            echo "::error::nativeLevel in package.json ($L) must equal NATIVE_LEVEL in desktop/main.js ($D) and MainActivity.java ($A)"
+            exit 1
+          fi
+          node -e "require('fs').writeFileSync('dist/bundle.json', JSON.stringify({ version: '$V', native: $L }))"
+          mkdir -p out
+          (cd dist && zip -qrX "../out/Nimbus-web-$V-n$L.zip" .)
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with: { name: web, path: out/* }
+
   publish:
-    needs: [version, android, desktop]
+    needs: [version, android, desktop, web]
     if: always() && needs.version.outputs.exists == 'false' && needs.desktop.result == 'success'
     runs-on: ubuntu-latest
     steps:

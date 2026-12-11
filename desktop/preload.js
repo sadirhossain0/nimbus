@@ -15,6 +15,15 @@ contextBridge.exposeInMainWorld("NimbusDesktop", {
     can: () => ipcRenderer.invoke("update:can"),
     install: () => ipcRenderer.invoke("update:install"),
     onProgress: (cb) => ipcRenderer.on("update-progress", (_e, p) => cb(Number(p) || 0)),
+    restart: () => ipcRenderer.invoke("update:restart"),
+  },
+  // New versions of the screens, over the air: fetched in the background, used from the next start.
+  // Again the main process picks and checks the file; the page only says "go" and "I started fine".
+  ota: {
+    state: () => ipcRenderer.invoke("ota:state"),
+    fetch: () => ipcRenderer.invoke("ota:fetch"),
+    booted: () => ipcRenderer.send("ota:booted"),
+    onProgress: (cb) => ipcRenderer.on("ota-progress", (_e, p) => cb(Number(p) || 0)),
   },
   // The built-in video engine: plays what this computer's own player can't, converted on the fly.
   // The page answers ffmpeg's reads of the file (it has the Telegram connection).

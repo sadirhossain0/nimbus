@@ -108,6 +108,8 @@ function Toggle({ icon, primary, secondary, checked, onChange, disabled }: any) 
 function UpdateRow() {
   const u = useUpdates();
   const status = u.checking ? "Checking…" : u.error ? u.error
+    : u.ready ? `Version ${u.ready} is ready. Restart to start using it.`
+    : u.progress !== null ? `Downloading the update… ${Math.round(u.progress * 100)}%`
     : u.available && u.latest ? `Version ${u.latest.version} is available`
     : u.lastCheck ? `You're up to date (${APP_VERSION}) · checked ${fmtDate(u.lastCheck)}` : `Version ${APP_VERSION}`;
   return (
@@ -344,7 +346,7 @@ export function Settings() {
 
       <Section title="App updates">
         <UpdateRow />
-        <Toggle icon={<SystemUpdateRounded />} primary="Check for updates automatically" secondary="Looks for a new release on GitHub when the app starts"
+        <Toggle icon={<SystemUpdateRounded />} primary="Check for updates automatically" secondary="Looks for a new release when the app starts and downloads it in the background, ready for the next start"
           checked={s.autoUpdate} onChange={(v: boolean) => s.set({ autoUpdate: v })} />
       </Section>
 

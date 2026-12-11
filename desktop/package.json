@@ -25,6 +25,7 @@
       "main.js",
       "preload.js",
       "engine.js",
+      "ota.js",
       "www/**/*"
     ],
     "directories": {

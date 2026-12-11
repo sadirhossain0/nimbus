@@ -10,6 +10,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const { spawn } = require("child_process");
 const { createEngine } = require("./engine");
+const { createOta } = require("./ota");
 const path = require("path");
 
 const FLAVOR = process.env.NIMBUS_FLAVOR || require("./package.json").nimbusFlavor || "nimbus";
@@ -23,6 +24,12 @@ if (TV) app.commandLine.appendSwitch("enable-blink-features", "AudioVideoTracks"
 // Running from source: keep Nimbus TV's login and library apart from Nimbus's.
 if (TV && process.env.NIMBUS_FLAVOR) app.setPath("userData", path.join(app.getPath("appData"), "Nimbus TV"));
 const ORIGIN = "nimbus://app";
+// What this shell offers the page (IPC, protocols, bundled engines). Raise it, and "nativeLevel" in
+// package.json with it, for ANY change to this shell (main.js, preload.js, engine.js, the engines)
+// that people must get: after an update over the air the page reports the new version, so a shell
+// change that keeps the same level never reaches them. A release whose level is above what an
+// installed app has comes as a full update instead. Keep it in step with NATIVE_LEVEL in MainActivity.java.
+const NATIVE_LEVEL = 1;
 const MIME = {
   ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json",
   ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg",
@@ -271,7 +278,7 @@ function startRemote(token, port) {
   r.server = require("http").createServer((req, res) => {
     const u = (req.url || "").split("?")[0];
     if (req.method === "GET" && (u === base || u === base + "/")) {
-      fs.readFile(path.join(WWW, "remote.html"), (err, data) => {
+      fs.readFile(ota?.file("/remote.html") || path.join(WWW, "remote.html"), (err, data) => {
         if (err) return res.writeHead(404, head).end();
         res.writeHead(200, { ...head, "Content-Type": "text/html; charset=utf-8" }).end(data);
       });
@@ -489,27 +496,27 @@ function runInstaller(restart) {
 
 let installOnQuit = false;
 let engine = null; // the built-in video engine (engine.js)
+let ota = null; // over-the-air updates of the screens (ota.js)
+let watchdog = null;
+
+/** Starts again on the newest version: a full update that's ready is installed first. */
+function restartApp() {
+  if (ready?.kind === "exe") { installOnQuit = false; runInstaller(true); app.quit(); return; }
+  if (ready?.kind === "appimage") app.relaunch({ execPath: process.env.APPIMAGE, args: process.argv.slice(1) });
+  else app.relaunch();
+  app.quit();
+}
+
 function updateIpc() {
   ipcMain.handle("update:can", () => !!updateKind());
+  // Downloads and checks the full update in the background. Nothing interrupts: the page shows it's
+  // ready, and it's installed when the app closes (Windows) or used from the next start (AppImage).
   ipcMain.handle("update:install", async (e) => {
     if (!updateKind()) return { ok: false, error: "unsupported" };
     if (updating) return { ok: false, error: "busy" };
     try {
       updating = downloadUpdate((p) => !e.sender.isDestroyed() && e.sender.send("update-progress", p));
       const r = await updating;
-      const { response } = await dialog.showMessageBox(win, {
-        type: "info",
-        buttons: ["Restart now", "Later"],
-        defaultId: 0,
-        cancelId: 1,
-        message: `${TITLE} ${r.version} is ready`,
-        detail: r.kind === "exe" ? "Restart to finish updating, or it will update when you close it." : "Restart to start using it, or it will be there next time you open it.",
-      });
-      if (response === 0) {
-        if (r.kind === "exe") { runInstaller(true); app.quit(); }
-        else { app.relaunch({ execPath: process.env.APPIMAGE, args: process.argv.slice(1) }); app.quit(); }
-        return { ok: true, version: r.version, restarting: true };
-      }
       if (r.kind === "exe") installOnQuit = true;
       return { ok: true, version: r.version, restarting: false };
     } catch (err) {
@@ -518,9 +525,37 @@ function updateIpc() {
       updating = null;
     }
   });
+  ipcMain.handle("update:restart", () => restartApp());
   app.on("will-quit", () => {
     if (installOnQuit && ready?.kind === "exe") { installOnQuit = false; runInstaller(false); }
   });
+
+  ipcMain.handle("ota:state", () => ({ level: NATIVE_LEVEL, version: ota.version(), pending: ota.pending() }));
+  ipcMain.handle("ota:fetch", async (e) => {
+    try {
+      return { ok: true, ...(await ota.fetch((p) => !e.sender.isDestroyed() && e.sender.send("ota-progress", p))) };
+    } catch (err) {
+      return { ok: false, error: String(err?.message || err) };
+    }
+  });
+  // The page started fine on the new screens: keep them.
+  ipcMain.on("ota:booted", () => {
+    clearTimeout(watchdog);
+    watchdog = null;
+    ota.booted();
+  });
+}
+
+/** New screens get a while to say they started; if they don't, go back to the ones before. */
+function startWatchdog() {
+  if (!ota.live() || ota.live().ok) return;
+  watchdog = setTimeout(() => {
+    watchdog = null;
+    if (!ota.live() || ota.live().ok) return;
+    ota.rollback();
+    win?.webContents.reloadIgnoringCache();
+    startWatchdog();
+  }, UPDATE_TEST && process.env.NIMBUS_OTA_WATCHDOG ? Number(process.env.NIMBUS_OTA_WATCHDOG) : 45000);
 }
 
 app.whenReady().then(() => {
@@ -530,6 +565,17 @@ app.whenReady().then(() => {
       item.setSavePath(path.join(process.env.NIMBUS_DOWNLOAD_DIR, item.getFilename()));
     });
   }
+  ota = createOta({
+    dir: path.join(app.getPath("userData"), "screens-update"),
+    repo: UPDATE_REPO,
+    tv: TV,
+    level: NATIVE_LEVEL,
+    shellVersion: app.getVersion(),
+    fetch: (u, init) => net.fetch(u, init),
+    api: UPDATE_TEST ? `${UPDATE_TEST}` : undefined,
+    trusted: trustedUrl,
+  });
+  ota.boot();
   protocol.handle("nimbus", async (req) => {
     const url = new URL(req.url);
     let rel = decodeURIComponent(url.pathname);
@@ -538,8 +584,10 @@ app.whenReady().then(() => {
     if (rel.startsWith("/__stream/")) return new Response("Not ready", { status: 503 });
     // Folder backup: a file in a backed-up folder (for video thumbnails), with byte ranges.
     if (rel.startsWith("/__local/") && !TV) return serveLocal(req, rel);
-    const file = path.normalize(path.join(WWW, rel));
-    if (!file.startsWith(WWW)) return new Response("Forbidden", { status: 403 });
+    // A newer version of the screens that came over the air, where it has the file.
+    const fromOta = ota?.file(rel);
+    const file = fromOta || path.normalize(path.join(WWW, rel));
+    if (!fromOta && !file.startsWith(WWW)) return new Response("Forbidden", { status: 403 });
     try {
       const data = await fs.promises.readFile(file);
       return new Response(data, { headers: { "Content-Type": MIME[path.extname(file).toLowerCase()] || "application/octet-stream", "Cache-Control": "no-cache" } });
@@ -565,6 +613,7 @@ app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
   }
   createWindow();
+  startWatchdog();
   app.on("activate", () => BrowserWindow.getAllWindows().length === 0 && createWindow());
 });
 

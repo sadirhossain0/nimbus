@@ -14,6 +14,12 @@ interface NativeBridge {
   setFullscreenOrientation(orientation: "landscape" | "portrait"): void;
   keepAwake?(on: boolean): void;
   installUpdate?(url: string, version: string): void;
+  /** New screens over the air: fetched by the app itself, answered with window.__nimbusOta(json). */
+  otaFetch?(): void;
+  otaState?(): string;
+  otaBooted?(): void;
+  /** Starts the app again (new screens are used from a fresh start). */
+  restartApp?(): void;
   biometricAvailable(): boolean;
   authenticate(id: string, title: string): void;
 }
