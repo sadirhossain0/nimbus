@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# The on-device engines, downloaded by scripts/engines.cjs for the desktop and Android builds
+.engines/
 *.log
 .DS_Store
 android/build/

@@ -28,6 +28,8 @@ echo "2/6 Packaging resources and the app files"
 rm -rf build
 mkdir -p build/classes build/dex build/assets
 cp -r ../dist build/assets/www
+# Photo search, people in photos and reading text come inside the app (about 200 MB).
+node ../scripts/engines.cjs build/assets/www
 "$BT/aapt2" compile --dir res -o build/res.zip
 "$BT/aapt2" link -o build/unsigned.apk -I "$JAR" --manifest AndroidManifest.xml -A build/assets build/res.zip \
   --min-sdk-version 24 --target-sdk-version 34 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME"

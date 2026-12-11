@@ -10,6 +10,7 @@ import { create } from "zustand";
 import { FLAVOR, NS } from "../config";
 import { useLibrary } from "./library";
 import { isNetworkOff } from "./offline";
+import { engineUrl, enginesBundled } from "./engines";
 import { fetchChecked } from "./ortRuntime";
 import { readAll } from "./reader";
 import { onLogout } from "./session";
@@ -157,6 +158,10 @@ const simdOk = () => {
 
 /** A pinned file: from this device if kept, else downloaded, checked and kept. */
 async function pinned(name: string, f: { path: string; sha: string; size: number }, progress: (got: number) => void): Promise<ArrayBuffer> {
+  // Inside the app: read from there, nothing kept twice.
+  if (!localStorage.getItem(`${NS}-ocr-host`) && (await enginesBundled())) {
+    return fetchChecked(engineUrl("npm/" + f.path), f.sha, (got) => progress(got), f.size);
+  }
   const kept = await get<{ sha: string; bytes: ArrayBuffer }>(name, engineStore).catch(() => undefined);
   if (kept?.sha === f.sha) return progress(f.size), kept.bytes;
   const bytes = await fetchChecked(cdn() + f.path, f.sha, (got) => progress(got), f.size);

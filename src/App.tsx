@@ -1,3 +1,4 @@
+import { enginesBundled } from "./core/engines";
 import {
   CreateNewFolderRounded, DriveFolderUploadRounded, FolderRounded, HomeRounded, PermMediaRounded, SettingsRounded,
   SwapVertRounded, UploadFileRounded, BookmarkAddRounded, AddRounded,
@@ -71,6 +72,7 @@ function boot() {
     await loadTransferState();
     setTimeout(autoCheck, 4000);
     startBackups();
+    void enginesBundled();
     resumeCopies();
     startDrive();
     try {

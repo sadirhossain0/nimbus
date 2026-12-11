@@ -3,15 +3,17 @@ import { FaceRetouchingNaturalRounded } from "@mui/icons-material";
 import { Alert, Box, Button, LinearProgress, ListItem, ListItemIcon, ListItemText, Switch, Typography } from "@mui/material";
 import { PEOPLE_MODELS_MB, removePeople, setPeople, usePeople } from "../core/people";
 import { usePhotoAI } from "../core/photoAI";
+import { useEngines } from "../core/engines";
 import { confirm, go, notify } from "./store";
 
 const mb = (n: number) => `${Math.round(n / 1e6)} MB`;
 
 export function PeopleSettings() {
+  const inside = useEngines((s) => s.bundled);
   const { on, phase, got, size, done, total, error } = usePeople();
   const shared = usePhotoAI((s) => s.on);
   const status =
-    phase === "download" ? (size ? `Downloading the face finder… ${mb(got)} of ${mb(size)}` : "Getting ready…")
+    phase === "download" ? (size ? `${inside ? "Loading" : "Downloading"} the face finder… ${mb(got)} of ${mb(size)}` : "Getting ready…")
     : phase === "index" ? `Looking for faces… ${done} of ${total} photos`
     : phase === "ready" ? `Ready · ${total} photo${total === 1 ? "" : "s"} looked at`
     : "";
@@ -21,7 +23,7 @@ export function PeopleSettings() {
         <ListItemIcon><FaceRetouchingNaturalRounded /></ListItemIcon>
         <ListItemText
           primary="Group photos by the people in them"
-          secondary={`Finds faces and puts photos of the same person together, under People. Works on this device: photos, faces and names aren't sent anywhere or included in settings backups. The first time, about ${shared ? PEOPLE_MODELS_MB : PEOPLE_MODELS_MB + 21} MB is downloaded once.`}
+          secondary={`Finds faces and puts photos of the same person together, under People. Works on this device: photos, faces and names aren't sent anywhere or included in settings backups. ${inside ? "The face finder comes with the app, so nothing is downloaded." : `The first time, about ${shared ? PEOPLE_MODELS_MB : PEOPLE_MODELS_MB + 21} MB is downloaded once.`}`}
         />
       </ListItem>
       {on && (

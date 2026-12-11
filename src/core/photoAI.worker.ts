@@ -14,9 +14,10 @@ function unit(data: Float32Array) {
   return out;
 }
 
-async function init(o: { host: string; model: string; revision: string; mjs: string; wasm: ArrayBuffer }) {
+async function init(o: { host: string; cache: boolean; model: string; revision: string; mjs: string; wasm: ArrayBuffer }) {
   env.allowLocalModels = false;
   env.remoteHost = o.host;
+  env.useBrowserCache = o.cache;
   const wasm = env.backends.onnx.wasm!;
   wasm.wasmPaths = { mjs: o.mjs } as any;
   (wasm as any).wasmBinary = o.wasm;

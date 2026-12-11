@@ -10,6 +10,7 @@ import { indexable } from "./photoAI";
 import { useLibrary } from "./library";
 import { isNetworkOff } from "./offline";
 import { aiPrefOn, fetchChecked, hasOrtRuntime, hex, ortGlueUrl, ortRuntime, removeOrtRuntime } from "./ortRuntime";
+import { engineUrl, enginesBundled } from "./engines";
 import { onLogout } from "./session";
 import { addNameSource } from "./problems";
 import { canPreview, previewUrl, thumbKey, thumbUrl } from "./thumbs";
@@ -105,6 +106,10 @@ function makeWorker() {
 /** A model's bytes: from this device if kept, else downloaded and checked. */
 async function model(which: keyof typeof MODELS, progress: (got: number) => void): Promise<ArrayBuffer> {
   const m = MODELS[which];
+  // Inside the app: read from there, nothing kept twice.
+  if (!localStorage.getItem(`${NS}-people-host`) && (await enginesBundled())) {
+    return fetchChecked(engineUrl("hf/" + m.path), m.sha, (got) => progress(got), m.size);
+  }
   const kept = await get<ArrayBuffer>(which, modelStore).catch(() => undefined);
   if (kept && hex(await crypto.subtle.digest("SHA-256", kept)) === m.sha) return kept;
   const buf = await fetchChecked(host() + m.path, m.sha, (got) => progress(got), m.size);
