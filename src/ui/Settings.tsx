@@ -217,7 +217,7 @@ export function Settings() {
         )}
         <ListItemButton onClick={() => setUI({ page: "insights" })}>
           <ListItemIcon><InsightsRounded /></ListItemIcon>
-          <ListItemText primary="Storage insights" secondary="Largest files, storage per folder and month, cleanup tips" />
+          <ListItemText primary="Library health" secondary="Telegram, backups, damaged files, cache and storage" />
         </ListItemButton>
         <ListItemButton onClick={() => go("files", { mode: "missing", category: "all", query: "" })}>
           <ListItemIcon><WarningAmberRounded color={missing ? "warning" : "inherit"} /></ListItemIcon>

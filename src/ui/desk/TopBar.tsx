@@ -22,7 +22,7 @@ import { clearActive, suggestionKeys } from "../finder";
 export const TOPBAR_H = 60;
 
 export function placeTitle(s = ui()): string {
-  if (s.page === "insights") return "Storage insights";
+  if (s.page === "insights") return "Library health";
   if (s.tab === "home") return "Home";
   if (s.tab === "transfers") return "Transfers";
   if (s.tab === "settings") return "Settings";
