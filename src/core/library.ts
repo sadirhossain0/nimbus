@@ -110,7 +110,34 @@ function applyItems(items: RawItem[]) {
 function setItems(items: RawItem[]) {
   applyItems(items);
   const { backend, account } = S();
-  if (backend && account) idbSet(cacheKey(backend, account), items, indexStore).catch(() => {});
+  if (backend && account) saveIndexSoon(cacheKey(backend, account), items);
+}
+
+/**
+ * The saved file list (for a quick, offline-capable start) is written a moment after changes stop:
+ * writing tens of thousands of entries takes a while, and a backup changes the list once per file.
+ * It's written straight away when the app is hidden or closed, and before another storage is opened.
+ */
+let indexWrite: { key: string; items: RawItem[]; timer: ReturnType<typeof setTimeout> } | null = null;
+function saveIndexSoon(key: string, items: RawItem[]) {
+  if (indexWrite && indexWrite.key !== key) flushIndex();
+  if (indexWrite) clearTimeout(indexWrite.timer);
+  indexWrite = { key, items, timer: setTimeout(flushIndex, 1500) };
+}
+export function flushIndex() {
+  const w = indexWrite;
+  if (!w) return;
+  clearTimeout(w.timer);
+  indexWrite = null;
+  idbSet(w.key, w.items, indexStore).catch(() => {});
+}
+function dropIndexWrite() {
+  if (indexWrite) clearTimeout(indexWrite.timer);
+  indexWrite = null;
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", flushIndex);
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flushIndex());
 }
 
 const cacheKey = (b: Backend, a: Account) => `${b.kind}:${a.id}:${b.storageId()}`;
@@ -118,6 +145,7 @@ const cacheKey = (b: Backend, a: Account) => `${b.kind}:${a.id}:${b.storageId()}
 export async function connect(backend: Backend, opts: { offline?: boolean; account?: Account } = {}) {
   setReaderBackend(backend);
   lockVaultKeys();
+  flushIndex();
   generation++;
   quiet = new Map();
   // Drop the previous storage's items first: message ids only mean something in their own chat.
@@ -141,6 +169,7 @@ export function backOnline() {
 }
 
 export function disconnect() {
+  dropIndexWrite();
   lockVaultKeys();
   generation++;
   quiet = new Map();

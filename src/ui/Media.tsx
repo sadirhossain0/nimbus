@@ -1,8 +1,10 @@
 import { PhotoLibraryRounded, PlayArrowRounded, PlayCircleRounded, ShuffleRounded, VideoLibraryRounded, LibraryMusicRounded, GraphicEqRounded } from "@mui/icons-material";
+import { formatDate } from "../core/dates";
 import { Box, Button, LinearProgress, List, Tab, Tabs, Typography } from "@mui/material";
-import { Suspense, lazy, useMemo, useState } from "react";
+import { Suspense, lazy, useMemo, useRef, useState } from "react";
 const PlacesMap = lazy(() => import("./PlacesMap"));
 import { MapBoundary } from "./MapBoundary";
+import { Chunks, useWidth } from "./Chunks";
 import { PeoplePage } from "./People";
 import { peopleAvailable } from "../core/people";
 import { allPositions } from "../core/history";
@@ -45,7 +47,7 @@ function dayLabel(t: number) {
   const y = new Date(Date.now() - 86400000);
   if (d.toDateString() === today.toDateString()) return "Today";
   if (d.toDateString() === y.toDateString()) return "Yesterday";
-  return d.toLocaleDateString("en-GB", d.getFullYear() === today.getFullYear() ? { weekday: "short", day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
+  return formatDate(d, "en-GB", d.getFullYear() === today.getFullYear() ? { weekday: "short", day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
 }
 
 function Timeline({ photos }: { photos: CloudFile[] }) {
@@ -59,7 +61,7 @@ function Timeline({ photos }: { photos: CloudFile[] }) {
       const key = d.toDateString();
       let g = groups[groups.length - 1];
       if (!g || g.key !== key) {
-        const month = d.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+        const month = formatDate(d, "en-GB", { month: "long", year: "numeric" });
         g = { key, label: dayLabel(when(f)), month: month !== lastMonth ? month : undefined, items: [] };
         lastMonth = month;
         groups.push(g);
@@ -68,17 +70,27 @@ function Timeline({ photos }: { photos: CloudFile[] }) {
     }
     return { ordered, groups };
   }, [photos]);
+  const box = useRef<HTMLDivElement>(null);
+  const width = useWidth(box);
+  const cols = Math.max(1, Math.floor((width + 4) / 108));
+  const cell = (width - 4 * (cols - 1)) / cols + 4;
+  // A day's height, for the days not drawn yet: its titles and rows of photos.
+  const guess = groups.length ? groups.reduce((s, g) => s + (g.month ? 100 : 40) + Math.ceil(g.items.length / cols) * cell, 0) / groups.length : 100;
   return (
-    <Box sx={{ px: 0.5, pb: 2 }} data-testid="timeline">
-      {groups.map((g) => (
-        <Box key={g.key}>
-          {g.month && <Typography variant="h6" sx={{ px: 1, pt: 2 }} data-testid="timeline-month">{g.month}</Typography>}
-          <Typography variant="subtitle2" color="text.secondary" sx={{ px: 1, pt: 1, pb: 0.75 }} data-testid="timeline-day">{g.label} · {g.items.length}</Typography>
-          <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(104px, 1fr))", gap: 0.5 }}>
-            {g.items.map((p) => <PhotoCell key={p.key} file={p} list={ordered} />)}
+    <Box ref={box} sx={{ px: 0.5, pb: 2 }} data-testid="timeline">
+      {width > 0 && (
+        <Chunks items={groups} size={6} guess={guess} render={(part) => part.map((g) => (
+          <Box key={g.key}>
+            {g.month && <Typography variant="h6" sx={{ px: 1, pt: 2 }} data-testid="timeline-month">{g.month}</Typography>}
+            <Typography variant="subtitle2" color="text.secondary" sx={{ px: 1, pt: 1, pb: 0.75 }} data-testid="timeline-day">{g.label} · {g.items.length}</Typography>
+            <Chunks items={g.items} guess={cell / cols} cols={cols} render={(part) => (
+              <Box sx={{ display: "grid", gridTemplateColumns: `repeat(${cols}, 1fr)`, gap: 0.5, pb: 0.5 }}>
+                {part.map((p) => <PhotoCell key={p.key} file={p} list={ordered} />)}
+              </Box>
+            )} />
           </Box>
-        </Box>
-      ))}
+        ))} />
+      )}
     </Box>
   );
 }

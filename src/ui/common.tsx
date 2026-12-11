@@ -3,6 +3,7 @@ import {
   InsertDriveFileRounded, MoreVertRounded, StarBorderRounded, StarRounded, VideoFileRounded, WarningAmberRounded,
   CheckCircleRounded, RadioButtonUncheckedRounded, OfflinePinRounded, CreateNewFolderRounded, ArrowBackRounded, HomeRounded,
 } from "@mui/icons-material";
+import { formatDate } from "../core/dates";
 import {
   Backdrop, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, List,
   ListItemButton, ListItemIcon, ListItemText, Snackbar, TextField, Typography, useTheme,
@@ -29,8 +30,8 @@ export function fmtSize(n: number) {
 export function fmtDate(ms: number) {
   const d = new Date(ms);
   const now = new Date();
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return d.toLocaleDateString([], { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+  if (d.toDateString() === now.toDateString()) return formatDate(d, undefined, { hour: "2-digit", minute: "2-digit" });
+  return formatDate(d, undefined, d.getFullYear() === now.getFullYear() ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
 }
 
 export function fmtTime(s: number) {

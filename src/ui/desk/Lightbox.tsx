@@ -1,8 +1,10 @@
 // Lightbox: photos and videos in justified rows by day, with zoom, filters and quick selection.
 import { PhotoMatches } from "../PhotoMatches";
+import { formatDate } from "../../core/dates";
 import { TextMatches } from "../TextMatches";
 import { CloseRounded, PhotoLibraryRounded, PhotoSizeSelectSmallRounded, SearchRounded, StarRounded, FileUploadOutlined } from "@mui/icons-material";
 import { Box, Button, Chip, CircularProgress, IconButton, InputBase, Slider, Tooltip, Typography } from "@mui/material";
+import { Chunks } from "../Chunks";
 import { useLibrary } from "../../core/library";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { MemoriesRow } from "../Memories";
@@ -67,7 +69,7 @@ function dayLabel(t: number) {
   const now = new Date();
   if (d.toDateString() === now.toDateString()) return "Today";
   if (d.toDateString() === new Date(Date.now() - 86400000).toDateString()) return "Yesterday";
-  return d.toLocaleDateString([], d.getFullYear() === now.getFullYear() ? { weekday: "long", day: "numeric", month: "long" } : { day: "numeric", month: "long", year: "numeric" });
+  return formatDate(d, undefined, d.getFullYear() === now.getFullYear() ? { weekday: "long", day: "numeric", month: "long" } : { day: "numeric", month: "long", year: "numeric" });
 }
 
 function Tile({ file, w, h, selected, selecting, onClick, onCheck }: {
@@ -137,16 +139,18 @@ function Rows({ items, width, height, list }: { items: CloudFile[]; width: numbe
     selectClick(e, f, list, !e.shiftKey);
   };
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: `${GAP}px` }}>
-      {rows.map((r, i) => (
-        <Box key={i} sx={{ display: "flex", gap: `${GAP}px` }}>
-          {r.items.map((f) => (
-            <Tile key={f.key} file={f} w={Math.floor(aspectOf(f, learnt) * r.h)} h={Math.floor(r.h)} selected={selected.has(f.key)} selecting={selecting}
-              onClick={(e) => click(e, f)} onCheck={(e) => check(e, f)} />
-          ))}
-        </Box>
-      ))}
-    </Box>
+    <Chunks items={rows} size={10} guess={height + GAP} render={(part) => (
+      <Box sx={{ display: "flex", flexDirection: "column", gap: `${GAP}px`, pb: `${GAP}px` }}>
+        {part.map((r, i) => (
+          <Box key={i} sx={{ display: "flex", gap: `${GAP}px` }}>
+            {r.items.map((f) => (
+              <Tile key={f.key} file={f} w={Math.floor(aspectOf(f, learnt) * r.h)} h={Math.floor(r.h)} selected={selected.has(f.key)} selecting={selecting}
+                onClick={(e) => click(e, f)} onCheck={(e) => check(e, f)} />
+            ))}
+          </Box>
+        ))}
+      </Box>
+    )} />
   );
 }
 
@@ -303,7 +307,7 @@ function MediaGrid({ withTitle }: { withTitle: boolean }) {
         {photoWords && kind !== "video" && <Box sx={{ mx: -1, mb: 1 }}><TextMatches words={photoWords} pool={photoPool} /></Box>}
         {photoWords && kind !== "video" && <Box sx={{ mx: -1, mb: 2 }}><PhotoMatches words={photoWords} pool={photoPool} /></Box>}
         {groups.map((g) => (
-          <Box key={g.key} component="section" sx={{ mb: 3, contentVisibility: "auto", containIntrinsicSize: `auto ${zoom * 2}px` } as any} data-testid="lb-day">
+          <Box key={g.key} component="section" sx={{ mb: 3 }} data-testid="lb-day">
             <Box sx={{ display: "flex", alignItems: "baseline", gap: 1.25, mb: 1.25 }}>
               <Typography fontSize={18} fontWeight={700}>{g.label}</Typography>
               <Typography fontSize={13.5} color="text.secondary">

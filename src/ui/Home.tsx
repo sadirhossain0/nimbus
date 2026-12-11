@@ -145,7 +145,10 @@ export function Home() {
     const watching = Object.entries(allPositions()).sort((a, b) => b[1].at - a[1].at);
     for (const [k, p] of watching) add(byKey.get(k), `Continue · ${fmtTime(p.d - p.t)} left`);
     for (const k of recentKeys()) add(byKey.get(k), "Opened recently");
-    for (const f of ok) add(f, `Uploaded ${relDay(f.date)}`);
+    for (const f of ok) {
+      if (out.length >= 2) break;
+      add(f, `Uploaded ${relDay(f.date)}`);
+    }
     return out;
   }, [live]);
 

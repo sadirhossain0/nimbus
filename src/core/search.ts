@@ -1,3 +1,4 @@
+import { formatDate } from "./dates";
 /**
  * Search: filters plus a small "smart phrase" parser, e.g.
  *   "videos last week over 500mb"  "pdf from march"  "#college notes"  "starred photos 2025"
@@ -75,7 +76,7 @@ function startOfWeek(now: Date) {
   const day = (now.getDay() + 6) % 7;
   return addDays(startOfDay(now), -day);
 }
-const fmtDay = (t: number) => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+const fmtDay = (t: number) => formatDate(t, "en-GB", { day: "numeric", month: "short" });
 const monthName = (m: number) => MONTHS[m][0].toUpperCase() + MONTHS[m].slice(1);
 
 export function fmtBytes(n: number) {
