@@ -7,7 +7,7 @@
 import { create } from "zustand";
 import { NS } from "../config";
 import { addItem, useLibrary } from "./library";
-import { assemble, normPath } from "./meta";
+import { assemble, guessMime, normPath } from "./meta";
 import type { ChatMediaKind, FileMeta, RawItem } from "./types";
 
 type Pending = { raw: RawItem; name: string; topic?: number };
@@ -27,6 +27,10 @@ export interface CopyJob {
   folder: string;
   /** Each topic in its own folder inside `folder`. */
   perTopic: boolean;
+  /** Only videos (also ones sent as files, like MKVs). */
+  only?: "video";
+  /** For the app's placer (Nimbus TV: Movies, TV Series or Anime, and the show). */
+  extra?: Record<string, unknown>;
   /** Where the next page starts (older than this message). */
   cursor?: number;
   started: boolean;
@@ -93,6 +97,8 @@ export interface StartCopy {
   topics?: { id: number; title: string }[];
   folder: string;
   perTopic?: boolean;
+  only?: "video";
+  extra?: Record<string, unknown>;
 }
 
 /** Start copying everything that matches. Returns the job's id. */
@@ -101,7 +107,7 @@ export function startCopyAll(o: StartCopy): string {
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const j: CopyJob = {
     id, account, chatId: o.chatId, title: o.title, kind: o.kind, query: o.query || "", topic: o.topic,
-    topics: Object.fromEntries((o.topics || []).map((t) => [t.id, t.title])), folder: normPath(o.folder), perTopic: !!o.perTopic,
+    topics: Object.fromEntries((o.topics || []).map((t) => [t.id, t.title])), folder: normPath(o.folder), perTopic: !!o.perTopic, only: o.only, extra: o.extra,
     started: false, copied: 0, skipped: 0, pending: [], state: "running", createdAt: Date.now(),
   };
   useCopyJobs.setState((s) => ({ jobs: [...s.jobs.filter((x) => x.state !== "done" || Date.now() - x.createdAt < 86400_000), j] }));
@@ -216,9 +222,11 @@ async function step(j: CopyJob) {
   }
 
   const page = await b.chatMedia!(j.chatId, { kind: j.kind, query: j.query, before: j.cursor, topic: j.topic, limit: 100 });
-  if (page.count !== undefined && !j.started) patch(id, { total: page.count });
+  // (Only videos: the chat's count includes everything else, so no total.)
+  if (page.count !== undefined && !j.started && !j.only) patch(id, { total: page.count });
   // Several messages can make one file (split uploads from Nimbus): copy them together.
-  const files = assemble(page.items).files;
+  const isVideo = (it: RawItem) => it.mime.startsWith("video/") || guessMime(it.name).startsWith("video/");
+  const files = assemble(j.only === "video" ? page.items.filter(isVideo) : page.items).files;
   const items: RawItem[] = [];
   const names: string[] = [];
   for (const f of files) for (const part of f.parts) {
