@@ -79,7 +79,7 @@ function StorageCard() {
   const parts = CATEGORIES.map((c) => ({ cat: c.key, size: live.filter((f) => f.category === c.key).reduce((s, f) => s + f.size, 0) })).filter((p) => p.size);
   const where = backend?.kind === "demo" ? "Demo storage" : "In your Telegram";
   return (
-    <Box component="button" onClick={() => setUI({ page: "insights" })} data-testid="storage-card" aria-label="Storage insights"
+    <Box component="button" onClick={() => setUI({ page: "insights" })} data-testid="storage-card" aria-label="Library health"
       sx={{ all: "unset", boxSizing: "border-box", width: "100%", display: "block", cursor: "pointer", p: 1.5, borderRadius: "12px", bgcolor: d.card, border: 1, borderColor: d.line, "&:hover": { bgcolor: d.cardHover } }}>
       <Box sx={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 1 }}>
         <Typography fontWeight={700} fontSize={14} data-testid="total-size">{fmtSize(size)}</Typography>
@@ -118,7 +118,7 @@ function ToolsMenu() {
     <>
       <NavItem icon={<MoreHorizRounded />} label="More tools" onClick={(e) => setEl(e.currentTarget)} testid="nav-tools" />
       <Menu anchorEl={el} open={!!el} onClose={() => setEl(null)} anchorOrigin={{ vertical: "top", horizontal: "right" }} transformOrigin={{ vertical: "bottom", horizontal: "left" }}>
-        <MenuItem onClick={() => { setEl(null); setUI({ page: "insights" }); }}><ListItemIcon><InsightsRounded fontSize="small" /></ListItemIcon>Storage insights</MenuItem>
+        <MenuItem onClick={() => { setEl(null); setUI({ page: "insights" }); }}><ListItemIcon><InsightsRounded fontSize="small" /></ListItemIcon>Library health</MenuItem>
         <MenuItem onClick={() => tool("duplicates")}><ListItemIcon><FolderCopyRounded fontSize="small" /></ListItemIcon>Find duplicates</MenuItem>
         <MenuItem onClick={() => tool("missing")}><ListItemIcon><WarningAmberRounded fontSize="small" /></ListItemIcon>Missing parts check</MenuItem>
       </Menu>
