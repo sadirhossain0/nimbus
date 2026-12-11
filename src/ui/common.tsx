@@ -8,7 +8,7 @@ import {
   Backdrop, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, List,
   ListItemButton, ListItemIcon, ListItemText, Snackbar, TextField, Typography, useTheme,
 } from "@mui/material";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createFolder, useLibrary } from "../core/library";
 import { baseName, joinPath, normPath, parentPath } from "../core/meta";
 import { cachedThumb, thumbUrl } from "../core/thumbs";
@@ -346,5 +346,14 @@ export function GlobalDialogs() {
         <Typography>{busyMsg}</Typography>
       </Backdrop>
     </>
+  );
+}
+
+/** The screen's top heading, for screen readers only (the visible title is styled differently). */
+export function ScreenHeading({ children }: { children: ReactNode }) {
+  return (
+    <Box component="h1" sx={{ position: "absolute", width: 1, height: 1, p: 0, m: -1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap", border: 0 }}>
+      {children}
+    </Box>
   );
 }

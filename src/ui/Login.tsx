@@ -144,18 +144,18 @@ export function Login() {
   }
 
   return (
-    <Box sx={{ minHeight: "100dvh", display: "grid", placeItems: "center", p: 2 }}>
+    <Box component="main" sx={{ minHeight: "100dvh", display: "grid", placeItems: "center", p: 2 }}>
       <Box sx={{ width: "100%", maxWidth: 440 }}>
         <Box sx={{ textAlign: "center", mb: 3 }}>
           <Box component="img" src="./icon.svg" alt="" sx={{ width: 80, height: 80, borderRadius: 5 }} />
-          <Typography variant="h4" fontWeight={800} sx={{ mt: 1 }}>{APP_NAME}</Typography>
+          <Typography variant="h4" component="h1" fontWeight={800} sx={{ mt: 1 }}>{APP_NAME}</Typography>
           <Typography color="text.secondary">{LOGIN_TAGLINE}</Typography>
         </Box>
         <Card sx={{ p: 3 }}>
           {error && <Alert severity="error" sx={{ mb: 2 }} data-testid="login-error">{error}</Alert>}
           {step === "creds" && (
             <>
-              <Typography variant="subtitle1" sx={{ display: "flex", gap: 1, alignItems: "center" }}><KeyRounded /> Your Telegram API key</Typography>
+              <Typography variant="subtitle1" component="h2" sx={{ display: "flex", gap: 1, alignItems: "center" }}><KeyRounded /> Your Telegram API key</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ my: 1.5 }}>
                 One-time setup: open <Link href="https://my.telegram.org/apps" target="_blank" rel="noopener">my.telegram.org</Link>, log in, choose
                 <b> API development tools</b>, create an app (any name), and copy the two values here. They stay on this device.
@@ -167,7 +167,7 @@ export function Login() {
           )}
           {step === "phone" && (
             <>
-              <Typography variant="subtitle1" sx={{ display: "flex", gap: 1, alignItems: "center" }}><PhoneAndroidRounded /> Log in to Telegram</Typography>
+              <Typography variant="subtitle1" component="h2" sx={{ display: "flex", gap: 1, alignItems: "center" }}><PhoneAndroidRounded /> Log in to Telegram</Typography>
               <TextField fullWidth autoFocus label="Phone number" placeholder="+8801XXXXXXXXX" value={phone} onChange={(e) => setPhone(e.target.value)} inputProps={{ inputMode: "tel", autoComplete: "tel" }} sx={{ my: 2 }}
                 onKeyDown={(e) => e.key === "Enter" && phone && (waiter.current ? answer(phone) : begin())} />
               <Button fullWidth variant="contained" size="large" onClick={() => (waiter.current ? answer(phone) : begin())} disabled={phone.replace(/\D/g, "").length < 7}>Send code</Button>
@@ -176,7 +176,7 @@ export function Login() {
           )}
           {step === "code" && (
             <>
-              <Typography variant="subtitle1" sx={{ display: "flex", gap: 1, alignItems: "center" }}><SmsRounded /> Enter the code</Typography>
+              <Typography variant="subtitle1" component="h2" sx={{ display: "flex", gap: 1, alignItems: "center" }}><SmsRounded /> Enter the code</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }} data-testid="code-where">
                 {viaApp ? `Telegram sent a login code to your Telegram app on another device (chat “Telegram”) for ${phone.trim()}.` : `Telegram sent a login code by SMS to ${phone.trim()}.`}
               </Typography>
@@ -193,7 +193,7 @@ export function Login() {
           )}
           {step === "password" && (
             <>
-              <Typography variant="subtitle1" sx={{ display: "flex", gap: 1, alignItems: "center" }}><KeyRounded /> Two-step verification</Typography>
+              <Typography variant="subtitle1" component="h2" sx={{ display: "flex", gap: 1, alignItems: "center" }}><KeyRounded /> Two-step verification</Typography>
               <TextField fullWidth autoFocus type="password" label="Cloud password" helperText={hint ? `Hint: ${hint}` : undefined} value={password}
                 onChange={(e) => setPassword(e.target.value)} sx={{ my: 2 }} onKeyDown={(e) => e.key === "Enter" && password && answer(password)} />
               <Button fullWidth variant="contained" size="large" onClick={() => answer(password)} disabled={!password}>Unlock</Button>

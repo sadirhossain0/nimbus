@@ -25,7 +25,7 @@ import { useSettings } from "./core/settings";
 import { initServiceWorker, takeSharedFiles } from "./core/stream";
 import { enqueueUploads, loadTransferState, useTransfers } from "./core/transfers";
 import { makeTheme } from "./theme";
-import { GlobalDialogs } from "./ui/common";
+import { GlobalDialogs, ScreenHeading } from "./ui/common";
 import { AppBoundary, ProblemToast, ReportDialog } from "./ui/ReportProblem";
 import { setWhere } from "./core/problems";
 import { FileSheet } from "./ui/FileSheet";
@@ -54,7 +54,7 @@ import { FullPlayer, MiniPlayer } from "./ui/viewers/AudioPlayer";
 import { useAudio } from "./ui/viewers/audio";
 import { Viewer } from "./ui/viewers/Viewer";
 import { useState } from "react";
-import { NS } from "./config";
+import { APP_NAME, NS } from "./config";
 import { DeskShell } from "./ui/desk/DeskShell";
 import { macInset } from "./ui/desk/data";
 
@@ -66,6 +66,9 @@ const MAC_DRAG_CSS = {
   [`:is(${OVERLAYS})::before, .MuiDialog-paperFullScreen::before`]: { content: '""', position: "absolute", top: 0, left: 80, right: 0, height: 26, WebkitAppRegion: "drag", zIndex: 2000 },
 } as any;
 
+
+/** What each screen is called, for its (screen-reader) heading. */
+export const SCREEN_NAMES: Record<string, string> = { home: "Home", files: "Files", media: "Media", transfers: "Transfers", settings: "Settings" };
 
 let bootPromise: Promise<void> | null = null;
 function boot() {
@@ -307,6 +310,7 @@ function Shell() {
   return (
     <Box sx={{ minHeight: "100dvh" }}>
       <Box component="main">
+        <ScreenHeading>{`${APP_NAME}: ${SCREEN_NAMES[tab] || tab}`}</ScreenHeading>
         {tab === "home" && <Home />}
         {tab === "files" && <Files />}
         {tab === "media" && <Media />}
