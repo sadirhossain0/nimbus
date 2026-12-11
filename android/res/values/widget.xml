@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_bg">#F3F5F9</color>
+    <color name="widget_button">#E2E8F1</color>
+    <color name="widget_text">#191C20</color>
+    <color name="widget_dim">#5A6270</color>
+    <color name="widget_accent">#2A5F96</color>
+    <string name="widget_description">Upload, search and see how your backups are doing</string>
+    <string name="widget_status_default">Your files on Telegram</string>
+    <style name="WidgetButton">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:minHeight">52dp</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:gravity">center</item>
+        <item name="android:background">@drawable/widget_button_bg</item>
+    </style>
+    <style name="WidgetIcon">
+        <item name="android:layout_width">24dp</item>
+        <item name="android:layout_height">24dp</item>
+        <item name="android:contentDescription">@null</item>
+    </style>
+    <style name="WidgetLabel">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">4dp</item>
+        <item name="android:textColor">@color/widget_text</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+</resources>

@@ -71,14 +71,15 @@ export function nativeSaveBlob(blob: Blob, name: string) {
 }
 
 /** Files that arrived through Android's Share menu. */
-export async function nativeSharedFiles(): Promise<File[]> {
-  const list: { url: string; name: string; type: string }[] = JSON.parse(native!.takeShared() || "[]");
+/** Files shared to the app; pick is true when they came through "Save to Nimbus" (ask for a folder). */
+export async function nativeSharedFiles(): Promise<{ files: File[]; pick: boolean }> {
+  const list: { url: string; name: string; type: string; pick?: boolean }[] = JSON.parse(native!.takeShared() || "[]");
   const out: File[] = [];
   for (const s of list) {
     const res = await fetch(s.url);
     if (res.ok) out.push(new File([await res.blob()], s.name, { type: s.type || res.headers.get("Content-Type") || "", lastModified: Date.now() }));
   }
-  return out;
+  return { files: out, pick: list.some((s) => s.pick) };
 }
 
 const bioWaiters = new Map<string, (ok: boolean) => void>();
