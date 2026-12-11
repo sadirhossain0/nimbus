@@ -1,5 +1,7 @@
 // Studio's pages: Home (folders + recent files) and the file browser (grid or list).
 import { PhotoMatches } from "../PhotoMatches";
+import { TextMatches } from "../TextMatches";
+import { useAnySmartHits } from "../smartHits";
 import {
   ArrowDownwardRounded, ArrowUpwardRounded, CloseRounded, ContentCopyRounded, ContentCutRounded, ContentPasteRounded,
   CreateNewFolderRounded, DeleteSweepRounded, FolderCopyRounded, FolderOpenRounded, HistoryRounded, OfflinePinRounded,
@@ -206,7 +208,8 @@ export function StudioHome() {
 export function DeskBrowser() {
   const d = useDesk();
   const { folder, mode, query, clipboard, filters: sheetFilters } = useUI();
-  const { parsed, searching, flat, list, groups, subfolders, folderCounts, photoWords, photoPool } = useBrowseData();
+  const { parsed, searching, flat, list, groups, subfolders, folderCounts, photoWords, photoPool, textPool } = useBrowseData();
+  const smartHits = useAnySmartHits();
   const folderSizes = useLibrary((s) => s.files);
   useEffect(() => {
     setVisible(list);
@@ -225,11 +228,12 @@ export function DeskBrowser() {
           {chips.map((c) => <Chip key={c.key} label={c.label} color="primary" variant="outlined" onDelete={c.del} size="small" />)}
         </Box>
       )}
-      {searching && mode === "browse" && (
+      {searching && mode === "browse" && !(smartHits && !list.length) && (
         <Typography fontSize={13.5} color="text.secondary" sx={{ mb: 2 }} data-testid="result-count">
           {list.length} result{list.length === 1 ? "" : "s"} · {fmtSize(list.reduce((s, f) => s + f.size, 0))}
         </Typography>
       )}
+      {photoWords && <Box sx={{ mx: -1, mb: 1 }}><TextMatches words={photoWords} pool={textPool} /></Box>}
       {photoWords && <Box sx={{ mx: -1, mb: 2 }}><PhotoMatches words={photoWords} pool={photoPool} /></Box>}
       {clipboard && mode === "browse" && !flat && (
         <Alert severity="info" icon={clipboard.mode === "cut" ? <ContentCutRounded /> : <ContentCopyRounded />} sx={{ mb: 2 }}
@@ -282,7 +286,7 @@ export function DeskBrowser() {
         : mode === "duplicates" ? <Empty icon={<FolderCopyRounded />} title="No duplicates found" text="Files with the same checksum, or the same name and size, show up here." />
         : mode === "missing" ? <Empty icon={<WarningAmberRounded />} title="All files are complete" text="No split file is missing any parts." />
         : mode === "offline" ? <Empty icon={<OfflinePinRounded />} title="No offline files" text="Right-click a file and choose Keep offline to use it without internet." />
-        : searching ? <Empty icon={<SearchOffRounded />} title="No matches" text="Try fewer words or remove a filter." />
+        : searching ? (smartHits ? null : <Empty icon={<SearchOffRounded />} title="No matches" text="Try fewer words or remove a filter." />)
         : <Empty icon={<FolderOpenRounded />} title="This folder is empty" text="Drop files here to upload them, or use New." />
       )}
     </Box>
