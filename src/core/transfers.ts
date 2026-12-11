@@ -4,7 +4,7 @@ import { createStore, del, entries, get, set } from "idb-keyval";
 import { create } from "zustand";
 import { CHUNK, MAX_PART_MB_PREMIUM, MiB, NS } from "../config";
 import { addItem, keepAsVersion, useLibrary } from "./library";
-import { guessMime, metaFits, normPath } from "./meta";
+import { fileMime, metaFits, normPath } from "./meta";
 import { settings } from "./settings";
 import { exifInfo, makeThumb } from "./thumbs";
 import { type Inner, ctr, fileCipher, newFileKey, rememberPlain, sealInner, vaultUnlocked } from "./vaultCrypto";
@@ -301,7 +301,7 @@ async function upload(t: Transfer, file: File, signal: AbortSignal): Promise<str
   const cipher = vault ? await fileCipher(rec.vk!) : null;
   if (vault) {
     // The encrypted details must fit in Telegram's caption: check before uploading any data.
-    const probe: Inner = { n: file.name, m: file.type || guessMime(file.name), p: "/", h: "0".repeat(64), ct: Date.now() };
+    const probe: Inner = { n: file.name, m: fileMime(file), p: "/", h: "0".repeat(64), ct: Date.now() };
     const m: FileMeta = { v: 1, p: "/", vk: rec.vk, e: await sealInner(probe), g: "x".repeat(10), i: 999, c: 999, t: file.size };
     if (!metaFits(m)) throw new Error("This file's name is too long for the vault. Rename it shorter and try again.");
   }
@@ -311,7 +311,7 @@ async function upload(t: Transfer, file: File, signal: AbortSignal): Promise<str
     if (rec.hashState) hasher.load(rec.hashState);
     else hasher.init();
   }
-  const mime = file.type || guessMime(file.name);
+  const mime = fileMime(file);
   const thumb = !vault && s.makeThumbs && !rec.doneSplits.includes(0) ? await makeThumb(file) : { blob: null, video: null };
   const exif = /\.jpe?g$/i.test(file.name) || file.type === "image/jpeg" ? await exifInfo(file) : {};
   const taken = exif.taken;
