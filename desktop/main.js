@@ -9,6 +9,7 @@ const { app, BrowserWindow, protocol, shell, ipcMain, Menu, dialog, net } = requ
 const crypto = require("crypto");
 const fs = require("fs");
 const { spawn } = require("child_process");
+const { createEngine } = require("./engine");
 const path = require("path");
 
 const FLAVOR = process.env.NIMBUS_FLAVOR || require("./package.json").nimbusFlavor || "nimbus";
@@ -470,6 +471,7 @@ async function downloadUpdate(send) {
 }
 
 function runInstaller(restart) {
+  engine?.stopAll(); // a running ffmpeg.exe in the install folder would hold up the installer
   // The same switches electron-builder's own updater uses: --updated keeps the install folder and
   // "for me / for everyone" choice, /S installs without questions, --force-run starts the app after.
   const args = ["--updated", "/S", ...(restart ? ["--force-run"] : [])];
@@ -486,6 +488,7 @@ function runInstaller(restart) {
 }
 
 let installOnQuit = false;
+let engine = null; // the built-in video engine (engine.js)
 function updateIpc() {
   ipcMain.handle("update:can", () => !!updateKind());
   ipcMain.handle("update:install", async (e) => {
@@ -551,6 +554,7 @@ app.whenReady().then(() => {
     backups().then((l) => l.forEach(watch));
   } else remoteIpc();
   updateIpc();
+  engine = createEngine({ app, ipcMain, getWindow: () => win });
   ipcMain.on("open-external", (_e, url) => {
     if (/^https:\/\//.test(url)) shell.openExternal(url);
   });
