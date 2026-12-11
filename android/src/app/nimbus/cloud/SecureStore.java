@@ -59,7 +59,7 @@ final class SecureStore {
             System.arraycopy(iv, 0, all, 0, iv.length);
             System.arraycopy(ct, 0, all, iv.length, ct.length);
             return prefs(c).edit().putString(name, Base64.encodeToString(all, Base64.NO_WRAP)).commit();
-        } catch (Exception e) {
+        } catch (Throwable e) {
             return false;
         }
     }
@@ -67,28 +67,35 @@ final class SecureStore {
     /** The stored value, or null if there is none or it can't be opened on this device. */
     static String get(Context c, String name) {
         if (!allowed(name)) return null;
-        String b64 = prefs(c).getString(name, null);
-        if (b64 == null) return null;
         try {
+            String b64 = prefs(c).getString(name, null);
+            if (b64 == null) return null;
             byte[] all = Base64.decode(b64, Base64.NO_WRAP);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, all, 0, 12));
             return new String(cipher.doFinal(all, 12, all.length - 12), StandardCharsets.UTF_8);
-        } catch (Exception e) {
+        } catch (Throwable e) {
             return null;
         }
     }
 
     static void remove(Context c, String name) {
-        if (allowed(name)) prefs(c).edit().remove(name).commit();
+        try {
+            if (allowed(name)) prefs(c).edit().remove(name).commit();
+        } catch (Throwable e) {
+            // nothing to remove
+        }
     }
 
-    /** Whether the Keystore works here (checked once with a throwaway value). */
+    /**
+     * Whether the Keystore works here (the key can be made or loaded). Every method here catches
+     * everything: they run while the app starts, and some TVs' Keystores fail in odd ways.
+     */
     static boolean available(Context c) {
         try {
             key();
             return true;
-        } catch (Exception e) {
+        } catch (Throwable e) {
             return false;
         }
     }
