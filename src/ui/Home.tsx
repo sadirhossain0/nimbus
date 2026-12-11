@@ -258,6 +258,7 @@ export function Home() {
         <MenuItem onClick={() => { const p = menu!.path; setMenu(null); openFolder(p); }}>Open</MenuItem>
         <MenuItem onClick={() => { const p = menu!.path; setMenu(null); actRenameFolder(p); }}>Rename</MenuItem>
         <MenuItem onClick={() => { const p = menu!.path; setMenu(null); setUI({ linkFolder: p }); }}>Upload link…</MenuItem>
+        <MenuItem onClick={() => { const p = menu!.path; setMenu(null); setUI({ albumFolder: p }); }}>Album link…</MenuItem>
         <MenuItem onClick={() => { const p = menu!.path; setMenu(null); actDeleteFolder(p); }} sx={{ color: "error.main" }}>Delete folder</MenuItem>
       </Menu>
     </Box>

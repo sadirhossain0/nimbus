@@ -864,6 +864,85 @@ export class TelegramBackend implements Backend {
     this.shares.delete(ch.id);
   }
 
+  // ---- Nimbus album links --------------------------------------------------------------------------
+
+  async createAlbum(title: string): Promise<ShareRef & { link: string }> {
+    const res: any = await this.client.invoke(
+      new Api.channels.CreateChannel({
+        title: title.trim().slice(0, 128) || "Album",
+        about: `Photos shared from ${APP_NAME}.`,
+        broadcast: true,
+      }),
+    );
+    const c = res.chats?.find((x: any) => x instanceof Api.Channel) as Api.Channel | undefined;
+    if (!c) throw new Error("Telegram didn't create the album's channel. Try again.");
+    const ch: ShareRef = { id: c.id.toString(), hash: c.accessHash!.toString() };
+    try {
+      const inv: any = await this.client.invoke(new Api.messages.ExportChatInvite({ peer: sharePeer(ch), title: APP_NAME }));
+      if (!inv?.link) throw new Error("Telegram didn't make an invite link. Try again.");
+      return { ...ch, link: String(inv.link) };
+    } catch (e) {
+      await this.deleteShare(ch).catch(() => {});
+      throw e;
+    }
+  }
+
+  async albumPhotos(ch: ShareRef, photos: { name: string; bytes: Uint8Array }[]) {
+    // Sent as pictures (Telegram makes its own copy for viewing): a gallery in Telegram and on the web page.
+    const files = photos.map((p) => new CustomFile(p.name, p.bytes.length, "", Buffer.from(p.bytes)));
+    await this.client.sendFile(sharePeer(ch), { file: files.length === 1 ? files[0] : files, forceDocument: false, silent: true, workers: 4 } as any);
+  }
+
+  async albumForward(ch: ShareRef, items: RawItem[]) {
+    for (const src of new Set(items.map((i) => i.src))) {
+      if (src !== "main" && src !== "saved") throw new Error("Only your own files can go in an album link.");
+      const ids = items.filter((i) => i.src === src).map((i) => i.id);
+      for (let k = 0; k < ids.length; k += 100) {
+        const batch = ids.slice(k, k + 100);
+        await this.client.invoke(
+          new Api.messages.ForwardMessages({
+            fromPeer: this.peer(src as Src),
+            toPeer: sharePeer(ch),
+            id: batch,
+            randomId: batch.map(() => generateRandomLong()),
+            dropAuthor: true, // no "forwarded from" your storage
+            dropMediaCaptions: true, // your notes and tags stay behind
+            silent: true,
+          }),
+        );
+      }
+    }
+  }
+
+  async albumPublic(ch: ShareRef, on: boolean): Promise<{ link: string; username?: string }> {
+    const channel = inputChannel(ch);
+    if (!on) {
+      await this.client.invoke(new Api.channels.UpdateUsername({ channel, username: "" })).catch((e) => {
+        if (!/USERNAME_NOT_MODIFIED/.test(errText(e))) throw e;
+      });
+      const inv: any = await this.client.invoke(new Api.messages.ExportChatInvite({ peer: sharePeer(ch), title: APP_NAME }));
+      return { link: String(inv.link) };
+    }
+    // A long random name: public, but not something anyone would guess or stumble on.
+    const abc = "abcdefghijklmnopqrstuvwxyz0123456789";
+    for (let tries = 0; tries < 5; tries++) {
+      const bytes = generateRandomBytes(14);
+      const username = "nimbus_" + [...bytes].map((b) => abc[b % abc.length]).join("");
+      try {
+        const free = await this.client.invoke(new Api.channels.CheckUsername({ channel, username }));
+        if (!free) continue;
+        await this.client.invoke(new Api.channels.UpdateUsername({ channel, username }));
+        return { link: `https://t.me/${username}`, username };
+      } catch (e) {
+        const t = errText(e);
+        if (/CHANNELS_ADMIN_PUBLIC_TOO_MUCH/.test(t)) throw new Error("Telegram allows only a few public channels per account. Make one of your public album links private first, or keep this one private.");
+        if (/USERNAME_OCCUPIED|USERNAME_INVALID/.test(t)) continue;
+        throw e;
+      }
+    }
+    throw new Error("Telegram didn't accept a public name for the album. Try again.");
+  }
+
   // ---- Nimbus shared spaces ----------------------------------------------------------------------
 
   private spaces = new Map<string, SpaceRef>();

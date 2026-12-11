@@ -2,7 +2,7 @@
 import { LinkRounded,
   AddRounded, CloseRounded, ContentCopyRounded, DeleteForeverRounded, DeleteRounded, DownloadRounded, DriveFileMoveRounded,
   EditRounded, LocalOfferRounded, OpenInNewRounded, RestoreFromTrashRounded, SendRounded, ShareRounded, StarBorderRounded,
-  ArchiveRounded, OfflinePinRounded, InfoOutlined, MoreHorizRounded, CreateNewFolderRounded, RotateRightRounded,
+  ArchiveRounded, PhotoLibraryRounded, OfflinePinRounded, InfoOutlined, MoreHorizRounded, CreateNewFolderRounded, RotateRightRounded,
 } from "@mui/icons-material";
 import { Box, Button, Chip, Divider, IconButton, LinearProgress, ListItemIcon, Menu, MenuItem, Switch, Tooltip, Typography } from "@mui/material";
 import { useState } from "react";
@@ -292,6 +292,7 @@ export function FolderMenu() {
       })}><ListItemIcon><CreateNewFolderRounded fontSize="small" /></ListItemIcon>New folder inside</MenuItem>
       {!special && <MenuItem onClick={run(() => actRenameFolder(fctx.path))}><ListItemIcon><EditRounded fontSize="small" /></ListItemIcon>Rename</MenuItem>}
       {!special && <MenuItem onClick={run(() => setUI({ linkFolder: fctx.path }))}><ListItemIcon><LinkRounded fontSize="small" /></ListItemIcon>Upload link…</MenuItem>}
+      {!special && <MenuItem onClick={run(() => setUI({ albumFolder: fctx.path }))}><ListItemIcon><PhotoLibraryRounded fontSize="small" /></ListItemIcon>Album link…</MenuItem>}
       {!special && <Divider />}
       {!special && <MenuItem onClick={run(() => actDeleteFolder(fctx.path))} sx={{ color: "error.main" }}><ListItemIcon sx={{ color: "error.main" }}><DeleteRounded fontSize="small" /></ListItemIcon>Delete folder</MenuItem>}
     </Menu>

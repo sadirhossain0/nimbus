@@ -519,6 +519,51 @@ export class DemoBackend implements Backend {
     await this.remove(gone.map((r) => this.toRaw(r)));
   }
 
+  // Album links: the demo keeps an album as a share channel and copies the files into it.
+  async createAlbum(title: string) {
+    const id = String(1_000_000_000 + Math.floor(Math.random() * 1_000_000_000));
+    const link = `https://t.me/+demo${id}`;
+    await this.saveChannels([...(await this.channels()), { id, hash: "demo", title, creator: true, link }]);
+    return { id, hash: "demo", link };
+  }
+
+  async albumPhotos(ch: ShareRef, photos: { name: string; bytes: Uint8Array }[]) {
+    if (!(await this.channel(ch.id))) throw new ShareGoneError();
+    const src = `share:${ch.id}` as Src;
+    await this.mutate(async (all) => {
+      for (const p of photos) {
+        const id = await this.nextId();
+        const mime = /\.png$/i.test(p.name) ? "image/png" : /\.webp$/i.test(p.name) ? "image/webp" : "image/jpeg";
+        await set(`blob:${src}:${id}`, new Blob([p.bytes as BlobPart], { type: mime }), store);
+        all.push({ src, id, date: Date.now(), name: p.name, size: p.bytes.length, mime, caption: "", hasThumb: false });
+      }
+    });
+  }
+
+  async albumForward(ch: ShareRef, items: RawItem[]) {
+    if (!(await this.channel(ch.id))) throw new ShareGoneError();
+    const src = `share:${ch.id}` as Src;
+    await this.mutate(async (all) => {
+      for (const it of items) {
+        const r = all.find((x) => x.src === it.src && x.id === it.id);
+        if (!r || (it.src !== "main" && it.src !== "saved")) continue;
+        const id = await this.nextId();
+        const blob = await get(`blob:${it.src}:${it.id}`, store);
+        if (blob) await set(`blob:${src}:${id}`, blob, store);
+        all.push({ ...r, src, id, date: Date.now(), caption: "" });
+      }
+    });
+  }
+
+  async albumPublic(ch: ShareRef, on: boolean) {
+    const c = await this.channel(ch.id);
+    if (!c) throw new ShareGoneError();
+    const name = on ? `nimbus_demo${ch.id.slice(-6)}` : undefined;
+    const link = on ? `https://t.me/${name}` : `https://t.me/+demo${ch.id}x${Date.now() % 1000}`;
+    await this.saveChannels((await this.channels()).map((x) => (x.id === ch.id ? { ...x, link } : x)));
+    return { link, username: name };
+  }
+
   async shareItems(ch: ShareRef): Promise<RawItem[]> {
     const c = await this.channel(ch.id);
     if (!c || (!c.creator && c.left)) throw new ShareGoneError();
