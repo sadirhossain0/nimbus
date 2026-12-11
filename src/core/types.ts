@@ -156,6 +156,10 @@ export interface RawItem {
   /** Shared spaces: who added it (Telegram user id and first name). */
   by?: string;
   byName?: string;
+  /** Telegram chats: the forum topic it was posted in (1: General). */
+  topic?: number;
+  /** Telegram chats: the file's own Telegram id, the same in every copy (finds a copy made earlier). */
+  doc?: string;
 }
 
 /** A logical file as the user sees it (split parts joined together). */
@@ -251,6 +255,25 @@ export interface ChatRef {
   id: string;
   title: string;
   kind: "saved" | "user" | "bot" | "group" | "channel";
+  /** A group with topics. */
+  forum?: boolean;
+}
+
+/** A topic in a group with topics (id 1 is "General"). */
+export interface ChatTopic {
+  id: number;
+  title: string;
+}
+
+export interface ChatMediaOpts {
+  kind: ChatMediaKind;
+  query?: string;
+  /** Older than this message (the page after one that ended there). */
+  before?: number;
+  /** Only this topic of a group with topics. */
+  topic?: number;
+  /** Page size (default 60; at most 100). */
+  limit?: number;
 }
 
 export interface Backend {
@@ -277,7 +300,11 @@ export interface Backend {
   /** Telegram chats: the groups, channels and chats you can read (not only post in). */
   browseChats?(): Promise<ChatRef[]>;
   /** Media and files in a chat, newest first, one page at a time (pass `next` back as `before`). */
-  chatMedia?(chatId: string, opts: { kind: ChatMediaKind; query?: string; before?: number }): Promise<{ items: RawItem[]; next?: number }>;
+  chatMedia?(chatId: string, opts: ChatMediaOpts): Promise<{ items: RawItem[]; next?: number; count?: number }>;
+  /** A group's topics, General first. */
+  chatTopics?(chatId: string): Promise<ChatTopic[]>;
+  /** Copies already made of these chat items (by their Telegram file), among the latest in storage. */
+  findCopies?(items: RawItem[]): Promise<(RawItem | null)[]>;
   /** Copy messages from a chat into storage. Telegram forwards them, so nothing is uploaded again.
    *  Returns the stored copies in the same order (null where one didn't arrive). */
   copyFromChat?(items: RawItem[]): Promise<(RawItem | null)[]>;

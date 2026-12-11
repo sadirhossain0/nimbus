@@ -16,7 +16,7 @@ import { StringSession } from "telegram/sessions";
 import { getFileInfo } from "telegram/Utils";
 import { APP_NAME, CHANNEL_TITLE, CHUNK, META_TAG, NS } from "../config";
 import { buildCaption, guessMime, parseCaption, PARTY_SUFFIX, SHARE_SUFFIX, SPACE_SUFFIX } from "./meta";
-import type { Account, Backend, ChatRef, FileMeta, FinishOpts, IncomingShare, PartyMessage, PartyRef, RawItem, ShareRef, SpaceInfo, SpacePerson, SpaceRef, Src, UploadSession, ChatMediaKind } from "./types";
+import type { Account, Backend, ChatRef, FileMeta, FinishOpts, IncomingShare, PartyMessage, PartyRef, RawItem, ShareRef, SpaceInfo, SpacePerson, SpaceRef, Src, UploadSession, ChatMediaKind, ChatMediaOpts, ChatTopic } from "./types";
 import { MissingChunkError, PartyEndedError, ShareGoneError } from "./types";
 
 const resumeStore = createStore(`${NS}-tg-resume`, "uploads");
@@ -367,6 +367,8 @@ export class TelegramBackend implements Backend {
   }
 
   private chats = new Map<string, any>();
+  /** Chats that are groups with topics. */
+  private forums = new Set<string>();
 
   async listChats(): Promise<ChatRef[]> {
     const out: ChatRef[] = [{ id: "self", title: "Saved Messages", kind: "saved" }];
@@ -390,7 +392,9 @@ export class TelegramBackend implements Backend {
       } else continue;
       const id = String(d.id);
       this.chats.set(id, d.inputEntity);
-      out.push({ id, title: d.title || d.name || "Chat", kind });
+      const forum = e instanceof Api.Channel && !!e.forum;
+      if (forum) this.forums.add(id);
+      out.push({ id, title: d.title || d.name || "Chat", kind, ...(forum ? { forum } : {}) });
     }
     return out;
   }
@@ -422,7 +426,7 @@ export class TelegramBackend implements Backend {
     return out;
   }
 
-  async chatMedia(chatId: string, o: { kind: ChatMediaKind; query?: string; before?: number }) {
+  async chatMedia(chatId: string, o: ChatMediaOpts) {
     if (!this.chats.has(chatId)) await this.browseChats();
     const peer = this.chats.get(chatId);
     if (!peer) throw new Error("That chat isn't available any more.");
@@ -430,26 +434,90 @@ export class TelegramBackend implements Backend {
       video: Api.InputMessagesFilterVideo, photo: Api.InputMessagesFilterPhotos,
       file: Api.InputMessagesFilterDocument, music: Api.InputMessagesFilterMusic,
     };
-    const limit = 60;
-    const params: any = { limit };
-    if (o.before) params.offsetId = o.before;
-    if (filters[o.kind]) params.filter = new filters[o.kind]();
-    if (o.query?.trim()) params.search = o.query.trim();
-    const msgs = (await this.client.getMessages(peer, params)) as any[];
+    const limit = Math.max(1, Math.min(100, o.limit || 60));
+    const q = o.query?.trim() || "";
+    const Filter = filters[o.kind];
+    const forum = this.forums.has(chatId);
+    let msgs: any[];
+    let count: number | undefined;
+    if (o.topic && o.topic !== 1) {
+      // One topic, filtered by Telegram (not page by page here).
+      const res: any = Filter || q
+        ? await this.client.invoke(new Api.messages.Search({
+            peer, q, filter: Filter ? new Filter() : new Api.InputMessagesFilterEmpty(), topMsgId: o.topic,
+            minDate: 0, maxDate: 0, offsetId: o.before || 0, addOffset: 0, limit, maxId: 0, minId: 0, hash: bigInt.zero,
+          }))
+        : await this.client.invoke(new Api.messages.GetReplies({
+            peer, msgId: o.topic, offsetId: o.before || 0, offsetDate: 0, addOffset: 0, limit, maxId: 0, minId: 0, hash: bigInt.zero,
+          }));
+      msgs = res?.messages || [];
+      count = typeof res?.count === "number" ? res.count : msgs.length;
+    } else {
+      const params: any = { limit };
+      if (o.before) params.offsetId = o.before;
+      if (Filter) params.filter = new Filter();
+      if (q) params.search = q;
+      msgs = (await this.client.getMessages(peer, params)) as any[];
+      count = (msgs as any).total;
+    }
     const src = `chat:${chatId}` as Src;
     const items: RawItem[] = [];
     for (const m of msgs) {
       if (!(m instanceof Api.Message)) continue;
+      // General (topic 1) is what isn't posted in any other topic.
+      const topic = forum ? (m.replyTo instanceof Api.MessageReplyHeader && m.replyTo.forumTopic ? m.replyTo.replyToTopId || m.replyTo.replyToMsgId || 1 : 1) : undefined;
+      if (o.topic === 1 && topic !== 1) continue;
       const raw = this.toRaw(m, src);
       if (!raw || raw.folderMarker) continue;
       // Other people's captions aren't Nimbus details: keep a Nimbus name if it has one, show the rest as text.
       if (raw.meta?.n && !raw.meta.vk) raw.name = raw.meta.n;
       raw.meta = null;
       if (m.message) raw.text = String(m.message).slice(0, 400);
+      if (topic !== undefined) raw.topic = topic;
+      const doc = docId(m);
+      if (doc) raw.doc = doc;
       this.cache.set(`${src}:${m.id}`, m);
       items.push(raw);
     }
-    return { items, next: msgs.length === limit ? msgs[msgs.length - 1]?.id : undefined };
+    return { items, next: msgs.length === limit ? msgs[msgs.length - 1]?.id : undefined, count };
+  }
+
+  async chatTopics(chatId: string): Promise<ChatTopic[]> {
+    if (!this.chats.has(chatId)) await this.browseChats();
+    const peer = this.chats.get(chatId);
+    if (!peer || !this.forums.has(chatId)) return [];
+    const out: ChatTopic[] = [];
+    let offsetDate = 0, offsetId = 0, offsetTopic = 0;
+    for (let page = 0; page < 20; page++) {
+      const res: any = await this.client.invoke(new Api.channels.GetForumTopics({ channel: peer, offsetDate, offsetId, offsetTopic, limit: 100 }));
+      const topics = (res?.topics || []).filter((t: any) => t instanceof Api.ForumTopic);
+      for (const t of topics) if (!out.some((x) => x.id === t.id)) out.push({ id: t.id, title: t.id === 1 ? "General" : String(t.title || "Topic") });
+      if (topics.length < 100) break;
+      const last = topics[topics.length - 1];
+      offsetTopic = last.id;
+      offsetId = last.topMessage || 0;
+      offsetDate = (res.messages || []).find((m: any) => m.id === offsetId)?.date || 0;
+    }
+    if (!out.some((t) => t.id === 1)) out.unshift({ id: 1, title: "General" });
+    return out.sort((a, b) => (a.id === 1 ? -1 : b.id === 1 ? 1 : 0));
+  }
+
+  async findCopies(items: RawItem[]): Promise<(RawItem | null)[]> {
+    // A copy is the same Telegram file in storage: look through the newest messages there.
+    const want = new Map(items.map((it, i) => [it.doc, i]));
+    const out: (RawItem | null)[] = items.map(() => null);
+    const msgs = (await this.client.getMessages(this.peer("main"), { limit: Math.min(400, items.length * 2 + 50) })) as any[];
+    for (const m of msgs) {
+      if (!(m instanceof Api.Message)) continue;
+      const i = want.get(docId(m) || "");
+      if (i === undefined || out[i]) continue;
+      const raw = this.toRaw(m, "main");
+      if (raw) {
+        this.cache.set(`main:${m.id}`, m);
+        out[i] = raw;
+      }
+    }
+    return out;
   }
 
   async copyFromChat(items: RawItem[]): Promise<(RawItem | null)[]> {
@@ -1095,3 +1163,11 @@ function mimeExt(mime: string) {
 }
 
 export { guessMime };
+
+/** The Telegram file in a message (the same in every forward of it), as text. */
+function docId(m: any): string | undefined {
+  const media = m?.media;
+  if (media instanceof Api.MessageMediaDocument && media.document instanceof Api.Document) return `d${media.document.id.toString()}`;
+  if (media instanceof Api.MessageMediaPhoto && media.photo instanceof Api.Photo) return `p${media.photo.id.toString()}`;
+  return undefined;
+}

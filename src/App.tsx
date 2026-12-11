@@ -15,6 +15,7 @@ import { useSecurity } from "./core/security";
 import { autoCheck } from "./core/updates";
 import "./core/cameraRoll"; // camera backup on Android: registers itself with the backup runner
 import { startBackups } from "./core/backup";
+import { resumeCopies } from "./core/chatCopy";
 import { startDrive } from "./core/drive";
 import { initPhotoSearch } from "./core/photoAI";
 import { initTextSearch } from "./core/textSearch";
@@ -70,6 +71,7 @@ function boot() {
     await loadTransferState();
     setTimeout(autoCheck, 4000);
     startBackups();
+    resumeCopies();
     startDrive();
     try {
       await restore();
