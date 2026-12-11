@@ -1,0 +1,92 @@
+# Plays videos the computer can't play by itself (AC-3/DTS sound, DivX, AVI, 10-bit HEVC, TS) in
+# the PACKAGED desktop app on each system, through the ffmpeg bundled inside it. The build is the
+# same one a release makes (npm run dist:*), so it also checks the engine gets into the installers.
+# The installers are kept as artifacts, to try a video of your own before a release.
+# Runs on pull requests that touch the engine, or by hand (Actions → Video engine test → Run workflow).
+name: Video engine test
+
+on:
+  pull_request:
+    paths:
+      - "desktop/engine.js"
+      - "desktop/fetch-engine.cjs"
+      - "desktop/engine-test.cjs"
+      - "desktop/main.js"
+      - "desktop/preload.js"
+      - "desktop/adhoc-sign.cjs"
+      - "desktop/package.json"
+      - "src/core/engine.ts"
+      - "src/ui/viewers/VideoPlayer.tsx"
+      - ".github/workflows/engine-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  play:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            build: npm run dist:mac
+            ffmpeg: engine/mac-arm64/ffmpeg
+            app: release/mac-arm64/Nimbus.app/Contents/MacOS/Nimbus
+          - os: windows-latest
+            build: npm run dist:win
+            ffmpeg: engine/win-x64/ffmpeg.exe
+            app: release/win-unpacked/Nimbus.exe
+          - os: ubuntu-latest
+            build: npm run dist:linux
+            ffmpeg: engine/linux-x64/ffmpeg
+            app: release/linux-unpacked/nimbus
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - name: Build (as a release does)
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm ci
+          cd desktop
+          npm ci
+          ${{ matrix.build }}
+      - name: The engine is inside the app
+        shell: bash
+        working-directory: desktop
+        run: |
+          ls -la release/*/ 2>/dev/null | head -40 || true
+          case "${{ runner.os }}" in
+            macOS) e=release/mac-arm64/Nimbus.app/Contents/Resources/engine/ffmpeg
+                   test -x "$e" && codesign -v "$e" && file "$e"
+                   test -x release/mac/Nimbus.app/Contents/Resources/engine/ffmpeg && file release/mac/Nimbus.app/Contents/Resources/engine/ffmpeg ;;
+            Windows) test -f release/win-unpacked/resources/engine/ffmpeg.exe ;;
+            Linux) test -x release/linux-unpacked/resources/engine/ffmpeg ;;
+          esac
+      - name: Play the samples in the packaged app
+        shell: bash
+        working-directory: desktop
+        env:
+          SHOTS: ${{ runner.temp }}
+        run: |
+          npm i --no-save playwright@1.63.0
+          if [ "${{ runner.os }}" = Linux ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq xvfb > /dev/null
+            xvfb-run -a node engine-test.cjs "${{ matrix.app }}" nimbus "${{ matrix.ffmpeg }}"
+          else
+            node engine-test.cjs "${{ matrix.app }}" nimbus "${{ matrix.ffmpeg }}"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engine-test-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/engine-*.png
+            desktop/release/*.exe
+            desktop/release/*.dmg
+            desktop/release/*.AppImage
+          retention-days: 14
