@@ -338,6 +338,7 @@ export function vaultView(items: RawItem[]): RawItem[] {
     if (!p) continue;
     const meta: FileMeta = { ...it.meta, n: p.n, p: normPath(p.p || "/"), h: p.h, ct: p.ct, tg: p.tg, nt: p.nt };
     // Version 2: the real size comes from the encrypted details, not from the stored (bigger) size.
+    // (Details rewritten by an older app have no sz; then the readable t, which pieces check, is used.)
     if (p.sz !== undefined) meta.t = p.sz;
     for (const k of Object.keys(meta) as (keyof FileMeta)[]) if (meta[k] === undefined) delete meta[k];
     out.push({ ...it, name: p.n, mime: p.m || guessMime(p.n), meta, hasThumb: false, raw: it });

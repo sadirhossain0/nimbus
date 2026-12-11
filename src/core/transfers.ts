@@ -409,6 +409,9 @@ async function upload(t: Transfer, file: File, signal: AbortSignal): Promise<str
       if (taken && k === 0) inner.ct = taken;
       meta = { v: 1, p: "/", vk: rec.vk, e: await sealInner(inner) };
       if (nSplit > 1) Object.assign(meta, { g: rec.group, i: k, c: nSplit, t: file.size });
+      // Also readable for single-part v2 files: an older app that rewrites the encrypted details
+      // (rename, tags) leaves out sz but keeps this. A wrong value only makes the pieces fail their check.
+      else if (sealed) meta.t = file.size;
     } else {
       if (nSplit > 1) Object.assign(meta, { n: file.name, g: rec.group, i: k, c: nSplit, t: file.size });
       if (last && hasher) meta.h = hasher.digest("hex");

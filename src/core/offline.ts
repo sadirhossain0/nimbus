@@ -92,7 +92,7 @@ export async function makeOffline(backend: Backend, file: CloudFile, onProgress?
         await setMany(arr.map((c, j) => [chunkKey(part, i + j), c] as [string, Uint8Array]), store);
         done += arr.reduce((s, c) => s + c.length, 0);
         onProgress?.(done);
-        useOffline.setState((s) => ({ saving: { ...s.saving, [file.key]: file.size ? done / file.size : 1 } }));
+        useOffline.setState((s) => ({ saving: { ...s.saving, [file.key]: file.size ? Math.min(1, done / file.size) : 1 } }));
       }
     }
     // Vault files: nothing readable goes to disk (the pieces stay encrypted, the name isn't kept).

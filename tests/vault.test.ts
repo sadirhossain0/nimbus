@@ -55,7 +55,7 @@ async function storeV2(plain: Uint8Array, piecesPerPart: number) {
     ok(data.length === sealedSize(p.length), `part ${k} stored size ${data.length} = sealedSize(${p.length})`);
     const id = nextId++;
     store.set(id, data);
-    parts.push({ src: "main", id, size: data.length, meta: { v: 1, p: "/", vk, e: await sealInner({ n: "f.bin", p: "/", sz: plain.length }), ...(nParts > 1 ? { g: "grp", i: k, c: nParts, t: plain.length } : {}) } } as any);
+    parts.push({ src: "main", id, size: data.length, meta: { v: 1, p: "/", vk, t: plain.length, e: await sealInner({ n: "f.bin", p: "/", sz: plain.length }), ...(nParts > 1 ? { g: "grp", i: k, c: nParts } : {}) } } as any);
   }
   await decryptMissing(parts);
   const view = vaultView(parts);
@@ -83,12 +83,12 @@ async function storeV2(plain: Uint8Array, piecesPerPart: number) {
 
   // ---- 2. Version 2 round trips -----------------------------------------------------------------
   ok(CHUNK - PIECE_PLAIN === 28, "a sealed piece is exactly one Telegram chunk");
-  const sizes = [1, 100, PIECE_PLAIN - 1, PIECE_PLAIN, PIECE_PLAIN + 1, 3 * PIECE_PLAIN + 5, 7 * PIECE_PLAIN];
+  const sizes = [0, 1, 100, PIECE_PLAIN - 1, PIECE_PLAIN, PIECE_PLAIN + 1, 3 * PIECE_PLAIN + 5, 7 * PIECE_PLAIN];
   for (const n of sizes) {
     const plain = bytes(n, n);
     const { file } = await storeV2(plain, 2);
     ok(file.size === n, `size ${n}: library shows the real size`);
-    ok(same(await readRange(file, 0, n), plain), `size ${n}: whole file reads back (${file.parts.length} part(s))`);
+    ok(same(await readRange(file, 0, Math.max(n, 1)), plain), `size ${n}: whole file reads back (${file.parts.length} part(s))`);
   }
   const big = bytes(9 * PIECE_PLAIN + 777, 7);
   const { file: bf, parts: bp } = await storeV2(big, 3);
@@ -141,6 +141,33 @@ async function storeV2(plain: Uint8Array, piecesPerPart: number) {
   const v1vk = await newFileKeyV1();
   ok((await fileCipher(v1vk)).v === 1, "new v1 keys (tests only) still read as v1");
   ok((await fileCipher(v2vk)).v === 2, "v2 keys read as v2");
+  // A bad piece read with caching on isn't kept: once the bytes are right again, the next read works.
+  clearChunkCache();
+  store.get(bp[0].id)![50] ^= 1;
+  try { await readRange(bf, 0, 10, true); ok(false, "cached tamper read opened"); } catch (e: any) { ok(e.message === DAMAGED, "tampered piece refused with caching on"); }
+  store.set(bp[0].id, p0.slice());
+  ok(same(await readRange(bf, 0, 10, true), big.subarray(0, 10)), "…and isn't cached: the next read (no cache clear) gets the good bytes");
+
+  // Details rewritten by an older app (no sz): the readable size still opens it; a wrong one is refused.
+  {
+    const plain = bytes(PIECE_PLAIN + 300, 5);
+    const one = await storeV2(plain, 4);
+    const item = one.parts[0] as any;
+    const old = { ...item, id: nextId++, meta: { ...item.meta, e: await sealInner({ n: "renamed by 1.6.bin", p: "/" }) } };
+    store.set(old.id, store.get(item.id)!);
+    await decryptMissing([old]);
+    const v = vaultView([old])[0];
+    const f = { key: "o", vault: true, size: v.meta!.t ?? v.size, parts: [old], missing: [], partCount: 1 } as unknown as CloudFile;
+    ok(v.name === "renamed by 1.6.bin" && f.size === plain.length, "details without sz: size comes from the readable t");
+    ok(same(await readRange(f, 0, plain.length), plain), "…and the file still opens");
+    const bad = { ...old, id: nextId++, meta: { ...old.meta, t: plain.length - 1 } };
+    store.set(bad.id, store.get(item.id)!);
+    await decryptMissing([bad]);
+    const vb = vaultView([bad])[0];
+    const fb = { key: "b", vault: true, size: vb.meta!.t, parts: [bad], missing: [], partCount: 1 } as unknown as CloudFile;
+    await rejects(() => readRange(fb, 0, 10, false), "no sz and a changed readable size");
+  }
+
   clearChunkCache();
   // Recovered after the tamper tests: the untouched file reads fine (bad bytes weren't cached).
   ok(same(await readRange(bf, 0, big.length), big), "after the tamper tests the file reads back whole again");
