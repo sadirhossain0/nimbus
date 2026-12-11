@@ -16,6 +16,23 @@ contextBridge.exposeInMainWorld("NimbusDesktop", {
     install: () => ipcRenderer.invoke("update:install"),
     onProgress: (cb) => ipcRenderer.on("update-progress", (_e, p) => cb(Number(p) || 0)),
   },
+  // The built-in video engine: plays what this computer's own player can't, converted on the fly.
+  // The page answers ffmpeg's reads of the file (it has the Telegram connection).
+  engine: {
+    available: () => ipcRenderer.invoke("engine:available"),
+    probe: (key, size) => ipcRenderer.invoke("engine:probe", String(key), Number(size) || 0),
+    offset: (play) => ipcRenderer.invoke("engine:offset", String(play)),
+    stop: (play) => ipcRenderer.invoke("engine:stop", String(play)),
+    forget: (token) => ipcRenderer.invoke("engine:forget", String(token)),
+    onRead: (cb) => ipcRenderer.on("engine-range", async (_e, id, key, start, end) => {
+      try {
+        const data = await cb(String(key), Number(start), Number(end));
+        ipcRenderer.send("engine:bytes", id, true, data);
+      } catch {
+        ipcRenderer.send("engine:bytes", id, false, null);
+      }
+    }),
+  },
   // Folder backup (Nimbus only): pick folders, find new/changed files, read them for upload.
   backup: process.argv.includes("--nimbus-backup")
     ? {

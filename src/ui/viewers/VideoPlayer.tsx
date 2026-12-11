@@ -1,6 +1,7 @@
-import { ArrowBackRounded, DownloadRounded, FullscreenRounded, SkipNextRounded, SkipPreviousRounded, SpeedRounded, SubtitlesRounded } from "@mui/icons-material";
-import { Box, Button, CircularProgress, IconButton, Menu, MenuItem, Snackbar, Typography } from "@mui/material";
-import { useEffect, useRef, useState } from "react";
+import { ArrowBackRounded, DownloadRounded, FullscreenRounded, PauseRounded, PlayArrowRounded, SkipNextRounded, SkipPreviousRounded, SpeedRounded, SubtitlesRounded } from "@mui/icons-material";
+import { Box, Button, CircularProgress, IconButton, Menu, MenuItem, Slider, Snackbar, Typography } from "@mui/material";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { EngineMedia, describeVideo, engineAvailable, engineReady } from "../../core/engine";
 import { getPosition, savePosition } from "../../core/history";
 import { native } from "../../core/android";
 import { useLibrary } from "../../core/library";
@@ -35,6 +36,12 @@ export function VideoPlayer({ file, list }: { file: CloudFile; list: CloudFile[]
   const [playErr, setPlayErr] = useState("");
   const [resumed, setResumed] = useState<number | null>(null);
   const lastSave = useRef(0);
+  // Desktop app: the built-in engine converts what this computer can't play (DivX, AVI, AC-3/DTS
+  // sound, …). It stands in for the <video> element, in the film's own time.
+  const engine = useMemo(() => (engineAvailable() ? new EngineMedia(() => ref.current, cur) : null), [cur.key]);
+  const media = (): any => engine || ref.current;
+  const [conv, setConv] = useState(false);
+  const [, tick] = useState(0);
   const all = useLibrary((s) => (file.vault ? s.vaultFiles : s.files));
   // Subtitles next to it in your own folders (a chat's or a space's video doesn't borrow yours).
   const theirs = cur.src.startsWith("chat:") || cur.src.startsWith("space:");
@@ -57,7 +64,7 @@ export function VideoPlayer({ file, list }: { file: CloudFile; list: CloudFile[]
   }
 
   const onMeta = () => {
-    const v = ref.current!;
+    const v = media();
     v.playbackRate = rate;
     const pos = settings().rememberPosition ? getPosition(cur.key) : undefined;
     if (pos && pos.t < v.duration - 10) {
@@ -66,14 +73,44 @@ export function VideoPlayer({ file, list }: { file: CloudFile; list: CloudFile[]
     }
   };
   const onTime = () => {
-    const v = ref.current!;
+    const v = media();
+    if (engine) {
+      setConv(engine.mode !== "direct");
+      tick((n) => n + 1);
+    }
     if (Date.now() - lastSave.current > 4000 && settings().rememberPosition) {
       lastSave.current = Date.now();
       savePosition(cur.key, v.currentTime, v.duration);
     }
   };
+  const onEnded = () => {
+    savePosition(cur.key, 0, 0);
+    if (settings().autoplayNext) step(1);
+  };
+  const onErr = async () => {
+    if (engine && !(await engineReady())) return setPlayErr("This app's video engine is missing, so it can only play what this computer plays by itself. Reinstall Nimbus to get it back.");
+    const inside = engine ? await describeVideo(cur).catch(() => null) : null;
+    setPlayErr(engine
+      ? `This video couldn't be played${inside ? `: it's ${inside}` : ""}. It may be damaged or only partly uploaded.`
+      : "This browser can't play this video format (often MKV/HEVC/AVI). Download it and open it with a video app.");
+  };
+  // Playback events come through the engine when there is one (it hides its own restarts).
+  useEffect(() => {
+    if (!url || playErr) return;
+    const pos = settings().rememberPosition ? getPosition(cur.key) : undefined;
+    engine?.attach(pos?.t || 0);
+    const m = media();
+    if (!m) return;
+    const on: [string, () => void][] = [["loadedmetadata", onMeta], ["timeupdate", onTime], ["ended", onEnded], ["error", onErr], ["play", () => tick((n) => n + 1)], ["pause", () => tick((n) => n + 1)]];
+    for (const [t, f] of on) m.addEventListener(t, f);
+    return () => {
+      for (const [t, f] of on) m.removeEventListener(t, f);
+    };
+  }, [url, cur.key, playErr]);
+  useEffect(() => () => engine?.close(), [engine]);
+
   const close = () => {
-    const v = ref.current;
+    const v = media();
     if (v && settings().rememberPosition) savePosition(cur.key, v.currentTime, v.duration);
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     setUI({ viewer: null });
@@ -81,7 +118,7 @@ export function VideoPlayer({ file, list }: { file: CloudFile; list: CloudFile[]
   const step = (d: number) => {
     const n = list[idx + d];
     if (n) {
-      const v = ref.current;
+      const v = media();
       if (v) savePosition(cur.key, v.currentTime, v.duration);
       setCur(n);
     }
@@ -114,12 +151,21 @@ export function VideoPlayer({ file, list }: { file: CloudFile; list: CloudFile[]
       </Box>
       <Box sx={{ flex: 1, minHeight: 0, display: "grid", placeItems: "center", position: "relative" }}>
         {url && !playErr && (
-          <video ref={ref} src={url} controls autoPlay playsInline style={{ width: "100%", height: "100%", objectFit: "contain", background: "#000" }}
-            onLoadedMetadata={onMeta} onTimeUpdate={onTime} data-testid="video"
-            onEnded={() => { savePosition(cur.key, 0, 0); if (settings().autoplayNext) step(1); }}
-            onError={() => setPlayErr("This browser can't play this video format (often MKV/HEVC/AVI). Download it and open it with a video app.")}>
+          <video ref={ref} src={url} controls={!conv} autoPlay playsInline style={{ width: "100%", height: "100%", objectFit: "contain", background: "#000" }}
+            data-testid="video" onClick={() => { if (conv) { const m = media(); if (m.paused) m.play(); else m.pause(); } }}>
             {sub && <track kind="subtitles" src={sub.url} label={sub.label} srcLang="und" default />}
           </video>
+        )}
+        {conv && engine && !playErr && (
+          // Converted by the engine: its own bar, in the film's time (the browser's would show the stream's).
+          <Box data-testid="engine-bar" sx={{ position: "absolute", left: 0, right: 0, bottom: 0, px: 2, pb: "max(8px, var(--bottom-inset, 0px))", display: "flex", alignItems: "center", gap: 1.5, background: "linear-gradient(transparent, rgba(0,0,0,.7))" }}>
+            <IconButton color="inherit" aria-label={engine.paused ? "Play" : "Pause"} onClick={() => (engine.paused ? engine.play() : engine.pause())}>
+              {engine.paused ? <PlayArrowRounded /> : <PauseRounded />}
+            </IconButton>
+            <Slider size="small" aria-label="Position" min={0} max={engine.duration || 0} step={1} value={Math.min(engine.currentTime, engine.duration || 0)}
+              onChange={(_e, v) => { engine.currentTime = v as number; tick((n) => n + 1); }} sx={{ color: "#fff", flex: 1 }} />
+            <Typography variant="body2" sx={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }} data-testid="engine-time">{fmtTime(engine.currentTime)} / {fmtTime(engine.duration || 0)}</Typography>
+          </Box>
         )}
         {!url && !error && <Box sx={{ textAlign: "center" }}><CircularProgress sx={{ color: "#fff" }} /><Typography sx={{ mt: 1 }}>{progress ? `${Math.round(progress * 100)}%` : "Loading…"}</Typography></Box>}
         {(error || playErr) && (
@@ -131,7 +177,7 @@ export function VideoPlayer({ file, list }: { file: CloudFile; list: CloudFile[]
       </Box>
       <Menu anchorEl={rateEl} open={!!rateEl} onClose={() => setRateEl(null)}>
         {RATES.map((r) => (
-          <MenuItem key={r} selected={r === rate} onClick={() => { setRate(r); localStorage.setItem(`${NS}-rate`, String(r)); if (ref.current) ref.current.playbackRate = r; setRateEl(null); }}>{r}x</MenuItem>
+          <MenuItem key={r} selected={r === rate} onClick={() => { setRate(r); localStorage.setItem(`${NS}-rate`, String(r)); const m = media(); if (m) m.playbackRate = r; setRateEl(null); }}>{r}x</MenuItem>
         ))}
       </Menu>
       <Menu anchorEl={subEl} open={!!subEl} onClose={() => setSubEl(null)}>
@@ -143,7 +189,7 @@ export function VideoPlayer({ file, list }: { file: CloudFile; list: CloudFile[]
         </MenuItem>
       </Menu>
       <Snackbar open={resumed !== null} autoHideDuration={5000} onClose={() => setResumed(null)} message={`Continuing from ${fmtTime(resumed || 0)}`}
-        action={<Button size="small" onClick={() => { if (ref.current) ref.current.currentTime = 0; setResumed(null); }}>Start over</Button>} />
+        action={<Button size="small" onClick={() => { const m = media(); if (m) m.currentTime = 0; setResumed(null); }}>Start over</Button>} />
     </Box>
   );
 }

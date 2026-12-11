@@ -147,6 +147,15 @@ export function guessMime(name: string, fallback = "") {
   return MIME[extOf(name)] || fallback || "application/octet-stream";
 }
 
+/** The type to store for a picked file: the computer's guess, unless the name says it's a photo,
+ *  video or song and the computer thinks otherwise (Linux calls .ts files Qt translations). */
+export function fileMime(file: { name: string; type: string }) {
+  const known = MIME[extOf(file.name)] || "";
+  const media = /^(video|audio|image)\//;
+  if (media.test(known) && !media.test(file.type || "")) return known;
+  return file.type || guessMime(file.name);
+}
+
 /** Group raw Telegram messages into logical files + the folder list. */
 export function assemble(items: RawItem[]): { files: CloudFile[]; folders: string[]; versions: CloudFile[] } {
   const folders = new Set<string>(["/"]);
