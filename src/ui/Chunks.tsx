@@ -25,9 +25,17 @@ function Slice({ height, eager, onSize, render }: { height: number; eager: boole
   size.current = onSize;
   useEffect(() => {
     const el = ref.current!;
-    const io = new IntersectionObserver(([e]) => setOn(e.isIntersecting), { root: scrollRoot(el), rootMargin: MARGIN });
+    // A slice holding the focused item stays drawn even when it's far off screen (keyboard and
+    // TV remotes can move focus faster than the page scrolls); it's let go once focus leaves it.
+    let near = eager;
+    const io = new IntersectionObserver(([e]) => {
+      near = e.isIntersecting;
+      setOn(near || el.contains(document.activeElement));
+    }, { root: scrollRoot(el), rootMargin: MARGIN });
+    const left = (e: FocusEvent) => { if (!near && !el.contains(e.relatedTarget as Node | null)) setOn(false); };
     io.observe(el);
-    return () => io.disconnect();
+    el.addEventListener("focusout", left);
+    return () => { io.disconnect(); el.removeEventListener("focusout", left); };
   }, []);
   useEffect(() => {
     if (!on) return;
