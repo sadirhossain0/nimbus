@@ -6,7 +6,7 @@ import { createStore, del, get, keys, set } from "idb-keyval";
 import { CHUNK, NS } from "../config";
 import { SpaceServer, type Me, type SpaceMsg } from "./demoSpaceServer";
 import { buildCaption, parseCaption } from "./meta";
-import type { Account, Backend, ChatMediaKind, ChatRef, FileMeta, FinishOpts, IncomingShare, MediaInfo, PartyMessage, PartyRef, RawItem, ShareRef, SpaceInfo, SpacePerson, SpaceRef, Src, UploadSession } from "./types";
+import type { Account, Backend, ChatMediaOpts, ChatRef, ChatTopic, FileMeta, FinishOpts, IncomingShare, MediaInfo, PartyMessage, PartyRef, RawItem, ShareRef, SpaceInfo, SpacePerson, SpaceRef, Src, UploadSession } from "./types";
 import { PartyEndedError, ShareGoneError } from "./types";
 
 const store = createStore(`${NS}-demo`, "data");
@@ -22,6 +22,10 @@ interface DemoRecord {
   hasThumb: boolean;
   media?: MediaInfo;
   folderMarker?: boolean;
+  /** Demo chats: the forum topic it's in. */
+  topic?: number;
+  /** A copy from a chat: the chat file it was copied from. */
+  from?: string;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -700,8 +704,58 @@ export class DemoBackend implements Backend {
   // ---- Telegram chats (demo: a few sample chats with pictures and documents) -------------------
 
   async browseChats(): Promise<ChatRef[]> {
-    await this.seedChats();
+    await this.seeded();
     return DEMO_CHATS;
+  }
+
+  // Once per run, even when several pages are asked for at once (they'd each seed it otherwise).
+  private seeding: Promise<void> | null = null;
+  private seeded() {
+    return (this.seeding ||= (async () => {
+      await this.seedChats();
+      await this.seedForum();
+    })().catch((e) => {
+      this.seeding = null;
+      throw e;
+    }));
+  }
+
+  // A big group with topics (anime releases), to show copying everything and topics. Its own seed
+  // key, so demo libraries made before it get it too.
+  private async seedForum() {
+    if (await get("chats-seeded-forum", store)) return;
+    await set("chats-seeded-forum", true, store);
+    const files: { name: string; topic: number; caption: string }[] = [];
+    for (let e = 1; e <= 28; e++) files.push({ name: `[SubsPlease] Sousou no Frieren - ${String(e).padStart(2, "0")} (1080p).mkv`, topic: 10, caption: `Frieren episode ${e}` });
+    for (let e = 1; e <= 24; e++) files.push({ name: `[Erai-raws] Dungeon Meshi - ${String(e).padStart(2, "0")} [1080p].mkv`, topic: 20, caption: "" });
+    for (let i = 1; i <= 100; i++) files.push({ name: `N-${4294968900 + i}.mp4`, topic: 1, caption: i % 3 ? `Clip ${i}` : "" });
+    await this.mutate(async (all) => {
+      for (const [i, f] of files.entries()) {
+        const id = await this.nextId();
+        const blob = new Blob([`demo video ${f.name}\n`.repeat(40)], { type: "video/mp4" });
+        await set(`blob:chat:demo-anime:${id}`, blob, store);
+        all.push({ src: "chat:demo-anime" as Src, id, date: Date.now() - (files.length - i) * 600_000, name: f.name, size: blob.size, mime: "video/mp4", caption: f.caption, hasThumb: false, media: { w: 1920, h: 1080, dur: 1420 }, topic: f.topic });
+      }
+    });
+  }
+
+  async chatTopics(chatId: string): Promise<ChatTopic[]> {
+    return chatId === "demo-anime" ? DEMO_TOPICS : [];
+  }
+
+  async copyMark(): Promise<number> {
+    return Math.max(0, ...(await this.records()).filter((r) => r.src === "main").map((r) => r.id));
+  }
+
+  async findCopies(items: RawItem[], afterId: number): Promise<(RawItem | null)[]> {
+    const main = (await this.records()).filter((r) => r.src === "main" && r.from && r.id > afterId).sort((a, b) => a.id - b.id);
+    const used = new Set<number>();
+    return items.map((it) => {
+      const r = main.find((m) => m.from === it.doc && !used.has(m.id));
+      if (!r) return null;
+      used.add(r.id);
+      return this.toRaw(r);
+    });
   }
 
   private async seedChats() {
@@ -726,20 +780,32 @@ export class DemoBackend implements Backend {
     if (poster) await add("demo-club", "Movie night poster.jpg", "image/jpeg", poster, "Friday 8 pm", { w: 960, h: 640 });
   }
 
-  async chatMedia(chatId: string, o: { kind: ChatMediaKind; query?: string; before?: number }) {
-    await this.seedChats();
+  async chatMedia(chatId: string, o: ChatMediaOpts) {
+    await this.seeded();
     const q = (o.query || "").trim().toLowerCase();
+    const limit = Math.max(1, Math.min(100, o.limit || 60));
     const kindOk = (m: string) =>
       o.kind === "all" || (o.kind === "video" ? m.startsWith("video/") : o.kind === "photo" ? m.startsWith("image/") : o.kind === "music" ? m.startsWith("audio/") : !m.startsWith("image/"));
     const list = (await this.records())
-      .filter((r) => r.src === `chat:${chatId}` && (!o.before || r.id < o.before) && kindOk(r.mime) && (!q || `${r.name} ${r.caption}`.toLowerCase().includes(q)))
+      .filter((r) => r.src === `chat:${chatId}` && (!o.topic || (r.topic || 1) === o.topic) && kindOk(r.mime) && (!q || `${r.name} ${r.caption}`.toLowerCase().includes(q)))
       .sort((a, b) => b.id - a.id);
-    const page = list.slice(0, 60);
-    const items = page.map((r) => ({ ...this.toRaw(r), meta: null, text: parseCaption(r.caption) ? undefined : r.caption || undefined }));
-    return { items, next: list.length > 60 ? page[page.length - 1].id : undefined };
+    const older = list.filter((r) => !o.before || r.id < o.before);
+    const page = older.slice(0, limit);
+    const forum = chatId === "demo-anime";
+    const items = page.map((r) => ({
+      ...this.toRaw(r), meta: null, text: parseCaption(r.caption) ? undefined : r.caption || undefined,
+      doc: `${r.src}:${r.id}`, ...(forum ? { topic: r.topic || 1 } : {}),
+    }));
+    return { items, next: older.length > limit ? page[page.length - 1].id : undefined, count: list.length };
   }
 
   async copyFromChat(items: RawItem[]): Promise<(RawItem | null)[]> {
+    // Tests: Telegram asking to slow down (once).
+    const flood = Number((globalThis as any).__NIMBUS_TEST_FLOOD__) || 0;
+    if (flood > 0) {
+      (globalThis as any).__NIMBUS_TEST_FLOOD__ = 0;
+      throw Object.assign(new Error(`A wait of ${flood} seconds is required (caused by FLOOD_WAIT_${flood})`), { seconds: flood });
+    }
     const out: (RawItem | null)[] = [];
     for (const it of items) {
       const blob: Blob | undefined = await this.blobOf(it).catch(() => undefined);
@@ -750,7 +816,7 @@ export class DemoBackend implements Backend {
       const rec = await this.mutate(async (all) => {
         const id = await this.nextId();
         await set(`blob:main:${id}`, blob, store);
-        const r: DemoRecord = { src: "main", id, date: Date.now(), name: it.name, size: blob.size, mime: it.mime, caption: "", hasThumb: false, media: it.media };
+        const r: DemoRecord = { src: "main", id, date: Date.now(), name: it.name, size: blob.size, mime: it.mime, caption: "", hasThumb: false, media: it.media, from: it.doc || `${it.src}:${it.id}` };
         all.push(r);
         return r;
       });
@@ -765,9 +831,16 @@ export class DemoBackend implements Backend {
 }
 
 const DEMO_CHATS: ChatRef[] = [
+  { id: "demo-anime", title: "Anime releases (demo)", kind: "group", forum: true },
   { id: "demo-club", title: "Movie club", kind: "group" },
   { id: "demo-photos", title: "Photo drops", kind: "channel" },
   { id: "demo-friend", title: "Alex (demo)", kind: "user" },
+];
+
+const DEMO_TOPICS: ChatTopic[] = [
+  { id: 1, title: "General" },
+  { id: 10, title: "Frieren" },
+  { id: 20, title: "Dungeon Meshi" },
 ];
 
 /** A sample picture for the demo chats (null where there's no canvas, e.g. tests in Node). */

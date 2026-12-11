@@ -10,9 +10,9 @@
   "scripts": {
     "prepare-web": "node prepare.js",
     "start": "npm run prepare-web && electron .",
-    "dist:win": "npm run prepare-web && electron-builder --win --x64",
-    "dist:mac": "npm run prepare-web && electron-builder --mac --arm64 --x64",
-    "dist:linux": "npm run prepare-web && electron-builder --linux --x64 --publish never"
+    "dist:win": "npm run prepare-web && node fetch-engine.cjs win-x64 && electron-builder --win --x64",
+    "dist:mac": "npm run prepare-web && node fetch-engine.cjs mac-arm64 mac-x64 && electron-builder --mac --arm64 --x64",
+    "dist:linux": "npm run prepare-web && node fetch-engine.cjs linux-x64 && electron-builder --linux --x64 --publish never"
   },
   "devDependencies": {
     "electron": "45.5.0",
@@ -24,6 +24,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "engine.js",
       "www/**/*"
     ],
     "directories": {
@@ -72,7 +73,18 @@
     },
     "deb": {
       "artifactName": "Nimbus-${version}-linux-${arch}.${ext}"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "engine/${os}-${arch}",
+        "to": "engine",
+        "filter": [
+          "ffmpeg",
+          "ffmpeg.exe",
+          "NOTICE.txt"
+        ]
+      }
+    ]
   },
   "homepage": "https://github.com/sadirhossain0/nimbus",
   "desktopName": "nimbus.desktop"

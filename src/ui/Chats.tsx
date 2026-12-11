@@ -1,15 +1,16 @@
 import {
   ArrowBackRounded, CampaignRounded, CloseRounded, ContentCopyRounded, DownloadRounded, ForumRounded, GroupsRounded, PersonRounded,
-  SearchRounded, SmartToyRounded,
+  LibraryAddRounded, SearchRounded, SmartToyRounded,
 } from "@mui/icons-material";
 import {
-  Alert, Avatar, Box, Button, CircularProgress, IconButton, InputBase, List, ListItemAvatar, ListItemButton, ListItemText, ListSubheader,
+  Alert, Avatar, Box, Button, Chip, CircularProgress, IconButton, InputBase, List, ListItemAvatar, ListItemButton, ListItemText, ListSubheader,
   Tab, Tabs, Typography,
 } from "@mui/material";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type ChatFile, chatFiles, copyToNimbus, telegramChats } from "../core/chats";
+import { type ChatFile, chatFiles, chatTopics, copyToNimbus, telegramChats } from "../core/chats";
 import { downloadFile } from "../core/stream";
-import type { ChatMediaKind, ChatRef } from "../core/types";
+import type { ChatMediaKind, ChatRef, ChatTopic } from "../core/types";
+import { CopyAllDialog, CopyJobCards } from "./CopyJobs";
 import { Empty, FileRow, FileTile, fileSecondary } from "./common";
 import { notify, pickFolder, setUI, useUI } from "./store";
 import { openFile } from "./viewers/open";
@@ -116,15 +117,23 @@ function ChatMedia({ chat, desk }: { chat: ChatRef; desk: boolean }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [topics, setTopics] = useState<ChatTopic[]>([]);
+  const [topic, setTopic] = useState<number | undefined>();
+  const [count, setCount] = useState<number | undefined>();
+  const [copyAll, setCopyAll] = useState(false);
   const run = useRef(0);
+  useEffect(() => {
+    if (chat.forum) chatTopics(chat.id).then(setTopics, () => setTopics([]));
+  }, [chat.id]);
 
   const load = async (more = false) => {
     const id = ++run.current;
     setLoading(true);
     setError("");
     try {
-      const page = await chatFiles(chat.id, kind, asked, more ? next : undefined);
+      const page = await chatFiles(chat.id, kind, asked, more ? next : undefined, topic);
       if (id !== run.current) return;
+      if (!more) setCount(page.count);
       setFiles((f) => (more && f ? [...f, ...page.files] : page.files));
       setNext(page.next);
     } catch (e) {
@@ -137,7 +146,7 @@ function ChatMedia({ chat, desk }: { chat: ChatRef; desk: boolean }) {
     setFiles(null);
     setPicked(new Set());
     load();
-  }, [kind, asked]);
+  }, [kind, asked, topic]);
 
   const selecting = picked.size > 0;
   const chosen = (files || []).filter((f) => picked.has(f.key));
@@ -181,9 +190,28 @@ function ChatMedia({ chat, desk }: { chat: ChatRef; desk: boolean }) {
             {asked && <IconButton size="small" aria-label="Clear search" onClick={() => { setQuery(""); setAsked(""); }}><CloseRounded fontSize="small" /></IconButton>}
           </Box>
         </Box>
+        {topics.length > 0 && (
+          <Box sx={{ display: "flex", gap: 0.75, overflowX: "auto", pb: 0.5, "&::-webkit-scrollbar": { display: "none" } }} data-testid="chat-topics">
+            {[{ id: 0, title: "All topics" }, ...topics].map((t) => (
+              <Chip key={t.id} label={t.title} clickable color={(topic || 0) === t.id ? "primary" : "default"} variant={(topic || 0) === t.id ? "filled" : "outlined"}
+                onClick={() => setTopic(t.id || undefined)} data-testid="chat-topic" sx={{ fontWeight: 600, flex: "0 0 auto" }} />
+            ))}
+          </Box>
+        )}
+        {files && files.length > 0 && !selecting && (
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+            <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }} data-testid="chat-count">
+              {count !== undefined ? `${count.toLocaleString()} ${count === 1 ? "item" : "items"}` : ""}
+            </Typography>
+            <Button size="small" startIcon={<LibraryAddRounded />} onClick={() => setCopyAll(true)} data-testid="chat-copy-all">
+              Copy all to Nimbus
+            </Button>
+          </Box>
+        )}
       </Box>
 
       <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", px: 2, pt: 1.5, pb: selecting ? 12 : 4 }}>
+        <CopyJobCards chatId={chat.id} />
         {error && <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert>}
         {!files && !error && <Box sx={{ display: "grid", placeItems: "center", py: 6 }}><CircularProgress size={28} /></Box>}
         {files && !files.length && !loading && (
@@ -222,6 +250,7 @@ function ChatMedia({ chat, desk }: { chat: ChatRef; desk: boolean }) {
           <IconButton aria-label="Clear selection" onClick={() => setPicked(new Set())}><CloseRounded /></IconButton>
         </Box>
       )}
+      <CopyAllDialog open={copyAll} onClose={() => setCopyAll(false)} chat={chat} kind={kind} query={asked} topic={topic} topics={topics} count={count} />
     </Box>
   );
 }

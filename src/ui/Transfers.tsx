@@ -1,3 +1,5 @@
+import { CopyJobCards } from "./CopyJobs";
+import { useCopyJobs } from "../core/chatCopy";
 import { CloudDownloadRounded, CloudUploadRounded, CloseRounded, PauseRounded, PlayArrowRounded, RestoreRounded, DeleteOutlineRounded, CheckCircleRounded, ErrorRounded, CancelRounded, SwapVertRounded } from "@mui/icons-material";
 import { Alert, Box, Button, Card, IconButton, LinearProgress, List, ListItem, ListItemIcon, ListItemText, Typography } from "@mui/material";
 import { useRef } from "react";
@@ -14,11 +16,13 @@ export function Transfers() {
   const active = transfers.filter((t) => t.status !== "done");
   const resumable = pending.filter((p) => !transfers.some((t) => t.kind === "upload" && t.name === p.name && t.size === p.size));
   const desk = useUI((s) => s.desk);
+  const copying = useCopyJobs((s) => s.jobs.length > 0);
 
   return (
     <Box sx={{ px: 2, pb: 16, pt: "max(12px, env(safe-area-inset-top))", maxWidth: 760, mx: "auto" }}>
       {!desk && <Typography variant="h6" sx={{ py: 1 }}>Transfers</Typography>}
-      {!active.length && !resumable.length && !history.length && <Empty icon={<SwapVertRounded />} title="No transfers yet" text="Uploads and downloads show up here." />}
+      <CopyJobCards />
+      {!active.length && !resumable.length && !history.length && !copying && <Empty icon={<SwapVertRounded />} title="No transfers yet" text="Uploads and downloads show up here." />}
 
       {active.length > 0 && <Typography variant="subtitle1" sx={{ mt: 1, mb: 1 }}>Active</Typography>}
       {active.map((t) => {
