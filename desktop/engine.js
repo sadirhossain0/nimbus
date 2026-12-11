@@ -158,7 +158,8 @@ function createEngine({ app, ipcMain, getWindow }) {
     proc.on("exit", () => gotOffset(at));
     setTimeout(() => gotOffset(at), 8000); // no picture at all (a sound-only file): the time asked for
     runs.set(id, { proc, offset });
-    r.writeHead(200, { "Content-Type": "video/mp4", "Cache-Control": "no-store" });
+    // CORS for the app's page, so its sound effects (Night mode, Dialogue boost) can hear the stream.
+    r.writeHead(200, { "Content-Type": "video/mp4", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "nimbus://app" });
     proc.stdout.pipe(r);
     r.on("close", () => {
       if (runs.get(id)?.proc === proc) stop(id);
@@ -206,6 +207,7 @@ function createEngine({ app, ipcMain, getWindow }) {
     return out;
   }
 
+  ipcMain.handle("engine:available", () => available());
   ipcMain.handle("engine:probe", async (e, key, size) => {
     if (!available()) return { ok: false, error: "no engine" };
     await start();

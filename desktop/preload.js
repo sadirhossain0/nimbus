@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld("NimbusDesktop", {
   // The built-in video engine: plays what this computer's own player can't, converted on the fly.
   // The page answers ffmpeg's reads of the file (it has the Telegram connection).
   engine: {
+    available: () => ipcRenderer.invoke("engine:available"),
     probe: (key, size) => ipcRenderer.invoke("engine:probe", String(key), Number(size) || 0),
     offset: (play) => ipcRenderer.invoke("engine:offset", String(play)),
     stop: (play) => ipcRenderer.invoke("engine:stop", String(play)),

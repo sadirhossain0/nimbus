@@ -40,6 +40,7 @@ export interface Plan {
 }
 
 interface Bridge {
+  available?(): Promise<boolean>;
   probe(key: string, size: number): Promise<Probe>;
   offset(play: string): Promise<number | null>;
   stop(play: string): Promise<void>;
@@ -48,6 +49,16 @@ interface Bridge {
 }
 const bridge = (): Bridge | undefined => (window as any).NimbusDesktop?.engine;
 export const engineAvailable = () => !!bridge();
+const RANK: Record<EngineMode, number> = { direct: 0, sound: 1, video: 2 };
+const rank = (m: EngineMode | undefined) => (m ? RANK[m] : -1);
+
+let ready: Promise<boolean> | null = null;
+/** Is ffmpeg actually there (not only the app's bridge to it)? */
+export function engineReady(): Promise<boolean> {
+  const b = bridge();
+  if (!b) return Promise.resolve(false);
+  return (ready ||= Promise.resolve(b.available?.() ?? true).catch(() => false));
+}
 
 let installed = false;
 function install() {
@@ -189,20 +200,24 @@ export class EngineMedia extends EventTarget {
   private probe: Probe | null = null;
   private offset = 0;
   private track = 0;
-  private play_ = Math.random().toString(36).slice(2);
+  /** One id per ffmpeg run: a late answer from a run that's been replaced is ignored. */
+  private run = "";
   private metaSent = false;
   private el: HTMLVideoElement | null = null;
-  private failed = false;
   private switching = false;
   private closed = false;
   private wantPlay = true;
+  private stalls: number[] = [];
 
   constructor(private getEl: () => HTMLVideoElement | null, private file: CloudFile) {
     super();
   }
 
-  /** Hook up to the <video> element (after it's on the page) and look inside the file. */
-  attach() {
+  /**
+   * Hook up to the <video> element (after it's on the page) and look inside the file. `from`: where
+   * playing will start (a resumed film), so a converted one starts there rather than at 0.
+   */
+  attach(from = 0) {
     const el = this.getEl();
     this.closed = false;
     if (!el || this.el === el) return;
@@ -210,37 +225,56 @@ export class EngineMedia extends EventTarget {
     for (const t of FORWARD) el.addEventListener(t, (e) => this.onEvent(t, e));
     const known = knownMode(this.file.key);
     probeVideo(this.file).then((p) => {
-      if (this.closed || !p?.ok) return;
+      if (this.closed || !p?.ok || this.mode !== "direct") return;
       this.probe = p;
       const plan = planFor(p, this.track);
-      const mode = plan.mode === "direct" && known === "video" ? "video" : plan.mode; // it failed as it was before
       this.reason = plan.reason;
-      if (mode !== "direct") this.switchTo(mode, this.mode === "direct" ? el.currentTime : this.currentTime);
+      // A file that couldn't play as it was last time starts the way it played in the end.
+      const mode = rank(known) > rank(plan.mode) ? known! : plan.mode;
+      if (mode !== "direct") this.switchTo(mode, this.metaSent ? el.currentTime : from);
     });
   }
 
   private onEvent(type: string, _e: Event) {
     if (this.closed) return;
+    const el = this.el!;
     if (type === "error") {
-      // Couldn't play it as it is (or converting the sound wasn't enough): convert the picture too.
-      if (!this.failed && this.mode !== "video" && engineAvailable()) {
-        this.failed = true;
+      // Couldn't play it as it is: convert what the file needs; if converting the sound wasn't
+      // enough, the picture too. A network failure isn't the file's fault: no converting for that.
+      const code = el.error?.code;
+      const decode = code === 3 || code === 4;
+      if (this.mode !== "video" && (decode || this.mode === "sound")) {
         this.whenProbed().then((p) => {
-          if (p?.ok) {
-            this.reason ||= planFor(p, this.track).reason || "This computer couldn't play this video as it is.";
-            this.switchTo("video", this.currentTime);
-          } else this.fire("error");
+          if (this.closed) return;
+          if (!p?.ok) return this.fire("error");
+          this.probe = p;
+          const plan = planFor(p, this.track);
+          const next: EngineMode = this.mode === "direct" && plan.mode !== "direct" ? plan.mode : this.mode === "direct" ? "sound" : "video";
+          this.reason ||= plan.reason || "This computer couldn't play this video as it is.";
+          this.switchTo(next, this.currentTime, decode);
         });
         return;
       }
       return this.fire("error");
+    }
+    if (type === "ended" && this.mode !== "direct") {
+      // The converted stream stopped before the film's end (ffmpeg stopped, or Telegram was too
+      // slow): carry on from here, a few times at most, rather than calling the film finished.
+      const at = this.currentTime;
+      const dur = this.probe?.duration || 0;
+      if (dur && at < dur - 3) {
+        const now = Date.now();
+        this.stalls = this.stalls.filter((x) => now - x < 60000).concat(now);
+        if (this.stalls.length <= 3) this.restart(at, true); else this.fire("error");
+        return;
+      }
     }
     if (type === "loadedmetadata") {
       if (this.metaSent) return; // a restart after a jump or a switch: not a new film
       this.metaSent = true;
     }
     if (type === "durationchange" && this.mode !== "direct") return;
-    if ((type === "pause" || type === "play") && this.switching) return;
+    if ((type === "pause" || type === "play" || type === "waiting") && this.switching) return;
     this.fire(type);
   }
 
@@ -252,34 +286,40 @@ export class EngineMedia extends EventTarget {
     this.dispatchEvent(new Event(type));
   }
 
-  private url(at: number) {
-    const q = new URLSearchParams({ play: this.play_, t: at.toFixed(3), mode: this.mode === "video" ? "video" : "sound", a: String(this.track) });
-    return `${this.probe!.base}?${q}`;
-  }
-
-  private async switchTo(mode: EngineMode, at: number) {
+  private switchTo(mode: EngineMode, at: number, remember = true) {
     const el = this.el;
     if (!el || !this.probe?.base || this.closed) return;
+    const tracksChange = this.mode === "direct";
     this.mode = mode;
-    rememberMode(this.file.key, mode);
+    if (remember) rememberMode(this.file.key, mode);
+    // The stream comes from the engine's own address: CORS lets the sound effects hear it.
+    el.crossOrigin = "anonymous";
     this.restart(at);
+    if (tracksChange) setTimeout(() => this.fire("audiotrackschange"));
   }
 
-  private restart(at: number) {
+  private restart(at: number, play?: boolean) {
     const el = this.el!;
-    this.wantPlay = this.metaSent ? !el.paused || this.switching : true;
+    const b = bridge()!;
+    if (play !== undefined) this.wantPlay = play;
+    else if (!this.switching) this.wantPlay = this.metaSent ? !el.paused : true;
     this.switching = true;
     this.offset = at;
-    el.src = this.url(at);
+    const old = this.run;
+    const run = (this.run = Math.random().toString(36).slice(2));
+    if (old) b.stop(old).catch(() => {});
+    const q = new URLSearchParams({ play: run, t: at.toFixed(3), mode: this.mode === "video" ? "video" : "sound", a: String(this.track) });
+    el.src = `${this.probe!.base}?${q}`;
     const done = () => {
-      this.switching = false;
       el.removeEventListener("canplay", done);
+      if (this.run !== run) return;
+      this.switching = false;
       if (this.wantPlay) el.play().catch(() => {});
       this.fire("timeupdate");
     };
     el.addEventListener("canplay", done);
-    bridge()!.offset(this.play_).then((o) => {
-      if (o !== null && o !== undefined && !this.closed) this.offset = o;
+    b.offset(run).then((o) => {
+      if (o !== null && o !== undefined && !this.closed && this.run === run) this.offset = o;
     });
   }
 
@@ -374,7 +414,7 @@ export class EngineMedia extends EventTarget {
       set enabled(on: boolean) {
         if (on && self.track !== i) {
           self.track = i;
-          self.restart(self.currentTime);
+          self.restart(self.currentTime, !self.paused);
           setTimeout(() => self.fire("audiotrackschange"));
         }
       },
@@ -387,8 +427,7 @@ export class EngineMedia extends EventTarget {
 
   close() {
     this.closed = true;
-    const b = bridge();
-    b?.stop(this.play_).catch(() => {});
+    if (this.run) bridge()?.stop(this.run).catch(() => {});
   }
 }
 
