@@ -41,6 +41,13 @@ async function diagnose() {
   try { FORMATS = require(path.join(__dirname, "engine.js")).FORMATS; } catch { /* the TV copy runs from elsewhere */ }
   const tries = {
     "local file": ["-i", file],
+    "local, one thread": ["-threads", "1", "-i", file],
+    "local, no stream probing": ["-probesize", "32", "-analyzeduration", "0", "-i", file],
+    "local, h264 only, decode 1 s": ["-i", file, "-an", "-t", "1", "-f", "null", "-"],
+    "local, sound only": ["-vn", "-i", file, "-t", "1", "-f", "null", "-"],
+    "Plain mp4, decode 1 s": ["-i", path.join(dir, "Plain.Film.2001.mp4"), "-t", "1", "-f", "null", "-"],
+    "TS remuxed to mkv first": ["-i", path.join(dir, "Plain.Film.2001.mp4"), "-c", "copy", "-f", "mpegts", "-y", path.join(dir, "remux.ts")],
+    "that remux, read back": ["-i", path.join(dir, "remux.ts")],
     "local, formats allowed": ["-format_whitelist", FORMATS, "-i", file],
     "http": ["-i", url],
     "http, protocols allowed": ["-protocol_whitelist", "http,tcp", "-i", url],
