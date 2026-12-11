@@ -239,35 +239,32 @@ export class EngineMedia extends EventTarget {
     if (this.closed) return;
     const el = this.el!;
     if (type === "error") {
+      const code = el.error?.code;
+      // An error left over from the load just replaced (the element has moved on): not this one's.
+      if (!code) return;
+      const decode = code === 3 || code === 4;
+      // Converted and the stream broke off (ffmpeg stopped, Telegram too slow): carry on from here.
+      if (this.mode !== "direct" && !decode) return this.stalled();
       // Couldn't play it as it is: convert what the file needs; if converting the sound wasn't
       // enough, the picture too. A network failure isn't the file's fault: no converting for that.
-      const code = el.error?.code;
-      const decode = code === 3 || code === 4;
-      if (this.mode !== "video" && (decode || this.mode === "sound")) {
+      if (this.mode !== "video" && decode) {
         this.whenProbed().then((p) => {
           if (this.closed) return;
           if (!p?.ok) return this.fire("error");
           this.probe = p;
           const plan = planFor(p, this.track);
-          const next: EngineMode = this.mode === "direct" && plan.mode !== "direct" ? plan.mode : this.mode === "direct" ? "sound" : "video";
+          const next: EngineMode = this.mode === "sound" ? "video" : plan.mode !== "direct" ? plan.mode : "sound";
           this.reason ||= plan.reason || "This computer couldn't play this video as it is.";
-          this.switchTo(next, this.currentTime, decode);
+          this.switchTo(next, this.currentTime);
         });
         return;
       }
       return this.fire("error");
     }
     if (type === "ended" && this.mode !== "direct") {
-      // The converted stream stopped before the film's end (ffmpeg stopped, or Telegram was too
-      // slow): carry on from here, a few times at most, rather than calling the film finished.
-      const at = this.currentTime;
+      // The converted stream stopped before the film's end: carry on rather than calling it finished.
       const dur = this.probe?.duration || 0;
-      if (dur && at < dur - 3) {
-        const now = Date.now();
-        this.stalls = this.stalls.filter((x) => now - x < 60000).concat(now);
-        if (this.stalls.length <= 3) this.restart(at, true); else this.fire("error");
-        return;
-      }
+      if (dur && this.currentTime < dur - 3) return this.stalled();
     }
     if (type === "loadedmetadata") {
       if (this.metaSent) return; // a restart after a jump or a switch: not a new film
@@ -278,6 +275,14 @@ export class EngineMedia extends EventTarget {
     this.fire(type);
   }
 
+  /** The converted stream stopped early: start it again from here, a few times a minute at most. */
+  private stalled() {
+    const now = Date.now();
+    this.stalls = this.stalls.filter((x) => now - x < 60000).concat(now);
+    if (this.stalls.length <= 3) this.restart(this.currentTime, true);
+    else this.fire("error");
+  }
+
   private async whenProbed() {
     return this.probe || (await probeVideo(this.file));
   }
@@ -286,12 +291,12 @@ export class EngineMedia extends EventTarget {
     this.dispatchEvent(new Event(type));
   }
 
-  private switchTo(mode: EngineMode, at: number, remember = true) {
+  private switchTo(mode: EngineMode, at: number) {
     const el = this.el;
     if (!el || !this.probe?.base || this.closed) return;
     const tracksChange = this.mode === "direct";
     this.mode = mode;
-    if (remember) rememberMode(this.file.key, mode);
+    rememberMode(this.file.key, mode);
     // The stream comes from the engine's own address: CORS lets the sound effects hear it.
     el.crossOrigin = "anonymous";
     this.restart(at);
