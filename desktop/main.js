@@ -5,8 +5,10 @@
 // The app is served from nimbus://app/ — a private, "secure" scheme with service-worker
 // support — so it keeps one stable origin (your login and library survive restarts)
 // and video streaming works exactly like in the browser.
-const { app, BrowserWindow, protocol, shell, ipcMain, Menu, dialog } = require("electron");
+const { app, BrowserWindow, protocol, shell, ipcMain, Menu, dialog, net } = require("electron");
+const crypto = require("crypto");
 const fs = require("fs");
+const { spawn } = require("child_process");
 const path = require("path");
 
 const FLAVOR = process.env.NIMBUS_FLAVOR || require("./package.json").nimbusFlavor || "nimbus";
@@ -369,6 +371,155 @@ function driveIpc() {
   });
 }
 
+// ── Updates that install themselves (Windows installer, Linux AppImage) ──
+// The main process does it all: it asks GitHub for the latest release of this app itself, takes the
+// file for this computer, checks its SHA-256 against the one GitHub lists, and only then runs it.
+// The page can only say "go" — it never passes a link or a file, so nothing it does can run a program.
+// Mac (unsigned) and the .deb keep opening the download in the browser.
+const UPDATE_REPO = TV ? "sadirhossain0/nimbus-tv" : "sadirhossain0/nimbus";
+// Tests only, never in the packaged app: a local stand-in for GitHub.
+const UPDATE_TEST = !app.isPackaged && process.env.NIMBUS_UPDATE_TEST ? process.env.NIMBUS_UPDATE_TEST.replace(/\/$/, "") : "";
+const UPDATE_KIND = process.env.NIMBUS_UPDATE_KIND || process.platform; // tests run the Windows path on Linux
+let updating = null; // the download under way
+let ready = null; // { kind, file, version } once verified
+
+function updateKind() {
+  if (!app.isPackaged && !UPDATE_TEST) return null;
+  if (UPDATE_KIND === "win32") return "exe";
+  if (UPDATE_KIND === "linux" && process.env.APPIMAGE) return "appimage";
+  return null;
+}
+
+function trustedUrl(u) {
+  try {
+    const url = new URL(u);
+    if (UPDATE_TEST) return u.startsWith(UPDATE_TEST + "/");
+    return url.protocol === "https:" && /(^|\.)github\.com$|(^|\.)githubusercontent\.com$/.test(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function newer(a, b) {
+  const pa = a.split(/[.-]/).map((x) => parseInt(x, 10) || 0), pb = b.split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  return false;
+}
+
+async function latestAsset(kind) {
+  const api = UPDATE_TEST ? `${UPDATE_TEST}/repos/${UPDATE_REPO}/releases/latest` : `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
+  const res = await net.fetch(api, { headers: { Accept: "application/vnd.github+json" }, cache: "no-store" });
+  if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+  const r = await res.json();
+  const version = String(r.tag_name || "").replace(/^v/, "");
+  if (!newer(version, app.getVersion())) throw new Error("This is already the newest version.");
+  // One release can carry both apps (Nimbus-… and Nimbus-TV-… files): take this app's own.
+  const tvFile = (n) => /(^|[-_ .])tv([-_ .]|$)/i.test(n);
+  const assets = (r.assets || []).filter((a) => tvFile(a.name) === TV);
+  const a = kind === "exe"
+    ? assets.find((x) => /setup.*\.exe$/i.test(x.name)) || assets.find((x) => /\.exe$/i.test(x.name))
+    : assets.find((x) => /\.AppImage$/i.test(x.name) && /arm64|aarch64/i.test(x.name) === (process.arch === "arm64"));
+  if (!a) throw new Error("This release has no file for this computer.");
+  const sha = /^sha256:([0-9a-f]{64})$/i.exec(String(a.digest || ""))?.[1]?.toLowerCase();
+  if (!sha) throw new Error("This release doesn't list a checksum, so it can't be checked.");
+  if (!trustedUrl(a.browser_download_url)) throw new Error("Unexpected download address.");
+  return { version, url: a.browser_download_url, size: a.size || 0, sha, name: a.name };
+}
+
+async function downloadUpdate(send) {
+  const kind = updateKind();
+  if (!kind) throw new Error("Updates can't install themselves here.");
+  const a = await latestAsset(kind);
+  if (ready && ready.version === a.version) return ready;
+  // The AppImage is written next to the running one (same disk, so it can be swapped in one step).
+  const dir = kind === "appimage" ? path.dirname(process.env.APPIMAGE) : path.join(app.getPath("temp"), `${TITLE.replace(/ /g, "-")}-update`);
+  await fs.promises.mkdir(dir, { recursive: true });
+  const file = kind === "appimage" ? path.join(dir, `.${path.basename(process.env.APPIMAGE)}.update`) : path.join(dir, a.name.replace(/[^\w.-]/g, "_"));
+  const res = await net.fetch(a.url, { cache: "no-store" });
+  if (!res.ok || !res.body) throw new Error(`Download failed (${res.status})`);
+  if (!trustedUrl(res.url || a.url)) throw new Error("Unexpected download address.");
+  const total = Number(res.headers.get("content-length")) || a.size;
+  const hash = crypto.createHash("sha256");
+  const out = fs.createWriteStream(file, { mode: 0o755 });
+  let got = 0, last = 0;
+  try {
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      hash.update(value);
+      got += value.length;
+      if (!out.write(value)) await new Promise((r) => out.once("drain", r));
+      if (total && Date.now() - last > 200) { last = Date.now(); send(Math.min(0.99, got / total)); }
+    }
+    await new Promise((r, j) => out.end((e) => (e ? j(e) : r())));
+    if (hash.digest("hex") !== a.sha) throw new Error("The download didn't match its checksum, so it wasn't installed.");
+  } catch (e) {
+    out.destroy();
+    await fs.promises.rm(file, { force: true });
+    throw e;
+  }
+  send(1);
+  if (kind === "appimage") {
+    // Swap the new AppImage in under the same name, so shortcuts keep working; this one keeps running.
+    await fs.promises.chmod(file, 0o755);
+    await fs.promises.rename(file, process.env.APPIMAGE);
+  }
+  ready = { kind, file, version: a.version };
+  return ready;
+}
+
+function runInstaller(restart) {
+  // The same switches electron-builder's own updater uses: --updated keeps the install folder and
+  // "for me / for everyone" choice, /S installs without questions, --force-run starts the app after.
+  const args = ["--updated", "/S", ...(restart ? ["--force-run"] : [])];
+  const go = (cmd, a) => {
+    const p = spawn(cmd, a, { detached: true, stdio: "ignore" });
+    p.on("error", (e) => {
+      if (cmd !== ready.file) return;
+      if (e.code === "EACCES" || e.code === "UNKNOWN") go(path.join(process.resourcesPath, "elevate.exe"), [ready.file, ...args]);
+      else shell.openPath(ready.file);
+    });
+    p.unref();
+  };
+  go(ready.file, args);
+}
+
+let installOnQuit = false;
+function updateIpc() {
+  ipcMain.handle("update:can", () => !!updateKind());
+  ipcMain.handle("update:install", async (e) => {
+    if (!updateKind()) return { ok: false, error: "unsupported" };
+    if (updating) return { ok: false, error: "busy" };
+    try {
+      updating = downloadUpdate((p) => !e.sender.isDestroyed() && e.sender.send("update-progress", p));
+      const r = await updating;
+      const { response } = await dialog.showMessageBox(win, {
+        type: "info",
+        buttons: ["Restart now", "Later"],
+        defaultId: 0,
+        cancelId: 1,
+        message: `${TITLE} ${r.version} is ready`,
+        detail: r.kind === "exe" ? "Restart to finish updating, or it will update when you close it." : "Restart to start using it, or it will be there next time you open it.",
+      });
+      if (response === 0) {
+        if (r.kind === "exe") { runInstaller(true); app.quit(); }
+        else { app.relaunch({ execPath: process.env.APPIMAGE, args: process.argv.slice(1) }); app.quit(); }
+        return { ok: true, version: r.version, restarting: true };
+      }
+      if (r.kind === "exe") installOnQuit = true;
+      return { ok: true, version: r.version, restarting: false };
+    } catch (err) {
+      return { ok: false, error: String(err?.message || err) };
+    } finally {
+      updating = null;
+    }
+  });
+  app.on("will-quit", () => {
+    if (installOnQuit && ready?.kind === "exe") { installOnQuit = false; runInstaller(false); }
+  });
+}
+
 app.whenReady().then(() => {
   // Downloads normally show the usual "Save as" dialog; tests can save them automatically.
   if (process.env.NIMBUS_DOWNLOAD_DIR) {
@@ -399,6 +550,7 @@ app.whenReady().then(() => {
     driveIpc();
     backups().then((l) => l.forEach(watch));
   } else remoteIpc();
+  updateIpc();
   ipcMain.on("open-external", (_e, url) => {
     if (/^https:\/\//.test(url)) shell.openExternal(url);
   });

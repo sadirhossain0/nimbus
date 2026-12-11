@@ -9,6 +9,13 @@ contextBridge.exposeInMainWorld("NimbusDesktop", {
   // Linux: running as an AppImage (updates come as an AppImage), else installed from the .deb.
   appImage: process.argv.includes("--nimbus-appimage"),
   openExternal: (url) => ipcRenderer.send("open-external", String(url)),
+  // Windows and the Linux AppImage: download, check and install the newest version (the main process
+  // picks the file and checks it; the page only starts it and hears how far along it is).
+  update: {
+    can: () => ipcRenderer.invoke("update:can"),
+    install: () => ipcRenderer.invoke("update:install"),
+    onProgress: (cb) => ipcRenderer.on("update-progress", (_e, p) => cb(Number(p) || 0)),
+  },
   // Folder backup (Nimbus only): pick folders, find new/changed files, read them for upload.
   backup: process.argv.includes("--nimbus-backup")
     ? {

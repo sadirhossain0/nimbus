@@ -11,7 +11,7 @@ import {
 import { useEffect, useState } from "react";
 import { openReport } from "../core/problems";
 import { APP_NAME, APP_VERSION, MAX_PART_MB, MAX_PART_MB_PREMIUM, UPDATE_REPO } from "../config";
-import { checkForUpdates, dismissUpdate, installUpdate, platformName, useUpdates } from "../core/updates";
+import { checkForUpdates, dismissUpdate, installUpdate, updateLabel, platformName, useUpdates } from "../core/updates";
 import { showWhatsNew } from "../core/whatsNew";
 import { ChangesList } from "./WhatsNew";
 import { DemoBackend } from "../core/demoBackend";
@@ -113,7 +113,7 @@ function UpdateRow() {
     <>
       <ListItem data-testid="update-row" secondaryAction={
         u.available && u.latest
-          ? <Button variant="contained" size="small" onClick={async () => { const m = await installUpdate(u.latest!); if (m) notify(m); }}>Update</Button>
+          ? <Button variant="contained" size="small" onClick={async () => { const m = await installUpdate(u.latest!); if (m) notify(m); }} disabled={u.progress !== null}>{updateLabel(u.progress)}</Button>
           : <Button size="small" disabled={u.checking} onClick={async () => { const r = await checkForUpdates(); notify(r ? `Version ${r.version} is available` : useUpdates.getState().error || "You're up to date"); }}>Check now</Button>
       }>
         <ListItemIcon><SystemUpdateRounded color={u.available ? "success" : "inherit"} /></ListItemIcon>
