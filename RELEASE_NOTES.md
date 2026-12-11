@@ -14,6 +14,11 @@
 - **Your Telegram login is kept in the system's protected storage** (Windows, Mac, Linux with a keyring, Android) instead of the app's plain storage. Existing logins move over by themselves.
 - **Vault files detect tampering:** new files in the private vault are sealed piece by piece, so a file changed or damaged in Telegram refuses to open instead of opening as wrong data. Files already in the vault keep opening as before; re-upload one to give it the new protection.
 - **Easier to use with a screen reader**, and filled buttons on computers are easier to read.
+- **Guided first run:** a step-by-step guide gets your Telegram API ID set up the first time you open Nimbus.
+- **Home-screen widget and Save to Nimbus** (Android): see how backup is doing and start an upload or a search from the home screen, and share anything from another app straight into Nimbus.
+- **Library health:** one screen shows your Telegram connection, backups, duplicates and storage, with a button to clear the cache.
+- **Phone remote is harder to misuse:** it ignores requests from other websites, slows down repeated code guesses and refuses floods of requests.
+- Smoother switching between tabs.
 - Fixed: folder backup could lose its record of files when several finished at once, and upload them again. It also now shows the folders it skipped (unreadable, too deep, or past the file limit).
 - Safer desktop app: links open in your browser only when they're web addresses, and settings are saved so that a crash mid-write can't leave half a file.
 
