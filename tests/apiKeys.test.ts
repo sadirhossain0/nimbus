@@ -6,7 +6,7 @@ const ok = (c: unknown, m: string) => { if (c) console.log("ok  ", m); else { fa
   const k = await import("../src/core/apiKeys");
   const H = "0123456789abcdef0123456789abcdef";
   ok(k.validApiId("1234567") && k.validApiId(" 24681357 "), "API IDs: digits, spaces trimmed");
-  ok(!k.validApiId("12a") && !k.validApiId("123") && !k.validApiId("12345678901"), "…not letters, not too short or long");
+  ok(!k.validApiId("12a") && k.validApiId("123") && !k.validApiId("12345678901") && !k.validApiId(""), "…not letters, empty or too long; short is left to Telegram");
   ok(k.validApiHash(H) && k.validApiHash(H.toUpperCase()), "API hash: 32 hex, any case");
   ok(!k.validApiHash(H.slice(1)) && !k.validApiHash(H.slice(0, 31) + "g"), "…not 31 characters, not a g");
   ok(k.apiIdProblem("") === "" && k.apiIdProblem("1234567") === "", "no complaint for empty or right");
@@ -33,6 +33,9 @@ const ok = (c: unknown, m: string) => { if (c) console.log("ok  ", m); else { fa
   // The TV's phone remote turns line breaks into spaces for a one-line box.
   f = k.findApiKeys(page.replace(/\n/g, " "));
   ok(f.apiId === "2040123" && f.apiHash === H, "the whole page on one line: both found");
+  // A one-line box that dropped the line breaks altogether.
+  f = k.findApiKeys(page.replace(/\n/g, ""));
+  ok(f.apiId === "2040123" && f.apiHash === H, "the whole page with line breaks dropped: both found");
   f = k.findApiKeys("hello");
   ok(!f.apiId && !f.apiHash, "nothing in plain text");
 

@@ -35,12 +35,24 @@ export function Login() {
   const [step, setStep] = useState<Step>(apiId && apiHash ? "phone" : "creds");
   const [error, setError] = useState("");
   /** Whatever was pasted (one value, both, or the whole my.telegram.org page) goes into the right box. */
+  const fillKeys = (found: { apiId?: string; apiHash?: string }) => {
+    if (found.apiId) setApiId(found.apiId);
+    if (found.apiHash) setApiHash(found.apiHash);
+  };
   const pasteKeys = (e: React.ClipboardEvent<HTMLDivElement>) => {
     const found = findApiKeys(e.clipboardData.getData("text"));
     if (!found.apiId && !found.apiHash) return;
     e.preventDefault();
-    if (found.apiId) setApiId(found.apiId);
-    if (found.apiHash) setApiHash(found.apiHash);
+    fillKeys(found);
+  };
+  // Some phone keyboards (a clipboard suggestion, say) put text in without a paste event.
+  const keyChange = (own: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    const v = e.target.value;
+    if (/\s/.test(v.trim()) || v.length > 40) {
+      const found = findApiKeys(v);
+      if (found.apiId || found.apiHash) return fillKeys(found);
+    }
+    own(v.trim());
   };
   const waiter = useRef<{ kind: Step; resolve: (v: string) => void } | null>(null);
   const phoneUsed = useRef(false);
@@ -183,10 +195,10 @@ export function Login() {
                   Copy <b>App api_id</b> and <b>App api_hash</b> into the boxes below. You can also copy the whole page and paste it into either box.
                 </li>
               </Box>
-              <TextField fullWidth label="API ID" value={apiId} onChange={(e) => setApiId(e.target.value.trim())} onPaste={pasteKeys}
+              <TextField fullWidth label="API ID" value={apiId} onChange={keyChange(setApiId)} onPaste={pasteKeys}
                 inputProps={{ inputMode: "numeric", "data-testid": "api-id" }} sx={{ mb: 2 }}
                 error={!!apiIdProblem(apiId)} helperText={apiIdProblem(apiId) || " "} />
-              <TextField fullWidth label="API hash" value={apiHash} onChange={(e) => setApiHash(e.target.value.trim())} onPaste={pasteKeys}
+              <TextField fullWidth label="API hash" value={apiHash} onChange={keyChange(setApiHash)} onPaste={pasteKeys}
                 inputProps={{ "data-testid": "api-hash", autoComplete: "off", spellCheck: false }} sx={{ mb: 1 }}
                 error={!!apiHashProblem(apiHash)} helperText={apiHashProblem(apiHash) || " "} />
               <Button fullWidth variant="contained" size="large" endIcon={<ArrowForwardRounded />} data-testid="creds-continue"

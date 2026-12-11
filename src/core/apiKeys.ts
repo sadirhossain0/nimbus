@@ -7,8 +7,8 @@
 
 export const TELEGRAM_APPS_URL = "https://my.telegram.org/apps";
 
-/** An API ID: a whole number (Telegram's are 4 to 10 digits). */
-export const validApiId = (s: string) => /^\d{4,10}$/.test(s.trim());
+/** An API ID: a whole number of up to 10 digits (Telegram itself says whether it's real). */
+export const validApiId = (s: string) => /^\d{1,10}$/.test(s.trim());
 /** An API hash: 32 hexadecimal characters. */
 export const validApiHash = (s: string) => /^[0-9a-f]{32}$/i.test(s.trim());
 
@@ -17,7 +17,7 @@ export function apiIdProblem(s: string): string {
   const t = s.trim();
   if (!t || validApiId(t)) return "";
   if (/\D/.test(t)) return "The API ID is only digits, like 1234567.";
-  return "That's too short for an API ID. Copy the number next to “App api_id”.";
+  return "That's too long for an API ID. Copy the number next to “App api_id”.";
 }
 export function apiHashProblem(s: string): string {
   const t = s.trim();
@@ -32,8 +32,9 @@ export function apiHashProblem(s: string): string {
  */
 export function findApiKeys(text: string): { apiId?: string; apiHash?: string } {
   const out: { apiId?: string; apiHash?: string } = {};
-  const id = /api[_\s-]?id\b\W{0,5}(\d{4,10})\b/i.exec(text);
-  const hash = /api[_\s-]?hash\b\W{0,5}([0-9a-f]{32})\b/i.exec(text);
+  // No word boundary after the value: a one-line box can run "1234567" into the next line's "App".
+  const id = /api[_\s-]?id\b\W{0,5}(\d{1,10})(?!\d)/i.exec(text);
+  const hash = /api[_\s-]?hash\b\W{0,5}([0-9a-f]{32})/i.exec(text);
   if (id) out.apiId = id[1];
   if (hash) out.apiHash = hash[1].toLowerCase();
   if (!out.apiHash) {
