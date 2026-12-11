@@ -502,15 +502,23 @@ export class TelegramBackend implements Backend {
     return out.sort((a, b) => (a.id === 1 ? -1 : b.id === 1 ? 1 : 0));
   }
 
-  async findCopies(items: RawItem[]): Promise<(RawItem | null)[]> {
-    // A copy is the same Telegram file in storage: look through the newest messages there.
-    const want = new Map(items.map((it, i) => [it.doc, i]));
+  async copyMark(): Promise<number> {
+    const [m] = (await this.client.getMessages(this.peer("main"), { limit: 1 })) as any[];
+    return m?.id || 0;
+  }
+
+  async findCopies(items: RawItem[], afterId: number): Promise<(RawItem | null)[]> {
+    // A copy is the same Telegram file in storage, newer than the mark taken before forwarding
+    // (so a copy made earlier, by hand, isn't mistaken for it). Each copy matches one item.
+    const want = new Map<string, number[]>();
+    items.forEach((it, i) => want.set(it.doc || "", [...(want.get(it.doc || "") || []), i]));
     const out: (RawItem | null)[] = items.map(() => null);
-    const msgs = (await this.client.getMessages(this.peer("main"), { limit: Math.min(400, items.length * 2 + 50) })) as any[];
-    for (const m of msgs) {
-      if (!(m instanceof Api.Message)) continue;
-      const i = want.get(docId(m) || "");
-      if (i === undefined || out[i]) continue;
+    const msgs = (await this.client.getMessages(this.peer("main"), { limit: Math.min(400, items.length * 2 + 50), minId: afterId })) as any[];
+    // Oldest first, like the order they were forwarded in.
+    for (const m of msgs.reverse()) {
+      if (!(m instanceof Api.Message) || m.id <= afterId) continue;
+      const i = want.get(docId(m) || "")?.shift();
+      if (i === undefined) continue;
       const raw = this.toRaw(m, "main");
       if (raw) {
         this.cache.set(`main:${m.id}`, m);

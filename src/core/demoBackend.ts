@@ -731,11 +731,18 @@ export class DemoBackend implements Backend {
     return chatId === "demo-anime" ? DEMO_TOPICS : [];
   }
 
-  async findCopies(items: RawItem[]): Promise<(RawItem | null)[]> {
-    const main = (await this.records()).filter((r) => r.src === "main" && r.from).sort((a, b) => b.id - a.id).slice(0, 400);
+  async copyMark(): Promise<number> {
+    return Math.max(0, ...(await this.records()).filter((r) => r.src === "main").map((r) => r.id));
+  }
+
+  async findCopies(items: RawItem[], afterId: number): Promise<(RawItem | null)[]> {
+    const main = (await this.records()).filter((r) => r.src === "main" && r.from && r.id > afterId).sort((a, b) => a.id - b.id);
+    const used = new Set<number>();
     return items.map((it) => {
-      const r = main.find((m) => m.from === it.doc);
-      return r ? this.toRaw(r) : null;
+      const r = main.find((m) => m.from === it.doc && !used.has(m.id));
+      if (!r) return null;
+      used.add(r.id);
+      return this.toRaw(r);
     });
   }
 

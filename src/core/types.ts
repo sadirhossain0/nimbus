@@ -304,7 +304,9 @@ export interface Backend {
   /** A group's topics, General first. */
   chatTopics?(chatId: string): Promise<ChatTopic[]>;
   /** Copies already made of these chat items (by their Telegram file), among the latest in storage. */
-  findCopies?(items: RawItem[]): Promise<(RawItem | null)[]>;
+  findCopies?(items: RawItem[], afterId: number): Promise<(RawItem | null)[]>;
+  /** The newest message in storage now: copies made after it are newer. */
+  copyMark?(): Promise<number>;
   /** Copy messages from a chat into storage. Telegram forwards them, so nothing is uploaded again.
    *  Returns the stored copies in the same order (null where one didn't arrive). */
   copyFromChat?(items: RawItem[]): Promise<(RawItem | null)[]>;

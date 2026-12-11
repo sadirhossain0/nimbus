@@ -36,7 +36,7 @@ export interface CopyJob {
   /** Copied in Telegram but not yet filed in the library. */
   pending: Pending[];
   /** A batch being copied right now: after a crash, its copies are looked for before copying again. */
-  inflight?: { items: RawItem[]; names: string[]; next?: number };
+  inflight?: { items: RawItem[]; names: string[]; next?: number; mark?: number };
   state: "running" | "paused" | "waiting" | "done" | "error";
   error?: string;
   /** Telegram asked to wait until then. */
@@ -165,8 +165,9 @@ async function work(id: string) {
         if (wait) {
           patch(id, { state: "waiting", waitUntil: Date.now() + wait * 1000 });
           await sleep(wait * 1000 + 500);
-          if (job(id)?.state !== "waiting") return;
-          patch(id, { state: "running", waitUntil: undefined });
+          const now = job(id)?.state;
+          if (!now || now === "paused" || now === "error") return;
+          if (now === "waiting") patch(id, { state: "running", waitUntil: undefined });
           continue;
         }
         if (/forward/i.test(errText(e)) || ++tries > 4) {
@@ -199,8 +200,8 @@ async function step(j: CopyJob) {
 
   if (j.inflight) {
     // The app stopped mid-batch: whatever was already copied is found (by its file), the rest copied.
-    const { items, names, next } = j.inflight;
-    const found = b.findCopies ? await b.findCopies(items) : items.map(() => null);
+    const { items, names, next, mark } = j.inflight;
+    const found = b.findCopies && mark !== undefined ? await b.findCopies(items, mark) : items.map(() => null);
     const missing = items.filter((_, i) => !found[i]);
     const copies = missing.length ? await b.copyFromChat!(missing) : [];
     let k = 0;
@@ -228,8 +229,14 @@ async function step(j: CopyJob) {
     patch(id, { started: true, cursor: page.next });
     return;
   }
-  patch(id, { inflight: { items, names, next: page.next } });
+  const mark = b.copyMark ? await b.copyMark() : undefined;
+  patch(id, { inflight: { items, names, next: page.next, mark } });
   const copies = await b.copyFromChat!(items);
+  // Tests: the app stopping right after Telegram forwarded the batch.
+  if ((globalThis as any).__NIMBUS_TEST_STALL_AFTER_COPY__) {
+    (globalThis as any).__NIMBUS_TEST_STALL_AFTER_COPY__ = 0;
+    await new Promise(() => {});
+  }
   finishBatch(id, items, names, copies, page.next);
   if (PAGE_GAP) await sleep(PAGE_GAP);
 }
