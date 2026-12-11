@@ -248,8 +248,10 @@ export class EngineMedia extends EventTarget {
       // Couldn't play it as it is: convert what the file needs; if converting the sound wasn't
       // enough, the picture too. A network failure isn't the file's fault: no converting for that.
       if (this.mode !== "video" && decode) {
+        const was = this.run;
         this.whenProbed().then((p) => {
-          if (this.closed) return;
+          // Already switched meanwhile (the look inside the file finished first): that load decides.
+          if (this.closed || this.run !== was) return;
           if (!p?.ok) return this.fire("error");
           this.probe = p;
           const plan = planFor(p, this.track);

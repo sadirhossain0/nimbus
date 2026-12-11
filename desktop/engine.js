@@ -152,7 +152,7 @@ function createEngine({ app, ipcMain, getWindow }) {
       if (m) {
         seen = true;
         log = "";
-        gotOffset(mode === "video" ? at : Math.max(0, Number(m[1])));
+        gotOffset(mode === "video" ? at : Math.max(0, Number(m[1]) - (f.start || 0)));
       } else if (log.length > 200000) log = log.slice(-20000);
     });
     proc.on("exit", () => gotOffset(at));
@@ -183,11 +183,14 @@ function createEngine({ app, ipcMain, getWindow }) {
 
   // ---- what's inside a file ----
   function parseProbe(text) {
-    const out = { container: "", duration: 0, video: null, audio: [], subs: [] };
+    const out = { container: "", duration: 0, start: 0, video: null, audio: [], subs: [] };
     const c = /Input #0, ([^,\n]+(?:,[^,\n ]+)*), from/.exec(text);
     if (c) out.container = c[1];
     const d = /Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?)/.exec(text);
     if (d) out.duration = Number(d[1]) * 3600 + Number(d[2]) * 60 + Number(d[3]);
+    // Where the file's own clock starts (TS files often start at 1.4 s or hours in).
+    const st = /Duration: [^\n]*?start: (-?[\d.]+)/.exec(text);
+    if (st) out.start = Number(st[1]) || 0;
     for (const m of text.matchAll(/Stream #0:(\d+)(?:\[[^\]]*\])?(?:\((\w+)\))?: (Video|Audio|Subtitle): ([^\n]*)/g)) {
       const [, , lang, kind, rest] = m;
       const codec = rest.split(/[\s,(]/)[0];
@@ -222,6 +225,7 @@ function createEngine({ app, ipcMain, getWindow }) {
       setTimeout(() => p.kill("SIGKILL"), 60000);
     });
     const info = parseProbe(text);
+    files.get(token).start = info.start;
     if (!info.container) {
       files.delete(token);
       return { ok: false, error: (text.trim().split("\n").pop() || "couldn't read the file").slice(0, 200) };
