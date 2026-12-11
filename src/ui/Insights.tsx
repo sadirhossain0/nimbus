@@ -1,7 +1,14 @@
 import { ArrowBackRounded, ChevronRightRounded, CleaningServicesRounded, DeleteSweepRounded, FolderCopyRounded, HistoryRounded, OfflinePinRounded, VideoFileRounded, WarningAmberRounded } from "@mui/icons-material";
-import { Box, Card, IconButton, List, ListItemButton, ListItemIcon, ListItemText, Typography } from "@mui/material";
-import { useMemo } from "react";
-import { MAX_VERSIONS, deleteAllVersions, useLibrary } from "../core/library";
+import { Box, Button, Card, IconButton, List, ListItemButton, ListItemIcon, ListItemText, Typography } from "@mui/material";
+import { useEffect, useMemo, useState } from "react";
+import { useBackups } from "../core/backup";
+import { CAMERA_ID } from "../core/cameraRoll";
+import { MAX_VERSIONS, deleteAllVersions, sync, useLibrary } from "../core/library";
+import { backupsLine, filesLine, telegramLine, type Line, type Tone } from "../core/libraryHealth";
+import { chunkCacheSize, clearChunkCache } from "../core/reader";
+import { clearThumbCache, thumbCacheSize } from "../core/thumbs";
+import { useHealth } from "../core/backupHealth";
+import { allVerdicts } from "./BackupHealth";
 import { useOffline } from "../core/offline";
 import type { Category, CloudFile } from "../core/types";
 import { CATEGORIES, FileRow, fmtSize, useCategoryColor } from "./common";
@@ -27,6 +34,64 @@ function CatRow({ cat, size, count, max }: { cat: Category; size: number; count:
       </Box>
       <Bar value={size} max={max} color={bar} />
     </Box>
+  );
+}
+
+const TONE: Record<Tone, string> = { ok: "success.main", busy: "info.main", warn: "warning.main", bad: "error.main" };
+const TONE_WORD: Record<Tone, string> = { ok: "Fine", busy: "Working", warn: "Needs a look", bad: "Problem" };
+
+function HealthRow({ id, label, line, action, onClick, last }: { id: string; label: string; line: Line; action?: React.ReactNode; onClick?: () => void; last?: boolean }) {
+  const body = (
+    <>
+      <Box role="img" aria-label={TONE_WORD[line.tone]} sx={{ width: 10, height: 10, borderRadius: "50%", bgcolor: TONE[line.tone], flexShrink: 0, mt: 0.75 }} />
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Typography variant="caption" color="text.secondary" sx={{ display: "block", lineHeight: 1.4 }}>{label}</Typography>
+        <Typography variant="body2" fontWeight={600}>{line.title}</Typography>
+        {line.detail && <Typography variant="body2" color="text.secondary">{line.detail}</Typography>}
+      </Box>
+    </>
+  );
+  const sx = { display: "flex", alignItems: "flex-start", gap: 1.5, px: 2, py: 1.25, borderBottom: last ? 0 : 1, borderColor: "divider" };
+  return onClick ? (
+    <ListItemButton data-testid={`health-${id}`} data-tone={line.tone} onClick={onClick} sx={sx}>{body}<ChevronRightRounded color="disabled" sx={{ alignSelf: "center" }} /></ListItemButton>
+  ) : (
+    <Box data-testid={`health-${id}`} data-tone={line.tone} sx={{ ...sx, alignItems: "center" }}>{body}{action}</Box>
+  );
+}
+
+function HealthCard({ missing, dupCount, dupSize }: { missing: number; dupCount: number; dupSize: number }) {
+  const demo = useLibrary((s) => s.backend?.kind === "demo");
+  const syncing = useLibrary((s) => s.syncing);
+  const lastSync = useLibrary((s) => s.lastSync);
+  const error = useLibrary((s) => s.error);
+  const offline = useLibrary((s) => s.offline);
+  useBackups((s) => s.status);
+  useBackups((s) => s.list);
+  useHealth((s) => s.byId);
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 30_000); return () => clearInterval(t); }, []);
+  const [cache, setCache] = useState<number | null>(null);
+  const measure = async () => setCache((await thumbCacheSize()) + chunkCacheSize());
+  useEffect(() => { measure().catch(() => setCache(0)); }, []);
+
+  const tg = telegramLine({ demo, offline, syncing, error, lastSync });
+  const backups = backupsLine(allVerdicts().map(({ b, v }) => ({ name: b.id === CAMERA_ID ? "Camera backup" : b.name, v })));
+  const filesL = filesLine({ missing, dupCount, dupSize: fmtSize(dupSize) });
+  const fileMode = missing ? "missing" : dupCount ? "duplicates" : null;
+  const cacheLine: Line = { tone: "ok", title: cache == null ? "Measuring…" : `${fmtSize(cache)} of thumbnails and video`, detail: "Saved on this device to open things faster. Clearing it is safe." };
+
+  return (
+    <Card sx={{ mb: 3 }} data-testid="library-health">
+      <List disablePadding>
+        <HealthRow id="telegram" label="Telegram" line={tg}
+          action={!demo && !syncing ? <Button size="small" onClick={() => sync().catch(() => {})} data-testid="health-sync">Check now</Button> : undefined} />
+        {backups && <HealthRow id="backups" label="Backups" line={backups} onClick={() => setUI({ backupHealth: true })} />}
+        <HealthRow id="files" label="Files" line={filesL}
+          onClick={fileMode ? () => go("files", { mode: fileMode, category: "all", query: "", page: null }) : undefined} />
+        <HealthRow id="cache" label="Cache on this device" line={cacheLine} last
+          action={cache ? <Button size="small" data-testid="health-clear-cache" onClick={async () => { await clearThumbCache(); clearChunkCache(); await measure(); notify("Cache cleared"); }}>Clear</Button> : undefined} />
+      </List>
+    </Card>
   );
 }
 
@@ -106,9 +171,11 @@ export function Insights() {
     <Box sx={{ position: desk ? "absolute" : "fixed", inset: 0, zIndex: desk ? 30 : 1200, bgcolor: "background.default", overflow: "auto" }} data-testid="insights">
       <Box sx={{ position: "sticky", top: 0, zIndex: 2, bgcolor: "background.default", display: "flex", alignItems: "center", gap: 1, px: 1, py: 1, pt: "max(8px, env(safe-area-inset-top))" }}>
         <IconButton onClick={close} aria-label="Close"><ArrowBackRounded /></IconButton>
-        <Typography variant="h6">Storage insights</Typography>
+        <Typography variant="h6">Library health</Typography>
       </Box>
       <Box sx={{ px: 2, pb: 6, maxWidth: 720, mx: "auto" }}>
+        <HealthCard missing={data.missing.length} dupCount={data.dupCount} dupSize={data.dupSize} />
+        <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 1 }}>Storage</Typography>
         <Card sx={{ p: 2.5 }}>
           <Typography variant="h4" fontWeight={800} data-testid="insights-total">{fmtSize(total)}</Typography>
           <Typography color="text.secondary">{live.length} files{thisMonth ? ` · ${fmtSize(thisMonth[1].size)} uploaded in ${monthLabel(thisMonth[0], true)}` : ""}</Typography>

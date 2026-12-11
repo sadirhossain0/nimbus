@@ -70,3 +70,69 @@ export const onnxGlue = (): Plugin => {
     },
   };
 };
+
+/**
+ * Content Security Policy for the built app (not the dev server, which injects inline scripts).
+ * The point is that only the app's own code runs: no inline or remote scripts, no plugins, no
+ * <base> tricks. Network access stays open (connect/img/media) because the app talks to Telegram,
+ * TMDB, WebDAV servers the user chooses (any host, LAN included) and streams through blob: URLs.
+ * WebAssembly (video engine, photo AI, text search) needs 'wasm-unsafe-eval', not full eval.
+ */
+export const CSP = [
+  "default-src 'self'",
+  "script-src 'self' blob: 'wasm-unsafe-eval'",
+  "worker-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https: http:",
+  "media-src 'self' data: blob: https: http:",
+  "font-src 'self' data:",
+  "connect-src 'self' data: blob: https: http: wss: ws:",
+  "frame-src 'self' blob: https://www.youtube-nocookie.com https://www.youtube.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join("; ");
+
+/**
+ * node-unrar-js (RAR archives) names a function with new Function(), which the CSP blocks. Swap it
+ * for a plain function with the same name; nothing else in the library builds code at run time.
+ */
+const UNRAR_EVAL = `return new Function("body","return function "+name+"() {\\n"+'    "use strict";'+"    return body.apply(this, arguments);\\n"+"};\\n")(body)`;
+// Same behaviour as the generated invoker, built from closures (as newer Emscripten does).
+const INVOKER = `function craftInvokerFunction(humanName,argTypes,classType,cppInvokerFunc,cppTargetFunc){
+var argCount=argTypes.length;if(argCount<2){throwBindingError("argTypes array size mismatch! Must at least get return value and 'this' types!")}
+var isClassMethodFunc=argTypes[1]!==null&&classType!==null;var needsDestructorStack=false;
+for(var i=1;i<argTypes.length;++i){if(argTypes[i]!==null&&argTypes[i].destructorFunction===undefined){needsDestructorStack=true;break}}
+var returns=argTypes[0].name!=="void";var expected=argCount-2;
+return function(){
+if(arguments.length!==expected){throwBindingError("function "+humanName+" called with "+arguments.length+" arguments, expected "+expected+" args!")}
+var destructors=needsDestructorStack?[]:null;var wired=[cppTargetFunc];var thisWired;var argsWired=[];
+if(isClassMethodFunc){thisWired=argTypes[1].toWireType(destructors,this);wired.push(thisWired)}
+for(var i=0;i<expected;++i){argsWired[i]=argTypes[i+2].toWireType(destructors,arguments[i]);wired.push(argsWired[i])}
+var rv=cppInvokerFunc.apply(null,wired);
+if(needsDestructorStack){runDestructors(destructors)}else{for(var i=isClassMethodFunc?1:2;i<argTypes.length;++i){var p=i===1?thisWired:argsWired[i-2];if(argTypes[i].destructorFunction!==null){argTypes[i].destructorFunction(p)}}}
+if(returns){return argTypes[0].fromWireType(rv)}
+}}
+`;
+const unrarNoEval = (): Plugin => ({
+  name: "nimbus-unrar-no-eval",
+  enforce: "pre",
+  transform(code, id) {
+    if (!/node-unrar-js[\\/]esm[\\/]js[\\/]unrar\.js$/.test(id.split("?")[0])) return;
+    if (!code.includes(UNRAR_EVAL)) this.error("node-unrar-js changed: check that it still works without eval (CSP)");
+    const a = code.indexOf("function craftInvokerFunction(");
+    const b = code.indexOf("function __embind_register_class_function(");
+    if (a < 0 || b < a) this.error("node-unrar-js changed: craftInvokerFunction not found (CSP)");
+    return (code.slice(0, a) + INVOKER + code.slice(b)).replace(UNRAR_EVAL, `var f=function(){return body.apply(this,arguments)};try{Object.defineProperty(f,"name",{value:name})}catch(e){}return f`);
+  },
+});
+
+export const csp = (): Plugin[] => [unrarNoEval(), {
+  name: "nimbus-csp",
+  apply: "build",
+  transformIndexHtml(html) {
+    // Fail the build rather than ship without the policy if index.html changes shape.
+    if (!/<meta charset="UTF-8" \/>/i.test(html)) throw new Error('nimbus-csp: index.html has no <meta charset="UTF-8" /> to put the policy after');
+    return html.replace(/<meta charset="UTF-8" \/>/i, (m) => `${m}\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`);
+  },
+}];

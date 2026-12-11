@@ -23,6 +23,8 @@ import { initTextSearch } from "./core/textSearch";
 import { initPeople } from "./core/people";
 import { useSettings } from "./core/settings";
 import { initServiceWorker, takeSharedFiles } from "./core/stream";
+import { useBackups } from "./core/backup";
+import { useWidgetStatus } from "./ui/widgetStatus";
 import { enqueueUploads, loadTransferState, useTransfers } from "./core/transfers";
 import { makeTheme } from "./theme";
 import { GlobalDialogs, ScreenHeading } from "./ui/common";
@@ -39,7 +41,7 @@ import { Login } from "./ui/Login";
 import { Media } from "./ui/Media";
 import { AuthDialog, LockScreen } from "./ui/Security";
 import { Settings } from "./ui/Settings";
-import { DESK_QUERY, busy, choose, confirm, getUploadTarget, go, notify, pickUpload, prompt, setUI, ui, useUI, type Tab } from "./ui/store";
+import { DESK_QUERY, busy, choose, confirm, getUploadTarget, go, notify, pickFolder, pickUpload, prompt, setUI, ui, useUI, type Tab } from "./ui/store";
 import { VersionsDialog } from "./ui/VersionsDialog";
 import { WhatsNewDialog } from "./ui/WhatsNew";
 import { RenameManyDialog } from "./ui/RenameMany";
@@ -171,6 +173,7 @@ function Shell() {
   const inVault = tab === "files" && filesMode === "vault";
   useVaultLock();
   useBackupWarning(notify);
+  useWidgetStatus();
   // A short fade into the new tab (opacity only, so nothing fixed moves; off with reduced motion).
   const mainRef = useRef<HTMLElement>(null);
   const firstTab = useRef(true);
@@ -178,10 +181,17 @@ function Shell() {
     if (firstTab.current) { firstTab.current = false; return; }
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) mainRef.current?.animate?.([{ opacity: 0.4 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
   }, [tab]);
-  // Opened from the stopped-backup notification.
+  // Opened from the stopped-backup notification or a home-screen widget button.
   useEffect(() => {
     const open = () => {
-      if ((window as any).NimbusAndroid?.takeOpen?.() === "backup-health") setUI({ backupHealth: true });
+      const what = (window as any).NimbusAndroid?.takeOpen?.();
+      if (what === "backup-health") {
+        if (useBackups.getState().list.length) setUI({ backupHealth: true });
+      } else if (what === "upload") {
+        go("files");
+        setUI({ uploadMenu: true });
+      } else if (what === "search") go("files", { searchOpen: true });
+      else if (what === "photos") go("media");
     };
     open();
     window.addEventListener("nimbus-open", open);
@@ -257,9 +267,22 @@ function Shell() {
   // Files shared to the app from Android's share sheet (installed web app or APK).
   useEffect(() => {
     const intake = () =>
-      takeSharedFiles().then(async (files) => {
-        if (files.length && (await confirm("Quick Save", `Save ${files.length} shared file${files.length > 1 ? "s" : ""} to Saved Messages?`, "Save"))) {
-          startUploads(files, "/Quick Save", "saved");
+      takeSharedFiles().then(async ({ files, pick }) => {
+        if (!files.length) return;
+        const what = `${files.length} shared file${files.length > 1 ? "s" : ""}`;
+        let to: string | null = pick ? "folder" : pick === false ? "quick" : null;
+        if (!to) {
+          to = await choose("Save shared files", `Where should the ${what} go?`, [
+            { label: "Choose a folder", value: "folder", primary: true },
+            { label: "Quick Save", value: "quick" },
+          ]);
+        } else if (to === "quick" && !(await confirm("Quick Save", `Save ${what} to Saved Messages?`, "Save"))) {
+          to = null;
+        }
+        if (to === "quick") startUploads(files, "/Quick Save", "saved");
+        else if (to === "folder") {
+          const dest = await pickFolder(`Save ${what}`, "Save here");
+          if (dest) startUploads(files, dest, "main");
         }
       });
     if (isAndroidApp) {

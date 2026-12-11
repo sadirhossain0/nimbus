@@ -167,9 +167,13 @@ export async function shareFile(file: CloudFile) {
 }
 
 /** Files shared to the app from Android's share sheet. */
-export async function takeSharedFiles(): Promise<File[]> {
+/**
+ * Files shared to the app. On Android, "Save to Nimbus" sets pick (ask for a folder) and "Quick Save"
+ * doesn't; the installed web app has one share entry, so there pick is undefined (ask which).
+ */
+export async function takeSharedFiles(): Promise<{ files: File[]; pick?: boolean }> {
   if (isAndroidApp) return nativeSharedFiles();
-  if (!("caches" in window)) return [];
+  if (!("caches" in window)) return { files: [] };
   const cache = await caches.open(`${NS}-shared`);
   const out: File[] = [];
   for (const req of await cache.keys()) {
@@ -182,5 +186,5 @@ export async function takeSharedFiles(): Promise<File[]> {
     }
     await cache.delete(req);
   }
-  return out;
+  return { files: out };
 }

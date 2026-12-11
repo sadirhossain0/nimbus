@@ -52,7 +52,7 @@ export function PdfViewer({ file }: { file: CloudFile }) {
         const pdfjs: any = await import("pdfjs-dist");
         pdfjs.GlobalWorkerOptions.workerSrc = (await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;
         const blob = await readAll(file, (n) => setProgress(n / file.size));
-        setDoc(await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise);
+        setDoc(await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false }).promise);
       } catch (e: any) {
         setError(String(e?.message || e));
       }

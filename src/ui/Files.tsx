@@ -450,7 +450,7 @@ function FileBrowser() {
         <MenuItem onClick={() => { setMoreEl(null); setUI({ mode: "vault", category: "all", query: "", searchOpen: false, selected: [] }); }} data-testid="open-vault"><ListItemIcon><ShieldRounded fontSize="small" /></ListItemIcon>Private vault</MenuItem>
         <MenuItem onClick={() => { setMoreEl(null); setUI({ mode: "duplicates", category: "all", query: "" }); }}><ListItemIcon><FolderCopyRounded fontSize="small" /></ListItemIcon>Find duplicates</MenuItem>
         <MenuItem onClick={() => { setMoreEl(null); setUI({ mode: "missing", category: "all", query: "" }); }}><ListItemIcon><WarningAmberRounded fontSize="small" /></ListItemIcon>Missing parts check</MenuItem>
-        <MenuItem onClick={() => { setMoreEl(null); setUI({ page: "insights" }); }}><ListItemIcon><InsightsRounded fontSize="small" /></ListItemIcon>Storage insights</MenuItem>
+        <MenuItem onClick={() => { setMoreEl(null); setUI({ page: "insights" }); }}><ListItemIcon><InsightsRounded fontSize="small" /></ListItemIcon>Library health</MenuItem>
         <MenuItem onClick={() => { setMoreEl(null); setUI({ mode: "trash", category: "all", query: "" }); }}><ListItemIcon><DeleteRounded fontSize="small" /></ListItemIcon>Trash</MenuItem>
       </Menu>
       <Menu anchorEl={copyEl} open={!!copyEl} onClose={() => setCopyEl(null)}>

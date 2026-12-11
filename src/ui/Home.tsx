@@ -183,7 +183,7 @@ export function Home() {
       </Box>
       {syncing && <LinearProgress sx={{ height: 3, mb: 1 }} aria-label="Syncing" />}
 
-      <Card sx={{ mt: 1, px: 2, py: 1.75, cursor: "pointer" }} data-testid="storage-card" onClick={() => setUI({ page: "insights" })} role="button" aria-label="Storage insights">
+      <Card sx={{ mt: 1, px: 2, py: 1.75, cursor: "pointer" }} data-testid="storage-card" onClick={() => setUI({ page: "insights" })} role="button" aria-label="Library health">
         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
           <Typography sx={{ flex: 1, minWidth: 0 }} noWrap>
             <b data-testid="total-size">{fmtSize(total)}</b>
