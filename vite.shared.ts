@@ -130,5 +130,9 @@ const unrarNoEval = (): Plugin => ({
 export const csp = (): Plugin[] => [unrarNoEval(), {
   name: "nimbus-csp",
   apply: "build",
-  transformIndexHtml: (html) => html.replace(/<meta charset="UTF-8" \/>/i, (m) => `${m}\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`),
+  transformIndexHtml(html) {
+    // Fail the build rather than ship without the policy if index.html changes shape.
+    if (!/<meta charset="UTF-8" \/>/i.test(html)) throw new Error('nimbus-csp: index.html has no <meta charset="UTF-8" /> to put the policy after');
+    return html.replace(/<meta charset="UTF-8" \/>/i, (m) => `${m}\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`);
+  },
 }];
