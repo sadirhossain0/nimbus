@@ -2,15 +2,17 @@
 import { TextSnippetRounded } from "@mui/icons-material";
 import { Alert, Box, Button, Checkbox, FormControlLabel, LinearProgress, ListItem, ListItemIcon, ListItemText, Switch, Typography } from "@mui/material";
 import { LANGS, removeTextSearch, setTextLangs, setTextMobile, setTextSearch, useTextSearch, type Lang } from "../core/textSearch";
+import { useEngines } from "../core/engines";
 import { confirm, notify } from "./store";
 
 const mb = (n: number) => `${Math.max(1, Math.round(n / 1e6))} MB`;
 
 export function TextSearchSettings() {
+  const inside = useEngines((s) => s.bundled);
   const { on, langs, mobile, waitingWifi, phase, got, size, done, total, error, photoError } = useTextSearch();
   const engineMb = mb(3.9e6 + langs.reduce((s, l) => s + LANGS[l].size, 0));
   const status =
-    phase === "download" ? (size ? `Downloading the text reader… ${mb(got)} of ${mb(size)}` : "Getting ready…")
+    phase === "download" ? (size ? `${inside ? "Loading" : "Downloading"} the text reader… ${mb(got)} of ${mb(size)}` : "Getting ready…")
     : phase === "index" && waitingWifi ? `Waiting for Wi-Fi · ${done} of ${total} read`
     : phase === "index" ? `Reading your photos and PDFs… ${done} of ${total}`
     : phase === "ready" ? `Ready · ${total} file${total === 1 ? "" : "s"}`
@@ -25,7 +27,7 @@ export function TextSearchSettings() {
         <ListItemIcon><TextSnippetRounded /></ListItemIcon>
         <ListItemText
           primary="Search text in photos and PDFs"
-          secondary={`Find a receipt, a ticket or a screenshot by the words written in it. Read on this device: your files and searches aren't sent anywhere. For photos, about ${engineMb} is downloaded once.`}
+          secondary={`Find a receipt, a ticket or a screenshot by the words written in it. Read on this device: your files and searches aren't sent anywhere. ${inside ? "The text reader comes with the app, so nothing is downloaded for it." : `For photos, about ${engineMb} is downloaded once.`}`}
         />
       </ListItem>
       {on && (

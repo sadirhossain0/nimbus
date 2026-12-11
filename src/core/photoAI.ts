@@ -9,6 +9,7 @@ import { FLAVOR, NS } from "../config";
 import { useLibrary } from "./library";
 import { isNetworkOff } from "./offline";
 import { onLogout } from "./session";
+import { engineUrl, enginesBundled } from "./engines";
 import { aiPrefOn, ortGlueUrl, ortRuntime, removeOrtRuntime } from "./ortRuntime";
 import { thumbKey, thumbUrl } from "./thumbs";
 import type { CloudFile } from "./types";
@@ -214,7 +215,9 @@ export function startPhotoSearch(): Promise<void> {
       if (my !== gen) return;
       worker ??= makeWorker();
       const mjs = ortGlueUrl();
-      await call({ op: "init", host: host(), model: AI_MODEL, revision: AI_REVISION, mjs, wasm });
+      // Inside the app: the model is read from there and not copied into the browser's cache.
+      const inside = !localStorage.getItem(`${NS}-photoai-host`) && (await enginesBundled());
+      await call({ op: "init", host: inside ? engineUrl("hf/") : host(), cache: !inside, model: AI_MODEL, revision: AI_REVISION, mjs, wasm });
       if (my !== gen) return;
       await loadIndex();
       usePhotoAI.setState({ phase: "index" });

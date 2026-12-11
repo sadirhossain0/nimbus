@@ -2,6 +2,7 @@
 // Downloaded once, checked against its known fingerprint, and kept on this device.
 import { clear, createStore, get, set } from "idb-keyval";
 import { NS } from "../config";
+import { engineUrl, enginesBundled } from "./engines";
 
 const RUNTIME = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/ort-wasm-simd-threaded.jsep.wasm";
 export const RUNTIME_SHA256 = "c46655e8a94afc45338d4cb2b840475f88e5012d524509916e505079c00bfa39";
@@ -37,8 +38,11 @@ export async function fetchChecked(url: string, sha256: string, progress?: (got:
   return buf.buffer;
 }
 
-/** The runtime's bytes: from this device if kept, else downloaded (and kept). */
+/** The runtime's bytes: from inside the app, or from this device if kept, else downloaded (and kept). */
 export async function ortRuntime(progress?: (got: number, size: number) => void): Promise<ArrayBuffer> {
+  if (!localStorage.getItem(`${NS}-photoai-runtime`) && (await enginesBundled())) {
+    return fetchChecked(engineUrl("ort/" + RUNTIME.split("/").pop()), RUNTIME_SHA256, progress, RUNTIME_MB * 1_000_000);
+  }
   const kept = await get<ArrayBuffer>("wasm", rtStore).catch(() => undefined);
   if (kept && hex(await crypto.subtle.digest("SHA-256", kept)) === RUNTIME_SHA256) return kept;
   const buf = await fetchChecked(runtimeUrl(), RUNTIME_SHA256, progress, RUNTIME_MB * 1_000_000);
@@ -48,6 +52,7 @@ export async function ortRuntime(progress?: (got: number, size: number) => void)
 
 /** Whether the runtime is already on this device (so turning on a second AI feature downloads less). */
 export async function hasOrtRuntime() {
+  if (await enginesBundled()) return true;
   return !!(await get("wasm", rtStore).catch(() => undefined));
 }
 

@@ -5,6 +5,7 @@ import { Alert, Box, Button, ButtonBase, Dialog, DialogContent, DialogTitle, Ico
 import { useMemo, useState, type CSSProperties } from "react";
 import { useLibrary } from "../core/library";
 import { hidePerson, mergePeople, notThisPerson, PEOPLE_MODELS_MB, peopleAvailable, renamePerson, setPeople, buildPeople, usePeople, type Person, type PersonFace } from "../core/people";
+import { useEngines } from "../core/engines";
 import { usePhotoAI } from "../core/photoAI";
 import type { CloudFile } from "../core/types";
 import { useThumb } from "./common";
@@ -43,12 +44,13 @@ const mb = (n: number) => `${Math.round(n / 1e6)} MB`;
 
 function Status() {
   const { phase, got, size, done, total, error } = usePeople();
+  const inside = useEngines((s) => s.bundled);
   if (error) return <Alert severity="warning" sx={{ mb: 2 }} action={<Button color="inherit" size="small" onClick={() => setPeople(true)}>Try again</Button>}>{error}</Alert>;
   if (phase !== "download" && phase !== "index") return null;
   return (
     <Box sx={{ mb: 2 }} data-testid="people-status">
       <Typography variant="body2" color="text.secondary">
-        {phase === "download" ? (size ? `Downloading the face finder… ${mb(got)} of ${mb(size)}` : "Getting ready…") : `Looking for faces… ${done} of ${total} photos`}
+        {phase === "download" ? (size ? `${inside ? "Loading" : "Downloading"} the face finder… ${mb(got)} of ${mb(size)}` : "Getting ready…") : `Looking for faces… ${done} of ${total} photos`}
       </Typography>
       <LinearProgress sx={{ mt: 1, maxWidth: 420 }} variant={phase === "download" && !size ? "indeterminate" : "determinate"} value={phase === "download" ? (size ? (got / size) * 100 : 0) : total ? (done / total) * 100 : 0} />
     </Box>
@@ -57,13 +59,14 @@ function Status() {
 
 function TurnOn() {
   const runtimeKept = usePhotoAI((s) => s.on);
+  const inside = useEngines((s) => s.bundled);
   return (
     <Box sx={{ maxWidth: 520, mx: "auto", textAlign: "center", py: 6, px: 2 }} data-testid="people-intro">
       <FaceRetouchingNaturalRounded sx={{ fontSize: 56, color: "primary.main" }} />
       <Typography variant="h6" sx={{ mt: 1 }}>See your photos by who's in them</Typography>
       <Typography color="text.secondary" sx={{ mt: 1 }}>
         Nimbus finds the faces in your photos and puts photos of the same person together. It all happens on this device: your photos and faces aren't sent anywhere.
-        The first time, about {runtimeKept ? PEOPLE_MODELS_MB : PEOPLE_MODELS_MB + 21} MB is downloaded once.
+        {inside ? " The face finder comes with the app." : ` The first time, about ${runtimeKept ? PEOPLE_MODELS_MB : PEOPLE_MODELS_MB + 21} MB is downloaded once.`}
       </Typography>
       <Button variant="contained" sx={{ mt: 3 }} onClick={() => setPeople(true)} data-testid="people-on">Turn on</Button>
     </Box>

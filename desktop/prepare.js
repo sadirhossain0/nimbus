@@ -10,6 +10,8 @@ if (!fs.existsSync(path.join(root, "dist", "index.html")) || process.env.NIMBUS_
 }
 fs.rmSync(path.join(__dirname, "www"), { recursive: true, force: true });
 fs.cpSync(path.join(root, "dist"), path.join(__dirname, "www"), { recursive: true });
+// Photo search, people in photos and reading text come inside the app (about 200 MB).
+execSync(`node "${path.join(root, "scripts", "engines.cjs")}" "${path.join(__dirname, "www")}"`, { stdio: "inherit" });
 const pkgPath = path.join(__dirname, "package.json");
 const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
 if (pkg.version !== version) {
