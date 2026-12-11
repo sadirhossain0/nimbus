@@ -46,6 +46,7 @@ import { RenameManyDialog } from "./ui/RenameMany";
 import { onUploadSaved, watchUploadBot } from "./core/uploadBot";
 import { UploadLinkDialog } from "./ui/UploadLinks";
 import { BackupHealthDialog, useBackupWarning } from "./ui/BackupHealth";
+import { AlbumLinkDialog } from "./ui/AlbumLinks";
 import { Transfers } from "./ui/Transfers";
 import { useVaultLock } from "./ui/Vault";
 import { SendDialog } from "./ui/SendDialog";
@@ -271,6 +272,7 @@ function Shell() {
       <SendDialog />
       <UploadLinkDialog />
       <BackupHealthDialog />
+      <AlbumLinkDialog />
       <Viewer />
       <input id="nimbus-file-input" type="file" multiple hidden onChange={(e) => {
         const t = getUploadTarget();

@@ -3,7 +3,7 @@
  * (upload, empty trash, storage insights…) and Telegram chats. Settings open on their section,
  * highlighted; actions run the same code as their buttons, with the same confirmations.
  */
-import { ImageSearchRounded, MonitorHeartRounded, WorkspacesRounded } from "@mui/icons-material";
+import { ImageSearchRounded, MonitorHeartRounded, PhotoLibraryRounded, WorkspacesRounded } from "@mui/icons-material";
 import { spacesAvailable } from "../core/spaces";
 import { useBackups } from "../core/backup";
 import { driveAvailable } from "../core/drive";
@@ -73,6 +73,7 @@ const SETTINGS: SettingEntry[] = [
   S("Cache", "Clear recent & continue-watching history", ["history", "recent files", "continue watching"], <HistoryRounded />),
   S("App updates", "Check for updates automatically", ["auto update", "new version", "releases"], <SystemUpdateRounded />),
   S("Upload links", "Upload links", ["file request", "receive files", "collect files", "share folder", "upload bot", "bot token", "botfather"], <SmartToyRounded />),
+  S("Album links", "Album links", ["share album", "share photos", "public link", "gallery link", "send photos"], <PhotoLibraryRounded />),
   S("Downloader bot", "Downloader bot", ["leech", "bot", "downloads"], <SmartToyRounded />),
   S("About", "About Nimbus", ["version", "app info"], <InfoRounded />),
 ];

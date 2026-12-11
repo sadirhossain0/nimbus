@@ -43,6 +43,7 @@ import { CameraBackup } from "./CameraBackup";
 import { PrefsBackupRows } from "./PrefsBackup";
 import { settingId } from "./finder";
 import { UploadLinksSettings } from "./UploadLinks";
+import { AlbumLinksSettings } from "./AlbumLinks";
 
 /** Connect the downloader bot: it posts its downloads into the Nimbus channel. */
 function BotSection() {
@@ -220,6 +221,7 @@ export function Settings() {
       {cameraAvailable() && <Section title="Camera backup"><CameraBackup /></Section>}
 
       <Section title="Upload links"><UploadLinksSettings /></Section>
+      <Section title="Album links"><AlbumLinksSettings /></Section>
 
       <BotSection />
 

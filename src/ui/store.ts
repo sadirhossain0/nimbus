@@ -59,6 +59,8 @@ interface UIState {
   linkFolder: string | null;
   /** Backup health dialog. */
   backupHealth: boolean;
+  /** Folder whose album link dialog is open. */
+  albumFolder: string | null;
 }
 
 export type LbScope = { scope: "all" | "fav" | "added" | "video" | "offline" | "album" | "places" | "people"; folder?: string; /** People: the person shown. */ person?: string };
@@ -96,6 +98,7 @@ export const useUI = create<UIState>(() => ({
   fctx: null,
   linkFolder: null,
   backupHealth: false,
+  albumFolder: null,
   historyOf: null,
   renameMany: null,
 }));

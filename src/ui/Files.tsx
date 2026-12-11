@@ -462,6 +462,7 @@ function FileBrowser() {
         <MenuItem onClick={() => { const p = folderMenu!.path; setFolderMenu(null); setUI({ folder: p }); }}>Open</MenuItem>
         <MenuItem onClick={() => { const p = folderMenu!.path; setFolderMenu(null); actRenameFolder(p); }}>Rename</MenuItem>
         <MenuItem onClick={() => { const p = folderMenu!.path; setFolderMenu(null); setUI({ linkFolder: p }); }}>Upload link…</MenuItem>
+        <MenuItem onClick={() => { const p = folderMenu!.path; setFolderMenu(null); setUI({ albumFolder: p }); }}>Album link…</MenuItem>
         <MenuItem onClick={() => { const p = folderMenu!.path; setFolderMenu(null); actDeleteFolder(p); }} sx={{ color: "error.main" }}>Delete folder</MenuItem>
       </Menu>
     </Box>
