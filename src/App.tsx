@@ -13,7 +13,7 @@ import { createFolder, useLibrary } from "./core/library";
 import { joinPath, normPath } from "./core/meta";
 import { restore } from "./core/session";
 import { useSecurity } from "./core/security";
-import { autoCheck } from "./core/updates";
+import { autoCheck, confirmStarted } from "./core/updates";
 import "./core/cameraRoll"; // camera backup on Android: registers itself with the backup runner
 import { startBackups } from "./core/backup";
 import { resumeCopies } from "./core/chatCopy";
@@ -72,6 +72,7 @@ function boot() {
   return (bootPromise ||= (async () => {
     await initServiceWorker();
     await loadTransferState();
+    confirmStarted(); // new screens that came over the air started fine
     setTimeout(autoCheck, 4000);
     startBackups();
     void enginesBundled();

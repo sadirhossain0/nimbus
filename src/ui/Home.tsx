@@ -12,7 +12,7 @@ import { createFolder, useLibrary } from "../core/library";
 import { baseName, isUnder, joinPath, parentPath } from "../core/meta";
 import { useSettings } from "../core/settings";
 import { useTransfers } from "../core/transfers";
-import { dismissUpdate, installUpdate, updateLabel, useUpdates } from "../core/updates";
+import { dismissUpdate, installUpdate, updateLabel, updateTitle, useUpdates } from "../core/updates";
 import { showWhatsNew } from "../core/whatsNew";
 import type { Category, CloudFile } from "../core/types";
 import { actDeleteFolder, actFavorite, actRenameFolder } from "./actions";
@@ -203,7 +203,7 @@ export function Home() {
       {update.available && update.latest && update.dismissed !== update.latest.version && (
         <Alert severity="success" sx={{ mt: 1.5 }} data-testid="update-banner" onClose={() => dismissUpdate(update.latest!.version)}
           action={<><Button color="inherit" data-testid="banner-whats-new" onClick={() => showWhatsNew("update")}>What's new</Button><Button color="inherit" onClick={async () => { const m = await installUpdate(update.latest!); if (m) notify(m); }} disabled={update.progress !== null}>{updateLabel(update.progress)}</Button></>}>
-          Nimbus {update.latest.version} is available
+          {updateTitle(update)}
         </Alert>
       )}
       {pending.length > 0 && (

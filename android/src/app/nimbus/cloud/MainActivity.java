@@ -63,6 +63,27 @@ public class MainActivity extends Activity {
     private static final String HOME = "https://" + HOST + "/index.html";
     private static final String SHARED_PREFIX = "/__android_shared/";
     private static final int PICK_FILES = 1;
+    /**
+     * What this app offers the page (bridge calls, served paths, bundled engines). Raise it, and
+     * "nativeLevel" in package.json with it, for ANY change to the Java or the engines that people must
+     * get: after an update over the air the page reports the new version, so a change here that keeps
+     * the same level never reaches them. A release whose level is above what an installed app has comes
+     * as a new APK instead. Keep it in step with NATIVE_LEVEL in desktop/main.js.
+     */
+    static final int NATIVE_LEVEL = 1;
+    /** New screens over the air (WebUpdate.java). */
+    private WebUpdate screens;
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable watchdog = new Runnable() {
+        @Override
+        public void run() {
+            // The new screens never said they started: back to the ones before.
+            if (screens == null || !screens.onTrial()) return;
+            screens.rollback();
+            if (web != null) web.reload();
+            main.postDelayed(this, 45000);
+        }
+    };
 
     private WebView web;
     private FrameLayout root;
@@ -137,20 +158,43 @@ public class MainActivity extends Activity {
         camera = new CameraRoll(this, web);
         web.addJavascriptInterface(new Bridge(), "NimbusAndroid");
         // Nimbus TV only: the native video player (its class is only in that app).
+        boolean tvApp = false;
         try {
             Object np = Class.forName("app.nimbus.cloud.NativePlayer")
                     .getConstructor(Activity.class, WebView.class, FrameLayout.class).newInstance(this, web, root);
             web.addJavascriptInterface(np, "NimbusPlayer");
+            tvApp = true;
             if (np instanceof HostListener) host = (HostListener) np;
         } catch (Throwable ignored) {
             // Nimbus: no native player
         }
         handleShareIntent(getIntent());
         takeOpenExtra(getIntent());
+        startScreens(tvApp);
         web.loadUrl(HOME);
     }
 
     // ---- serving the bundled app ------------------------------------------------
+
+    /** Puts newly downloaded screens in place (or rolls back ones that never started). Never stops the app. */
+    private void startScreens(boolean tv) {
+        try {
+            String version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            screens = new WebUpdate(new File(getFilesDir(), "screens-update"), tv ? "sadirhossain0/nimbus-tv" : "sadirhossain0/nimbus",
+                    tv, NATIVE_LEVEL, version, null);
+            screens.boot();
+            if (screens.onTrial()) main.postDelayed(watchdog, 45000);
+        } catch (Throwable e) {
+            screens = null;
+        }
+    }
+
+    /** A file of the app from the new screens (over the air), else from the APK. */
+    private InputStream appFile(String path) throws IOException {
+        File f = screens != null ? screens.file(path) : null;
+        if (f != null) return new java.io.FileInputStream(f);
+        return getAssets().open("www" + path);
+    }
 
     private WebResourceResponse serve(Uri url, Map<String, String> requestHeaders) {
         if (url == null || !HOST.equals(url.getHost())) return null;
@@ -181,7 +225,7 @@ public class MainActivity extends Activity {
                 return r != null ? r : notFound(headers);
             }
             if (path.startsWith("/__stream/")) return null; // answered by the service worker
-            InputStream in = getAssets().open("www" + path);
+            InputStream in = appFile(path);
             String mime = mimeFor(path);
             boolean text = mime.startsWith("text/") || mime.endsWith("json") || mime.endsWith("javascript") || mime.endsWith("+xml");
             return new WebResourceResponse(mime, text ? "utf-8" : null, 200, "OK", headers, in);
@@ -613,6 +657,36 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** New screens over the air: fetched in the background; answers window.__nimbusOta(json). */
+        @JavascriptInterface
+        public void otaFetch() {
+            final WebUpdate w = screens;
+            new Thread(() -> {
+                final String res = w != null ? w.fetch(p -> runOnUiThread(() -> web.evaluateJavascript("window.__nimbusOtaProgress&&window.__nimbusOtaProgress(" + p + ")", null)))
+                        : "{\"ok\":false,\"error\":\"unsupported\"}";
+                runOnUiThread(() -> web.evaluateJavascript("window.__nimbusOta&&window.__nimbusOta(" + JSONObject.quote(res) + ")", null));
+            }, "screens-update").start();
+        }
+
+        @JavascriptInterface
+        public String otaState() {
+            return screens != null ? screens.state() : "{}";
+        }
+
+        /** The page started fine on the new screens: keep them. */
+        @JavascriptInterface
+        public void otaBooted() {
+            main.removeCallbacks(watchdog);
+            if (screens != null) screens.booted();
+        }
+
+        /** Starts again, so screens downloaded in the background are used. */
+        @JavascriptInterface
+        public void restartApp() {
+            // A fresh start of the screen: onCreate puts the downloaded screens in place first.
+            runOnUiThread(MainActivity.this::recreate);
+        }
+
         /** Keep the screen on while uploads/downloads run, so Android doesn't freeze the app. */
         @JavascriptInterface
         public void keepAwake(final boolean on) {
@@ -719,6 +793,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        main.removeCallbacks(watchdog);
         if (host != null) host.onHostDestroy();
         if (web != null) {
             root.removeView(web);

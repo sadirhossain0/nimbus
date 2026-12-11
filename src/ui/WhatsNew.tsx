@@ -2,11 +2,11 @@
  * "What's new": release notes after an update, before one (so you can decide whether to update), and
  * from Settings at any time.
  */
-import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Link, Typography } from "@mui/material";
+import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, Link, Typography } from "@mui/material";
 import { useEffect } from "react";
 import { APP_NAME, APP_VERSION, UPDATE_REPO } from "../config";
 import { noteBlocks, type Inline } from "../core/releaseNotes";
-import { dismissUpdate, installUpdate, useUpdates, type Change } from "../core/updates";
+import { dismissUpdate, installUpdate, restartToUpdate, updateTitle, useUpdates, type Change } from "../core/updates";
 import { closeWhatsNew, currentNotes, takeWhatsNew, useWhatsNew, showWhatsNew } from "../core/whatsNew";
 import { fmtDate } from "./common";
 import { notify } from "./store";
@@ -72,10 +72,19 @@ export function WhatsNewDialog() {
   return (
     <Dialog open={!!open} onClose={closeWhatsNew} fullWidth maxWidth="sm" scroll="paper" PaperProps={{ "data-testid": "whats-new" } as any}>
       <DialogTitle sx={{ fontWeight: 700 }}>
-        {offer ? `${APP_NAME} ${offer.version} is available` : open === "updated" ? `Updated to ${APP_NAME} ${APP_VERSION}` : `What's new in ${APP_NAME} ${APP_VERSION}`}
+        {offer ? updateTitle(u) : open === "updated" ? `Updated to ${APP_NAME} ${APP_VERSION}` : `What's new in ${APP_NAME} ${APP_VERSION}`}
         <Typography variant="body2" color="text.secondary">
-          {offer ? "Here's what updating brings. You're on " + APP_VERSION + "." : "Here's what changed in this version."}
+          {!offer ? "Here's what changed in this version."
+            : u.ready ? "Downloaded and checked. Restart to start using it, or it's there next time you open the app."
+            : u.progress !== null ? "Downloading in the background. You can keep using the app."
+            : "Here's what updating brings. You're on " + APP_VERSION + "."}
         </Typography>
+        {offer && u.progress !== null && (
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mt: 1.5 }}>
+            <LinearProgress variant="determinate" value={u.progress * 100} sx={{ flex: 1, height: 6, borderRadius: 3 }} data-testid="update-progress" aria-label="Update download" />
+            <Typography variant="caption" color="text.secondary" sx={{ minWidth: 34, textAlign: "right" }}>{Math.round(u.progress * 100)}%</Typography>
+          </Box>
+        )}
       </DialogTitle>
       <DialogContent dividers>
         {offer ? <ChangesList changes={offer.changes || [{ version: offer.version, date: offer.published, notes: offer.notes }]} />
@@ -85,9 +94,11 @@ export function WhatsNewDialog() {
       <DialogActions>
         {offer ? (
           <>
-            <Button data-testid="skip-version" color="inherit" onClick={() => { dismissUpdate(offer.version); closeWhatsNew(); }}>Skip this version</Button>
-            <Button onClick={closeWhatsNew}>Not now</Button>
-            <Button data-testid="whats-new-update" variant="contained" onClick={async () => { closeWhatsNew(); const m = await installUpdate(offer); if (m) notify(m); }}>Update</Button>
+            {!u.ready && u.progress === null && <Button data-testid="skip-version" color="inherit" onClick={() => { dismissUpdate(offer.version); closeWhatsNew(); }}>Skip this version</Button>}
+            <Button onClick={closeWhatsNew}>{u.ready ? "Later" : u.progress !== null ? "Hide" : "Not now"}</Button>
+            {u.ready ? <Button data-testid="whats-new-restart" variant="contained" onClick={() => restartToUpdate()}>Restart now</Button>
+              : <Button data-testid="whats-new-update" variant="contained" disabled={u.progress !== null}
+                  onClick={async () => { const m = await installUpdate(offer); if (m) { closeWhatsNew(); notify(m); } }}>Update</Button>}
           </>
         ) : (
           <Button data-testid="whats-new-ok" variant="contained" onClick={closeWhatsNew}>Got it</Button>

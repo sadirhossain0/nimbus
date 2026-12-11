@@ -41,6 +41,8 @@ interface UpdateState {
   dismissed: string;
   /** Downloading an update that installs itself: how far along (0–1), else null. */
   progress: number | null;
+  /** A version that's downloaded and checked: a restart starts using it. */
+  ready: string | null;
 }
 
 const LAST = `${NS}-update-check`;
@@ -52,15 +54,48 @@ export const useUpdates = create<UpdateState>(() => ({
   error: "",
   dismissed: localStorage.getItem(`${NS}-update-dismissed`) || "",
   progress: null,
+  ready: null,
 }));
 
 interface DesktopUpdate {
   can(): Promise<boolean>;
   install(): Promise<{ ok: boolean; version?: string; restarting?: boolean; error?: string }>;
   onProgress(cb: (p: number) => void): void;
+  restart?(): Promise<void>;
 }
-const desktop: { platform: string; arch: string; appImage?: boolean; openExternal(url: string): void; update?: DesktopUpdate } | undefined = (window as any).NimbusDesktop;
+/** "ready": the new screens are in place for the next start. "full": that version needs a new app. */
+type OtaResult = { ok: boolean; status?: "ready" | "none" | "full"; version?: string; error?: string };
+interface DesktopOta {
+  state(): Promise<{ level: number; version: string; pending: string | null }>;
+  fetch(): Promise<OtaResult>;
+  booted(): void;
+  onProgress(cb: (p: number) => void): void;
+}
+const desktop: { platform: string; arch: string; appImage?: boolean; openExternal(url: string): void; update?: DesktopUpdate; ota?: DesktopOta } | undefined = (window as any).NimbusDesktop;
 desktop?.update?.onProgress((p) => useUpdates.setState({ progress: p }));
+desktop?.ota?.onProgress((p) => useUpdates.setState({ progress: p }));
+
+/** Over-the-air updates of the screens, where the app around them can do it (desktop, Android). */
+const ota: { fetch(): Promise<OtaResult>; booted(): void } | null = desktop?.ota
+  ? desktop.ota
+  : native?.otaFetch
+    ? {
+        fetch: () => new Promise<OtaResult>((resolve) => {
+          const w = window as any;
+          w.__nimbusOtaProgress = (p: number) => useUpdates.setState({ progress: Number(p) || 0 });
+          w.__nimbusOta = (json: string) => { try { resolve(JSON.parse(json)); } catch { resolve({ ok: false, error: "Bad answer" }); } };
+          native!.otaFetch!();
+        }),
+        booted: () => native!.otaBooted?.(),
+      }
+    : null;
+
+/** Tells the app the screens started fine, so a new version isn't rolled back. Call once the UI shows. */
+export function confirmStarted() {
+  try { ota?.booted(); } catch { /* older app */ }
+  // Something downloaded earlier and waiting for a restart (desktop: until the app is closed).
+  desktop?.ota?.state().then((s) => s.pending && useUpdates.setState({ ready: s.pending })).catch(() => {});
+}
 
 export function platformName() {
   if (native) return "Android app";
@@ -146,11 +181,14 @@ export async function checkForUpdates(): Promise<Release | null> {
   }
 }
 
-/** Automatic check on start, at most every 12 hours. */
+/** Automatic check on start, at most every 12 hours. A new version is fetched quietly in the background. */
 export function autoCheck() {
   if (!settings().autoUpdate) return;
   if (Date.now() - useUpdates.getState().lastCheck < 12 * 60 * 60 * 1000) return;
-  checkForUpdates();
+  checkForUpdates().then((r) => {
+    // Not a version the person skipped, and not on a connection they asked to go easy on.
+    if (r && settings().autoUpdate && useUpdates.getState().dismissed !== r.version && !(navigator as any).connection?.saveData) prepareUpdate(r, true).catch(() => {});
+  });
 }
 
 export function dismissUpdate(version: string) {
@@ -158,11 +196,69 @@ export function dismissUpdate(version: string) {
   useUpdates.setState({ dismissed: version });
 }
 
-/** The Update button's text: "Downloading 42%" while an update downloads itself. */
-export const updateLabel = (progress: number | null) => (progress === null ? "Update" : `Downloading ${Math.round(progress * 100)}%`);
+/** The Update button's text: "Downloading 42%" while an update downloads, "Restart" once it's ready. */
+export const updateLabel = (progress: number | null) => (progress !== null ? `Downloading ${Math.round(progress * 100)}%` : useUpdates.getState().ready ? "Restart" : "Update");
 
-/** Get the new version onto this device. Returns a message for the user. */
+/** "Nimbus 1.7.0 is available" / "… is ready". */
+export function updateTitle(u: Pick<UpdateState, "latest" | "ready">) {
+  return u.ready ? `${APP_NAME} ${u.ready} is ready` : `${APP_NAME} ${u.latest?.version ?? ""} is available`;
+}
+
+/**
+ * Gets the new version ready without interrupting: new screens over the air where that's enough,
+ * else the full update where the app can install it itself (Windows, Linux AppImage).
+ * `quiet`: started on its own, so nothing is opened and nothing asks. Returns a message, or "".
+ */
+export async function prepareUpdate(r: Release, quiet = false): Promise<string> {
+  const st = useUpdates.getState();
+  if (st.ready || st.progress !== null) return "";
+  useUpdates.setState({ progress: 0 });
+  let failed = "";
+  try {
+    if (ota) {
+      const res = await ota.fetch().catch((e) => ({ ok: false, error: String(e?.message || e) }) as OtaResult);
+      if (res.ok && res.status === "ready") { useUpdates.setState({ ready: res.version || r.version }); return ""; }
+      if (res.ok && res.status === "none") return "";
+      if (!res.ok) failed = res.error || "";
+      // "full", or this version's screens couldn't be fetched: the whole app it is.
+    }
+    if (desktop?.update && (await desktop.update.can().catch(() => false))) {
+      useUpdates.setState({ progress: 0 });
+      const res = await desktop.update.install().catch((e) => ({ ok: false, error: String(e?.message || e) }) as const);
+      if (res.ok) { useUpdates.setState({ ready: res.version || r.version }); return ""; }
+      if (res.error === "busy") return "The update is already downloading.";
+      if (res.error !== "unsupported") failed = res.error || failed;
+    }
+    if (!native && !desktop && !quiet) {
+      // Web app: the hosted copy is already updated; a reload picks it up.
+      const reg = await navigator.serviceWorker?.getRegistration();
+      await reg?.update().catch(() => {});
+      useUpdates.setState({ ready: r.version });
+      return "";
+    }
+    return failed && !quiet ? `Couldn't update here (${failed}).` : "";
+  } finally {
+    useUpdates.setState({ progress: null });
+  }
+}
+
+/** Starts again on the version that's ready. */
+export async function restartToUpdate() {
+  if (desktop?.update?.restart) return desktop.update.restart();
+  if (native?.restartApp) return native.restartApp();
+  location.reload();
+}
+
+/** The Update button: get it ready (or restart, once it is). Returns a message for the user, or "". */
 export async function installUpdate(r: Release): Promise<string> {
+  if (useUpdates.getState().ready) { await restartToUpdate(); return ""; }
+  const m = await prepareUpdate(r);
+  if (useUpdates.getState().ready) return "";
+  return (m ? m + " " : "") + (await fullUpdate(r));
+}
+
+/** The whole app, the way this device installs one: Android asks to install the APK, Mac and the .deb get the file. */
+async function fullUpdate(r: Release): Promise<string> {
   if (native) {
     if (!r.apk) return "This release has no Android APK yet.";
     if (!native.installUpdate) return "Download the new APK from the release page.";
@@ -170,26 +266,10 @@ export async function installUpdate(r: Release): Promise<string> {
     return "Downloading the update… Android will ask you to confirm the install.";
   }
   if (desktop) {
-    let failed = "";
-    // Windows and the Linux AppImage: the app downloads, checks and installs the update itself.
-    if (desktop.update && (await desktop.update.can().catch(() => false))) {
-      if (useUpdates.getState().progress !== null) return "The update is already downloading.";
-      useUpdates.setState({ progress: 0 });
-      const res = await desktop.update.install().catch((e) => ({ ok: false, error: String(e?.message || e) }) as const);
-      useUpdates.setState({ progress: null });
-      if (res.ok) return res.restarting ? "" : desktop.platform === "win32" ? `${APP_NAME} ${res.version} will be installed when you close the app.` : `${APP_NAME} ${res.version} will open next time you start the app.`;
-      if (res.error === "busy") return "The update is already downloading.";
-      // Couldn't do it here: fall back to downloading the installer in the browser.
-      if (res.error !== "unsupported") failed = res.error || "";
-    }
     const url = desktop.platform === "darwin" ? (desktop.arch === "arm64" ? r.macArm || r.macIntel : r.macIntel || r.macArm) : desktop.platform === "win32" ? r.windows : desktop.platform === "linux" ? (desktop.appImage ? r.linux : r.linuxDeb || r.linux) : undefined;
     desktop.openExternal(url || r.page);
-    const why = failed ? `Couldn't update here (${failed}). ` : "";
-    return why + (url ? "Downloading the installer in your browser. Run it to update." : "Opened the release page.");
+    return url ? "Downloading the installer in your browser. Run it to update." : "Opened the release page.";
   }
-  // Web app: the hosted copy is already updated; reload to pick it up.
-  const reg = await navigator.serviceWorker?.getRegistration();
-  await reg?.update().catch(() => {});
   location.reload();
   return "";
 }
