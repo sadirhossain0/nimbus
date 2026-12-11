@@ -398,6 +398,57 @@ function stopRemote() {
   send("remote-clients", 0);
 }
 
+// Extra checks on every request, on top of the pairing code:
+//  - Host must be an IP address or localhost, so a web page can't reach the remote through a
+//    domain name that points at this computer (DNS rebinding).
+//  - A command sent from a browser page must come from the remote page itself (Origin).
+//  - Commands are rate-limited per phone, and an address that keeps guessing wrong paths is shut
+//    out for a while, so the code can't be guessed.
+const REMOTE_HOST = /^(\d{1,3}(\.\d{1,3}){3}|localhost|\[[0-9a-fA-F:.]+\])(:\d{1,5})?$/;
+const REMOTE_MISSES = 20; // wrong paths before an address is shut out
+const REMOTE_BLOCK_MS = 10 * 60 * 1000;
+const REMOTE_BURST = 40; // commands at once…
+const REMOTE_RATE = 20; // …then this many a second
+
+function remoteGuard() {
+  const seen = new Map(); // address -> { misses, until, tokens, at }
+  const who = (req) => {
+    const ip = req.socket.remoteAddress || "?";
+    let g = seen.get(ip);
+    if (!g) {
+      if (seen.size > 1000) seen.clear();
+      seen.set(ip, (g = { misses: 0, until: 0, tokens: REMOTE_BURST, at: Date.now() }));
+    }
+    return g;
+  };
+  return {
+    /** null when the request may go on, otherwise the status to answer with. */
+    check(req) {
+      if (who(req).until > Date.now()) return 429;
+      if (!REMOTE_HOST.test(String(req.headers.host || ""))) return 403;
+      return null;
+    },
+    originOk: (req) => !req.headers.origin || req.headers.origin === `http://${req.headers.host}`,
+    miss(req) {
+      const g = who(req);
+      if (++g.misses >= REMOTE_MISSES) {
+        g.until = Date.now() + REMOTE_BLOCK_MS;
+        g.misses = 0;
+      }
+    },
+    /** One command's worth of the rate limit; false when this phone is sending too fast. */
+    take(req) {
+      const g = who(req);
+      const now = Date.now();
+      g.tokens = Math.min(REMOTE_BURST, g.tokens + ((now - g.at) / 1000) * REMOTE_RATE);
+      g.at = now;
+      if (g.tokens < 1) return false;
+      g.tokens -= 1;
+      return true;
+    },
+  };
+}
+
 function startRemote(token, port) {
   stopRemote();
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return Promise.resolve({ error: "Not a valid pairing code." });
@@ -405,8 +456,11 @@ function startRemote(token, port) {
   const base = `/${token}`;
   const head = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" };
   const clients = () => remote === r && send("remote-clients", r.clients.size);
+  const guard = remoteGuard();
   r.server = require("http").createServer((req, res) => {
     const u = (req.url || "").split("?")[0];
+    const refused = guard.check(req);
+    if (refused) return res.writeHead(refused, head).end();
     if (req.method === "GET" && (u === base || u === base + "/")) {
       fs.readFile(ota?.file("/remote.html") || path.join(WWW, "remote.html"), (err, data) => {
         if (err) return res.writeHead(404, head).end();
@@ -423,6 +477,8 @@ function startRemote(token, port) {
         clients();
       });
     } else if (req.method === "POST" && u === base + "/cmd") {
+      if (!guard.originOk(req)) return res.writeHead(403, head).end();
+      if (!guard.take(req)) return res.writeHead(429, head).end();
       let body = "";
       req.setEncoding("utf8");
       req.on("data", (d) => {
@@ -433,7 +489,10 @@ function startRemote(token, port) {
         res.writeHead(204, head).end();
         if (remote === r) send("remote-cmd", body);
       });
-    } else res.writeHead(404, head).end();
+    } else {
+      guard.miss(req);
+      res.writeHead(404, head).end();
+    }
   });
   return new Promise((resolve) => {
     const listen = (p) => {
