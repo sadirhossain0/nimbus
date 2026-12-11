@@ -3,8 +3,9 @@
  * (upload, empty trash, storage insights…) and Telegram chats. Settings open on their section,
  * highlighted; actions run the same code as their buttons, with the same confirmations.
  */
-import { ImageSearchRounded, WorkspacesRounded } from "@mui/icons-material";
+import { ImageSearchRounded, MonitorHeartRounded, WorkspacesRounded } from "@mui/icons-material";
 import { spacesAvailable } from "../core/spaces";
+import { useBackups } from "../core/backup";
 import { driveAvailable } from "../core/drive";
 import { photoSearchAvailable } from "../core/photoAI";
 import {
@@ -119,6 +120,7 @@ const ACTIONS: ActionEntry[] = [
   A("upload-folder", "Upload a folder", ["add folder", "import folder"], <DriveFolderUploadRounded />, () => pickUpload(here(), "main", true), () => !isAndroidApp),
   A("new-folder", "New folder", ["create folder", "make folder", "add folder"], <CreateNewFolderRounded />, () => newFolderIn(here())),
   A("quick-save", "Quick save to Saved Messages", ["saved messages", "quick save"], <BookmarkAddRounded />, () => pickUpload("/Quick Save", "saved")),
+  A("backup-health", "Backup health", ["backup stopped", "camera backup", "folder backup", "last backup", "backup status"], <MonitorHeartRounded />, () => setUI({ backupHealth: true }), () => useBackups.getState().list.length > 0),
   A("starred", "Starred files", ["favorites", "favourites", "stars"], <StarRounded />, mode("favorites")),
   A("recent", "Recent files", ["latest", "recently added", "opened"], <HistoryRounded />, mode("recent")),
   A("offline", "Offline files", ["kept offline", "downloaded", "no internet"], <OfflinePinRounded />, mode("offline")),

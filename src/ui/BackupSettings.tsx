@@ -1,11 +1,11 @@
 // Settings → Folder backup (Windows/Mac app only).
-import { BackupRounded, DeleteOutlineRounded, FolderRounded, PauseRounded, PlayArrowRounded, SyncRounded } from "@mui/icons-material";
+import { BackupRounded, MonitorHeartRounded, DeleteOutlineRounded, FolderRounded, PauseRounded, PlayArrowRounded, SyncRounded } from "@mui/icons-material";
 import { Alert, Box, Button, CircularProgress, IconButton, ListItem, Tooltip, Typography } from "@mui/material";
 import { useEffect } from "react";
 import { addBackup, backupAvailable, removeBackup, runBackup, startBackups, updateBackup, useBackups, type Backup, type BackupStatus } from "../core/backup";
 import { useLibrary } from "../core/library";
 import { fmtDate } from "./common";
-import { confirm, notify, prompt } from "./store";
+import { confirm, notify, prompt, setUI } from "./store";
 
 function statusText(s: BackupStatus | undefined, b: Backup) {
   if (b.paused) return "Paused";
@@ -64,6 +64,7 @@ export function BackupSettings() {
           if (cloud && cloud.trim() && cloud.trim() !== b.cloud) await updateBackup(b.id, { cloud: cloud.trim().startsWith("/") ? cloud.trim() : "/" + cloud.trim() });
           notify(`Backing up “${b.name}”`);
         }}>Back up a folder…</Button>
+        {list.length > 0 && <Button sx={{ ml: 1 }} startIcon={<MonitorHeartRounded />} data-testid="backup-health" onClick={() => setUI({ backupHealth: true })}>Backup health</Button>}
       </ListItem>
     </>
   );

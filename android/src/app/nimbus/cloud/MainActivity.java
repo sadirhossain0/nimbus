@@ -78,6 +78,9 @@ public class MainActivity extends Activity {
     private final Map<String, Uri> sharedUris = new HashMap<>();
     private final Map<String, byte[]> sharedTexts = new HashMap<>();
     private final List<JSONObject> pendingShares = new ArrayList<>();
+    /** A screen to open, from a notification ("backup-health"); the page takes it with takeOpen(). */
+    private volatile String pendingOpen;
+    private static final int ASK_NOTIFY = 4102;
     private final Map<String, Download> downloads = new HashMap<>();
 
     private static class Download {
@@ -143,6 +146,7 @@ public class MainActivity extends Activity {
             // Nimbus: no native player
         }
         handleShareIntent(getIntent());
+        takeOpenExtra(getIntent());
         web.loadUrl(HOME);
     }
 
@@ -290,6 +294,17 @@ public class MainActivity extends Activity {
         if (handleShareIntent(intent)) {
             web.evaluateJavascript("window.dispatchEvent(new Event('nimbus-shared'))", null);
         }
+        if (takeOpenExtra(intent)) {
+            web.evaluateJavascript("window.dispatchEvent(new Event('nimbus-open'))", null);
+        }
+    }
+
+    private boolean takeOpenExtra(Intent intent) {
+        String open = intent == null ? null : intent.getStringExtra("open");
+        if (open == null) return false;
+        pendingOpen = open;
+        intent.removeExtra("open");
+        return true;
     }
 
     @SuppressWarnings("deprecation")
@@ -384,6 +399,30 @@ public class MainActivity extends Activity {
                 startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
             } catch (Exception ignored) {
             }
+        }
+
+        // ---- stopped-backup notification (see BackupCheck) ----
+        @JavascriptInterface
+        public void backupState(boolean on, double last) {
+            BackupCheck.setState(MainActivity.this, on, (long) last);
+        }
+
+        @JavascriptInterface
+        public boolean notifyAllowed() {
+            return Build.VERSION.SDK_INT < 33 || checkSelfPermission("android.permission.POST_NOTIFICATIONS") == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        }
+
+        /** Android 13+: ask to show notifications (asked once; Android remembers a "no"). */
+        @JavascriptInterface
+        public void askNotify() {
+            if (Build.VERSION.SDK_INT >= 33) runOnUiThread(() -> requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, ASK_NOTIFY));
+        }
+
+        @JavascriptInterface
+        public String takeOpen() {
+            String o = pendingOpen;
+            pendingOpen = null;
+            return o == null ? "" : o;
         }
 
         @JavascriptInterface

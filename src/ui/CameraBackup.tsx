@@ -1,11 +1,11 @@
 // Settings → Camera backup (Android app only).
-import { CameraAltRounded, FolderRounded, PauseRounded, PhotoLibraryRounded, PlayArrowRounded, ScreenshotMonitorRounded, SyncRounded, VideocamRounded, WifiRounded } from "@mui/icons-material";
+import { CameraAltRounded, FolderRounded, MonitorHeartRounded, PauseRounded, PhotoLibraryRounded, PlayArrowRounded, ScreenshotMonitorRounded, SyncRounded, VideocamRounded, WifiRounded } from "@mui/icons-material";
 import { Alert, Box, Button, CircularProgress, IconButton, ListItem, ListItemButton, ListItemIcon, ListItemText, Switch, Tooltip, Typography } from "@mui/material";
 import { addBackup, removeBackup, runBackup, updateBackup, useBackups } from "../core/backup";
-import { askAccess, CAMERA_ID, cameraAvailable, countOnPhone, setCameraPrefs, useCamera, type CameraPrefs } from "../core/cameraRoll";
+import { askAccess, askNotify, CAMERA_ID, cameraAvailable, countOnPhone, setCameraPrefs, useCamera, type CameraPrefs } from "../core/cameraRoll";
 import { useLibrary } from "../core/library";
 import { fmtDate } from "./common";
-import { choose, confirm, notify, prompt } from "./store";
+import { choose, confirm, notify, prompt, setUI } from "./store";
 
 const openAndroidSettings = () => (window as any).NimbusAndroid?.openAppSettings?.();
 
@@ -68,6 +68,8 @@ async function turnOn() {
   }
   await addBackup();
   notify("Camera backup is on");
+  // So Nimbus can say if backup stops (Android asks once).
+  setTimeout(askNotify, 1500);
 }
 
 export function CameraBackup() {
@@ -106,6 +108,10 @@ export function CameraBackup() {
       {p.on && (
         <>
           <Status />
+          <ListItemButton data-testid="camera-health" onClick={() => setUI({ backupHealth: true })}>
+            <ListItemIcon><MonitorHeartRounded /></ListItemIcon>
+            <ListItemText primary="Backup health" secondary="When it last finished, recent backups, and what to do if it stops" />
+          </ListItemButton>
           <ListItemButton data-testid="camera-folder" onClick={async () => {
             const v = await prompt("Back up into", "Folder in Nimbus", p.cloud, { ok: "Save", message: "A folder for each month is made inside it, like 2026-12." });
             const t = v?.trim();
