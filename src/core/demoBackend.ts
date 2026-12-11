@@ -704,8 +704,20 @@ export class DemoBackend implements Backend {
   // ---- Telegram chats (demo: a few sample chats with pictures and documents) -------------------
 
   async browseChats(): Promise<ChatRef[]> {
-    await this.seedChats();
+    await this.seeded();
     return DEMO_CHATS;
+  }
+
+  // Once per run, even when several pages are asked for at once (they'd each seed it otherwise).
+  private seeding: Promise<void> | null = null;
+  private seeded() {
+    return (this.seeding ||= (async () => {
+      await this.seedChats();
+      await this.seedForum();
+    })().catch((e) => {
+      this.seeding = null;
+      throw e;
+    }));
   }
 
   // A big group with topics (anime releases), to show copying everything and topics. Its own seed
@@ -769,8 +781,7 @@ export class DemoBackend implements Backend {
   }
 
   async chatMedia(chatId: string, o: ChatMediaOpts) {
-    await this.seedChats();
-    await this.seedForum();
+    await this.seeded();
     const q = (o.query || "").trim().toLowerCase();
     const limit = Math.max(1, Math.min(100, o.limit || 60));
     const kindOk = (m: string) =>
