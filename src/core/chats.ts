@@ -7,7 +7,7 @@ import { addItem, requireOnline, useLibrary } from "./library";
 import { assemble, normPath } from "./meta";
 import { registerTempFile } from "./stream";
 import { rememberNames } from "./problems";
-import type { ChatMediaKind, ChatRef, CloudFile, FileMeta, RawItem } from "./types";
+import type { ChatMediaKind, ChatRef, ChatTopic, CloudFile, FileMeta, RawItem } from "./types";
 
 export const chatsAvailable = () => !!useLibrary.getState().backend?.browseChats;
 
@@ -25,16 +25,25 @@ export interface ChatFile extends CloudFile {
 }
 
 /** One page of a chat's media, newest first. `next` loads the page after it. */
-export async function chatFiles(chatId: string, kind: ChatMediaKind, query = "", before?: number): Promise<{ files: ChatFile[]; next?: number }> {
+export async function chatFiles(chatId: string, kind: ChatMediaKind, query = "", before?: number, topic?: number): Promise<{ files: ChatFile[]; next?: number; count?: number }> {
   const b = useLibrary.getState().backend;
   if (!b?.chatMedia) return { files: [] };
-  const { items, next } = await b.chatMedia(chatId, { kind, query, before });
+  const { items, next, count } = await b.chatMedia(chatId, { kind, query, before, topic });
   const text = new Map(items.map((i) => [`${i.src}:${i.id}`, i.text]));
   const files: ChatFile[] = assemble(items).files.map((f) => ({ ...f, text: text.get(`${f.parts[0].src}:${f.parts[0].id}`) }));
   // Newest first, like the chat; and openable/streamable like any library file.
   files.sort((a, b) => b.parts[0].id - a.parts[0].id);
   for (const f of files) registerTempFile(f);
-  return { files, next };
+  return { files, next, count };
+}
+
+/** A group's topics (General first), or none when it doesn't use topics. */
+export async function chatTopics(chatId: string): Promise<ChatTopic[]> {
+  const b = useLibrary.getState().backend;
+  if (!b?.chatTopics) return [];
+  const list = await b.chatTopics(chatId);
+  rememberNames(list.map((t) => t.title));
+  return list;
 }
 
 /** Copy chat files into a Nimbus folder. Returns how many were copied. */
