@@ -50,6 +50,32 @@
             </intent-filter>
         </activity>
 
+        <!-- Share → Save to Nimbus: asks which folder in your storage the shared files go to -->
+        <activity-alias
+            android:name=".SaveToNimbus"
+            android:targetActivity=".MainActivity"
+            android:label="Save to Nimbus"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Home-screen widget: backup status, Upload, Search, Photos -->
+        <receiver android:name=".NimbusWidget" android:exported="true" android:label="Nimbus">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
+        </receiver>
+
         <receiver android:name=".BackupCheck" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

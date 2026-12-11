@@ -2,6 +2,7 @@ package app.nimbus.cloud;
 
 import android.app.Activity;
 import android.content.ClipData;
+import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
@@ -365,6 +366,9 @@ public class MainActivity extends Activity {
         } else {
             return false;
         }
+        // "Save to Nimbus" (an alias of this activity) asks for a folder; "Quick Save" goes to Saved Messages.
+        ComponentName via = intent.getComponent();
+        boolean pick = via != null && via.getClassName().endsWith(".SaveToNimbus");
         intent.setAction(null); // don't handle the same share twice
         synchronized (pendingShares) {
             try {
@@ -376,6 +380,7 @@ public class MainActivity extends Activity {
                     o.put("name", displayName(u));
                     String type = getContentResolver().getType(u);
                     o.put("type", type != null ? type : "");
+                    o.put("pick", pick);
                     pendingShares.add(o);
                 }
                 if (uris.isEmpty()) {
@@ -387,6 +392,7 @@ public class MainActivity extends Activity {
                         o.put("url", SHARED_PREFIX + token);
                         o.put("name", "Shared note.txt");
                         o.put("type", "text/plain");
+                        o.put("pick", pick);
                         pendingShares.add(o);
                     }
                 }
@@ -488,6 +494,12 @@ public class MainActivity extends Activity {
             String o = pendingOpen;
             pendingOpen = null;
             return o == null ? "" : o;
+        }
+
+        /** The line the home-screen widget shows (what the backups are doing). */
+        @JavascriptInterface
+        public void widgetStatus(String status) {
+            NimbusWidget.setStatus(getApplicationContext(), status);
         }
 
         @JavascriptInterface
