@@ -5,6 +5,7 @@ import { APP_NAME, LOGIN_TAGLINE, NS } from "../config";
 import { saveSession, startDemo, startTelegram, storedSession } from "../core/session";
 import { makeClient } from "../core/telegramBackend";
 import { TWO_STEP, isTwoStepSignal, signInWithPassword } from "../core/twoStep";
+import { TELEGRAM_APPS_URL, apiHashProblem, apiIdProblem, findApiKeys, validApiHash, validApiId } from "../core/apiKeys";
 
 type Step = "creds" | "phone" | "code" | "password" | "working";
 const RESEND = "\u0000resend";
@@ -33,6 +34,14 @@ export function Login() {
   const [hint, setHint] = useState("");
   const [step, setStep] = useState<Step>(apiId && apiHash ? "phone" : "creds");
   const [error, setError] = useState("");
+  /** Whatever was pasted (one value, both, or the whole my.telegram.org page) goes into the right box. */
+  const pasteKeys = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    const found = findApiKeys(e.clipboardData.getData("text"));
+    if (!found.apiId && !found.apiHash) return;
+    e.preventDefault();
+    if (found.apiId) setApiId(found.apiId);
+    if (found.apiHash) setApiHash(found.apiHash);
+  };
   const waiter = useRef<{ kind: Step; resolve: (v: string) => void } | null>(null);
   const phoneUsed = useRef(false);
   const resend = useRef(false);
@@ -156,13 +165,33 @@ export function Login() {
           {step === "creds" && (
             <>
               <Typography variant="subtitle1" component="h2" sx={{ display: "flex", gap: 1, alignItems: "center" }}><KeyRounded /> Your Telegram API key</Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ my: 1.5 }}>
-                One-time setup: open <Link href="https://my.telegram.org/apps" target="_blank" rel="noopener">my.telegram.org</Link>, log in, choose
-                <b> API development tools</b>, create an app (any name), and copy the two values here. They stay on this device.
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1, mb: 1.5 }}>
+                One-time setup, about two minutes. Telegram gives every app its own key; you make yours and it stays on this device.
               </Typography>
-              <TextField fullWidth label="API ID" value={apiId} onChange={(e) => setApiId(e.target.value.trim())} inputProps={{ inputMode: "numeric" }} sx={{ mb: 2 }} />
-              <TextField fullWidth label="API hash" value={apiHash} onChange={(e) => setApiHash(e.target.value.trim())} sx={{ mb: 2 }} />
-              <Button fullWidth variant="contained" size="large" endIcon={<ArrowForwardRounded />} onClick={() => setStep("phone")} disabled={!apiId || !apiHash}>Continue</Button>
+              <Box component="ol" data-testid="creds-steps" sx={{ pl: 2.5, my: 0, mb: 2, "& li": { mb: 1.25 }, typography: "body2" }}>
+                <li>
+                  Open <Link href={TELEGRAM_APPS_URL} target="_blank" rel="noopener">my.telegram.org/apps</Link> and log in with your phone number.
+                  The code arrives in your Telegram app, not by SMS.
+                </li>
+                <li>
+                  Fill in the form: App title <b>Nimbus</b>, Short name <b>nimbus</b>, any platform, then <b>Create application</b>.
+                  <Typography variant="body2" color="text.secondary" component="span" sx={{ display: "block", mt: 0.5 }} data-testid="creds-error-tip">
+                    If Telegram just says “ERROR”, turn off your VPN or ad blocker, or try another browser, and press Create again.
+                  </Typography>
+                </li>
+                <li>
+                  Copy <b>App api_id</b> and <b>App api_hash</b> into the boxes below. You can also copy the whole page and paste it into either box.
+                </li>
+              </Box>
+              <TextField fullWidth label="API ID" value={apiId} onChange={(e) => setApiId(e.target.value.trim())} onPaste={pasteKeys}
+                inputProps={{ inputMode: "numeric", "data-testid": "api-id" }} sx={{ mb: 2 }}
+                error={!!apiIdProblem(apiId)} helperText={apiIdProblem(apiId) || " "} />
+              <TextField fullWidth label="API hash" value={apiHash} onChange={(e) => setApiHash(e.target.value.trim())} onPaste={pasteKeys}
+                inputProps={{ "data-testid": "api-hash", autoComplete: "off", spellCheck: false }} sx={{ mb: 1 }}
+                error={!!apiHashProblem(apiHash)} helperText={apiHashProblem(apiHash) || " "} />
+              <Button fullWidth variant="contained" size="large" endIcon={<ArrowForwardRounded />} data-testid="creds-continue"
+                onClick={() => { setApiId(apiId.trim()); setApiHash(apiHash.trim().toLowerCase()); setStep("phone"); }}
+                disabled={!validApiId(apiId) || !validApiHash(apiHash)}>Continue</Button>
             </>
           )}
           {step === "phone" && (
