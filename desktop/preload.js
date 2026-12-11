@@ -9,6 +9,13 @@ contextBridge.exposeInMainWorld("NimbusDesktop", {
   // Linux: running as an AppImage (updates come as an AppImage), else installed from the .deb.
   appImage: process.argv.includes("--nimbus-appimage"),
   openExternal: (url) => ipcRenderer.send("open-external", String(url)),
+  // The Telegram login, encrypted by the system's key store (main.js: secureIpc). Synchronous.
+  secure: {
+    available: () => ipcRenderer.sendSync("secure:available") === true,
+    get: (name) => { const v = ipcRenderer.sendSync("secure:get", String(name)); return typeof v === "string" ? v : null; },
+    set: (name, value) => ipcRenderer.sendSync("secure:set", String(name), String(value)) === true,
+    remove: (name) => { ipcRenderer.sendSync("secure:remove", String(name)); },
+  },
   // Windows and the Linux AppImage: download, check and install the newest version (the main process
   // picks the file and checks it; the page only starts it and hears how far along it is).
   update: {

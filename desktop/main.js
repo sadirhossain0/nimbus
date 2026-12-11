@@ -5,7 +5,7 @@
 // The app is served from nimbus://app/ — a private, "secure" scheme with service-worker
 // support — so it keeps one stable origin (your login and library survive restarts)
 // and video streaming works exactly like in the browser.
-const { app, BrowserWindow, protocol, shell, ipcMain, Menu, dialog, net } = require("electron");
+const { app, BrowserWindow, protocol, shell, ipcMain, Menu, dialog, net, safeStorage } = require("electron");
 const crypto = require("crypto");
 const fs = require("fs");
 const { spawn } = require("child_process");
@@ -96,6 +96,83 @@ function openWeb(url) {
   } catch {
     /* not an address */
   }
+}
+
+// ---- secure storage for the Telegram login ------------------------------------------------
+// Encrypted with the system's own key store (Windows DPAPI, macOS Keychain, Linux Secret Service),
+// so the login file is useless if copied off this account. Synchronous for the page (it reads the
+// login while starting up). Where the system has no real key store (Linux without a keyring),
+// "available" is false and the page keeps its previous storage.
+
+const SECURE = () => path.join(app.getPath("userData"), "secure.json");
+const SECURE_NAME = /^[A-Za-z0-9_-]{1,40}-telegram$/;
+
+function secureAvailable() {
+  try {
+    // Tests on Linux machines without a keyring turn on Electron's test-only plain mode.
+    if (process.env.NIMBUS_SECURE_TEST === "1" && safeStorage.setUsePlainTextEncryption) safeStorage.setUsePlainTextEncryption(true);
+    if (!safeStorage.isEncryptionAvailable()) return false;
+    // (Tests on Linux machines without a keyring set NIMBUS_SECURE_TEST to exercise this path.)
+    return process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text" || process.env.NIMBUS_SECURE_TEST === "1";
+  } catch {
+    return false;
+  }
+}
+function readSecure() {
+  try {
+    return JSON.parse(fs.readFileSync(SECURE(), "utf8"));
+  } catch {
+    return {};
+  }
+}
+function writeSecure(all) {
+  const tmp = `${SECURE()}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(all), { mode: 0o600 });
+  fs.renameSync(tmp, SECURE());
+}
+function secureIpc() {
+  // A synchronous reply is sent the moment e.returnValue is set, so each handler sets it once.
+  ipcMain.on("secure:available", (e) => (e.returnValue = secureAvailable()));
+  ipcMain.on("secure:get", (e, name) => {
+    let out = null;
+    if (SECURE_NAME.test(String(name)) && secureAvailable()) {
+      const box = readSecure()[name];
+      try {
+        if (box) out = safeStorage.decryptString(Buffer.from(box, "base64"));
+      } catch {
+        /* made under another account or key: treat as absent */
+      }
+    }
+    e.returnValue = out;
+  });
+  ipcMain.on("secure:set", (e, name, value) => {
+    let ok = false;
+    if (SECURE_NAME.test(String(name)) && typeof value === "string" && secureAvailable()) {
+      try {
+        const all = readSecure();
+        all[name] = safeStorage.encryptString(value).toString("base64");
+        writeSecure(all);
+        ok = true;
+      } catch {
+        /* keep the old storage */
+      }
+    }
+    e.returnValue = ok;
+  });
+  ipcMain.on("secure:remove", (e, name) => {
+    if (SECURE_NAME.test(String(name))) {
+      try {
+        const all = readSecure();
+        if (name in all) {
+          delete all[name];
+          writeSecure(all);
+        }
+      } catch {
+        /* nothing stored */
+      }
+    }
+    e.returnValue = true;
+  });
 }
 
 // ---- folder backup (Nimbus only) ---------------------------------------------------
@@ -657,6 +734,7 @@ app.whenReady().then(() => {
     backups().then((l) => l.forEach(watch));
   } else remoteIpc();
   updateIpc();
+  secureIpc();
   engine = createEngine({ app, ipcMain, getWindow: () => win });
   ipcMain.on("open-external", (_e, url) => openWeb(url));
 

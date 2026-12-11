@@ -420,6 +420,27 @@ public class MainActivity extends Activity {
     // ---- JavaScript bridge (window.NimbusAndroid) --------------------------------
 
     private class Bridge {
+        // The Telegram login, encrypted with a key kept in the Android Keystore (see SecureStore).
+        @JavascriptInterface
+        public boolean secureAvailable() {
+            return SecureStore.available(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String secureGet(String name) {
+            return SecureStore.get(MainActivity.this, name);
+        }
+
+        @JavascriptInterface
+        public boolean secureSet(String name, String value) {
+            return value != null && SecureStore.set(MainActivity.this, name, value);
+        }
+
+        @JavascriptInterface
+        public void secureRemove(String name) {
+            SecureStore.remove(MainActivity.this, name);
+        }
+
         // ---- camera backup (see CameraRoll) ----
         @JavascriptInterface
         public String mediaAccess() {
