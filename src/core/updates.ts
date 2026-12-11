@@ -39,6 +39,8 @@ interface UpdateState {
   lastCheck: number;
   error: string;
   dismissed: string;
+  /** Downloading an update that installs itself: how far along (0–1), else null. */
+  progress: number | null;
 }
 
 const LAST = `${NS}-update-check`;
@@ -49,9 +51,16 @@ export const useUpdates = create<UpdateState>(() => ({
   lastCheck: Number(localStorage.getItem(LAST) || 0),
   error: "",
   dismissed: localStorage.getItem(`${NS}-update-dismissed`) || "",
+  progress: null,
 }));
 
-const desktop: { platform: string; arch: string; appImage?: boolean; openExternal(url: string): void } | undefined = (window as any).NimbusDesktop;
+interface DesktopUpdate {
+  can(): Promise<boolean>;
+  install(): Promise<{ ok: boolean; version?: string; restarting?: boolean; error?: string }>;
+  onProgress(cb: (p: number) => void): void;
+}
+const desktop: { platform: string; arch: string; appImage?: boolean; openExternal(url: string): void; update?: DesktopUpdate } | undefined = (window as any).NimbusDesktop;
+desktop?.update?.onProgress((p) => useUpdates.setState({ progress: p }));
 
 export function platformName() {
   if (native) return "Android app";
@@ -149,6 +158,9 @@ export function dismissUpdate(version: string) {
   useUpdates.setState({ dismissed: version });
 }
 
+/** The Update button's text: "Downloading 42%" while an update downloads itself. */
+export const updateLabel = (progress: number | null) => (progress === null ? "Update" : `Downloading ${Math.round(progress * 100)}%`);
+
 /** Get the new version onto this device. Returns a message for the user. */
 export async function installUpdate(r: Release): Promise<string> {
   if (native) {
@@ -158,9 +170,22 @@ export async function installUpdate(r: Release): Promise<string> {
     return "Downloading the update… Android will ask you to confirm the install.";
   }
   if (desktop) {
+    let failed = "";
+    // Windows and the Linux AppImage: the app downloads, checks and installs the update itself.
+    if (desktop.update && (await desktop.update.can().catch(() => false))) {
+      if (useUpdates.getState().progress !== null) return "The update is already downloading.";
+      useUpdates.setState({ progress: 0 });
+      const res = await desktop.update.install().catch((e) => ({ ok: false, error: String(e?.message || e) }) as const);
+      useUpdates.setState({ progress: null });
+      if (res.ok) return res.restarting ? "" : desktop.platform === "win32" ? `${APP_NAME} ${res.version} will be installed when you close the app.` : `${APP_NAME} ${res.version} will open next time you start the app.`;
+      if (res.error === "busy") return "The update is already downloading.";
+      // Couldn't do it here: fall back to downloading the installer in the browser.
+      if (res.error !== "unsupported") failed = res.error || "";
+    }
     const url = desktop.platform === "darwin" ? (desktop.arch === "arm64" ? r.macArm || r.macIntel : r.macIntel || r.macArm) : desktop.platform === "win32" ? r.windows : desktop.platform === "linux" ? (desktop.appImage ? r.linux : r.linuxDeb || r.linux) : undefined;
     desktop.openExternal(url || r.page);
-    return url ? "Downloading the installer in your browser. Run it to update." : "Opened the release page.";
+    const why = failed ? `Couldn't update here (${failed}). ` : "";
+    return why + (url ? "Downloading the installer in your browser. Run it to update." : "Opened the release page.");
   }
   // Web app: the hosted copy is already updated; reload to pick it up.
   const reg = await navigator.serviceWorker?.getRegistration();

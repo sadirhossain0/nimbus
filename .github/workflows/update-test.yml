@@ -1,0 +1,74 @@
+# Checks that a Windows update installs over the last release the way the app runs it:
+# the app downloads Nimbus-Setup-<new>.exe, checks it, then runs it with  --updated /S --force-run
+# (the same switches electron-builder's own updater uses). This installs the real last release,
+# starts it, runs a newly built installer that way and checks the new version is in the same folder
+# and running. Twice: installed in the usual place, and in a folder the person picked.
+# Runs on pull requests that touch the desktop shell, or by hand (Actions → Update test → Run workflow).
+name: Update test
+
+on:
+  pull_request:
+    paths: ["desktop/main.js", "desktop/package.json", ".github/workflows/update-test.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        place: [usual, picked]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - name: Install the last release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = gh release view --repo ${{ github.repository }} --json tagName -q .tagName
+          gh release download $tag --repo ${{ github.repository }} -p 'Nimbus-Setup-*.exe' -D old
+          $setup = (Get-ChildItem old\Nimbus-Setup-*.exe)[0].FullName
+          $sw = @("/S")
+          if ('${{ matrix.place }}' -eq 'picked') { $sw += '/D=C:\PickedFolder\Nimbus' }
+          (Start-Process $setup -ArgumentList $sw -PassThru).WaitForExit()
+          $exe = if ('${{ matrix.place }}' -eq 'picked') { 'C:\PickedFolder\Nimbus\Nimbus.exe' } else { "$env:LOCALAPPDATA\Programs\Nimbus\Nimbus.exe" }
+          if (!(Test-Path $exe)) { Get-ChildItem -Recurse "$env:LOCALAPPDATA\Programs" -ErrorAction SilentlyContinue | Select-Object -First 20; throw "not installed at $exe" }
+          $old = (Get-Item $exe).VersionInfo.ProductVersion
+          "Installed $tag ($old) at $exe"
+          "EXE=$exe" >> $env:GITHUB_ENV
+          "OLD=$old" >> $env:GITHUB_ENV
+      - name: Build a newer installer
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm pkg set version=9.9.0
+          npm ci
+          cd desktop
+          npm ci
+          npm run dist:win
+      - name: Update the running app the way the app does it
+        shell: pwsh
+        run: |
+          Start-Process $env:EXE
+          Start-Sleep 10
+          if (!(Get-Process Nimbus -ErrorAction SilentlyContinue)) { throw "old version didn't start" }
+          $setup = (Get-ChildItem desktop\release\Nimbus-Setup-9.9.0.exe).FullName
+          # What the app does: start the installer detached, then quit.
+          $p = Start-Process $setup -ArgumentList '--updated','/S','--force-run' -PassThru
+          Get-Process Nimbus -ErrorAction SilentlyContinue | ForEach-Object { $_.CloseMainWindow() | Out-Null }
+          $p.WaitForExit()
+          "Installer exit code: $($p.ExitCode)"
+          $new = (Get-Item $env:EXE).VersionInfo.ProductVersion
+          "Was $env:OLD, now $new at $env:EXE"
+          if ($new -notlike '9.9.0*') { throw "not updated in place (found $new)" }
+          $ok = $false
+          foreach ($i in 1..20) { if (Get-Process Nimbus -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $env:EXE }) { $ok = $true; break }; Start-Sleep 1 }
+          if (!$ok) { throw "the new version wasn't started" }
+          "New version running"
+          Get-Process Nimbus -ErrorAction SilentlyContinue | Stop-Process -Force
