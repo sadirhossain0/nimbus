@@ -165,7 +165,7 @@ export function AlbumLinksSettings() {
       {!albumsSupported() ? (
         <ListItem><ListItemText inset secondary="Available when you're logged in with Telegram." /></ListItem>
       ) : !links.length ? (
-        <Typography variant="body2" color="text.secondary" sx={{ pl: 9, pr: 2, pb: 1.5 }}>No album links yet.</Typography>
+        <ListItem disablePadding><Typography variant="body2" color="text.secondary" sx={{ pl: 9, pr: 2, pb: 1.5 }}>No album links yet.</Typography></ListItem>
       ) : (
         links.map((a) => (
           <ListItem key={a.id} sx={{ pl: 9 }} data-testid="album-link-row"

@@ -1,12 +1,17 @@
-import { alpha, createTheme } from "@mui/material/styles";
+import { alpha, createTheme, darken } from "@mui/material/styles";
 import type { Category } from "./core/types";
 
-export const ACCENTS: Record<string, { dark: string; light: string; desk: string; name: string }> = {
-  "#9ecaff": { dark: "#9ecaff", light: "#0b61a4", desk: "#4b8df8", name: "Blue" },
-  "#7fd8be": { dark: "#7fd8be", light: "#006b55", desk: "#1f9e74", name: "Green" },
-  "#d0bcff": { dark: "#d0bcff", light: "#6750a4", desk: "#8462f0", name: "Purple" },
-  "#ffb68e": { dark: "#ffb68e", light: "#9a4600", desk: "#e3742d", name: "Orange" },
-  "#ffb0c8": { dark: "#ffb0c8", light: "#984061", desk: "#dc4f86", name: "Pink" },
+/**
+ * Accent colours. `desk` is the computer layouts' bright accent (text and icons on the dark theme);
+ * `deep` is a darker shade with at least 4.5:1 contrast for white text on it and as text on the light
+ * theme (WCAG AA), used for filled buttons and for the light computer theme.
+ */
+export const ACCENTS: Record<string, { dark: string; light: string; desk: string; deep: string; name: string }> = {
+  "#9ecaff": { dark: "#9ecaff", light: "#0b61a4", desk: "#4b8df8", deep: "#2e6bd6", name: "Blue" },
+  "#7fd8be": { dark: "#7fd8be", light: "#006b55", desk: "#1f9e74", deep: "#147a59", name: "Green" },
+  "#d0bcff": { dark: "#d0bcff", light: "#6750a4", desk: "#8462f0", deep: "#6f4ee0", name: "Purple" },
+  "#ffb68e": { dark: "#ffb68e", light: "#9a4600", desk: "#e3742d", deep: "#b9561a", name: "Orange" },
+  "#ffb0c8": { dark: "#ffb0c8", light: "#984061", desk: "#dc4f86", deep: "#c13a70", name: "Pink" },
 };
 
 /** Surfaces of the desktop layouts (Studio / Lightbox): calm neutral greys instead of the phone's blue-tinted ones. */
@@ -18,7 +23,7 @@ export const DESK = {
 export function makeTheme(mode: "light" | "dark", accent: string, desk = false) {
   const a = ACCENTS[accent] || ACCENTS["#9ecaff"];
   const dark = mode === "dark";
-  const primary = desk ? a.desk : dark ? a.dark : a.light;
+  const primary = desk ? (dark ? a.desk : a.deep) : dark ? a.dark : a.light;
   const d = dark ? DESK.dark : DESK.light;
   const base = createTheme({
     palette: {
@@ -45,6 +50,8 @@ export function makeTheme(mode: "light" | "dark", accent: string, desk = false) 
         styleOverrides: { root: { borderRadius: 999, paddingInline: 20, minHeight: 44 } },
         defaultProps: { disableElevation: true },
       },
+      // Each screen has one (hidden) h1; the visible titles under it are h2, so heading levels never skip.
+      MuiTypography: { defaultProps: { variantMapping: { h4: "h2", h5: "h2", h6: "h2", subtitle1: "h2", subtitle2: "h3" } } },
       MuiPaper: { styleOverrides: { root: { backgroundImage: "none" } } },
       MuiCard: {
         styleOverrides: {
@@ -71,7 +78,13 @@ export function makeTheme(mode: "light" | "dark", accent: string, desk = false) 
   return createTheme(base, {
     typography: { button: { fontSize: "0.875rem" } },
     components: {
-      MuiButton: { styleOverrides: { root: { borderRadius: 10, paddingInline: 14, minHeight: 36 } } },
+      MuiButton: {
+        styleOverrides: {
+          root: { borderRadius: 10, paddingInline: 14, minHeight: 36 },
+          // Filled buttons use the deep shade, so white text on them stays readable (4.5:1).
+          containedPrimary: { backgroundColor: a.deep, "&:hover": { backgroundColor: darken(a.deep, 0.12) } },
+        },
+      },
       MuiListItemButton: { styleOverrides: { root: { borderRadius: 10 } } },
       MuiCard: { styleOverrides: { root: { borderRadius: 14, border: `1px solid ${d.line}`, backgroundColor: d.card } } },
       MuiMenu: { styleOverrides: { paper: { borderRadius: 12, border: `1px solid ${d.line}`, minWidth: 220 } } },

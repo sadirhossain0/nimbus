@@ -18,6 +18,8 @@ import { useLibrary } from "../../core/library";
 import { macInset } from "./data";
 import { ContextMenu, DetailsPane, FolderMenu, SelectionBar, useSelectedFiles } from "./Details";
 import { MediaView } from "./Lightbox";
+import { ScreenHeading } from "../common";
+import { APP_NAME } from "../../config";
 import { navBack, navForward, startNavHistory } from "./nav";
 import { useDesk } from "./parts";
 import { clearSelection, getVisible } from "./select";
@@ -151,6 +153,7 @@ export function DeskShell() {
         <Box sx={{ flex: 1, minHeight: 0, display: "flex", position: "relative" }}>
           {syncing && <LinearProgress aria-label="Syncing" data-testid="sync-bar" sx={{ position: "absolute", top: 0, left: 0, right: 0, height: 2, borderRadius: 0, zIndex: 6 }} />}
           <Box component="main" ref={main} sx={{ flex: 1, minWidth: 0, overflowY: lb.scope === "places" && tab === "media" ? "hidden" : "auto", position: "relative", ...pad, pb: lb.scope === "places" && (tab === "media" || lightboxPage) ? 0 : 12, scrollbarGutter: "stable" }} data-testid="desk-main">
+            <ScreenHeading>{APP_NAME}</ScreenHeading>
             <Content />
           </Box>
           {showDetails && <DetailsPane />}

@@ -4,7 +4,7 @@ import {
   BookmarkRounded, CreateNewFolderRounded, FolderRounded, GridViewRounded, MoreVertRounded, PlayArrowRounded,
   RestoreRounded, SearchRounded, ShieldOutlined, ViewListRounded, ForumRounded,
 } from "@mui/icons-material";
-import { Alert, Avatar, Box, Button, Card, IconButton, LinearProgress, List, Menu, MenuItem, Typography } from "@mui/material";
+import { Alert, Avatar, Box, Button, Card, IconButton, LinearProgress, List, ListItem, Menu, MenuItem, Typography } from "@mui/material";
 import { useMemo, useState } from "react";
 import { APP_NAME } from "../config";
 import { allPositions, recentKeys } from "../core/history";
@@ -253,7 +253,7 @@ export function Home() {
             secondary={`${fmtSize(f.size)} · ${f.folder === "/" ? "Home" : f.folder}`} />
         ))}
         {!recent.length && !syncing && (
-          <Typography color="text.secondary" sx={{ py: 3, textAlign: "center" }}>No files yet. Tap New to upload your first one.</Typography>
+          <ListItem><Typography color="text.secondary" sx={{ py: 3, textAlign: "center", width: "100%" }}>No files yet. Tap New to upload your first one.</Typography></ListItem>
         )}
       </List>
 

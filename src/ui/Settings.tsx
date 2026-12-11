@@ -7,6 +7,7 @@ import {
 import {
   Alert, Avatar, Box, Button, Card, Divider, List, ListItem, ListItemButton, ListItemIcon, ListItemText, ListSubheader,
   MenuItem, Select, Switch, TextField, ToggleButton, ToggleButtonGroup, Typography,
+  ThemeProvider, type Theme,
 } from "@mui/material";
 import { useEffect, useState } from "react";
 import { openReport } from "../core/problems";
@@ -86,12 +87,24 @@ function BotSection() {
   );
 }
 
+const asBlocks = (outer: Theme): Theme => ({
+  ...outer,
+  components: {
+    ...outer.components,
+    MuiListItem: { ...outer.components?.MuiListItem, defaultProps: { ...outer.components?.MuiListItem?.defaultProps, component: "div" } as any },
+  },
+});
+
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <Card sx={{ mb: 2, scrollMarginTop: 16 }} id={settingId(title)}>
-      <List subheader={<ListSubheader sx={{ bgcolor: "transparent", fontWeight: 700, lineHeight: "40px" }}>{title}</ListSubheader>} disablePadding>
-        {children}
-      </List>
+    <Card component="section" aria-labelledby={`${settingId(title)}-title`} sx={{ mb: 2, scrollMarginTop: 16 }} id={settingId(title)}>
+      {/* Rows here are buttons, switches and notes rather than list items: plain blocks, with a heading. */}
+      <ThemeProvider theme={asBlocks}>
+        <List component="div" disablePadding
+          subheader={<ListSubheader component="h2" id={`${settingId(title)}-title`} sx={{ bgcolor: "transparent", fontWeight: 700, lineHeight: "40px", fontSize: "0.875rem" }}>{title}</ListSubheader>}>
+          {children}
+        </List>
+      </ThemeProvider>
     </Card>
   );
 }
