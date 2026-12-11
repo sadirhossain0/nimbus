@@ -11,6 +11,7 @@ import {
   Alert, Badge, Box, Breadcrumbs, Button, Chip, Divider, IconButton, InputBase, Link, List, ListItemButton, ListItemIcon,
   ListItemText, ListSubheader, Menu, MenuItem, Paper, Typography,
 } from "@mui/material";
+import { Chunks } from "./Chunks";
 import { useMemo, useRef, useState } from "react";
 import { addRecentSearch, clearRecentSearches, recentKeys, recentSearches } from "../core/history";
 import { createFolder, useLibrary } from "../core/library";
@@ -329,9 +330,13 @@ function FileBrowser() {
   };
   const container = (items: CloudFile[]) =>
     view === "grid" ? (
-      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 1.25, px: 0.5 }}>{items.map(renderFile)}</Box>
+      <Box sx={{ px: 0.5 }}>
+        <Chunks items={items} guess={70} cols={(w) => Math.floor((w + 10) / 150)} render={(part) => (
+          <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 1.25, pb: 1.25 }}>{part.map(renderFile)}</Box>
+        )} />
+      </Box>
     ) : (
-      <List disablePadding>{items.map(renderFile)}</List>
+      <Chunks items={items} guess={72} render={(part) => <List disablePadding>{part.map(renderFile)}</List>} />
     );
   const activeChips = [
     ...parsed.parts.map((p) => ({ key: `p${p.start}`, label: p.label, del: () => setUI({ query: removePart(query, p) }) })),

@@ -1,0 +1,108 @@
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+/**
+ * Long lists and grids (tens of thousands of files): only the slices near the screen are rendered;
+ * the others keep their height as an empty block, so scrolling and the scrollbar stay right. This
+ * also means only those files ask for their thumbnails.
+ */
+
+/** How far beyond the visible area slices are rendered (a screen or two either way). */
+const MARGIN = "1600px 0px";
+
+/** The element that scrolls this one (the page itself gives null). */
+function scrollRoot(el: HTMLElement): Element | null {
+  for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY;
+    if (o === "auto" || o === "scroll") return p;
+  }
+  return null;
+}
+
+function Slice({ height, eager, onSize, render }: { height: number; eager: boolean; onSize: (h: number) => void; render: () => ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [on, setOn] = useState(eager);
+  const size = useRef(onSize);
+  size.current = onSize;
+  useEffect(() => {
+    const el = ref.current!;
+    const io = new IntersectionObserver(([e]) => setOn(e.isIntersecting), { root: scrollRoot(el), rootMargin: MARGIN });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!on) return;
+    const el = ref.current!;
+    const ro = new ResizeObserver(() => el.offsetHeight && size.current(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [on]);
+  return <div ref={ref} style={on ? undefined : { height }} data-slice={on ? "on" : "off"}>{on ? render() : null}</div>;
+}
+
+/** The width of an element, kept up to date. */
+export function useWidth(ref: React.RefObject<HTMLElement | null>) {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    setWidth(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  return width;
+}
+
+/**
+ * `items` in slices of about `size`; `render` draws one slice (a list, or a grid of its own). For a
+ * grid, `cols` gives the number of columns at a width, so slices are whole rows. `guess` is the height
+ * of one item (a grid row divided by its columns) until a slice has been measured. Lists that fit in
+ * the first two slices are drawn in full straight away.
+ */
+export function Chunks<T>({ items, size = 120, guess, cols, render }: {
+  items: T[];
+  size?: number;
+  guess: number;
+  /** Columns at a width (measured here), or a number the caller already knows. */
+  cols?: number | ((width: number) => number);
+  render: (part: T[], start: number) => ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  // What one item measured, and each slice's measured height (valid for this width).
+  const per = useRef(guess);
+  const heights = useRef(new Map<number, number>());
+  const measure = typeof cols === "function";
+  useLayoutEffect(() => {
+    if (!measure) return;
+    const el = box.current!;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    setWidth(el.clientWidth);
+    return () => ro.disconnect();
+  }, [measure]);
+  const n = typeof cols === "number" ? Math.max(1, cols) : cols && width ? Math.max(1, cols(width)) : 1;
+  const step = cols ? Math.max(n, Math.round(size / n) * n) : size;
+  const widthKey = useRef(n);
+  if (widthKey.current !== n) {
+    widthKey.current = n;
+    heights.current = new Map();
+  }
+  const slices: number[] = [];
+  for (let i = 0; i < items.length; i += step) slices.push(i);
+  return (
+    <div ref={box} data-testid="chunks">
+      {slices.map((start, i) => {
+        const part = items.slice(start, start + step);
+        const h = heights.current.get(start) ?? Math.ceil(part.length / n) * n * per.current;
+        return (
+          <Slice key={`${step}:${start}`} eager={i < 2} height={h} render={() => render(part, start)}
+            onSize={(px) => {
+              heights.current.set(start, px);
+              per.current = px / (Math.ceil(part.length / n) * n);
+            }} />
+        );
+      })}
+    </div>
+  );
+}

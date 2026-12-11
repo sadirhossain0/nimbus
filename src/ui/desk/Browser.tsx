@@ -12,7 +12,7 @@ import { useEffect, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { allPositions, recentKeys } from "../../core/history";
 import { createFolder, useLibrary } from "../../core/library";
-import { baseName, joinPath } from "../../core/meta";
+import { baseName, joinPath, parentPath } from "../../core/meta";
 import { useOffline } from "../../core/offline";
 import { useSettings, type SortKey } from "../../core/settings";
 import { useTransfers } from "../../core/transfers";
@@ -30,6 +30,7 @@ import { FileCard, FolderCard, MiniThumb, useDesk } from "./parts";
 import { clearSelection, coarse, openContext, selectClick, setVisible } from "./select";
 import { openFolderMenu } from "./Details";
 import { MemoriesRow } from "../Memories";
+import { Chunks } from "../Chunks";
 
 const GRID = "repeat(auto-fill, minmax(176px, 1fr))";
 
@@ -54,11 +55,15 @@ export function FileArea({ files, flat, trash, sub }: { files: CloudFile[]; flat
   };
   if (view === "list") return <ListTable files={files} flat={flat} trash={trash} onClick={click} onOpen={open} />;
   return (
-    <Box sx={{ display: "grid", gridTemplateColumns: GRID, gap: 2.5, rowGap: 3 }} data-testid="file-grid">
-      {files.map((f) => (
-        <FileCard key={f.key} file={f} selected={selected.has(f.key)} offline={offline.has(f.key)} sub={sub?.(f)}
-          onClick={(e) => click(e, f)} onDoubleClick={() => open(f)} onContextMenu={(e) => openContext(e, f)} />
-      ))}
+    <Box data-testid="file-grid">
+      <Chunks items={files} guess={60} cols={(w) => Math.floor((w + 20) / 196)} render={(part) => (
+        <Box sx={{ display: "grid", gridTemplateColumns: GRID, gap: 2.5, rowGap: 3, pb: 3 }}>
+          {part.map((f) => (
+            <FileCard key={f.key} file={f} selected={selected.has(f.key)} offline={offline.has(f.key)} sub={sub?.(f)}
+              onClick={(e) => click(e, f)} onDoubleClick={() => open(f)} onContextMenu={(e) => openContext(e, f)} />
+          ))}
+        </Box>
+      )} />
     </Box>
   );
 }
@@ -90,7 +95,7 @@ function ListTable({ files, flat, trash, onClick, onOpen }: {
         <SortHead k="size" label="Size" align="right" width={90} />
         <SortHead k="date" label={trash ? "Deleted" : "Uploaded"} width={120} />
       </Box>
-      {files.map((f) => {
+      <Chunks items={files} guess={46} render={(part) => part.map((f) => {
         const on = selected.includes(f.key);
         return (
           <Box role="row" key={f.key} data-testid="file-row" data-key={f.key} aria-selected={on} onClick={(e) => onClick(e, f)} onDoubleClick={() => onOpen(f)} onContextMenu={(e) => openContext(e, f)}
@@ -109,7 +114,7 @@ function ListTable({ files, flat, trash, onClick, onOpen }: {
             <Typography fontSize={13} color="text.secondary" sx={{ width: 120 }}>{fmtDate(trash && f.trashed ? f.trashed : f.date)}</Typography>
           </Box>
         );
-      })}
+      })} />
     </Box>
   );
 }
@@ -211,6 +216,22 @@ export function DeskBrowser() {
   const { parsed, searching, flat, list, groups, subfolders, folderCounts, photoWords, photoPool, textPool } = useBrowseData();
   const smartHits = useAnySmartHits();
   const folderSizes = useLibrary((s) => s.files);
+  // Size and main kind of each folder shown, in one pass over the files.
+  const sizes = useMemo(() => {
+    const out = new Map<string, { size: number; byCat: Map<string, number> }>(subfolders.map((p) => [p, { size: 0, byCat: new Map() }]));
+    if (!out.size) return out;
+    for (const f of folderSizes) {
+      if (f.trashed) continue;
+      for (let p = f.folder; p && p !== "/"; p = parentPath(p)) {
+        const sum = out.get(p);
+        if (!sum) continue;
+        sum.size += f.size;
+        sum.byCat.set(f.category, (sum.byCat.get(f.category) || 0) + f.size);
+        break;
+      }
+    }
+    return out;
+  }, [folderSizes, subfolders]);
   useEffect(() => {
     setVisible(list);
     return () => setVisible([]);
@@ -257,11 +278,9 @@ export function DeskBrowser() {
           <Typography fontSize={13} fontWeight={600} color="text.secondary" sx={{ mb: 1.25 }}>Folders</Typography>
           <Box sx={{ display: "grid", gridTemplateColumns: GRID, gap: 2 }}>
             {subfolders.map((p) => {
-              const inside = folderSizes.filter((f) => !f.trashed && (f.folder === p || f.folder.startsWith(p + "/")));
-              const byCat = new Map<string, number>();
-              for (const f of inside) byCat.set(f.category, (byCat.get(f.category) || 0) + f.size);
-              const main = ([...byCat.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] as any) || null;
-              return <FolderCard key={p} path={p} name={baseName(p)} count={folderCounts.get(p) || 0} size={inside.reduce((s, f) => s + f.size, 0)} main={main} onOpen={() => openFolder(p)} onContextMenu={(e) => openFolderMenu(e, p)} />;
+              const sum = sizes.get(p);
+              const main = sum ? ([...sum.byCat.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] as any) || null : null;
+              return <FolderCard key={p} path={p} name={baseName(p)} count={folderCounts.get(p) || 0} size={sum?.size || 0} main={main} onOpen={() => openFolder(p)} onContextMenu={(e) => openFolderMenu(e, p)} />;
             })}
           </Box>
         </Box>
