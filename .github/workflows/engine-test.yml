@@ -75,7 +75,8 @@ jobs:
         run: |
           npm i --no-save playwright@1.63.0
           if [ "${{ runner.os }}" = Linux ]; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq xvfb > /dev/null
+            # ffmpeg: the computer's own, which the app uses for MPEG-TS files (the bundled Linux build crashes on them).
+            sudo apt-get update -qq && sudo apt-get install -y -qq xvfb ffmpeg > /dev/null
             xvfb-run -a node engine-test.cjs "${{ matrix.app }}" nimbus "${{ matrix.ffmpeg }}"
           else
             node engine-test.cjs "${{ matrix.app }}" nimbus "${{ matrix.ffmpeg }}"

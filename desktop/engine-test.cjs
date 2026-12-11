@@ -24,7 +24,8 @@ const SAMPLES = [
 ];
 for (const [name, , args] of SAMPLES) execFileSync(ffmpeg, ["-v", "error", "-y", ...src, ...args, path.join(dir, name)], { stdio: "inherit" });
 
-// What makes this ffmpeg build stop when looking inside a TS file (Linux CI crashed): printed only.
+// How the bundled ffmpeg reads the TS sample (the static Linux builds crash on MPEG-TS; the app
+// then uses the computer's own ffmpeg): printed only.
 async function diagnose() {
   const http = require("http"), { spawn } = require("child_process");
   const file = path.join(dir, "Ts.Film.2008.ts");
@@ -41,19 +42,7 @@ async function diagnose() {
   try { FORMATS = require(path.join(__dirname, "engine.js")).FORMATS; } catch { /* the TV copy runs from elsewhere */ }
   const tries = {
     "local file": ["-i", file],
-    "local, one thread": ["-threads", "1", "-i", file],
-    "local, no stream probing": ["-probesize", "32", "-analyzeduration", "0", "-i", file],
-    "local, h264 only, decode 1 s": ["-i", file, "-an", "-t", "1", "-f", "null", "-"],
-    "local, sound only": ["-vn", "-i", file, "-t", "1", "-f", "null", "-"],
-    "Plain mp4, decode 1 s": ["-i", path.join(dir, "Plain.Film.2001.mp4"), "-t", "1", "-f", "null", "-"],
-    "TS remuxed to mkv first": ["-i", path.join(dir, "Plain.Film.2001.mp4"), "-c", "copy", "-f", "mpegts", "-y", path.join(dir, "remux.ts")],
-    "that remux, read back": ["-i", path.join(dir, "remux.ts")],
-    "local, formats allowed": ["-format_whitelist", FORMATS, "-i", file],
-    "http": ["-i", url],
-    "http, protocols allowed": ["-protocol_whitelist", "http,tcp", "-i", url],
     "http, as the app does": ["-protocol_whitelist", "http,tcp", "-format_whitelist", FORMATS, "-i", url],
-    "http, as the app does, -f mpegts": ["-protocol_whitelist", "http,tcp", "-format_whitelist", FORMATS, "-f", "mpegts", "-i", url],
-    "http, formats allowed + mpegts only": ["-format_whitelist", "mpegts", "-i", url],
   };
   for (const [name, args] of Object.entries(tries)) {
     const r = await new Promise((ok) => {

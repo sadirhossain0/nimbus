@@ -31,6 +31,9 @@ function ffmpegPath(app) {
 
 function createEngine({ app, ipcMain, getWindow }) {
   const bin = ffmpegPath(app);
+  // This computer's own ffmpeg, for files the bundled one can't read: the static Linux builds stop
+  // (SIGSEGV) on every MPEG-TS file. Used only for those files.
+  const systemBin = process.platform === "linux" ? ["/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg"].find((p) => p !== bin && fs.existsSync(p)) : undefined;
   const files = new Map(); // token → { key, size, sender }
   const runs = new Map(); // play id → { proc, offset: Promise<number> }
   const asks = new Map(); // range request id → resolve
@@ -139,7 +142,7 @@ function createEngine({ app, ipcMain, getWindow }) {
       "-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-frag_duration", "1000000",
       "pipe:1",
     ];
-    const proc = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const proc = spawn(f.bin || bin, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     // Where the picture really starts: a copied picture starts at the key frame before the time
     // asked for. ffmpeg's packet log names it.
     let gotOffset;
@@ -216,14 +219,21 @@ function createEngine({ app, ipcMain, getWindow }) {
     await start();
     const token = crypto.randomBytes(16).toString("hex");
     files.set(token, { key: String(key), size: Math.max(0, Number(size) || 0), sender: e.sender });
-    const text = await new Promise((resolve) => {
-      const p = spawn(bin, ["-hide_banner", "-nostdin", ...inputArgs(token)], { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+    const look = (exe) => new Promise((resolve) => {
+      const p = spawn(exe, ["-hide_banner", "-nostdin", ...inputArgs(token)], { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
       let s = "";
       p.stderr.on("data", (d) => (s += String(d)));
-      p.on("close", (code, sig) => resolve(s.trim() ? s : `ffmpeg stopped (${sig || `code ${code}`}) without saying why`));
-      p.on("error", (err) => resolve(`error: ${err.message}`));
+      p.on("close", (code, sig) => resolve({ text: s.trim() ? s : `ffmpeg stopped (${sig || `code ${code}`}) without saying why`, crashed: !!sig && sig !== "SIGKILL" }));
+      p.on("error", (err) => resolve({ text: `error: ${err.message}`, crashed: false }));
       setTimeout(() => p.kill("SIGKILL"), 60000);
     });
+    let { text, crashed } = await look(bin);
+    if (crashed && systemBin) {
+      console.warn(`[engine] the built-in ffmpeg stopped on this file; using ${systemBin}`);
+      ({ text, crashed } = await look(systemBin));
+      if (files.has(token)) files.get(token).bin = systemBin;
+    }
+    if (crashed && process.platform === "linux") text += "\nThe built-in video engine stopped on this file. Installing ffmpeg on this computer (for example: sudo apt install ffmpeg) lets Nimbus play it.";
     const info = parseProbe(text);
     files.get(token).start = info.start;
     if (!info.container) {
