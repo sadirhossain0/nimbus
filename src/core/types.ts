@@ -33,6 +33,9 @@ export interface FileMeta {
   pf?: PrefsData;
   /** Folder path, e.g. "/Movies/2026". */
   p: string;
+  /** Copied from a chat: where it came from (chat · topic · the message's first line), to help
+   *  work out what it is when its name says nothing. */
+  hn?: string;
   /** Display name (original name of a split file, or a renamed file). */
   n?: string;
   /** Split files: group id, part index (0-based), part count, total size. */

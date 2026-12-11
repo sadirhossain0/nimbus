@@ -7,10 +7,10 @@
 import { create } from "zustand";
 import { NS } from "../config";
 import { addItem, useLibrary } from "./library";
-import { assemble, guessMime, normPath } from "./meta";
+import { assemble, guessMime, metaFits, normPath } from "./meta";
 import type { ChatMediaKind, FileMeta, RawItem } from "./types";
 
-type Pending = { raw: RawItem; name: string; topic?: number };
+type Pending = { raw: RawItem; name: string; topic?: number; text?: string };
 
 export interface CopyJob {
   id: string;
@@ -37,10 +37,12 @@ export interface CopyJob {
   total?: number;
   copied: number;
   skipped: number;
+  /** Copied, but couldn't be filed (left where copies arrive). */
+  unfiled?: number;
   /** Copied in Telegram but not yet filed in the library. */
   pending: Pending[];
   /** A batch being copied right now: after a crash, its copies are looked for before copying again. */
-  inflight?: { items: RawItem[]; names: string[]; next?: number; mark?: number };
+  inflight?: { items: RawItem[]; names: string[]; texts?: (string | undefined)[]; next?: number; mark?: number };
   state: "running" | "paused" | "waiting" | "done" | "error";
   error?: string;
   /** Telegram asked to wait until then. */
@@ -74,7 +76,14 @@ function patch(id: string, p: Partial<CopyJob> | ((j: CopyJob) => Partial<CopyJo
 }
 
 /** Where a copied file goes. Nimbus TV files films and episodes into their show's place instead. */
-export type CopyPlacer = (job: CopyJob, file: { name: string; topic?: number; raw: RawItem }) => Promise<Partial<FileMeta>> | Partial<FileMeta>;
+export type CopyPlacer = (job: CopyJob, file: { name: string; topic?: number; text?: string; raw: RawItem }) => Promise<Partial<FileMeta>> | Partial<FileMeta>;
+
+/** Where a copy came from, in a few words: "Anime releases · Frieren · Frieren episode 5". */
+export function copyHint(job: CopyJob, f: { topic?: number; text?: string }) {
+  const line = (f.text || "").split("\n").map((l) => l.trim()).find((l) => l && !/^(https?:|@|#)/i.test(l)) || "";
+  const topic = f.topic && f.topic !== 1 ? job.topics[f.topic] || "" : "";
+  return [job.title, topic, line].filter(Boolean).join(" · ").slice(0, 160);
+}
 let placer: CopyPlacer = (j, f) => ({ p: folderFor(j, f.topic) });
 export function registerCopyPlacer(p: CopyPlacer) {
   placer = p;
@@ -198,21 +207,33 @@ async function step(j: CopyJob) {
     const meta: FileMeta = { v: 1, p: "/", ...(await placer(j, p)) } as FileMeta;
     meta.p = normPath(meta.p || "/");
     if (p.raw.name !== p.name) meta.n = p.name;
-    await b.updateMeta(p.raw, meta, p.name);
-    addItem({ ...p.raw, meta });
-    patch(id, (x) => ({ pending: x.pending.slice(1), copied: x.copied + 1 }));
+    if (meta.hn && !metaFits(meta)) delete meta.hn;
+    try {
+      const g = globalThis as any; // tests: a file whose details can't be written
+      if (g.__NIMBUS_TEST_FILE_FAIL__ > 0 && g.__NIMBUS_TEST_FILE_FAIL__--) throw new Error("MEDIA_CAPTION_TOO_LONG");
+      await b.updateMeta(p.raw, meta, p.name);
+      addItem({ ...p.raw, meta });
+      patch(id, (x) => ({ pending: x.pending.slice(1), copied: x.copied + 1 }));
+    } catch (e) {
+      // Something about this one file (its caption, say): it stays where copies arrive, unfiled, and
+      // the rest go on. Anything else (connection, slow down) is tried again.
+      if (!/caption|MESSAGE_(ID_INVALID|EDIT_TIME_EXPIRED|AUTHOR_REQUIRED|NOT_MODIFIED)|too long/i.test(errText(e))) throw e;
+      if (/MESSAGE_NOT_MODIFIED/.test(errText(e))) addItem({ ...p.raw, meta });
+      else addItem(p.raw);
+      patch(id, (x) => ({ pending: x.pending.slice(1), ...(/MESSAGE_NOT_MODIFIED/.test(errText(e)) ? { copied: x.copied + 1 } : { unfiled: (x.unfiled || 0) + 1 }) }));
+    }
     return;
   }
 
   if (j.inflight) {
     // The app stopped mid-batch: whatever was already copied is found (by its file), the rest copied.
-    const { items, names, next, mark } = j.inflight;
+    const { items, names, texts, next, mark } = j.inflight;
     const found = b.findCopies && mark !== undefined ? await b.findCopies(items, mark) : items.map(() => null);
     const missing = items.filter((_, i) => !found[i]);
     const copies = missing.length ? await b.copyFromChat!(missing) : [];
     let k = 0;
     const out = items.map((_, i) => found[i] || copies[k++] || null);
-    finishBatch(id, items, names, out, next);
+    finishBatch(id, items, names, out, next, texts);
     return;
   }
 
@@ -229,31 +250,33 @@ async function step(j: CopyJob) {
   const files = assemble(j.only === "video" ? page.items.filter(isVideo) : page.items).files;
   const items: RawItem[] = [];
   const names: string[] = [];
+  const texts: (string | undefined)[] = [];
   for (const f of files) for (const part of f.parts) {
     items.push(part);
     names.push(f.name);
+    texts.push(part.text?.slice(0, 300));
   }
   if (!items.length) {
     patch(id, { started: true, cursor: page.next });
     return;
   }
   const mark = b.copyMark ? await b.copyMark() : undefined;
-  patch(id, { inflight: { items, names, next: page.next, mark } });
+  patch(id, { inflight: { items, names, texts, next: page.next, mark } });
   const copies = await b.copyFromChat!(items);
   // Tests: the app stopping right after Telegram forwarded the batch.
   if ((globalThis as any).__NIMBUS_TEST_STALL_AFTER_COPY__) {
     (globalThis as any).__NIMBUS_TEST_STALL_AFTER_COPY__ = 0;
     await new Promise(() => {});
   }
-  finishBatch(id, items, names, copies, page.next);
+  finishBatch(id, items, names, copies, page.next, texts);
   if (PAGE_GAP) await sleep(PAGE_GAP);
 }
 
-function finishBatch(id: string, items: RawItem[], names: string[], copies: (RawItem | null)[], next?: number) {
+function finishBatch(id: string, items: RawItem[], names: string[], copies: (RawItem | null)[], next?: number, texts?: (string | undefined)[]) {
   const pending: Pending[] = [];
   let skipped = 0;
   copies.forEach((c, i) => {
-    if (c) pending.push({ raw: c, name: names[i], topic: items[i].topic });
+    if (c) pending.push({ raw: c, name: names[i], topic: items[i].topic, text: texts?.[i] });
     else skipped++;
   });
   // One write: the batch is either still in flight or fully handed over to filing.

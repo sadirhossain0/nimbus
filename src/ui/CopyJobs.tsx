@@ -14,7 +14,7 @@ const where = (f: string) => (f === "/" ? "Home" : f);
 
 function status(j: CopyJob, now: number) {
   const n = `${j.copied.toLocaleString()}${j.total ? ` of ${j.total.toLocaleString()}` : ""} copied`;
-  const skip = j.skipped ? ` · ${j.skipped} couldn't be copied` : "";
+  const skip = (j.skipped ? ` · ${j.skipped} couldn't be copied` : "") + (j.unfiled ? ` · ${j.unfiled} left in Home (couldn't be filed)` : "");
   switch (j.state) {
     case "done": return `Done · ${j.copied.toLocaleString()} copied${skip}`;
     case "paused": return `Paused · ${n}${skip}`;
