@@ -45,6 +45,7 @@ import { WhatsNewDialog } from "./ui/WhatsNew";
 import { RenameManyDialog } from "./ui/RenameMany";
 import { onUploadSaved, watchUploadBot } from "./core/uploadBot";
 import { UploadLinkDialog } from "./ui/UploadLinks";
+import { BackupHealthDialog, useBackupWarning } from "./ui/BackupHealth";
 import { AlbumLinkDialog } from "./ui/AlbumLinks";
 import { Transfers } from "./ui/Transfers";
 import { useVaultLock } from "./ui/Vault";
@@ -165,6 +166,16 @@ function Shell() {
   const vaultStatus = useLibrary((s) => s.vaultStatus);
   const inVault = tab === "files" && filesMode === "vault";
   useVaultLock();
+  useBackupWarning(notify);
+  // Opened from the stopped-backup notification.
+  useEffect(() => {
+    const open = () => {
+      if ((window as any).NimbusAndroid?.takeOpen?.() === "backup-health") setUI({ backupHealth: true });
+    };
+    open();
+    window.addEventListener("nimbus-open", open);
+    return () => window.removeEventListener("nimbus-open", open);
+  }, []);
   // For "Report a problem": which screen it happened on (just its name).
   useEffect(() => setWhere(`${desk ? "desktop " : ""}${tab}${inVault ? " (vault)" : ""}${viewer ? " · viewer" : ""}`), [desk, tab, inVault, viewer]);
 
@@ -260,6 +271,7 @@ function Shell() {
       <TagDialog />
       <SendDialog />
       <UploadLinkDialog />
+      <BackupHealthDialog />
       <AlbumLinkDialog />
       <Viewer />
       <input id="nimbus-file-input" type="file" multiple hidden onChange={(e) => {

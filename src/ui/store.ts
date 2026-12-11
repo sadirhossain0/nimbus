@@ -57,6 +57,8 @@ interface UIState {
   fctx: { x: number; y: number; path: string } | null;
   /** Upload link dialog for this folder. */
   linkFolder: string | null;
+  /** Backup health dialog. */
+  backupHealth: boolean;
   /** Folder whose album link dialog is open. */
   albumFolder: string | null;
 }
@@ -95,6 +97,7 @@ export const useUI = create<UIState>(() => ({
   ctx: null,
   fctx: null,
   linkFolder: null,
+  backupHealth: false,
   albumFolder: null,
   historyOf: null,
   renameMany: null,

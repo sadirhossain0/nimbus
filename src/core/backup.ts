@@ -7,6 +7,7 @@ import { NS } from "../config";
 import { useLibrary } from "./library";
 import { guessMime, joinPath, normPath } from "./meta";
 import { cancelTransfer, enqueueUploads } from "./transfers";
+import { forget, recordRun, seen } from "./backupHealth";
 
 export interface Backup {
   id: string;
@@ -106,12 +107,21 @@ export async function runBackup(id: string) {
   if (running.has(id)) return void again.add(id);
   running.add(id);
   const account = accountKey();
+  const at = Date.now();
+  let up = 0;
+  let failed = 0;
   try {
     setStatus(id, { state: "scanning", error: undefined, hold: undefined });
     const r = await bridge()!.scan(id, account);
-    if (r.error) return setStatus(id, { state: "error", error: r.error, left: 0 });
+    if (r.error) {
+      recordRun(id, { at, up, failed, error: r.error });
+      return setStatus(id, { state: "error", error: r.error, left: 0 });
+    }
     const todo = r.todo || [];
-    if (r.hold) return setStatus(id, { state: "waiting", hold: r.hold, total: r.total || 0, left: todo.length });
+    if (r.hold) {
+      recordRun(id, { at, up, failed, hold: r.hold });
+      return setStatus(id, { state: "waiting", hold: r.hold, total: r.total || 0, left: todo.length });
+    }
     setStatus(id, { state: todo.length ? "uploading" : "idle", total: r.total || 0, left: todo.length, last: todo.length ? undefined : Date.now() });
     // Upload in small batches; each file is recorded as backed up only once it's stored.
     for (let i = 0; i < todo.length; i += BATCH) {
@@ -122,6 +132,7 @@ export async function runBackup(id: string) {
       if (stop()) break;
       const hold = bridge()!.hold?.();
       if (hold) {
+        recordRun(id, { at, up, failed, hold });
         setStatus(id, { state: "waiting", hold, left: todo.length - i });
         return;
       }
@@ -160,22 +171,31 @@ export async function runBackup(id: string) {
             supersede: (file) => (b.keepBoth ? undefined : here.get(file.name)),
             onDone: (file) => {
               const lf = file as unknown as LocalFile;
+              up++;
               bridge()!.ack(id, account, lf.rel, lf.size, lf.lastModified).finally(one);
             },
-            onFail: () => one(),
+            onFail: () => {
+              failed++;
+              one();
+            },
           }));
         }
       }).finally(() => clearInterval(watch));
       if (stop()) break;
       const held = bridge()!.hold?.();
       if (held) {
+        recordRun(id, { at, up, failed, hold: held });
         setStatus(id, { state: "waiting", hold: held, left: todo.length - i - batch.length + (useBackups.getState().status[id]?.left || 0) });
         return;
       }
     }
-    if (!useBackups.getState().list.some((x) => x.id === id)) return;
+    const now = useBackups.getState().list.find((x) => x.id === id);
+    if (!now) return;
+    // Paused or signed out part-way: what was uploaded counts, but it didn't finish.
+    recordRun(id, now.paused || !allowed() ? { at, up, failed, hold: "Stopped before it finished" } : { at, up, failed });
     setStatus(id, { state: "idle", left: 0, last: Date.now() });
   } catch (e: any) {
+    recordRun(id, { at, up, failed, error: String(e?.message || e) });
     setStatus(id, { state: "error", error: String(e?.message || e), left: 0 });
   } finally {
     running.delete(id);
@@ -192,6 +212,7 @@ export async function startBackups() {
   if (!br || started) return;
   started = true;
   useBackups.setState({ list: await br.list() });
+  useBackups.getState().list.forEach((b) => seen(b.id));
   br.onChanged((id) => runBackup(id));
   setInterval(runAllBackups, 15 * 60 * 1000);
   let wasAllowed = false;
@@ -207,6 +228,7 @@ export async function startBackups() {
 export async function addBackup(cloud?: string) {
   const b = await bridge()!.add(cloud);
   if (!b) return null;
+  seen(b.id);
   useBackups.setState({ list: await bridge()!.list() });
   runBackup(b.id);
   return b;
@@ -221,6 +243,7 @@ export async function updateBackup(id: string, patch: Partial<Backup>) {
 
 export async function removeBackup(id: string) {
   await bridge()!.remove(id);
+  forget(id);
   useBackups.setState((s) => {
     const status = { ...s.status };
     delete status[id];

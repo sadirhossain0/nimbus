@@ -6,6 +6,7 @@ import { createStore, get, set } from "idb-keyval";
 import { create } from "zustand";
 import { NS } from "../config";
 import { registerBackupBridge, type Backup, type BackupBridge } from "./backup";
+import { useHealth } from "./backupHealth";
 import { useLibrary } from "./library";
 import { joinPath, normPath } from "./meta";
 
@@ -20,6 +21,9 @@ export interface MediaItem {
   dir: string;
 }
 interface MediaNative {
+  backupState?(on: boolean, last: number): void;
+  notifyAllowed?(): boolean;
+  askNotify?(): void;
   mediaAccess(): string;
   askMediaAccess(): void;
   mediaList(after: number, limit: number): string;
@@ -287,4 +291,25 @@ if (nat()) {
   };
   if (useCamera.getState().prefs.on) nat()!.watchMedia(true);
   window.addEventListener("pagehide", flushDone);
+  // Tell the app when backup last finished, for its stopped-backup notification (BackupCheck.java).
+  let sent = "";
+  const tell = () => {
+    const p = useCamera.getState().prefs;
+    const h = useHealth.getState().byId[CAMERA_ID];
+    const on = p.on && !p.paused && !!h;
+    const last = h?.lastOk ?? h?.since ?? 0;
+    const key = `${on}:${last}`;
+    if (key === sent) return;
+    sent = key;
+    nat()!.backupState?.(on, last);
+  };
+  useCamera.subscribe(tell);
+  useHealth.subscribe(tell);
+  tell();
+}
+
+/** Ask once to show notifications, so a stopped backup can be reported (Android 13+). */
+export function askNotify() {
+  const n = nat();
+  if (n?.notifyAllowed && !n.notifyAllowed()) n.askNotify?.();
 }
