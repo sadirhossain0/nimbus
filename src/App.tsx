@@ -7,7 +7,7 @@ import {
   Badge, BottomNavigation, BottomNavigationAction, Box, CircularProgress, CssBaseline, Drawer, Fab, GlobalStyles, List, ListItemButton,
   ListItemIcon, ListItemText, ThemeProvider, Typography, useMediaQuery,
 } from "@mui/material";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { isAndroidApp, native } from "./core/android";
 import { createFolder, useLibrary } from "./core/library";
 import { joinPath, normPath } from "./core/meta";
@@ -174,6 +174,13 @@ function Shell() {
   useVaultLock();
   useBackupWarning(notify);
   useWidgetStatus();
+  // A short fade into the new tab (opacity only, so nothing fixed moves; off with reduced motion).
+  const mainRef = useRef<HTMLElement>(null);
+  const firstTab = useRef(true);
+  useEffect(() => {
+    if (firstTab.current) { firstTab.current = false; return; }
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) mainRef.current?.animate?.([{ opacity: 0.4 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+  }, [tab]);
   // Opened from the stopped-backup notification or a home-screen widget button.
   useEffect(() => {
     const open = () => {
@@ -332,7 +339,7 @@ function Shell() {
 
   return (
     <Box sx={{ minHeight: "100dvh" }}>
-      <Box component="main">
+      <Box component="main" ref={mainRef}>
         <ScreenHeading>{`${APP_NAME}: ${SCREEN_NAMES[tab] || tab}`}</ScreenHeading>
         {tab === "home" && <Home />}
         {tab === "files" && <Files />}
