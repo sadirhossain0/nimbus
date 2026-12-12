@@ -1,7 +1,7 @@
 {
   "name": "nimbus-desktop",
   "productName": "Nimbus",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Nimbus for Windows, Mac and Linux: your Telegram as a personal cloud drive",
   "main": "main.js",
   "private": true,
