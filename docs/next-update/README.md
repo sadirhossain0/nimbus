@@ -12,7 +12,7 @@ computers *and* phones:
 - the current phone Home (`src/ui/Home.tsx`).
 
 The four become the choices in Settings → Appearance. Anyone with an old layout
-saved moves to the default. (Default not picked yet; proposed: **Drive**.)
+saved moves to the default. **Decided: Drive is the default.**
 
 | File | Design |
 |---|---|
