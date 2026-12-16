@@ -19,6 +19,10 @@ export interface Job {
   paused?: boolean;
   /** What `done` and `total` count. */
   unit: "bytes" | "items";
+  /** Jobs of one kind ("upload") finish together: announced once, when none of that kind is left. */
+  batch?: string;
+  /** How a finished batch is announced ("12 files uploaded"). */
+  batchLabel?: (n: number) => string;
 }
 
 /** How fast a job moves, smoothed so the time left doesn't jump around. */
@@ -127,22 +131,41 @@ export function worthNotifying(job: Pick<Job, "startedAt">, finishedAt: number, 
 
 /**
  * Notices jobs that have left the running list. `ended(id)` says how each one ended (the apps
- * look it up in their own store): only "done" ones are reported.
+ * look it up in their own store): only "done" ones are reported. Jobs of a batch are held until
+ * no job of that batch is still running, then reported together.
  */
 export class FinishWatch {
   private running = new Map<string, Job>();
+  private held = new Map<string, Job[]>();
 
   /** Call with the running jobs each time they change; returns the jobs that just finished. */
   update(jobs: Job[], ended: (id: string) => "done" | "failed" | "stopped" | "running"): Job[] {
     const now = new Map(jobs.map((j) => [j.id, j]));
     const finished: Job[] = [];
-    for (const [id, j] of this.running) if (!now.has(id) && ended(id) === "done") finished.push(j);
+    for (const [id, j] of this.running) {
+      if (now.has(id) || ended(id) !== "done") continue;
+      if (j.batch) this.held.set(j.batch, [...(this.held.get(j.batch) || []), j]);
+      else finished.push(j);
+    }
+    for (const [batch, list] of this.held) {
+      if (jobs.some((j) => j.batch === batch)) continue;
+      this.held.delete(batch);
+      finished.push(...list);
+    }
     this.running = now;
     return finished;
   }
 }
 
-/** "photo.jpg uploaded", or "3 jobs finished". */
-export function finishedText(jobs: Pick<Job, "doneLabel">[]): string {
-  return jobs.length === 1 ? jobs[0].doneLabel : `${jobs.length} jobs finished`;
+/** "photo.jpg uploaded", "12 files uploaded", or "3 jobs finished". */
+export function finishedText(jobs: Pick<Job, "doneLabel" | "batch" | "batchLabel">[]): string {
+  if (jobs.length === 1) return jobs[0].doneLabel;
+  const b = jobs[0].batch;
+  if (b && jobs[0].batchLabel && jobs.every((j) => j.batch === b)) return jobs[0].batchLabel(jobs.length);
+  return `${jobs.length} jobs finished`;
+}
+
+/** Whether a set of jobs that just finished is worth telling the user about (see worthNotifying). */
+export function worthNotifyingAll(jobs: Pick<Job, "startedAt">[], finishedAt: number, hidden: boolean): boolean {
+  return jobs.length > 0 && worthNotifying({ startedAt: Math.min(...jobs.map((j) => j.startedAt)) }, finishedAt, hidden);
 }

@@ -1,12 +1,12 @@
 import { Box, Button, ButtonBase, LinearProgress, Typography } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
-import { FinishWatch, Job, Pace, finishedText, summarize, worthNotifying } from "../core/activity";
+import { FinishWatch, Job, Pace, finishedText, summarize, worthNotifyingAll } from "../core/activity";
 import { native } from "../core/android";
 import { useBackups } from "../core/backup";
 import { useCopyJobs } from "../core/chatCopy";
 import { fmtWait } from "../core/plainError";
 import { useTransfers } from "../core/transfers";
-import { APP_NAME } from "../config";
+import { APP_NAME, NS } from "../config";
 import { go, notify, useUI } from "./store";
 
 /** When each backup round started (backups don't record it). */
@@ -22,6 +22,7 @@ export function currentJobs(): Job[] {
     jobs.push({
       id: `t:${t.id}`, unit: "bytes", done: t.done, total: t.size || undefined, startedAt: t.started, paused: t.status === "paused",
       label: `${up ? "Uploading" : "Downloading"} ${name}`,
+      batch: up ? "upload" : "download", batchLabel: (n) => `${n} files ${up ? "uploaded" : "downloaded"}`,
       doneLabel: `${t.vault ? "Private file" : t.name} ${up ? "uploaded" : "downloaded"}`,
     });
   }
@@ -93,12 +94,24 @@ export function useActivity() {
 }
 
 /** Whether the system can show "finished" notifications, and a way to ask. */
+const ASKED = `${NS}-asked-notify`;
 function notifyState(): "on" | "ask" | "off" {
-  if (native) return native.notifyAllowed?.() ? "on" : native.askNotify ? "ask" : "off";
+  if (native) {
+    if (native.notifyAllowed?.()) return "on";
+    // Android only shows its question once or twice; after a "no", stop offering the button.
+    let asked = false;
+    try {
+      asked = !!localStorage.getItem(ASKED);
+    } catch {}
+    return native.askNotify && !asked ? "ask" : "off";
+  }
   if (typeof Notification === "undefined") return "off";
   return Notification.permission === "granted" ? "on" : Notification.permission === "default" ? "ask" : "off";
 }
 function askToNotify() {
+  try {
+    localStorage.setItem(ASKED, "1");
+  } catch {}
   if (native) native.askNotify?.();
   else if (typeof Notification !== "undefined") void Notification.requestPermission();
 }
@@ -119,8 +132,8 @@ export function useFinishNotices() {
   const watch = useRef(new FinishWatch());
   useEffect(() => {
     const check = () => {
-      const done = watch.current.update(currentJobs(), ended).filter((j) => worthNotifying(j, Date.now(), document.hidden));
-      if (!done.length) return;
+      const done = watch.current.update(currentJobs(), ended);
+      if (!worthNotifyingAll(done, Date.now(), document.hidden)) return;
       const text = finishedText(done);
       if (document.hidden) systemNotify(text);
       else notify(text);

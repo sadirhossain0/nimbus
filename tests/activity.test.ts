@@ -1,4 +1,4 @@
-import { FinishWatch, Job, Pace, finishedText, fmtLeft, fraction, summarize, worthNotifying } from "../src/core/activity";
+import { FinishWatch, Job, Pace, finishedText, fmtLeft, fraction, summarize, worthNotifying, worthNotifyingAll } from "../src/core/activity";
 
 let failed = 0;
 const ok = (c: boolean, m: string) => {
@@ -52,5 +52,20 @@ const ended = fw.update([b], (id) => (id === "a" ? "done" : "running"));
 ok(ended.length === 1 && ended[0].id === "a", "a left the list as done");
 ok(fw.update([], () => "stopped").length === 0, "stopped or failed: not reported");
 ok(finishedText([a]) === "a.mp4 uploaded" && finishedText([a, b]) === "2 jobs finished", "finished text");
+
+// A batch of uploads is announced once, when the last one is done.
+const up = (id: string, startedAt = 0): Job => job({ id, startedAt, doneLabel: `${id} uploaded`, batch: "upload", batchLabel: (n) => `${n} files uploaded` });
+const bw = new FinishWatch();
+bw.update([up("p1"), up("p2"), up("p3")], () => "running");
+ok(bw.update([up("p2"), up("p3")], () => "done").length === 0, "first of a batch done: held");
+ok(bw.update([up("p3")], () => "done").length === 0, "second done: still held");
+const all = bw.update([], () => "done");
+ok(all.length === 3 && finishedText(all) === "3 files uploaded", "last done: one notice for the batch");
+const bw2 = new FinishWatch();
+bw2.update([up("q1"), up("q2")], () => "running");
+const mixed = bw2.update([], (id) => (id === "q1" ? "done" : "failed"));
+ok(mixed.length === 1 && finishedText(mixed) === "q1 uploaded", "one failed: only the finished one is told");
+ok(worthNotifyingAll([up("a", 0), up("b", 50_000)], 55_000, false), "batch counts from its first start");
+ok(!worthNotifyingAll([], 99_000, true), "nothing finished: nothing to tell");
 
 if (failed) process.exit(1);
