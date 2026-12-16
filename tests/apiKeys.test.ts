@@ -5,6 +5,7 @@ const ok = (c: unknown, m: string) => { if (c) console.log("ok  ", m); else { fa
 (async () => {
   const k = await import("../src/core/apiKeys");
   const H = "0123456789abcdef0123456789abcdef";
+  ok(k.builtInKeys() === null, "no built-in key in a build without the secrets");
   ok(k.validApiId("1234567") && k.validApiId(" 24681357 "), "API IDs: digits, spaces trimmed");
   ok(!k.validApiId("12a") && k.validApiId("123") && !k.validApiId("12345678901") && !k.validApiId(""), "…not letters, empty or too long; short is left to Telegram");
   ok(k.validApiHash(H) && k.validApiHash(H.toUpperCase()), "API hash: 32 hex, any case");

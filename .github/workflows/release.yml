@@ -9,6 +9,11 @@
 # another key can't update the installed app. Once they're added, run this workflow again
 # (Actions → Release → Run workflow): it builds the APK for the latest release from its tag and
 # adds it there. Windows and Mac builds need no secrets.
+#
+# Built-in Telegram API key (optional, the same as Nimbus TV's): TELEGRAM_API_ID and
+# TELEGRAM_API_HASH. With them people sign in with just a phone number; without them the app asks
+# each person to make their own key at my.telegram.org, as before. The public website build
+# (deploy.yml) never gets them.
 name: Release
 
 on:
@@ -61,6 +66,8 @@ jobs:
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      VITE_TG_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+      VITE_TG_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
     steps:
       # Fails (red, so it's noticed) but doesn't hold up the Windows/Mac release.
       - name: Signing key missing
@@ -76,6 +83,11 @@ jobs:
         with: { node-version: 22, cache: npm }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
+      # Whether this build gets the built-in Telegram key (on/off only; the values are never printed).
+      - name: Keys built in
+        shell: bash
+        run: |
+          if [ -n "$VITE_TG_API_ID" ] && [ -n "$VITE_TG_API_HASH" ]; then echo "VITE_TG_API_ID: on"; else echo "VITE_TG_API_ID: off"; fi
       - name: Build APK
         run: |
           npm ci
@@ -106,12 +118,20 @@ jobs:
           - os: ubuntu-latest
             build: npm run dist:linux
     runs-on: ${{ matrix.os }}
+    env:
+      VITE_TG_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+      VITE_TG_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
     # A failed Linux build leaves the AppImage and .deb out; it doesn't hold up the Windows and Mac release.
     continue-on-error: ${{ matrix.os == 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
+      # Whether this build gets the built-in Telegram key (on/off only; the values are never printed).
+      - name: Keys built in
+        shell: bash
+        run: |
+          if [ -n "$VITE_TG_API_ID" ] && [ -n "$VITE_TG_API_HASH" ]; then echo "VITE_TG_API_ID: on"; else echo "VITE_TG_API_ID: off"; fi
       - name: Build
         shell: bash
         env:
@@ -137,6 +157,10 @@ jobs:
     needs: version
     if: needs.version.outputs.exists == 'false'
     runs-on: ubuntu-latest
+    # The installed apps' screens: they keep the built-in key after an update.
+    env:
+      VITE_TG_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+      VITE_TG_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
