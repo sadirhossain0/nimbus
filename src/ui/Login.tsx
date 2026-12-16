@@ -1,3 +1,4 @@
+import { fmtWait, plainText, waitSeconds } from "../core/plainError";
 import { ArrowForwardRounded, KeyRounded, PhoneAndroidRounded, ScienceRounded, SmsRounded } from "@mui/icons-material";
 import { Alert, Box, Button, Card, CircularProgress, Divider, Link, TextField, Typography } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
@@ -20,8 +21,11 @@ function friendly(e: any): string {
   if (m.includes("PHONE_CODE_EXPIRED")) return "The code expired. Go back and request a new one.";
   if (m.includes("PASSWORD_HASH_INVALID")) return "Wrong two-step verification password.";
   if (m.includes("SRP_ID_INVALID") || m.includes("SRP_PASSWORD_CHANGED")) return "The password check expired. Type the password again.";
-  if (m.includes("FLOOD")) return `Too many attempts. Telegram asks you to wait${(e?.seconds && ` ${e.seconds} seconds`) || " a while"}.`;
-  return m;
+  if (m.includes("FLOOD")) {
+    const s = waitSeconds(e);
+    return `Too many attempts. Telegram asks you to wait ${s ? fmtWait(s) : "a while"} before trying again.`;
+  }
+  return plainText(e);
 }
 
 export function Login() {

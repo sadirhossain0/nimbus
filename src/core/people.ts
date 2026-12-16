@@ -3,6 +3,7 @@
 // (shared with photo search) are downloaded once. Then each photo's faces are found and described
 // with 128 numbers, kept on this device only (IndexedDB). Faces with close numbers are the same person.
 // Names and corrections stay on this device too: they're not in settings backups or shared spaces.
+import { plainText } from "./plainError";
 import { clear, createStore, del, entries, get, set } from "idb-keyval";
 import { create } from "zustand";
 import { FLAVOR, NS } from "../config";
@@ -278,7 +279,7 @@ export function startPeople(): Promise<void> {
     } catch (e: any) {
       if (my !== gen) return;
       stopWorker();
-      usePeople.setState({ phase: "error", error: isNetworkOff() ? "You're offline. People in photos finishes setting up once you're back online." : String(e?.message || e) });
+      usePeople.setState({ phase: "error", error: isNetworkOff() ? "You're offline. People in photos finishes setting up once you're back online." : plainText(e) });
     }
   })();
   return starting;

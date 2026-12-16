@@ -3,6 +3,7 @@
 // Then each photo's thumbnail is turned into 512 numbers and kept on this device only (IndexedDB).
 // Searching turns the words into numbers the same way and ranks photos by how close they are.
 // Nothing about the photos or the searches leaves the device.
+import { plainText } from "./plainError";
 import { clear, createStore, del, entries, get, set } from "idb-keyval";
 import { create } from "zustand";
 import { FLAVOR, NS } from "../config";
@@ -226,7 +227,7 @@ export function startPhotoSearch(): Promise<void> {
       if (my !== gen) return;
       stopWorker();
       starting = null;
-      usePhotoAI.setState({ phase: "error", error: isNetworkOff() ? "You're offline. Photo search finishes setting up once you're back online." : String(e?.message || e) });
+      usePhotoAI.setState({ phase: "error", error: isNetworkOff() ? "You're offline. Photo search finishes setting up once you're back online." : plainText(e) });
     }
   })();
   return starting;

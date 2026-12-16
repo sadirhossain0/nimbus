@@ -1,4 +1,5 @@
 /** Page side of streaming: answers the service worker's byte-range requests. */
+import { plainText } from "./plainError";
 import { isAndroidApp, native, nativeSave, nativeSaveBlob, nativeSharedFiles } from "./android";
 import { useLibrary } from "./library";
 import { prefetch, readAll, readRange } from "./reader";
@@ -106,7 +107,7 @@ export function saveBlob(blob: Blob, name: string) {
   if (isAndroidApp) {
     nativeSaveBlob(blob, name)
       .then(() => native!.toast(`Saved to ${native!.downloadsLocation()}`))
-      .catch((e) => native!.toast(String(e?.message || e)));
+      .catch((e) => native!.toast(plainText(e)));
     return;
   }
   const url = URL.createObjectURL(blob);
@@ -130,7 +131,7 @@ export async function downloadFile(file: CloudFile): Promise<string | undefined>
       native!.toast(`Saved to ${native!.downloadsLocation()}`);
       return uri;
     } catch (e: any) {
-      finishDownload(id, String(e?.message || e));
+      finishDownload(id, plainText(e));
       native!.toast(`Download failed: ${e?.message || e}`);
       return undefined;
     }
@@ -150,7 +151,7 @@ export async function downloadFile(file: CloudFile): Promise<string | undefined>
     saveBlob(blob, file.name);
     finishDownload(id);
   } catch (e: any) {
-    finishDownload(id, String(e?.message || e));
+    finishDownload(id, plainText(e));
   }
 }
 

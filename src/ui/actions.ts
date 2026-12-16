@@ -1,3 +1,4 @@
+import { plainText } from "../core/plainError";
 import { dropLinks, linkList, moveLinks } from "../core/uploadLinks";
 import { moveAlbumLinks } from "../core/albumLinks";
 import { createSHA256 } from "hash-wasm";
@@ -15,7 +16,7 @@ import { downloadFile, saveBlob, shareFile } from "../core/stream";
 import { enqueueUploads, finishDownload, progressDownload, startDownload } from "../core/transfers";
 import type { CloudFile } from "../core/types";
 import { fmtSize } from "./common";
-import { busy, busyOk, choose, confirm, notify, pickFolder, prompt, setUI, ui } from "./store";
+import { busy, busyOk, choose, confirm, notify, notifyError, pickFolder, prompt, setUI, ui } from "./store";
 import { addToSpace, loadSpaces, useSpaces } from "../core/spaces";
 import { NS } from "../config";
 
@@ -160,8 +161,8 @@ export async function actKeepOffline(files: CloudFile[]) {
       progressDownload(id, f.size);
       ok++;
     } catch (e: any) {
-      finishDownload(id, String(e?.message || e));
-      notify(String(e?.message || e));
+      finishDownload(id, plainText(e));
+      notifyError(e);
       break;
     }
   }

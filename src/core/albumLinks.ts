@@ -11,6 +11,7 @@
  *
  * The list of albums is kept in a note in Saved Messages, so every device sees the same list.
  */
+import { plainText } from "./plainError";
 import { create } from "zustand";
 import { useLibrary } from "./library";
 import { readAll } from "./reader";
@@ -88,7 +89,7 @@ export async function readAlbumLinks(): Promise<AlbumLink[]> {
 
 /** For the screens: refresh, keeping what's shown if Telegram can't be reached. */
 export async function loadAlbumLinks() {
-  await readAlbumLinks().catch((e) => useAlbumLinks.setState({ error: String(e?.errorMessage || e?.message || e) }));
+  await readAlbumLinks().catch((e) => useAlbumLinks.setState({ error: plainText(e) }));
 }
 
 const bodyOf = (links: AlbumLink[]) => JSON.stringify(links.map(pack));
@@ -201,7 +202,7 @@ export async function createAlbumLink(folder: string, title: string, opts: { pub
     try {
       album = await setAlbumPublic(album, true);
     } catch (e: any) {
-      publicError = String(e?.errorMessage || e?.message || e);
+      publicError = plainText(e);
     }
   }
   return { album, publicError };

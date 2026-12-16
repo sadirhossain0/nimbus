@@ -1,4 +1,5 @@
 /** Transfer manager: upload queue (split, hash, resume), download tracking and history. */
+import { checkSignIn, plainText } from "./plainError";
 import { createSHA256 } from "hash-wasm";
 import { createStore, del, entries, get, set } from "idb-keyval";
 import { create } from "zustand";
@@ -36,6 +37,17 @@ export interface Transfer {
   extra?: Partial<FileMeta>;
   /** Replaces this file (by key): once the upload is complete, that one becomes an earlier version. */
   supersede?: string;
+  /** When bytes last moved (a running transfer with none for STALL_MS is stalled). */
+  moved?: number;
+}
+
+/** No bytes for this long while running: show it as stalled. */
+export const STALL_MS = 30_000;
+/** How long a running transfer has gone without moving, or 0 if it's fine. */
+export function stalledFor(t: Pick<Transfer, "status" | "moved" | "started">, now = Date.now()): number {
+  if (t.status !== "running") return 0;
+  const quiet = now - (t.moved ?? t.started);
+  return quiet >= STALL_MS ? quiet : 0;
 }
 
 export interface UploadOptions {
@@ -84,7 +96,13 @@ const T = () => useTransfers.getState();
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 function patch(id: string, p: Partial<Transfer>) {
-  useTransfers.setState({ transfers: T().transfers.map((t) => (t.id === id ? { ...t, ...p } : t)) });
+  useTransfers.setState({
+    transfers: T().transfers.map((t) => {
+      if (t.id !== id) return t;
+      const moved = (p.done !== undefined && p.done !== t.done) || (p.status === "running" && t.status !== "running") ? Date.now() : t.moved;
+      return { ...t, ...p, moved };
+    }),
+  });
 }
 
 function finish(id: string, p: Partial<Transfer>) {
@@ -177,6 +195,14 @@ export function pauseTransfer(id: string) {
   aborts.get(id)?.abort("pause");
 }
 
+const restarts = new Set<string>();
+/** A stalled upload: drop the stuck connection and pick up again (parts already sent are kept). */
+export function restartTransfer(id: string) {
+  if (!aborts.has(id)) return;
+  restarts.add(id);
+  aborts.get(id)!.abort("pause");
+}
+
 export function resumeTransfer(id: string) {
   const t = T().transfers.find((x) => x.id === id);
   if (t?.status === "paused") {
@@ -230,13 +256,15 @@ async function runUpload(id: string) {
   } catch (e: any) {
     if (ctl.signal.aborted && ctl.signal.reason === "pause") {
       patch(id, { status: "paused", speed: 0 });
+      if (restarts.delete(id)) queueMicrotask(() => resumeTransfer(id));
     } else if (ctl.signal.aborted) {
       finish(id, { status: "canceled" });
       hooks.delete(id);
       hook?.onFail?.(file, "canceled");
     } else {
       console.error(e);
-      const error = String(e?.errorMessage || e?.message || e);
+      const error = plainText(e);
+      checkSignIn(e);
       finish(id, { status: "error", error });
       hooks.delete(id);
       hook?.onFail?.(file, error);
@@ -458,7 +486,7 @@ const dlSpeed = new Map<string, { t: number; b: number; s: number }>();
 export function startDownload(name: string, size: number, note?: string, vault?: boolean): string {
   const id = uid();
   useTransfers.setState({
-    transfers: [...T().transfers, { id, kind: "download", name, size, done: 0, speed: 0, status: "running", started: Date.now(), note, vault: vault || undefined }],
+    transfers: [...T().transfers, { id, kind: "download", name, size, done: 0, speed: 0, status: "running", started: Date.now(), moved: Date.now(), note, vault: vault || undefined }],
   });
   dlSpeed.set(id, { t: performance.now(), b: 0, s: 0 });
   return id;

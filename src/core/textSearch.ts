@@ -5,6 +5,7 @@
 //   pinned addresses, checked against known SHA-256 fingerprints, and kept on this device.
 // The text found is kept on this device (IndexedDB), never in a backup, and wiped on sign-out.
 // Vault files, trashed files and other people's chats are never read.
+import { plainText } from "./plainError";
 import { clear, createStore, del, entries, get, set } from "idb-keyval";
 import { create } from "zustand";
 import { FLAVOR, NS } from "../config";
@@ -330,7 +331,7 @@ async function indexLoop(my: number) {
       } catch (e: any) {
         if (my !== gen) return;
         stopEngine();
-        useTextSearch.setState({ photoError: `Text in photos can't be read right now: ${String(e?.message || e)}. PDFs are still searched.` });
+        useTextSearch.setState({ photoError: `Text in photos can't be read right now: ${plainText(e)} PDFs are still searched.` });
       }
       continue;
     }
@@ -404,7 +405,7 @@ export function startTextSearch(): Promise<void> {
       await loadIndex();
     } catch (e: any) {
       starting = null;
-      useTextSearch.setState({ phase: "error", error: String(e?.message || e) });
+      useTextSearch.setState({ phase: "error", error: plainText(e) });
       return;
     }
     try {
@@ -413,7 +414,7 @@ export function startTextSearch(): Promise<void> {
       if (my !== gen) return;
       stopEngine();
       useTextSearch.setState({
-        photoError: isNetworkOff() ? "You're offline. Text in photos is read once you're back online; PDFs are searched already." : `Text in photos can't be read right now: ${String(e?.message || e)}. PDFs are still searched.`,
+        photoError: isNetworkOff() ? "You're offline. Text in photos is read once you're back online; PDFs are searched already." : `Text in photos can't be read right now: ${plainText(e)} PDFs are still searched.`,
       });
     }
     if (my !== gen) return;

@@ -9,6 +9,7 @@
  * few fields of them are read (folder, name, split parts) and paths are normalised. A checksum
  * someone wrote isn't kept: it could make the duplicate finder take their file for a copy of yours.
  */
+import { plainText } from "./plainError";
 import { addNameSource } from "./problems";
 import { create } from "zustand";
 import { NS } from "../config";
@@ -100,7 +101,7 @@ export async function loadSpaces() {
   try {
     useSpaces.setState({ list: await b.findSpaces(), error: "" });
   } catch (e: any) {
-    useSpaces.setState({ error: String(e?.message || e), list: S().list || [] });
+    useSpaces.setState({ error: plainText(e), list: S().list || [] });
   }
 }
 
@@ -115,7 +116,7 @@ export async function refreshSpace(id: string) {
     setView(id, { ...v, loading: false });
   } catch (e: any) {
     if (e instanceof ShareGoneError) return gone(id);
-    setView(id, { loading: false, error: String(e?.message || e) });
+    setView(id, { loading: false, error: plainText(e) });
   }
 }
 

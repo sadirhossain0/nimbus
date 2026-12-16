@@ -27,7 +27,7 @@ import { ACCENTS } from "../theme";
 import { exportIndex } from "./actions";
 import { fmtDate, fmtSize } from "./common";
 import { PinSetup } from "./Security";
-import { busy, confirm, go, notify, setUI, useUI } from "./store";
+import { busy, confirm, go, notify, notifyError, setUI, useUI } from "./store";
 import { LayoutPicker } from "./desk/LayoutPicker";
 import { BackupSettings } from "./BackupSettings";
 import { DriveSettings } from "./DriveSettings";
@@ -292,7 +292,7 @@ export function Settings() {
           checked={!!sec.bioId} disabled={!sec.pinHash || !biometricAvailable()}
           onChange={async (v: boolean) => {
             if (!v) return useSecurity.setState({ bioId: undefined });
-            try { if (!(await enableBiometric())) notify("Couldn't set up fingerprint unlock"); } catch (e: any) { notify(String(e?.message || e)); }
+            try { if (!(await enableBiometric())) notify("Couldn't set up fingerprint unlock"); } catch (e: any) { notifyError(e); }
           }} />
         <Toggle icon={<DeleteRounded />} primary="Confirm before deleting" checked={s.confirmDelete} onChange={(v: boolean) => s.set({ confirmDelete: v })} />
         {sec.pinHash && (

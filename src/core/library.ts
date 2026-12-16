@@ -1,3 +1,4 @@
+import { checkSignIn, plainText } from "./plainError";
 import { createStore, get, set as idbSet } from "idb-keyval";
 import { create } from "zustand";
 import { assemble, isUnder, metaFits, normPath } from "./meta";
@@ -218,7 +219,8 @@ async function listAll(gen: number) {
     useLibrary.setState({ lastSync: Date.now() });
     reconcileOffline(S().items).catch(() => {});
   } catch (e: any) {
-    if (gen === generation) useLibrary.setState({ error: `Sync failed: ${e?.errorMessage || e?.message || e}` });
+    if (gen === generation) useLibrary.setState({ error: `Sync failed: ${plainText(e)}` });
+    checkSignIn(e);
   } finally {
     if (gen === generation) useLibrary.setState({ syncing: false });
   }

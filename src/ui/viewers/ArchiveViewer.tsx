@@ -1,3 +1,4 @@
+import { plainText } from "../../core/plainError";
 import { ArrowBackRounded, CloudUploadRounded, DownloadRounded, FolderRounded, InsertDriveFileRounded, LockRounded, VisibilityRounded } from "@mui/icons-material";
 import { Alert, Box, Button, Checkbox, CircularProgress, Dialog, IconButton, List, ListItemButton, ListItemIcon, ListItemText, Typography } from "@mui/material";
 import { useEffect, useMemo, useState } from "react";
@@ -36,7 +37,7 @@ export function ArchiveViewer({ file }: { file: CloudFile }) {
         }
       }
       setS(session);
-    }).catch((e) => setError(String(e?.message || e)));
+    }).catch((e) => setError(plainText(e)));
   }, [file.key]);
 
   // Show the archive's folder tree, including folders only implied by file paths.

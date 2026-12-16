@@ -306,6 +306,22 @@ function PromptDialog(d: Extract<NonNullable<ReturnType<typeof useUI.getState>["
   );
 }
 
+/** "Telegram asked us to slow down…" with a live "Try again in 1:45". */
+function WaitText({ msg, until }: { msg: string; until: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const left = Math.ceil((until - now) / 1000);
+  const first = msg.split(". Try again after that.")[0];
+  return (
+    <span data-testid="wait-countdown">
+      {first}. {left > 0 ? `Try again in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}.` : "You can try again now."}
+    </span>
+  );
+}
+
 export function GlobalDialogs() {
   const dialog = useUI((s) => s.dialog);
   const snack = useUI((s) => s.snack);
@@ -337,8 +353,9 @@ export function GlobalDialogs() {
           </DialogActions>
         </Dialog>
       )}
-      <Snackbar key={snack?.id} open={!!snack} autoHideDuration={4500} onClose={(_, r) => r !== "clickaway" && setUI({ snack: null })}
-        message={snack?.msg} anchorOrigin={desk ? { vertical: "bottom", horizontal: "left" } : undefined}
+      <Snackbar key={snack?.id} open={!!snack} autoHideDuration={snack?.persist ? null : snack?.until ? Math.max(4500, snack.until - Date.now() + 4000) : snack && snack.msg.length > 90 ? 8000 : 4500}
+        onClose={(_, r) => r !== "clickaway" && setUI({ snack: null })}
+        message={snack?.until ? <WaitText msg={snack.msg} until={snack.until} /> : snack?.msg} anchorOrigin={desk ? { vertical: "bottom", horizontal: "left" } : undefined}
         sx={desk ? { "&.MuiSnackbar-root": { left: 276, bottom: 24 } } : { bottom: { xs: 168, sm: 100 } }}
         action={snack?.action && <Button color="primary" size="small" onClick={() => { snack.action!.run(); setUI({ snack: null }); }}>{snack.action.label}</Button>} />
       <Backdrop open={!!busyMsg} sx={{ zIndex: 2000, color: "#fff", flexDirection: "column", gap: 2 }}>
