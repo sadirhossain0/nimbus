@@ -26,7 +26,7 @@ export function MiniPlayer() {
   const f = s.queue[s.index];
   if (!f) return null;
   return (
-    <Box data-testid="mini-player" sx={{ position: "fixed", left: desk ? 276 : 8, right: desk ? 24 : 8, bottom: desk ? 20 : "calc(80px + env(safe-area-inset-bottom))", zIndex: 1100, maxWidth: 640, mx: "auto", bgcolor: "background.paper", border: 1, borderColor: "divider", borderRadius: 4, overflow: "hidden", boxShadow: 6 }}>
+    <Box data-testid="mini-player" sx={{ position: "fixed", left: desk ? 276 : 8, right: desk ? 24 : 8, bottom: desk ? 20 : "calc(80px + var(--activity-h, 0px) + env(safe-area-inset-bottom))", zIndex: 1100, maxWidth: 640, mx: "auto", bgcolor: "background.paper", border: 1, borderColor: "divider", borderRadius: 4, overflow: "hidden", boxShadow: 6 }}>
       <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, p: 1, cursor: "pointer" }} onClick={() => useAudio.setState({ expanded: true })}>
         <Art size={40} />
         <Box sx={{ flex: 1, minWidth: 0 }}>

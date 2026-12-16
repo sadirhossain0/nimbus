@@ -25,6 +25,7 @@ import { initPeople } from "./core/people";
 import { useSettings } from "./core/settings";
 import { initServiceWorker, takeSharedFiles } from "./core/stream";
 import { useBackups } from "./core/backup";
+import { ActivityLine, useFinishNotices } from "./ui/Activity";
 import { useWidgetStatus } from "./ui/widgetStatus";
 import { enqueueUploads, loadTransferState, useTransfers } from "./core/transfers";
 import { makeTheme } from "./theme";
@@ -175,6 +176,7 @@ function Shell() {
   useVaultLock();
   useBackupWarning(notify);
   useWidgetStatus();
+  useFinishNotices();
   // Background work found the Telegram login has ended: offer "Sign in again".
   useEffect(() => onSignInEnded(() => askSignInAgain()), []);
   // A short fade into the new tab (opacity only, so nothing fixed moves; off with reduced motion).
@@ -195,6 +197,7 @@ function Shell() {
         setUI({ uploadMenu: true });
       } else if (what === "search") go("files", { searchOpen: true });
       else if (what === "photos") go("media");
+      else if (what === "transfers") go("transfers");
     };
     open();
     window.addEventListener("nimbus-open", open);
@@ -353,7 +356,7 @@ function Shell() {
       {(tab === "home" || tab === "files") && !viewer && !page && (!inVault || vaultStatus === "unlocked") && (
         <Fab color="primary" variant={tab === "home" ? "extended" : "circular"} aria-label={tab === "home" ? "New" : "Upload"}
           onClick={() => (inVault ? pickUpload("/", "main", false, true) : setUI({ uploadMenu: true }))} data-testid="upload-fab"
-          sx={{ position: "fixed", right: 20, bottom: `calc(${hasAudio ? 156 : 92}px + env(safe-area-inset-bottom))`, height: 60, borderRadius: 5,
+          sx={{ position: "fixed", right: 20, bottom: `calc(${hasAudio ? 156 : 92}px + var(--activity-h, 0px) + env(safe-area-inset-bottom))`, height: 60, borderRadius: 5,
             ...(tab === "home" ? { px: 2.5, gap: 1, fontSize: 16, fontWeight: 700, textTransform: "none" } : { width: 64, height: 64 }) }}>
           {tab === "home" ? <><AddRounded />New</> : <UploadFileRounded />}
         </Fab>
@@ -361,6 +364,7 @@ function Shell() {
       <MiniPlayer />
       <FullPlayer />
       <Box sx={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 1050, pb: "env(safe-area-inset-bottom)", bgcolor: "background.paper", borderTop: 1, borderColor: "divider" }}>
+        <ActivityLine variant="bar" />
         <BottomNavigation showLabels value={tab} onChange={(_, v) => go(v)} sx={{ maxWidth: 720, mx: "auto" }}>
           {TABS.map(({ key, label, Icon }) => (
             <BottomNavigationAction key={key} value={key} label={label} data-testid={`nav-${key}`}
