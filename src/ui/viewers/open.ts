@@ -1,3 +1,4 @@
+import { plainText } from "../../core/plainError";
 import { useEffect, useState } from "react";
 import { archiveType } from "../../core/archive";
 import { markOpened } from "../../core/history";
@@ -62,7 +63,7 @@ export function useFileUrl(file: CloudFile | null, maxMemory = 300 * 1024 * 1024
         url = URL.createObjectURL(b);
         if (live) setState({ url, progress: 1, error: "" });
       })
-      .catch((e) => live && setState({ url: null, progress: 0, error: String(e?.message || e) }));
+      .catch((e) => live && setState({ url: null, progress: 0, error: plainText(e) }));
     return () => {
       live = false;
       if (url) URL.revokeObjectURL(url);

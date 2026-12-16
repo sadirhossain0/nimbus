@@ -1,3 +1,4 @@
+import { plainText } from "../core/plainError";
 import { CloudDownloadRounded, CloudUploadRounded, FileDownloadRounded, FileUploadRounded, RestoreRounded } from "@mui/icons-material";
 import {
   Button, Dialog, DialogActions, DialogContent, DialogTitle, List, ListItemButton, ListItemIcon, ListItemText, Typography,
@@ -11,7 +12,7 @@ import type { PrefsData } from "../core/types";
 import { confirm, notify } from "./store";
 
 const when = (ms: number) => new Date(ms).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-const errText = (e: any) => String(e?.errorMessage || e?.message || e);
+const errText = (e: any) => plainText(e);
 
 /** Ask, apply, then restart so every screen picks the settings up. */
 async function restore(pf: PrefsData, from: string) {

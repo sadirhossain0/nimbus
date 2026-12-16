@@ -1,4 +1,5 @@
 // Shared spaces: folders you keep together with other people (each space is a Telegram group).
+import { plainText } from "../core/plainError";
 import {
   AddRounded, ArrowBackRounded, CreateNewFolderRounded, GroupAddRounded, GroupsRounded,
   MoreVertRounded, PeopleAltRounded, RefreshRounded, UploadFileRounded, WorkspacesRounded,
@@ -26,7 +27,7 @@ function copyLink(l: string, done = "Link copied") {
   navigator.clipboard.writeText(l).then(() => notify(done), () => notify(l));
 }
 
-const errText = (e: any) => String(e?.errorMessage || e?.message || e);
+const errText = (e: any) => plainText(e);
 async function attempt(fn: () => Promise<unknown>) {
   try {
     await fn();

@@ -1,3 +1,4 @@
+import { onSignInEnded } from "./core/plainError";
 import { enginesBundled } from "./core/engines";
 import {
   CreateNewFolderRounded, DriveFolderUploadRounded, FolderRounded, HomeRounded, PermMediaRounded, SettingsRounded,
@@ -41,7 +42,7 @@ import { Login } from "./ui/Login";
 import { Media } from "./ui/Media";
 import { AuthDialog, LockScreen } from "./ui/Security";
 import { Settings } from "./ui/Settings";
-import { DESK_QUERY, busy, choose, confirm, getUploadTarget, go, notify, pickFolder, pickUpload, prompt, setUI, ui, useUI, type Tab } from "./ui/store";
+import { DESK_QUERY, busy, choose, confirm, askSignInAgain, getUploadTarget, go, notify, notifyError, pickFolder, pickUpload, prompt, setUI, ui, useUI, type Tab } from "./ui/store";
 import { VersionsDialog } from "./ui/VersionsDialog";
 import { WhatsNewDialog } from "./ui/WhatsNew";
 import { RenameManyDialog } from "./ui/RenameMany";
@@ -87,7 +88,7 @@ function boot() {
       await restore();
     } catch (e: any) {
       console.error(e);
-      notify(`Couldn't reconnect: ${e?.errorMessage || e?.message || e}`);
+      notifyError(e, "Couldn't reconnect");
     }
     initPhotoSearch();
     initTextSearch();
@@ -174,6 +175,8 @@ function Shell() {
   useVaultLock();
   useBackupWarning(notify);
   useWidgetStatus();
+  // Background work found the Telegram login has ended: offer "Sign in again".
+  useEffect(() => onSignInEnded(() => askSignInAgain()), []);
   // A short fade into the new tab (opacity only, so nothing fixed moves; off with reduced motion).
   const mainRef = useRef<HTMLElement>(null);
   const firstTab = useRef(true);

@@ -1,3 +1,4 @@
+import { plainText } from "../../core/plainError";
 import { ArrowBackRounded, DownloadRounded, ZoomInRounded, ZoomOutRounded } from "@mui/icons-material";
 import { Box, CircularProgress, IconButton, Typography } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
@@ -54,7 +55,7 @@ export function PdfViewer({ file }: { file: CloudFile }) {
         const blob = await readAll(file, (n) => setProgress(n / file.size));
         setDoc(await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false }).promise);
       } catch (e: any) {
-        setError(String(e?.message || e));
+        setError(plainText(e));
       }
     })();
   }, [file.key]);

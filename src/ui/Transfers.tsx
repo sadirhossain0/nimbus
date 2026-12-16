@@ -2,12 +2,25 @@ import { CopyJobCards } from "./CopyJobs";
 import { useCopyJobs } from "../core/chatCopy";
 import { CloudDownloadRounded, CloudUploadRounded, CloseRounded, PauseRounded, PlayArrowRounded, RestoreRounded, DeleteOutlineRounded, CheckCircleRounded, ErrorRounded, CancelRounded, SwapVertRounded } from "@mui/icons-material";
 import { Alert, Box, Button, Card, IconButton, LinearProgress, List, ListItem, ListItemIcon, ListItemText, Typography } from "@mui/material";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  cancelTransfer, clearHistory, forgetPending, pauseTransfer, resumePending, resumeTransfer, useTransfers, type PendingUpload,
+  cancelTransfer, clearHistory, forgetPending, pauseTransfer, restartTransfer, resumePending, resumeTransfer, stalledFor, useTransfers, type PendingUpload,
 } from "../core/transfers";
 import { Empty, fmtDate, fmtEta, fmtSize } from "./common";
 import { notify, useUI } from "./store";
+
+/** Re-render every few seconds while something is running, so a stall shows up without new progress. */
+function useTick(on: boolean, ms = 5000) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!on) return;
+    const t = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(t);
+  }, [on, ms]);
+  return now;
+}
+
+const quietFor = (ms: number) => (ms < 90_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`);
 
 export function Transfers() {
   const { transfers, history, pending } = useTransfers();
@@ -17,6 +30,7 @@ export function Transfers() {
   const resumable = pending.filter((p) => !transfers.some((t) => t.kind === "upload" && t.name === p.name && t.size === p.size));
   const desk = useUI((s) => s.desk);
   const copying = useCopyJobs((s) => s.jobs.length > 0);
+  const now = useTick(active.some((t) => t.status === "running"));
 
   return (
     <Box sx={{ px: 2, pb: 16, pt: "max(12px, env(safe-area-inset-top))", maxWidth: 760, mx: "auto" }}>
@@ -27,6 +41,7 @@ export function Transfers() {
       {active.length > 0 && <Typography variant="subtitle1" sx={{ mt: 1, mb: 1 }}>Active</Typography>}
       {active.map((t) => {
         const pct = t.size ? (t.done / t.size) * 100 : 0;
+        const stalled = stalledFor(t, now);
         return (
           <Card key={t.id} sx={{ p: 2, mb: 1.5 }} data-testid="transfer-active">
             <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
@@ -43,6 +58,14 @@ export function Transfers() {
               {t.kind === "upload" && <IconButton onClick={() => cancelTransfer(t.id)} aria-label="Cancel"><CloseRounded /></IconButton>}
             </Box>
             <LinearProgress variant={t.status === "queued" ? "indeterminate" : "determinate"} value={pct} sx={{ mt: 1.5 }} />
+            {stalled > 0 && (
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 1 }}>
+                <Typography variant="body2" color="warning.main" sx={{ flex: 1 }} data-testid="transfer-stalled">
+                  Stalled: nothing has come through for {quietFor(stalled)}. {t.kind === "upload" ? "Restart picks up where it stopped." : "Still trying; check your connection."}
+                </Typography>
+                {t.kind === "upload" && <Button size="small" variant="outlined" color="warning" onClick={() => restartTransfer(t.id)} data-testid="transfer-restart">Restart</Button>}
+              </Box>
+            )}
           </Card>
         );
       })}

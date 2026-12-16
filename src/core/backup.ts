@@ -2,6 +2,7 @@
 // are added; a changed file is uploaded as a new version of the one in Nimbus (identical content is
 // skipped). One-way: nothing on the computer is changed or deleted. Runs while the app is open.
 // The phone's camera backup (cameraRoll.ts) plugs into the same runner through registerBackupBridge.
+import { plainText } from "./plainError";
 import { create } from "zustand";
 import { NS } from "../config";
 import { useLibrary } from "./library";
@@ -214,8 +215,8 @@ export async function runBackup(id: string) {
     recordRun(id, now.paused || !allowed() ? { at, up, failed, hold: "Stopped before it finished" } : { at, up, failed });
     setStatus(id, { state: "idle", left: 0, last: Date.now() });
   } catch (e: any) {
-    recordRun(id, { at, up, failed, error: String(e?.message || e) });
-    setStatus(id, { state: "error", error: String(e?.message || e), left: 0 });
+    recordRun(id, { at, up, failed, error: plainText(e) });
+    setStatus(id, { state: "error", error: plainText(e), left: 0 });
   } finally {
     running.delete(id);
     if (again.delete(id)) setTimeout(() => runBackup(id), 1000);

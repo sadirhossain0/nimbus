@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { isAndroidApp } from "../core/android";
 import { emptyFilters, type Filters } from "../core/search";
+import { plainError } from "../core/plainError";
 import type { Category, ChatRef, CloudFile, Src } from "../core/types";
 
 export type Tab = "home" | "files" | "media" | "transfers" | "settings";
@@ -37,7 +38,15 @@ interface UIState {
   sheet: CloudFile | null;
   uploadMenu: boolean;
   dialog: Dialog | null;
-  snack: { msg: string; id: number; action?: { label: string; run: () => void } } | null;
+  snack: {
+    msg: string;
+    id: number;
+    action?: { label: string; run: () => void };
+    /** Telegram asked to wait until then: the message counts down. */
+    until?: number;
+    /** Stays until dismissed (used when the user has to act). */
+    persist?: boolean;
+  } | null;
   busy: string;
   /** Wide screen with a mouse: the desktop layouts (Studio / Lightbox) are showing. */
   desk: boolean;
@@ -123,6 +132,27 @@ export function notify(msg: string, action?: { label: string; run: () => void })
   setUI({ snack: { msg, id: Date.now(), action } });
 }
 
+/** The login has ended: say so until the user acts, with a button that takes them to sign-in. */
+export function askSignInAgain(msg = plainError(new Error("SESSION_REVOKED")).text) {
+  if (ui().snack?.persist) return; // already asking
+  const run = () => void import("../core/session").then((m) => m.logout());
+  setUI({ snack: { msg, id: Date.now(), persist: true, action: { label: "Sign in again", run } } });
+}
+
+/**
+ * Show a failure in plain words: a countdown when Telegram asks to wait, a
+ * "Sign in again" button when the login has ended. `what` names the action
+ * that failed ("Couldn't move 3 files").
+ */
+export function notifyError(e: unknown, what?: string) {
+  const p = plainError(e);
+  const msg = what ? `${what}. ${p.text}` : p.text;
+  const id = Date.now();
+  if (p.kind === "signin") return askSignInAgain(msg);
+  if (p.kind === "wait" && p.seconds) return setUI({ snack: { msg, id, until: id + p.seconds * 1000 } });
+  setUI({ snack: { msg, id } });
+}
+
 export function prompt(title: string, label: string, value = "", opts: { ok?: string; password?: boolean; message?: string } = {}) {
   return new Promise<string | null>((resolve) => setUI({ dialog: { type: "prompt", title, label, value, resolve, ...opts } }));
 }
@@ -147,7 +177,7 @@ export async function busy<T>(label: string, fn: () => Promise<T>): Promise<T | 
     return await fn();
   } catch (e: any) {
     console.error(e);
-    notify(String(e?.errorMessage || e?.message || e));
+    notifyError(e);
     return undefined;
   } finally {
     setUI({ busy: "" });

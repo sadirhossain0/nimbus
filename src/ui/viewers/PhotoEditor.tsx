@@ -7,7 +7,7 @@ import { useLibrary } from "../../core/library";
 import { NO_EDIT, canvasBlob, cropFor, frameOf, isEdited, outputOf, renderEdit, type Edit } from "../../core/photoEdit";
 import { enqueueUploads } from "../../core/transfers";
 import type { CloudFile } from "../../core/types";
-import { notify, setUI } from "../store";
+import { notify, notifyError, setUI } from "../store";
 import { useFileUrl } from "./open";
 
 const RATIOS: { label: string; r: number | "orig" | null }[] = [
@@ -153,7 +153,7 @@ export function PhotoEditor({ file, list }: { file: CloudFile; list?: CloudFile[
       });
     } catch (err: any) {
       setSaving(false);
-      notify(String(err?.message || err));
+      notifyError(err);
     }
   };
 

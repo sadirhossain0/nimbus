@@ -1,4 +1,5 @@
 // Rename many files at once: replace text, name + number, or add text. Extensions are kept.
+import { plainText } from "../core/plainError";
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, MenuItem, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { useMemo, useState } from "react";
 import { renameFile, useLibrary } from "../core/library";
@@ -72,7 +73,7 @@ export function RenameManyDialog() {
         await renameFile(files[i], names[i]);
         setRun({ done: ++done });
       } catch (e: any) {
-        setRun({ done, error: `Renamed ${done} of ${files.length}. Stopped at “${files[i].name}”: ${e?.errorMessage || e?.message || e}` });
+        setRun({ done, error: `Renamed ${done} of ${files.length}. Stopped at “${files[i].name}”: ${plainText(e)}` });
         return;
       }
     }

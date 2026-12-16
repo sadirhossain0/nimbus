@@ -4,6 +4,7 @@
  * stopped, without copying anything twice), waits when Telegram asks it to slow down, and can be
  * paused or stopped. Topics in a group can each go into their own folder.
  */
+import { plainText } from "./plainError";
 import { create } from "zustand";
 import { NS } from "../config";
 import { addItem, useLibrary } from "./library";
@@ -186,7 +187,7 @@ async function work(id: string) {
           continue;
         }
         if (/forward/i.test(errText(e)) || ++tries > 4) {
-          patch(id, { state: "error", error: errText(e) });
+          patch(id, { state: "error", error: plainText(e) });
           return;
         }
         await sleep(2000 * 2 ** tries);

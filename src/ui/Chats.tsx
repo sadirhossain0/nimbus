@@ -1,3 +1,4 @@
+import { plainText } from "../core/plainError";
 import {
   ArrowBackRounded, CampaignRounded, CloseRounded, ContentCopyRounded, DownloadRounded, ForumRounded, GroupsRounded, PersonRounded,
   LibraryAddRounded, SearchRounded, SmartToyRounded,
@@ -24,7 +25,7 @@ const KINDS: { key: ChatMediaKind; label: string }[] = [
 ];
 const ICON = { group: GroupsRounded, channel: CampaignRounded, user: PersonRounded, bot: SmartToyRounded, saved: ForumRounded };
 const KIND_LABEL = { group: "Group", channel: "Channel", user: "Chat", bot: "Bot", saved: "Saved Messages" };
-const errText = (e: any) => String(e?.errorMessage || e?.message || e);
+const errText = (e: any) => plainText(e);
 
 /** Telegram chats: browse any group, channel or chat's media; open, download or copy into Nimbus. */
 export function Chats() {
