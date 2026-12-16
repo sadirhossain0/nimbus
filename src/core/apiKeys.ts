@@ -50,3 +50,15 @@ export function findApiKeys(text: string): { apiId?: string; apiHash?: string } 
   }
   return out;
 }
+
+/**
+ * The API ID and hash built into this copy of the app (the release builds get them from the
+ * repository's TELEGRAM_API_ID / TELEGRAM_API_HASH secrets), so signing in needs only a phone
+ * number. Null in builds without them; then people make their own, as before.
+ */
+export function builtInKeys(): { apiId: number; apiHash: string } | null {
+  const env = ((import.meta as any).env || {}) as Record<string, string | undefined>;
+  const id = String(env.VITE_TG_API_ID || "").trim();
+  const hash = String(env.VITE_TG_API_HASH || "").trim().toLowerCase();
+  return validApiId(id) && validApiHash(hash) ? { apiId: Number(id), apiHash: hash } : null;
+}

@@ -5,7 +5,7 @@ import { APP_NAME, LOGIN_TAGLINE, NS } from "../config";
 import { saveSession, startDemo, startTelegram, storedSession } from "../core/session";
 import { makeClient } from "../core/telegramBackend";
 import { TWO_STEP, isTwoStepSignal, signInWithPassword } from "../core/twoStep";
-import { TELEGRAM_APPS_URL, apiHashProblem, apiIdProblem, findApiKeys, validApiHash, validApiId } from "../core/apiKeys";
+import { TELEGRAM_APPS_URL, apiHashProblem, apiIdProblem, builtInKeys, findApiKeys, validApiHash, validApiId } from "../core/apiKeys";
 
 type Step = "creds" | "phone" | "code" | "password" | "working";
 const RESEND = "\u0000resend";
@@ -26,8 +26,16 @@ function friendly(e: any): string {
 
 export function Login() {
   const prev = storedSession();
-  const [apiId, setApiId] = useState(prev?.apiId ? String(prev.apiId) : localStorage.getItem(`${NS}-api-id`) || "");
-  const [apiHash, setApiHash] = useState(prev?.apiHash || localStorage.getItem(`${NS}-api-hash`) || "");
+  // Which key to sign in with: the one used last time, then one typed on this device, then the
+  // one built into the app. Only when there's none at all does the my.telegram.org step show.
+  const built = builtInKeys();
+  const own = localStorage.getItem(`${NS}-api-id`) && localStorage.getItem(`${NS}-api-hash`);
+  const startKeys = prev?.apiId && prev.apiHash ? { id: String(prev.apiId), hash: prev.apiHash }
+    : own ? { id: localStorage.getItem(`${NS}-api-id`) || "", hash: localStorage.getItem(`${NS}-api-hash`) || "" }
+    : built ? { id: String(built.apiId), hash: built.apiHash } : { id: "", hash: "" };
+  const [apiId, setApiId] = useState(startKeys.id);
+  const [apiHash, setApiHash] = useState(startKeys.hash);
+  const usingBuiltIn = !!built && apiId === String(built.apiId) && apiHash === built.apiHash;
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
@@ -83,8 +91,11 @@ export function Login() {
   async function begin() {
     setError("");
     if (!/^\d+$/.test(apiId) || apiHash.length < 20) return setError("Enter a numeric API ID and the 32-character API hash.");
-    localStorage.setItem(`${NS}-api-id`, apiId);
-    localStorage.setItem(`${NS}-api-hash`, apiHash);
+    // A key the person typed is kept for next time; the built-in one needs no keeping.
+    if (!usingBuiltIn) {
+      localStorage.setItem(`${NS}-api-id`, apiId);
+      localStorage.setItem(`${NS}-api-hash`, apiHash);
+    }
     setStep("working");
     phoneUsed.current = false;
     // Telegram asks for the cloud password after the code; that step runs below (twoStep.ts).
@@ -204,6 +215,16 @@ export function Login() {
               <Button fullWidth variant="contained" size="large" endIcon={<ArrowForwardRounded />} data-testid="creds-continue"
                 onClick={() => { setApiId(apiId.trim()); setApiHash(apiHash.trim().toLowerCase()); setStep("phone"); }}
                 disabled={!validApiId(apiId) || !validApiHash(apiHash)}>Continue</Button>
+              {built && (
+                <Button fullWidth sx={{ mt: 1 }} data-testid="creds-use-built-in" onClick={() => {
+                  localStorage.removeItem(`${NS}-api-id`);
+                  localStorage.removeItem(`${NS}-api-hash`);
+                  setApiId(String(built.apiId));
+                  setApiHash(built.apiHash);
+                  setError("");
+                  setStep("phone");
+                }}>Use the key built into {APP_NAME} instead</Button>
+              )}
             </>
           )}
           {step === "phone" && (
@@ -212,7 +233,15 @@ export function Login() {
               <TextField fullWidth autoFocus label="Phone number" placeholder="+8801XXXXXXXXX" value={phone} onChange={(e) => setPhone(e.target.value)} inputProps={{ inputMode: "tel", autoComplete: "tel" }} sx={{ my: 2 }}
                 onKeyDown={(e) => e.key === "Enter" && phone && (waiter.current ? answer(phone) : begin())} />
               <Button fullWidth variant="contained" size="large" onClick={() => (waiter.current ? answer(phone) : begin())} disabled={phone.replace(/\D/g, "").length < 7}>Send code</Button>
-              <Button fullWidth sx={{ mt: 1 }} onClick={() => setStep("creds")}>Change API key</Button>
+              {usingBuiltIn && (
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5, textAlign: "center" }} data-testid="built-in-key-note">
+                  No setup needed: {APP_NAME} comes with its own Telegram API key.
+                </Typography>
+              )}
+              <Button fullWidth sx={{ mt: 1 }} data-testid="change-api-key" onClick={() => {
+                if (usingBuiltIn) { setApiId(""); setApiHash(""); }
+                setStep("creds");
+              }}>{usingBuiltIn ? "Use my own API key" : "Change API key"}</Button>
             </>
           )}
           {step === "code" && (
