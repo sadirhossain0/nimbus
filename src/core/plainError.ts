@@ -33,9 +33,13 @@ export function rawText(e: unknown): string {
   if (e == null) return "";
   if (typeof e === "string") return e;
   const x = e as any;
-  const name = typeof x.name === "string" && x.name !== "Error" ? x.name : "";
-  const msg = String(x.errorMessage || x.message || "") || String(e);
-  return name && !msg.includes(name) ? `${name}: ${msg}` : msg;
+  return String(x.errorMessage || x.message || "") || String(e);
+}
+
+/** What to match against: the text plus the error's name ("QuotaExceededError"), which isn't shown. */
+function matchText(e: unknown): string {
+  const name = typeof (e as any)?.name === "string" ? (e as any).name : "";
+  return name && name !== "Error" ? `${name} ${rawText(e)}` : rawText(e);
 }
 
 /** "45 seconds", "2 minutes", "1 hour 5 minutes". */
@@ -58,7 +62,7 @@ const TOO_BIG = /FILE_PARTS_INVALID|FILE_PART_TOO_BIG|FILE_TOO_BIG|FILE_PART_SIZ
 
 /** How long Telegram asked us to wait, if that's what this is. */
 export function waitSeconds(e: unknown): number | null {
-  const t = rawText(e);
+  const t = matchText(e);
   const m = /FLOOD(?:_PREMIUM)?_WAIT_(\d+)|SLOWMODE_WAIT_(\d+)|wait of (\d+) seconds/i.exec(t);
   if (m) return Number(m[1] || m[2] || m[3]);
   if (/FLOOD|Too many requests/i.test(t)) return Number((e as any)?.seconds) || 0;
@@ -76,7 +80,7 @@ function tidy(t: string): string {
 }
 
 export function plainError(e: unknown): PlainError {
-  const t = rawText(e);
+  const t = matchText(e);
   const wait = waitSeconds(e);
   if (wait != null) {
     return wait > 0
@@ -89,7 +93,7 @@ export function plainError(e: unknown): PlainError {
   if (ACCESS.test(t)) return { kind: "access", text: "You no longer have access to that chat or channel." };
   if (TOO_BIG.test(t)) return { kind: "too-big", text: "Telegram turned down this file: it's bigger than your account can send (2 GB, or 4 GB with Premium)." };
   if (OFFLINE.test(t)) return { kind: "offline", text: "Can't reach Telegram right now. Check your internet connection and try again." };
-  return { kind: "other", text: tidy(t) };
+  return { kind: "other", text: tidy(rawText(e)) };
 }
 
 /** Just the sentence. */

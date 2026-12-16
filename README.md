@@ -39,7 +39,8 @@ Free and unlimited, with no server in between.
 | Linux | `.deb` or `.AppImage` |
 | Web | [sadirhossain0.github.io/nimbus](https://sadirhossain0.github.io/nimbus/) |
 
-Sign in with your phone number. Your first sign-in creates a private channel, **Nimbus Cloud**, where everything is kept.
+In the apps, sign in with just your phone number. The web version asks once for a free Telegram API key
+(about two minutes at [my.telegram.org](https://my.telegram.org)). Your first sign-in creates a private channel, **Nimbus Cloud**, where everything is kept.
 Install notes for each platform are in the [guide](docs/guide.md).
 
 ## How it works
