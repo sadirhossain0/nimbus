@@ -9,6 +9,7 @@ let backend: Backend | null = null;
 export function setReaderBackend(b: Backend | null) {
   backend = b;
   cache.clear();
+  resetWarm();
 }
 
 const cache = new Map<string, Uint8Array>();
@@ -170,6 +171,94 @@ async function readSealed(file: CloudFile, cipher: FileCipher, start: number, en
 export function prefetch(file: CloudFile, pos: number, bytes = 2 * CHUNK) {
   if (pos >= file.size) return;
   readRange(file, pos, Math.min(file.size, pos + bytes)).catch(() => {});
+}
+
+// ---- warming ahead of a play ---------------------------------------------------------------------
+
+/** Fetched per request while warming, so a real read (or a cancel) never waits long behind one. */
+const WARM_RUN = 2 * CHUNK;
+/** At most this many chunks fetched ahead per rolling minute, whatever asks. */
+const WARM_PER_MINUTE = 32;
+/** A run slower than this means Telegram is struggling: leave it alone for a while. */
+const WARM_SLOW_MS = 8000;
+const WARM_BACK_OFF = 5 * 60_000;
+let warmQuietUntil = 0;
+let warmSpent: number[] = [];
+
+/** Chunks of [start, end) that would have to come from Telegram (not cached, coming or kept offline). */
+function missingChunks(file: CloudFile, start: number, end: number) {
+  let n = 0;
+  let partStart = 0;
+  for (const part of file.parts) {
+    const a = Math.max(start, partStart);
+    const b = Math.min(end, partStart + part.size);
+    if (a < b && !hasOfflinePart(part)) {
+      for (let c = Math.floor((a - partStart) / CHUNK); c <= Math.floor((b - partStart - 1) / CHUNK); c++) {
+        const k = ck(part, c);
+        if (!cache.has(k) && !inflight.has(k)) n++;
+      }
+    }
+    partStart += part.size;
+  }
+  return n;
+}
+
+/** Bytes [start, end) are already on hand (cached, coming or kept offline). */
+export function isWarm(file: CloudFile, start: number, end: number) {
+  return missingChunks(file, start, Math.min(end, file.size)) === 0;
+}
+
+export interface WarmOptions {
+  /** Stop between requests once this aborts. */
+  signal?: AbortSignal;
+  /** Most bytes fetched for this call (also never more than half the cache). */
+  budget?: number;
+}
+
+/**
+ * Brings byte ranges of a file into the cache before it plays (its start, its index, where you
+ * left off), two chunks per request, in the order given. Stops early, returning false, when
+ * cancelled, over budget, offline, or after Telegram was slow or said to wait (then it stays
+ * quiet for a few minutes). Private-vault files are never fetched ahead.
+ */
+export async function warm(file: CloudFile, ranges: [number, number][], opts: WarmOptions = {}): Promise<boolean> {
+  if (!backend || file.vault || file.missing.length || isNetworkOff()) return false;
+  let left = Math.min(opts.budget ?? 16 * MiB, (Math.max(8, settings().cacheMB) * MiB) / 2);
+  for (const [s, e] of ranges) {
+    let pos = Math.max(0, Math.floor(s / CHUNK) * CHUNK);
+    const end = Math.min(file.size, e);
+    while (pos < end) {
+      if (opts.signal?.aborted || Date.now() < warmQuietUntil || isNetworkOff()) return false;
+      const to = Math.min(end, pos + WARM_RUN);
+      const need = missingChunks(file, pos, to);
+      if (need) {
+        const now = Date.now();
+        warmSpent = warmSpent.filter((t) => now - t < 60_000);
+        if (need * CHUNK > left || warmSpent.length + need > WARM_PER_MINUTE) return false;
+        for (let i = 0; i < need; i++) warmSpent.push(now);
+        left -= need * CHUNK;
+        try {
+          await readRange(file, pos, to);
+        } catch (err: any) {
+          const wait = /FLOOD_WAIT_(\d+)|wait of (\d+) seconds/i.exec(String(err?.errorMessage || err?.message || err));
+          warmQuietUntil = Date.now() + Math.max(WARM_BACK_OFF, wait ? Number(wait[1] || wait[2]) * 1000 : 0);
+          return false;
+        }
+        if (Date.now() - now > WARM_SLOW_MS) {
+          warmQuietUntil = Date.now() + WARM_BACK_OFF;
+          return false;
+        }
+      }
+      pos = to;
+    }
+  }
+  return true;
+}
+
+/** Forget the warming budget and any back-off (tests, or after signing in again). */
+export function resetWarm() {
+  warmQuietUntil = 0;
+  warmSpent = [];
 }
 
 /** Whole file as a Blob (used for small files, archives, PDFs). `keep: false` leaves the chunk cache as it was. */

@@ -15,6 +15,7 @@ import { engineUrl, enginesBundled } from "./engines";
 import { fetchChecked } from "./ortRuntime";
 import { readAll } from "./reader";
 import { onLogout } from "./session";
+import { isMetered, netInfo } from "./network";
 import { thumbKey } from "./thumbs";
 import { onUploaded, useTransfers } from "./transfers";
 import type { CloudFile } from "./types";
@@ -80,11 +81,7 @@ export const useTextSearch = create<{
   error: string;
 }>(() => ({ ...readPrefs(), waitingWifi: false, phase: "off", got: 0, size: 0, done: 0, total: 0, photoError: "", error: "" }));
 
-/** On mobile data or with Data Saver on (where the device says so; computers usually don't). */
-const metered = () => {
-  const c = (navigator as any).connection;
-  return !!c && (c.saveData === true || c.type === "cellular");
-};
+const metered = () => isMetered(netInfo());
 
 export const textSearchAvailable = () => FLAVOR === "nimbus" && typeof WebAssembly === "object" && typeof Worker === "function" && typeof indexedDB === "object";
 
