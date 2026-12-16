@@ -25,6 +25,11 @@ interface NativeBridge {
   secureGet?(name: string): string | null;
   secureSet?(name: string, value: string): boolean;
   secureRemove?(name: string): void;
+  /** Notifications (Android 13+ asks first). */
+  notifyAllowed?(): boolean;
+  askNotify?(): void;
+  /** "Finished" notification for a long job; tapping it opens Transfers. */
+  notifyDone?(title: string, text: string): void;
   biometricAvailable(): boolean;
   authenticate(id: string, title: string): void;
 }

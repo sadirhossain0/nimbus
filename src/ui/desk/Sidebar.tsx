@@ -16,6 +16,7 @@ import { createFolder, useLibrary } from "../../core/library";
 import { baseName, isUnder, joinPath } from "../../core/meta";
 import { useSettings } from "../../core/settings";
 import { useTransfers } from "../../core/transfers";
+import { ActivityLine } from "../Activity";
 import type { Category } from "../../core/types";
 import { CATEGORIES, fmtSize } from "../common";
 import { busy, go, openFolder, prompt, setUI, useUI, type LbScope } from "../store";
@@ -162,7 +163,7 @@ export function StudioSidebar() {
   const inFolder = (p: string) => w.tab === "files" && w.mode === "browse" && w.category === "all" && isUnder(w.folder, p);
   const media = (scope: LbScope["scope"]) => w.tab === "media" && w.lb.scope === scope;
   return (
-    <Frame footer={<><TransfersItem /><NavItem icon={<DeleteOutlineRounded />} label="Trash" active={w.files("trash")} onClick={() => go("files", { mode: "trash", category: "all", query: "" })} testid="nav-trash" /><ToolsMenu /><NavItem icon={<SettingsRounded />} label="Settings" active={w.tab === "settings"} onClick={() => go("settings")} testid="nav-settings" /><Box sx={{ mt: 1.25 }}><StorageCard /></Box></>}>
+    <Frame footer={<><ActivityLine variant="sidebar" /><TransfersItem /><NavItem icon={<DeleteOutlineRounded />} label="Trash" active={w.files("trash")} onClick={() => go("files", { mode: "trash", category: "all", query: "" })} testid="nav-trash" /><ToolsMenu /><NavItem icon={<SettingsRounded />} label="Settings" active={w.tab === "settings"} onClick={() => go("settings")} testid="nav-settings" /><Box sx={{ mt: 1.25 }}><StorageCard /></Box></>}>
       <NavItem icon={<HomeRounded />} label="Home" active={w.tab === "home"} onClick={() => go("home")} testid="nav-home" />
       <NavItem icon={<ScheduleRounded />} label="Recent" active={w.files("recent")} onClick={() => go("files", { mode: "recent", category: "all", query: "" })} testid="nav-recent" />
       <NavItem icon={<StarRounded />} label="Favorites" count={c.fav} active={w.files("favorites")} onClick={() => go("files", { mode: "favorites", category: "all", query: "" })} testid="nav-starred" />
@@ -199,7 +200,7 @@ export function LightboxSidebar() {
   const lbGo = (lb: LbScope) => go("media", { lb, lbKind: "all" });
   const on = (scope: LbScope["scope"], folder?: string) => w.tab === "media" && w.lb.scope === scope && (folder === undefined || w.lb.folder === folder);
   return (
-    <Frame footer={<><TransfersItem /><NavItem icon={<SettingsRounded />} label="Settings" active={w.tab === "settings"} onClick={() => go("settings")} testid="nav-settings" /><Box sx={{ mt: 1.25 }}><StorageCard /></Box></>}>
+    <Frame footer={<><ActivityLine variant="sidebar" /><TransfersItem /><NavItem icon={<SettingsRounded />} label="Settings" active={w.tab === "settings"} onClick={() => go("settings")} testid="nav-settings" /><Box sx={{ mt: 1.25 }}><StorageCard /></Box></>}>
       <NavItem icon={<PhotoLibraryRounded />} label="All photos" count={c.media} active={(w.tab === "home" || on("all"))} onClick={() => lbGo({ scope: "all" })} testid="nav-home" />
       <NavItem icon={<StarRounded />} label="Favorites" count={c.favMedia} active={on("fav")} onClick={() => lbGo({ scope: "fav" })} testid="nav-starred" />
       <NavItem icon={<HistoryRounded />} label="Recently added" active={on("added")} onClick={() => lbGo({ scope: "added" })} testid="nav-added" />

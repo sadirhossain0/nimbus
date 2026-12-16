@@ -490,6 +490,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void notifyDone(String title, String text) {
+            JobDone.show(MainActivity.this, title, text);
+        }
+
+        @JavascriptInterface
         public String takeOpen() {
             String o = pendingOpen;
             pendingOpen = null;
