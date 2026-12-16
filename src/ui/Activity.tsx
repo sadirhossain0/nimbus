@@ -149,11 +149,20 @@ export function ActivityLine({ variant }: { variant: "bar" | "sidebar" }) {
   return (
     <Box data-testid="activity-line" sx={variant === "bar" ? { borderBottom: 1, borderColor: "divider" } : { mb: 1, borderRadius: 2, bgcolor: "action.hover", overflow: "hidden" }}>
       <Box sx={{ display: "flex", alignItems: "center", maxWidth: 720, mx: "auto" }}>
-        <ButtonBase onClick={() => go("transfers")} aria-label={`${summary.text}. Open Transfers`} sx={{ flex: 1, minWidth: 0, justifyContent: "flex-start", px: 2, height: variant === "bar" ? 37 : 40 }}>
-          <Typography variant="body2" noWrap sx={{ fontWeight: 600, color: "text.secondary" }} role="status" aria-live="off">
-            {summary.text}
-            {summary.waitSeconds != null && <WaitFor seconds={summary.waitSeconds} />}
-          </Typography>
+        <ButtonBase onClick={() => go("transfers")} aria-label={`${summary.text}. Open Transfers`} sx={{ flex: 1, minWidth: 0, justifyContent: "flex-start", px: 2, height: variant === "bar" ? 37 : 52 }}>
+          {variant === "bar" ? (
+            <Typography variant="body2" noWrap sx={{ fontWeight: 600, color: "text.secondary" }}>
+              {summary.text}
+              {summary.waitSeconds != null && <WaitFor seconds={summary.waitSeconds} />}
+            </Typography>
+          ) : (
+            <Box sx={{ minWidth: 0, textAlign: "left" }}>
+              <Typography variant="body2" noWrap sx={{ fontWeight: 600 }}>{summary.head}</Typography>
+              <Typography variant="caption" noWrap component="div" sx={{ color: "text.secondary" }}>
+                {summary.waitSeconds != null ? <>Telegram asked to wait {fmtWait(summary.waitSeconds)}</> : summary.detail || "Starting…"}
+              </Typography>
+            </Box>
+          )}
         </ButtonBase>
         {ask && (
           <Button size="small" sx={{ mr: 1, flexShrink: 0, textTransform: "none" }} data-testid="activity-ask-notify"

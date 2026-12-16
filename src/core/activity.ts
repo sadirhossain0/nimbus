@@ -83,6 +83,9 @@ export function fraction(jobs: Pick<Job, "done" | "total" | "unit">[]): number |
 export interface Summary {
   /** "Uploading photo.jpg · 40% · about 2 min left", or "3 jobs · 40%". */
   text: string;
+  /** The same in two parts, for narrow places: what's running, and how far along. */
+  head: string;
+  detail: string;
   fraction: number | null;
   /** Every job is waiting for Telegram: seconds until the soonest can go on. */
   waitSeconds?: number;
@@ -100,14 +103,20 @@ export function summarize(jobs: Job[], now: number, left: (j: Job) => number | n
   const pct = f == null ? "" : `${Math.floor(f * 100)}%`;
   if (!moving.length && waits.length) {
     const s = Math.ceil((Math.min(...waits) - now) / 1000);
-    return { text: jobs.length === 1 ? jobs[0].label : `${jobs.length} jobs`, fraction: f, waitSeconds: s };
+    const head = jobs.length === 1 ? jobs[0].label : `${jobs.length} jobs`;
+    return { text: head, head, detail: pct, fraction: f, waitSeconds: s };
   }
-  if (!moving.length) return { text: [jobs.length === 1 ? jobs[0].label : `${jobs.length} jobs`, pct, "paused"].filter(Boolean).join(" · "), fraction: f };
+  if (!moving.length) {
+    const head = jobs.length === 1 ? jobs[0].label : `${jobs.length} jobs`;
+    const detail = [pct, "paused"].filter(Boolean).join(" · ");
+    return { text: `${head} · ${detail}`, head, detail, fraction: f };
+  }
   // Time left for the whole lot is the slowest job's; any job without an estimate means "not yet".
   const lefts = moving.map(left);
   const eta = lefts.some((l) => l == null) ? "" : fmtLeft(Math.max(...(lefts as number[])));
   const head = jobs.length === 1 ? jobs[0].label : `${jobs.length} jobs`;
-  return { text: [head, pct, eta].filter(Boolean).join(" · "), fraction: f };
+  const detail = [pct, eta].filter(Boolean).join(" · ");
+  return { text: [head, detail].filter(Boolean).join(" · "), head, detail, fraction: f };
 }
 
 /** Tell the user a job has finished: when the app isn't on screen, or the job took a while. */
