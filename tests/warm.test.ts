@@ -75,14 +75,17 @@ const fresh = () => { clearChunkCache(); resetWarm(); calls = []; fail = null; s
   ok(!(await warm(file([20]), [[0, 8 * CHUNK]], { budget: 3 * CHUNK })), "over budget → false");
   ok(calls.reduce((s, c) => s + c.count, 0) === 2, "fetched only what the budget allowed");
 
-  // Rolling budget per minute, shared by every caller.
+  // Rolling budget per minute: guesses stop at 24 chunks, leaving the rest for what was picked.
   fresh();
-  const big = file([40]);
-  const a1 = await warm(big, [[0, 16 * MiB]]);
+  const a1 = await warm(file([40]), [[0, 16 * MiB]]);
   const got = calls.reduce((s, c) => s + c.count, 0);
-  ok(a1 && got === 32, `one minute's worth: ${got} chunks`);
+  ok(!a1 && got === 24, `background: one minute's worth is 24 chunks (${got})`);
   calls = [];
-  ok(!(await warm(file([20]), [[0, CHUNK]])) && calls.length === 0, "nothing more this minute");
+  ok(!(await warm(file([20]), [[0, CHUNK]])) && calls.length === 0, "no more guesses this minute");
+  const picked = await warm(file([40]), [[0, 12 * CHUNK]], { urgent: true });
+  ok(picked && calls.reduce((s, c) => s + c.count, 0) === 12, "a picked title still gets its 12 chunks");
+  calls = [];
+  ok(!(await warm(file([40]), [[0, 14 * CHUNK]], { urgent: true })) && calls.reduce((s, c) => s + c.count, 0) === 12, "and picked titles stop at 48 in all");
   skew += 61_000;
   ok(await warm(file([20]), [[0, CHUNK]]), "allowed again a minute later");
 

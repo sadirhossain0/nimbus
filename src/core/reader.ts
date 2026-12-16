@@ -177,8 +177,10 @@ export function prefetch(file: CloudFile, pos: number, bytes = 2 * CHUNK) {
 
 /** Fetched per request while warming, so a real read (or a cancel) never waits long behind one. */
 const WARM_RUN = 2 * CHUNK;
-/** At most this many chunks fetched ahead per rolling minute, whatever asks. */
-const WARM_PER_MINUTE = 32;
+/** Chunks fetched ahead per rolling minute: background guesses stop at the first number, so the
+ *  rest is kept for what someone has just picked (`urgent`). */
+const WARM_PER_MINUTE = 24;
+const WARM_PER_MINUTE_URGENT = 48;
 /** A run slower than this means Telegram is struggling: leave it alone for a while. */
 const WARM_SLOW_MS = 8000;
 const WARM_BACK_OFF = 5 * 60_000;
@@ -213,6 +215,8 @@ export interface WarmOptions {
   signal?: AbortSignal;
   /** Most bytes fetched for this call (also never more than half the cache). */
   budget?: number;
+  /** Someone picked this (a title page, the next episode): may use the share kept back from guesses. */
+  urgent?: boolean;
 }
 
 /**
@@ -234,7 +238,8 @@ export async function warm(file: CloudFile, ranges: [number, number][], opts: Wa
       if (need) {
         const now = Date.now();
         warmSpent = warmSpent.filter((t) => now - t < 60_000);
-        if (need * CHUNK > left || warmSpent.length + need > WARM_PER_MINUTE) return false;
+        const cap = opts.urgent ? WARM_PER_MINUTE_URGENT : WARM_PER_MINUTE;
+        if (need * CHUNK > left || warmSpent.length + need > cap) return false;
         for (let i = 0; i < need; i++) warmSpent.push(now);
         left -= need * CHUNK;
         try {
