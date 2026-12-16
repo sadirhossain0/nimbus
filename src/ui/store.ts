@@ -135,7 +135,7 @@ export function notify(msg: string, action?: { label: string; run: () => void })
 /** The login has ended: say so until the user acts, with a button that takes them to sign-in. */
 export function askSignInAgain(msg = plainError(new Error("SESSION_REVOKED")).text) {
   if (ui().snack?.persist) return; // already asking
-  const run = () => void import("../core/session").then((m) => m.logout());
+  const run = () => void import("../core/session").then((m) => m.endSession());
   setUI({ snack: { msg, id: Date.now(), persist: true, action: { label: "Sign in again", run } } });
 }
 

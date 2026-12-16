@@ -303,6 +303,19 @@ async function sha256Of(file: File, signal: AbortSignal) {
 }
 
 /** Uploads a file (resuming where it stopped) and returns its key in the library. */
+/** Wait for p, but stop as soon as the transfer is paused or canceled: a hung request can't hold it. */
+export function untilAborted<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new Error("aborted"));
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(new Error("aborted"));
+    signal.addEventListener("abort", stop, { once: true });
+    p.then(
+      (v) => { signal.removeEventListener("abort", stop); resolve(v); },
+      (e) => { signal.removeEventListener("abort", stop); reject(e); },
+    );
+  });
+}
+
 async function upload(t: Transfer, file: File, signal: AbortSignal): Promise<string> {
   const backend = useLibrary.getState().backend;
   if (!backend) throw new Error("Not connected");
@@ -422,9 +435,9 @@ async function upload(t: Transfer, file: File, signal: AbortSignal): Promise<str
       });
       inflight.add(p);
       p.finally(() => inflight.delete(p)).catch(() => {});
-      if (inflight.size >= workers) await Promise.race(inflight);
+      if (inflight.size >= workers) await untilAborted(Promise.race(inflight), signal);
     }
-    await Promise.all(inflight);
+    await untilAborted(Promise.all(inflight), signal);
     if (signal.aborted) throw new Error("aborted");
 
     const last = k === nSplit - 1;

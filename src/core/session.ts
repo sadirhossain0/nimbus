@@ -124,6 +124,16 @@ const logoutHooks: (() => Promise<void>)[] = [];
 /** Run on sign-out (features that keep things on this device register here, so they stay out of apps that don't use them). */
 export const onLogout = (f: () => Promise<void>) => void logoutHooks.push(f);
 
+/**
+ * The Telegram login has ended on its own (signed out elsewhere, or expired): forget it and go back
+ * to sign-in, keeping files kept offline. They're stored per account, so signing in again with the
+ * same account finds them, and another account doesn't see them.
+ */
+export function endSession() {
+  clearSession();
+  disconnect();
+}
+
 export async function logout() {
   const { backend } = useLibrary.getState();
   try {

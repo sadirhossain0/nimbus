@@ -43,7 +43,8 @@ ok(other.kind === "other" && other.text === "PHOTO_CROP_SIZE_SMALL", "unknown co
 ok(plainText(new Error("Folder names can't contain /")) === "Folder names can't contain /", "our own messages pass through untouched");
 ok(plainText("just a string") === "just a string", "strings pass through");
 ok(plainText(undefined) === "Something went wrong.", "nothing at all → a sentence");
-ok(rawText(quota).startsWith("QuotaExceededError"), "rawText keeps the error's name");
+ok(rawText(quota) === "The quota has been exceeded.", "rawText is the message alone");
+ok(plainText(new TypeError("x is not a function")) === "x is not a function", "an unknown error shows its message, not \"TypeError:\"");
 
 if (failed) {
   console.log(`\n${failed} failed`);
