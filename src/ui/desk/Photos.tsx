@@ -1,4 +1,4 @@
-// Lightbox: photos and videos in justified rows by day, with zoom, filters and quick selection.
+// Photos on computers: photos and videos in justified rows by day, with zoom, filters and quick selection.
 import { PhotoMatches } from "../PhotoMatches";
 import { formatDate } from "../../core/dates";
 import { TextMatches } from "../TextMatches";

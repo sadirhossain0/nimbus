@@ -57,28 +57,6 @@ export function useTopFolders(): FolderInfo[] {
   );
 }
 
-export interface Album {
-  path: string;
-  count: number;
-  cover: CloudFile;
-  latest: number;
-}
-
-/** Folders with photos or videos in them, newest first: the albums of the Lightbox layout. */
-export function useAlbums(): Album[] {
-  const live = useLive();
-  return useMemo(() => {
-    const by = new Map<string, CloudFile[]>();
-    for (const f of live) if (isMedia(f) && f.folder !== "/") by.set(f.folder, [...(by.get(f.folder) || []), f]);
-    return [...by.entries()]
-      .map(([path, items]) => {
-        const sorted = [...items].sort((a, b) => whenOf(b) - whenOf(a));
-        return { path, count: items.length, cover: sorted.find((f) => f.category === "photo") || sorted[0], latest: whenOf(sorted[0]) };
-      })
-      .sort((a, b) => b.latest - a.latest);
-  }, [live]);
-}
-
 export function useCounts() {
   const live = useLive();
   const offline = useOffline((s) => s.keys);

@@ -1,4 +1,4 @@
-// The desktop layouts (computers and other wide screens): Studio and Lightbox.
+// The desktop shell (computers and other wide screens): sidebar, top bar and the current place.
 import { CloudUploadRounded, LockRounded } from "@mui/icons-material";
 import { Box, LinearProgress, Typography } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
@@ -13,17 +13,17 @@ import { Settings } from "../Settings";
 import { setUI, ui, useUI } from "../store";
 import { Transfers } from "../Transfers";
 import { openFile } from "../viewers/open";
-import { DeskBrowser, Notices, StudioHome } from "./Browser";
+import { DeskBrowser, Notices } from "./Browser";
+import { HomeScreen } from "../homes/Homes";
 import { useLibrary } from "../../core/library";
-import { macInset } from "./data";
 import { ContextMenu, DetailsPane, FolderMenu, SelectionBar, useSelectedFiles } from "./Details";
-import { MediaView } from "./Lightbox";
+import { MediaView } from "./Photos";
 import { ScreenHeading } from "../common";
 import { APP_NAME } from "../../config";
 import { navBack, navForward, startNavHistory } from "./nav";
 import { useDesk } from "./parts";
 import { clearSelection, getVisible } from "./select";
-import { LightboxSidebar, StudioSidebar } from "./Sidebar";
+import { Sidebar } from "./Sidebar";
 import { TopBar, uploadFolder } from "./TopBar";
 
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
@@ -33,7 +33,13 @@ function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = ui();
-      // Ctrl/Cmd+K where the page has no search box (Lightbox): open the search over everything.
+      // Ctrl/Cmd+K: the home screen's own search box, if it has one.
+      const homeBox = document.querySelector<HTMLInputElement>("[data-testid=home-search-input]");
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && homeBox) {
+        e.preventDefault();
+        return homeBox.focus();
+      }
+      // Ctrl/Cmd+K where the page has no search box: open the search over everything.
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && !document.querySelector("[data-testid=search-input]")) {
         e.preventDefault();
         setUI({ tab: "files", mode: "browse", category: "all", folder: "/", page: null, selected: [], searchOpen: true });
@@ -110,9 +116,8 @@ function DropOverlay() {
 function Content() {
   const tab = useUI((s) => s.tab);
   const mode = useUI((s) => s.mode);
-  const layout = useSettings((s) => s.layout);
-  if (tab === "home") return layout === "lightbox" ? <><Box sx={{ pt: 2 }}><Notices /></Box><MediaView withTitle /></> : <><Notices /><StudioHome /></>;
-  if (tab === "media") return <><Box sx={{ pt: layout === "lightbox" ? 2 : 0 }}><Notices /></Box><MediaView withTitle={layout === "lightbox"} /></>;
+  if (tab === "home") return <HomeScreen notices={<Notices />} />;
+  if (tab === "media") return <><Notices /><MediaView withTitle={false} /></>;
   if (tab === "transfers") return <Box sx={{ maxWidth: 820, mx: "auto", mt: -1.5 }}><Transfers /></Box>;
   if (tab === "settings") return <Box sx={{ maxWidth: 780, mx: "auto", mt: -1.5 }}><Settings /></Box>;
   if (mode === "vault") return <Box sx={{ maxWidth: 900, mx: "auto", mt: -1 }}><Files /></Box>;
@@ -140,19 +145,17 @@ export function DeskShell() {
     main.current?.scrollTo({ top: 0 });
   }, [tab, mode, folder, category, lb, layout]);
 
-  const lightboxPage = layout === "lightbox" && (tab === "home" || tab === "media");
-  const filePage = (tab === "home" && layout === "studio") || (tab === "files" && mode !== "vault");
+  const filePage = tab === "files" && mode !== "vault";
   const showDetails = filePage && detailsPane && !page;
-  const pad = { px: 4, py: tab === "media" || lightboxPage ? 0 : 3 };
+  const pad = { px: 4, py: tab === "media" ? 0 : 3 };
   return (
     <Box sx={{ display: "flex", height: "100dvh", overflow: "hidden", bgcolor: d.main }} data-testid="desk" data-layout={layout}>
-      {layout === "lightbox" ? <LightboxSidebar /> : <StudioSidebar />}
+      <Sidebar />
       <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", position: "relative" }}>
-        {!lightboxPage && <TopBar details={filePage} />}
-        {lightboxPage && macInset() && <Box sx={{ height: 12, WebkitAppRegion: "drag" } as any} />}
+        <TopBar details={filePage} />
         <Box sx={{ flex: 1, minHeight: 0, display: "flex", position: "relative" }}>
           {syncing && <LinearProgress aria-label="Syncing" data-testid="sync-bar" sx={{ position: "absolute", top: 0, left: 0, right: 0, height: 2, borderRadius: 0, zIndex: 6 }} />}
-          <Box component="main" ref={main} sx={{ flex: 1, minWidth: 0, overflowY: lb.scope === "places" && tab === "media" ? "hidden" : "auto", position: "relative", ...pad, pb: lb.scope === "places" && (tab === "media" || lightboxPage) ? 0 : 12, scrollbarGutter: "stable" }} data-testid="desk-main">
+          <Box component="main" ref={main} sx={{ flex: 1, minWidth: 0, overflowY: lb.scope === "places" && tab === "media" ? "hidden" : "auto", position: "relative", ...pad, pb: lb.scope === "places" && tab === "media" ? 0 : 12, scrollbarGutter: "stable" }} data-testid="desk-main">
             <ScreenHeading>{APP_NAME}</ScreenHeading>
             <Content />
           </Box>

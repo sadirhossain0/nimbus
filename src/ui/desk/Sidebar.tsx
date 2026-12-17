@@ -1,11 +1,11 @@
-// The two sidebars: Studio (files first) and Lightbox (photos first).
+// The desktop sidebar: places, library, folders and private spaces.
 import { FaceRounded, WorkspacesRounded } from "@mui/icons-material";
 import { peopleAvailable } from "../../core/people";
 import { spacesAvailable } from "../../core/spaces";
 import {
-  AddRounded, BookmarkRounded, DeleteOutlineRounded, DescriptionRounded, FolderCopyRounded, FolderRounded, HistoryRounded,
+  AddRounded, BookmarkRounded, DeleteOutlineRounded, DescriptionRounded, FolderCopyRounded, FolderRounded,
   HomeRounded, ImageRounded, InsightsRounded, LibraryMusicRounded, LockRounded, MoreHorizRounded, OfflinePinRounded,
-  PhotoLibraryRounded, PlaylistAddCheckRounded, ScheduleRounded, SettingsRounded, StarRounded, SwapVertRounded,
+  ScheduleRounded, SettingsRounded, StarRounded, SwapVertRounded,
   VideocamRounded, WarningAmberRounded, PlaceRounded, ForumRounded,
 } from "@mui/icons-material";
 import { Box, CircularProgress, IconButton, ListItemIcon, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
@@ -14,15 +14,13 @@ import { useShallow } from "zustand/react/shallow";
 import { APP_NAME } from "../../config";
 import { createFolder, useLibrary } from "../../core/library";
 import { baseName, isUnder, joinPath } from "../../core/meta";
-import { useSettings } from "../../core/settings";
 import { useTransfers } from "../../core/transfers";
 import { ActivityLine } from "../Activity";
-import type { Category } from "../../core/types";
 import { CATEGORIES, fmtSize } from "../common";
 import { busy, go, openFolder, prompt, setUI, useUI, type LbScope } from "../store";
 import { chatsAvailable } from "../../core/chats";
-import { QUICK_SAVE, deviceWord, folderTint, macInset, useAlbums, useCounts, useTopFolders } from "./data";
-import { MiniThumb, catColors, useDesk } from "./parts";
+import { QUICK_SAVE, folderTint, macInset, useCounts, useTopFolders } from "./data";
+import { catColors, useDesk } from "./parts";
 import { openFolderMenu } from "./Details";
 import { useTheme } from "@mui/material";
 
@@ -156,7 +154,7 @@ function useWhere() {
   };
 }
 
-export function StudioSidebar() {
+export function Sidebar() {
   const w = useWhere();
   const c = useCounts();
   const folders = useTopFolders();
@@ -189,46 +187,6 @@ export function StudioSidebar() {
       <Label>Private</Label>
       <NavItem icon={<LockRounded />} label="Vault" active={w.files("vault")} onClick={() => go("files", { mode: "vault", category: "all", query: "", searchOpen: false })} testid="open-vault" />
       <NavItem icon={<OfflinePinRounded />} label="Offline" count={c.offline} active={w.files("offline")} onClick={() => go("files", { mode: "offline", category: "all", query: "" })} testid="nav-offline" />
-    </Frame>
-  );
-}
-
-export function LightboxSidebar() {
-  const w = useWhere();
-  const c = useCounts();
-  const albums = useAlbums();
-  const lbGo = (lb: LbScope) => go("media", { lb, lbKind: "all" });
-  const on = (scope: LbScope["scope"], folder?: string) => w.tab === "media" && w.lb.scope === scope && (folder === undefined || w.lb.folder === folder);
-  return (
-    <Frame footer={<><ActivityLine variant="sidebar" /><TransfersItem /><NavItem icon={<SettingsRounded />} label="Settings" active={w.tab === "settings"} onClick={() => go("settings")} testid="nav-settings" /><Box sx={{ mt: 1.25 }}><StorageCard /></Box></>}>
-      <NavItem icon={<PhotoLibraryRounded />} label="All photos" count={c.media} active={(w.tab === "home" || on("all"))} onClick={() => lbGo({ scope: "all" })} testid="nav-home" />
-      <NavItem icon={<StarRounded />} label="Favorites" count={c.favMedia} active={on("fav")} onClick={() => lbGo({ scope: "fav" })} testid="nav-starred" />
-      <NavItem icon={<HistoryRounded />} label="Recently added" active={on("added")} onClick={() => lbGo({ scope: "added" })} testid="nav-added" />
-      {chatsAvailable() && <NavItem icon={<ForumRounded />} label="Telegram chats" active={w.page === "chats"} onClick={() => setUI({ page: "chats" })} testid="nav-chats" />}
-      {spacesAvailable() && <NavItem icon={<WorkspacesRounded />} label="Shared spaces" active={w.page === "spaces"} onClick={() => setUI({ page: "spaces" })} testid="nav-spaces" />}
-      <NavItem icon={<VideocamRounded />} label="Videos" count={c.video} active={on("video")} onClick={() => lbGo({ scope: "video" })} testid="nav-videos" />
-      {peopleAvailable() && <NavItem icon={<FaceRounded />} label="People" active={on("people")} onClick={() => lbGo({ scope: "people" })} testid="nav-people" />}
-      <NavItem icon={<PlaceRounded />} label="Places" active={on("places")} onClick={() => lbGo({ scope: "places" })} testid="nav-places" />
-      <NavItem icon={<OfflinePinRounded />} label={`On ${deviceWord()}`} count={c.offlineMedia} active={on("offline")} onClick={() => lbGo({ scope: "offline" })} testid="nav-offline" />
-
-      <Label caps>Albums</Label>
-      {albums.map((a) => (
-        <Box key={a.path} component="button" onClick={() => lbGo({ scope: "album", folder: a.path })} onContextMenu={(e: React.MouseEvent) => openFolderMenu(e, a.path)} data-testid="nav-album" aria-current={on("album", a.path) ? "page" : undefined}
-          sx={{ all: "unset", boxSizing: "border-box", width: "100%", display: "flex", alignItems: "center", gap: 1.25, height: 44, px: 1, borderRadius: "9px", cursor: "pointer", fontSize: 14, fontWeight: on("album", a.path) ? 650 : 500,
-            bgcolor: on("album", a.path) ? "action.selected" : "transparent", "&:hover": { bgcolor: on("album", a.path) ? "action.selected" : "action.hover" } }}>
-          <MiniThumb file={a.cover} size={32} radius={8} />
-          <Box component="span" sx={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={a.path}>{baseName(a.path)}</Box>
-          <Box component="span" sx={{ fontSize: 12, color: "text.secondary", fontVariantNumeric: "tabular-nums" }}>{a.count}</Box>
-        </Box>
-      ))}
-      {!albums.length && <Typography fontSize={12.5} color="text.secondary" sx={{ px: 1.25, py: 0.5 }}>Folders with photos show up here</Typography>}
-
-      <Label caps>Also in Nimbus</Label>
-      <NavItem icon={<FolderRounded />} label="All files" active={w.tab === "files" && w.mode === "browse"} onClick={() => openFolder("/")} testid="nav-files" />
-      <NavItem icon={<PlaylistAddCheckRounded />} label="Favorite files" active={w.files("favorites")} onClick={() => go("files", { mode: "favorites", category: "all", query: "" })} />
-      <NavItem icon={<LockRounded />} label="Vault" active={w.files("vault")} onClick={() => go("files", { mode: "vault", category: "all", query: "", searchOpen: false })} testid="open-vault" />
-      <NavItem icon={<DeleteOutlineRounded />} label="Trash" active={w.files("trash")} onClick={() => go("files", { mode: "trash", category: "all", query: "" })} testid="nav-trash" />
-      <ToolsMenu />
     </Frame>
   );
 }

@@ -14,7 +14,7 @@ export const ACCENTS: Record<string, { dark: string; light: string; desk: string
   "#ffb0c8": { dark: "#ffb0c8", light: "#984061", desk: "#dc4f86", deep: "#c13a70", name: "Pink" },
 };
 
-/** Surfaces of the desktop layouts (Studio / Lightbox): calm neutral greys instead of the phone's blue-tinted ones. */
+/** Surfaces on computers: calm neutral greys instead of the phone's blue-tinted ones. */
 export const DESK = {
   dark: { side: "#1e1f23", main: "#18191c", pane: "#1c1d21", card: "#24252a", cardHover: "#2b2c32", line: "#2c2e34", field: "#26272c" },
   light: { side: "#f1f1f4", main: "#fbfbfc", pane: "#f6f6f8", card: "#ffffff", cardHover: "#f3f3f6", line: "#e4e5ea", field: "#ececf0" },

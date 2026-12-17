@@ -1,4 +1,4 @@
-// Studio's top bar: back/forward, where you are, search, view options, upload and New.
+// The desktop top bar: back/forward, where you are, search, view options, upload and New.
 import {
   AddRounded, BookmarkAddRounded, ChevronLeftRounded, ChevronRightRounded, CloseRounded, CreateNewFolderRounded,
   DriveFolderUploadRounded, FileUploadOutlined, GridViewRounded, InfoOutlined, SearchRounded, SortRounded, TuneRounded,
@@ -191,14 +191,16 @@ function NavButtons() {
 export function TopBar({ details }: { details: boolean }) {
   const d = useDesk();
   const s = useUI();
-  const { deskView: view, sort, sortDesc, detailsPane, set } = useSettings();
+  const { deskView: view, sort, sortDesc, detailsPane, layout, set } = useSettings();
   const [sortEl, setSortEl] = useState<HTMLElement | null>(null);
   const [filters, setFilters] = useState(false);
   const browsing = s.tab === "files" && s.mode !== "vault";
   const showCrumbs = browsing && s.mode === "browse" && s.category === "all" && !s.query && s.folder !== "/";
   const sheetCount = structuredChips(s.filters).length;
   const { list } = useBrowseData();
-  const fileView = browsing || s.tab === "home";
+  const fileView = browsing;
+  // Search first has its own big search box on Home.
+  const homeSearch = s.tab === "home" && layout === "search";
   return (
     <Box component="header" data-testid="desk-topbar"
       sx={{ height: TOPBAR_H, flexShrink: 0, display: "flex", alignItems: "center", gap: 1.5, px: 2.5, borderBottom: 1, borderColor: d.line, WebkitAppRegion: macInset() ? "drag" : undefined } as any}>
@@ -206,7 +208,7 @@ export function TopBar({ details }: { details: boolean }) {
       <Box sx={{ flex: 1, minWidth: 0 }}>
         {showCrumbs ? <Crumbs /> : <Typography noWrap fontSize={17} fontWeight={700} data-testid="place-title">{s.query ? `Results for “${s.query.trim()}”` : placeTitle(s)}</Typography>}
       </Box>
-      <SearchBox />
+      {!homeSearch && <SearchBox />}
       {fileView && (
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.25, p: 0.375, borderRadius: "10px", bgcolor: d.field, WebkitAppRegion: "no-drag" } as any}>
           {(["grid", "list"] as const).map((v) => (
