@@ -1,3 +1,24 @@
+**Nimbus 1.8.0**
+- **A new Home, in four styles:** choose in Settings → Appearance → *Home screen* (on phones too).
+  - **Drive** (the new default): suggested files and folders.
+  - **Dashboard:** a greeting, quick actions, storage, photo backup and uploads in one place.
+  - **Browse by type:** documents, photos, videos, PDFs and more as big tiles, plus clean-up, offline and vault shortcuts.
+  - **Search first:** a big search box with ready-made searches such as *PDFs from this month* or *Large videos*.
+  - The old Studio and Lightbox layouts are gone: if you used one, Nimbus switches you to Drive.
+- **Tidier Settings:** settings are now in nine groups (Account & storage, Backups, Sharing, Smart search, Uploads & playback, Privacy & security, Appearance, This device, Updates & about).
+  - On a computer, the groups sit in a list beside the open one.
+  - On a phone, tap a group to open it; Back returns to the list.
+  - Searching for a setting still takes you straight to it.
+- **Sign in with just your phone number:** the apps come with a Telegram API key built in, so there's nothing to set up first. Your own key still works under *Use my own API key*. The website version still asks for a key once.
+- **Errors in plain words:**
+  - "Telegram asked us to slow down" shows a countdown to when you can try again.
+  - When your Telegram sign-in has ended, a message stays up with a *Sign in again* button. Signing in again keeps your offline files.
+  - An upload or download that stops moving says so, and a stuck upload can be restarted without sending its finished parts again.
+- **One progress line for long jobs:** uploads, downloads, chat copies and backups share one line (above the tabs on a phone, in the sidebar on a computer), with a rough time left. Tap it to open Transfers.
+- **Told when it's done:** when a batch of uploads or a copy that took a while finishes, Nimbus says so once ("20 files uploaded"). If Nimbus is in the background, a notification tells you; tap it to open Transfers. Files in the vault are never named.
+- **New logo.**
+- Moving between Home, Files, Photos, Transfers and Settings fades in gently on computers, and not at all when your system asks for less motion.
+
 **Nimbus 1.7.0**
 - **Updates itself in the background:** new versions now download quietly while you use Nimbus and are checked before they're used. When one is ready, Nimbus says so: restart now, or it's there next time you open it. Most updates only bring new screens, so they're about 8 MB instead of a whole new app, on Android, Windows, Mac and Linux. If a new version ever fails to start, Nimbus goes back to the one before by itself. The update window shows what's new and how far the download is. Turn it off in Settings → *Check for updates automatically*.
 - **People in photos:** see your photos by who's in them. Turn it on under People (in the sidebar on computers, Media → People on phones) or in Settings → People in photos: about 10 MB is downloaded once (31 MB if photo search isn't on), then faces are found and grouped on your device, while Nimbus is open. Anyone seen in at least two photos shows up; tap them to see all their photos. Add a name, join two people who are the same person, take out photos that aren't them, or hide someone. Faces and names stay on this device: they aren't sent anywhere, aren't in settings backups, and are deleted when you log out. Vault photos are never looked at.
