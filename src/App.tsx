@@ -216,7 +216,7 @@ function Shell() {
   useEffect(() => {
     let pushed = false;
     let ignore = false;
-    const overlay = (s: ReturnType<typeof useUI.getState>) => !!(s.viewer || s.page);
+    const overlay = (s: ReturnType<typeof useUI.getState>) => !!(s.viewer || s.page || (!s.desk && s.tab === "settings" && s.settingsGroup));
     const unsub = useUI.subscribe((s, prev) => {
       if (overlay(s) && !overlay(prev) && !pushed) {
         history.pushState({ nimbus: "overlay" }, "");
@@ -233,7 +233,7 @@ function Shell() {
       if (pushed) {
         pushed = false;
         const s = useUI.getState();
-        setUI(s.viewer ? { viewer: null } : { page: null });
+        setUI(s.viewer ? { viewer: null } : s.page ? { page: null } : { settingsGroup: null });
       }
     };
     window.addEventListener("popstate", onPop);

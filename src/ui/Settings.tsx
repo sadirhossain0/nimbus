@@ -2,14 +2,14 @@ import {
   AccountCircleRounded, BackupRounded, BookmarkRounded, BrightnessMediumRounded, CleaningServicesRounded, CloudQueueRounded,
   BugReportRounded, DeleteRounded, FingerprintRounded, FolderCopyRounded, InfoRounded, LockRounded, LogoutRounded, PaletteRounded, PinRounded,
   ScienceRounded, SecurityRounded, ShieldRounded, SmartToyRounded, ContentCopyRounded, SyncRounded, UploadRounded, WarningAmberRounded, PlayCircleRounded, StorageRounded, InsightsRounded,
-  SystemUpdateRounded, GitHub, NewReleasesRounded,
+  SystemUpdateRounded, GitHub, NewReleasesRounded, ArrowBackRounded, ChevronRightRounded, ShareRounded, ImageSearchRounded,
 } from "@mui/icons-material";
 import {
-  Alert, Avatar, Box, Button, Card, Divider, List, ListItem, ListItemButton, ListItemIcon, ListItemText, ListSubheader,
+  Alert, Avatar, Box, Button, Card, IconButton, List, ListItem, ListItemButton, ListItemIcon, ListItemText, ListSubheader,
   MenuItem, Select, Switch, TextField, ToggleButton, ToggleButtonGroup, Typography,
   ThemeProvider, type Theme,
 } from "@mui/material";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { openReport } from "../core/problems";
 import { APP_NAME, APP_VERSION, MAX_PART_MB, MAX_PART_MB_PREMIUM, UPDATE_REPO } from "../config";
 import { checkForUpdates, dismissUpdate, installUpdate, updateLabel, platformName, useUpdates } from "../core/updates";
@@ -27,7 +27,7 @@ import { ACCENTS } from "../theme";
 import { exportIndex } from "./actions";
 import { fmtDate, fmtSize } from "./common";
 import { PinSetup } from "./Security";
-import { busy, confirm, go, notify, notifyError, setUI, useUI } from "./store";
+import { busy, confirm, go, notify, notifyError, setUI, ui, useUI } from "./store";
 import { LayoutPicker } from "./homes/LayoutPicker";
 import { BackupSettings } from "./BackupSettings";
 import { DriveSettings } from "./DriveSettings";
@@ -43,6 +43,7 @@ import { cameraAvailable } from "../core/cameraRoll";
 import { CameraBackup } from "./CameraBackup";
 import { PrefsBackupRows } from "./PrefsBackup";
 import { settingId } from "./finder";
+import { SETTINGS_GROUPS, type SettingsGroup } from "./settingsGroups";
 import { UploadLinksSettings } from "./UploadLinks";
 import { AlbumLinksSettings } from "./AlbumLinks";
 
@@ -95,13 +96,19 @@ const asBlocks = (outer: Theme): Theme => ({
   },
 });
 
+/** The group being shown: only its sections render, and a section named like the group drops its own heading. */
+const Shown = createContext<SettingsGroup | null>(null);
+
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  const group = useContext(Shown);
+  if (group && !group.sections.includes(title)) return null;
+  const heading = !group || group.title !== title;
   return (
     <Card component="section" aria-labelledby={`${settingId(title)}-title`} sx={{ mb: 2, scrollMarginTop: 16 }} id={settingId(title)}>
       {/* Rows here are buttons, switches and notes rather than list items: plain blocks, with a heading. */}
       <ThemeProvider theme={asBlocks}>
         <List component="div" disablePadding
-          subheader={<ListSubheader component="h2" id={`${settingId(title)}-title`} sx={{ bgcolor: "transparent", fontWeight: 700, lineHeight: "40px", fontSize: "0.875rem" }}>{title}</ListSubheader>}>
+          subheader={<ListSubheader component="h3" id={`${settingId(title)}-title`} sx={{ bgcolor: "transparent", fontWeight: 700, lineHeight: "40px", fontSize: "0.875rem", ...(heading ? {} : { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }) }}>{title}</ListSubheader>}>
           {children}
         </List>
       </ThemeProvider>
@@ -173,9 +180,17 @@ export function Settings() {
   }, []);
 
   const desk = useUI((s) => s.desk);
-  return (
-    <Box sx={{ px: 2, pb: 16, pt: "max(12px, env(safe-area-inset-top))", maxWidth: 720, mx: "auto" }}>
-      {!desk && <Typography variant="h6" sx={{ py: 1 }}>Settings</Typography>}
+  const openKey = useUI((s) => s.settingsGroup);
+  // Phones: leaving Settings goes back to the list of groups next time.
+  useEffect(() => () => void (!ui().desk && setUI({ settingsGroup: null })), []);
+  const offered: Record<string, boolean> = {
+    "Camera backup": cameraAvailable(), "Folder backup": backupAvailable(), "Nimbus as a drive": driveAvailable(),
+    "Photo search": photoSearchAvailable(), "People in photos": peopleAvailable(), "Text in photos and PDFs": textSearchAvailable(),
+  };
+  const groups = SETTINGS_GROUPS.filter((g) => g.sections.some((t) => offered[t] !== false));
+  const current = groups.find((g) => g.key === openKey) || (desk ? groups[0] : null);
+  const body = (
+    <>
 
       <Section title="Telegram account">
         <ListItem>
@@ -373,8 +388,84 @@ export function Settings() {
           <ListItemText primary="Report a problem" secondary="Opens a report on GitHub with the details filled in. Nothing is sent until you submit it there." />
         </ListItemButton>
       </Section>
-      <Divider sx={{ my: 1, opacity: 0 }} />
-      {pinSetup && <PinSetup onClose={(ok) => { setPinSetup(false); if (ok) notify("PIN saved"); }} />}
+    </>
+  );
+  const pin = pinSetup && <PinSetup onClose={(ok) => { setPinSetup(false); if (ok) notify("PIN saved"); }} />;
+  const groupPage = current && (
+    <Box key={current.key} sx={{ animation: "setIn .22s ease both", "@media (prefers-reduced-motion: reduce)": { animation: "none" } }} data-testid={`settings-group-${current.key}`}>
+      <Shown.Provider value={current}>{body}</Shown.Provider>
+    </Box>
+  );
+  const anim = <style>{"@keyframes setIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}"}</style>;
+
+  if (desk) {
+    return (
+      <Box sx={{ display: "grid", gridTemplateColumns: "210px minmax(0, 1fr)", gap: 4, alignItems: "start" }}>
+        {anim}
+        <Box component="nav" aria-label="Settings" sx={{ position: "sticky", top: 0, display: "grid", gap: 0.25 }} data-testid="settings-nav">
+          {groups.map((g) => {
+            const on = g.key === current!.key;
+            return (
+              <Box key={g.key} component="button" onClick={() => setUI({ settingsGroup: g.key })} aria-current={on ? "page" : undefined} data-testid={`settings-nav-${g.key}`}
+                sx={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "center", gap: 1.25, px: 1.25, height: 38, borderRadius: "9px", fontSize: 14, fontWeight: on ? 650 : 500,
+                  color: on ? "text.primary" : "text.secondary", bgcolor: on ? "action.selected" : "transparent", transition: "background-color .15s, color .15s",
+                  "&:hover": { bgcolor: on ? "action.selected" : "action.hover", color: "text.primary" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" }, "& svg": { fontSize: 19 } }}>
+                {GROUP_ICONS[g.key]}{g.title}
+              </Box>
+            );
+          })}
+        </Box>
+        <Box sx={{ minWidth: 0, maxWidth: 760 }}>
+          <Typography component="h2" fontSize={22} fontWeight={750} letterSpacing="-.01em" sx={{ mb: 2 }}>{current!.title}</Typography>
+          {groupPage}
+        </Box>
+        {pin}
+      </Box>
+    );
+  }
+
+  return (
+    <Box sx={{ px: 2, pb: 16, pt: "max(12px, env(safe-area-inset-top))", maxWidth: 720, mx: "auto" }}>
+      {anim}
+      {current ? (
+        <>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, py: 0.5, ml: -1 }}>
+            <IconButton onClick={() => setUI({ settingsGroup: null })} aria-label="All settings" data-testid="settings-back"><ArrowBackRounded /></IconButton>
+            <Typography component="h2" variant="h6" fontWeight={700}>{current.title}</Typography>
+          </Box>
+          {groupPage}
+        </>
+      ) : (
+        <Box sx={{ animation: "setIn .22s ease both" }}>
+          <Typography component="h2" variant="h6" fontWeight={700} sx={{ py: 1 }}>Settings</Typography>
+          <Card component="button" onClick={() => setUI({ settingsGroup: "account" })} data-testid="settings-account-card"
+            sx={{ all: "unset", boxSizing: "border-box", width: "100%", display: "flex", alignItems: "center", gap: 1.75, p: 2, mb: 2, cursor: "pointer", borderRadius: "16px", bgcolor: "background.paper" }}>
+            <Avatar sx={{ bgcolor: "primary.main", color: "primary.contrastText", width: 48, height: 48, fontWeight: 800 }}>{account?.name?.[0] || <AccountCircleRounded />}</Avatar>
+            <Box sx={{ minWidth: 0, flex: 1 }}>
+              <Typography fontWeight={700} noWrap>{account?.name || "Telegram account"}</Typography>
+              <Typography variant="body2" color="text.secondary" noWrap>{demo ? "Demo mode · files stay in this browser" : account?.username ? `@${account.username}` : "Logged in with Telegram"}</Typography>
+            </Box>
+            <ChevronRightRounded sx={{ color: "text.secondary" }} />
+          </Card>
+          <Card sx={{ borderRadius: "16px" }}>
+            <List disablePadding>
+              {groups.filter((g) => g.key !== "account").map((g, i) => (
+                <ListItemButton key={g.key} onClick={() => setUI({ settingsGroup: g.key })} divider={i < groups.length - 2} data-testid={`settings-nav-${g.key}`} sx={{ py: 1.25 }}>
+                  <ListItemIcon>{GROUP_ICONS[g.key]}</ListItemIcon>
+                  <ListItemText primary={g.title} secondary={g.sub} primaryTypographyProps={{ fontWeight: 600 }} secondaryTypographyProps={{ noWrap: true }} />
+                  <ChevronRightRounded sx={{ color: "text.secondary" }} />
+                </ListItemButton>
+              ))}
+            </List>
+          </Card>
+        </Box>
+      )}
+      {pin}
     </Box>
   );
 }
+
+const GROUP_ICONS: Record<string, React.ReactNode> = {
+  account: <AccountCircleRounded />, backup: <BackupRounded />, sharing: <ShareRounded />, search: <ImageSearchRounded />,
+  uploads: <UploadRounded />, privacy: <ShieldRounded />, appearance: <PaletteRounded />, device: <StorageRounded />, about: <InfoRounded />,
+};

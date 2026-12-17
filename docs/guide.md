@@ -57,7 +57,7 @@ Everything about installing and using Nimbus. For a short overview, see the [REA
 - Multi-select (long-press): move, copy, cut/paste clipboard, download, delete, zip
 - **Rename many files at once:** name + number ("Trip 01.jpg", "Trip 02.jpg"…), replace text, or
   add text; extensions are kept and name clashes are caught first
-- **Backup & restore settings** (Settings → Backup & restore): theme, layout, upload and playback
+- **Backup & restore settings** (Settings → Backups → Backup & restore): theme, layout, upload and playback
   settings go into your own Telegram (a small hidden message; the newest 10 are kept) or into a
   file, and come back on a new device or after reinstalling. Your files, tags and vault already
   live in Telegram; where files are stored and your login are never part of a backup.
@@ -94,7 +94,7 @@ Everything about installing and using Nimbus. For a short overview, see the [REA
   re-upload). They arrive as your own message, without Nimbus's caption
 
 **Downloader bot**
-- Your Telegram downloader bot can post its downloads into Nimbus: Settings → Downloader bot
+- Your Telegram downloader bot can post its downloads into Nimbus: Settings → Sharing → Downloader bot
   makes the bot an admin of your channel and shows the two lines to put in the bot's `.env`.
   Downloads appear under **Downloads**; files the bot had to split show as one file again
 
@@ -225,10 +225,10 @@ The first login creates a private channel called **Nimbus Cloud** in your Telegr
 ## Updates
 
 Every Nimbus checks [GitHub Releases](https://github.com/sadirhossain0/nimbus/releases) when it
-starts (at most every 12 hours; turn it off in Settings → App updates), and Settings has a
+starts (at most every 12 hours; turn it off in Settings → Updates & about), and Settings has a
 **Check for updates** button. Before you update, it shows what's new in every version since
 yours (update now, later, or skip that version); after updating, *What's new* shows once, and
-Settings → *What's new in …* shows it again any time. The notes come from `RELEASE_NOTES.md`.
+Settings → Updates & about → *What's new in …* shows it again any time. The notes come from `RELEASE_NOTES.md`.
 
 - **Android:** tap **Update**: the new APK downloads and Android's installer opens. The first time,
   Android asks you to allow Nimbus to install apps. You always confirm the install yourself.
