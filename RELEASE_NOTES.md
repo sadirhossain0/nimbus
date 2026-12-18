@@ -1,3 +1,7 @@
+**Nimbus 1.8.1**
+- Fixed on phones: in Settings, the *Check now* button and the *Split files larger than*, *Files at once* and *Streaming memory cache* controls covered their text. They now sit beside it.
+- The *Browse by type* home no longer offers to "free 0 B of duplicates" when the only copies are empty files.
+
 **Nimbus 1.8.0**
 - **A new Home, in four styles:** choose in Settings → Appearance → *Home screen* (on phones too).
   - **Drive** (the new default): suggested files and folders.
