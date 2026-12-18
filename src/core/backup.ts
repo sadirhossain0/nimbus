@@ -99,7 +99,7 @@ export class LocalFile extends LocalSlice {
 }
 
 // ---- the runner ----
-const accountKey = () => {
+export const accountKey = () => {
   const { backend, account } = useLibrary.getState();
   return backend && account ? `${backend.kind}:${account.id}:${backend.storageId()}` : "";
 };

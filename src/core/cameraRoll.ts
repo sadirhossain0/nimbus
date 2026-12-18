@@ -1,12 +1,15 @@
 // Camera backup (Android app): photos and videos taken on this phone are uploaded to Nimbus, into a
-// folder per month ("/Camera backup/2026-12"). One-way: nothing on the phone is changed or deleted.
+// folder per month ("/Camera backup/2026-12"). One-way: backing up never changes the phone.
 // Runs while Nimbus is open (also in the background until Android closes it), like folder backup on
 // a computer, and through the same runner (backup.ts). The phone side is android/.../CameraRoll.java.
+// Backup itself never deletes anything. "Free up space" (below) is a separate step the person starts,
+// and Android asks them to confirm before anything is removed from the phone.
 import { createStore, get, set } from "idb-keyval";
 import { create } from "zustand";
 import { NS } from "../config";
 import { registerBackupBridge, type Backup, type BackupBridge } from "./backup";
 import { useHealth } from "./backupHealth";
+import { pickFreeable, type PhoneItem } from "./freeSpace";
 import { useLibrary } from "./library";
 import { joinPath, normPath } from "./meta";
 
@@ -29,6 +32,8 @@ interface MediaNative {
   mediaList(after: number, limit: number): string;
   unmetered(): boolean;
   watchMedia(on: boolean): void;
+  canFreeSpace?(): boolean;
+  mediaDelete?(json: string): void;
 }
 const nat = (): MediaNative | undefined => {
   const n = (window as any).NimbusAndroid;
@@ -164,6 +169,31 @@ const hold = () => {
   return p.wifiOnly && !nat()!.unmetered() ? "Waiting for Wi-Fi" : undefined;
 };
 
+async function listAll() {
+  const items: MediaItem[] = [];
+  for (let after = 0; ; ) {
+    const page: MediaItem[] = JSON.parse(nat()!.mediaList(after, PAGE) || "[]");
+    items.push(...page);
+    if (page.length < PAGE) break;
+    after = page[page.length - 1].id;
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  return items;
+}
+
+/** Whether Nimbus has a file of this name and size in the month folder, right now (not trashed). */
+function cloudCheck(cloud: string) {
+  const byFolder = new Map<string, { name: string; size: number }[]>();
+  for (const f of useLibrary.getState().files) {
+    if (f.trashed || f.vault || f.src !== "main") continue;
+    const list = byFolder.get(f.folder);
+    if (list) list.push({ name: f.name, size: f.size });
+    else byFolder.set(f.folder, [{ name: f.name, size: f.size }]);
+  }
+  return (month: string, name: string, size: number) =>
+    (byFolder.get(normPath(joinPath(cloud, month))) || []).some((f) => f.size === size && sameName(f.name, name));
+}
+
 function access(): Access {
   const a = nat()?.mediaAccess();
   return a === "all" || a === "partial" ? a : "none";
@@ -193,25 +223,10 @@ const camera: BackupBridge = {
     const a = access();
     useCamera.setState({ access: a });
     if (a === "none") return { error: "Nimbus isn't allowed to see your photos. Tap Allow access below." };
-    const items: MediaItem[] = [];
-    for (let after = 0; ; ) {
-      const page: MediaItem[] = JSON.parse(nat()!.mediaList(after, PAGE) || "[]");
-      items.push(...page);
-      if (page.length < PAGE) break;
-      after = page[page.length - 1].id;
-      await new Promise((r) => setTimeout(r, 0));
-    }
+    const items = await listAll();
     const doneIds = await loadDone(account);
     // Names already in each month folder (after a reinstall, or another phone backing up the same photos).
-    const byFolder = new Map<string, { name: string; size: number }[]>();
-    for (const f of useLibrary.getState().files) {
-      if (f.trashed || f.vault || f.src !== "main") continue;
-      const list = byFolder.get(f.folder);
-      if (list) list.push({ name: f.name, size: f.size });
-      else byFolder.set(f.folder, [{ name: f.name, size: f.size }]);
-    }
-    const inCloud = (month: string, name: string, size: number) =>
-      (byFolder.get(normPath(joinPath(p.cloud, month))) || []).some((f) => f.size === size && sameName(f.name, name));
+    const inCloud = cloudCheck(p.cloud);
     const r = plan(items, p, doneIds, inCloud);
     for (const m of r.already) markDone(account, m.id);
     // Kept from earlier scans too: a retried upload still finds its photo.
@@ -272,6 +287,45 @@ export function countOnPhone(p: Pick<CameraPrefs, "videos" | "screenshots">) {
   }
 }
 
+// ---- free up space: delete from the phone what's safely in Nimbus ----
+
+/** Android 11+ (it asks the person to confirm the delete itself). */
+export const canFreeSpace = () => !!nat()?.canFreeSpace?.();
+
+export const KEEP_DAYS = 30;
+
+/** Photos and videos on this phone that camera backup uploaded AND that are still in Nimbus now. */
+export async function findFreeable(account: string, keepRecent: boolean) {
+  const p = useCamera.getState().prefs;
+  const items = await listAll();
+  const doneIds = await loadDone(account);
+  const inCloud = cloudCheck(p.cloud);
+  return pickFreeable(items, {
+    done: doneIds,
+    inCloud: (m) => inCloud(monthOf(m.taken), m.name, m.size),
+    wanted: (m) => wanted(m as MediaItem, p),
+    keepAfter: keepRecent ? Date.now() - KEEP_DAYS * 86400_000 : 0,
+  });
+}
+
+let freeWaiter: ((ok: boolean) => void) | undefined;
+/** Ask Android to delete these (it shows its own confirmation). Resolves with the bytes actually freed. */
+export async function freeUp(items: PhoneItem[]): Promise<{ ok: boolean; bytes: number; count: number }> {
+  const n = nat();
+  if (!n?.mediaDelete || !items.length) return { ok: false, bytes: 0, count: 0 };
+  const ok = await new Promise<boolean>((resolve) => {
+    freeWaiter = resolve;
+    n.mediaDelete!(JSON.stringify(items.map((m) => ({ id: m.id, video: m.video }))));
+  });
+  if (!ok) return { ok, bytes: 0, count: 0 };
+  // Count what's really gone: the person can't pick a subset, but files can be in use or already gone.
+  const still = new Set((await listAll()).map((m) => m.id));
+  let bytes = 0;
+  let count = 0;
+  for (const m of items) if (!still.has(m.id)) (bytes += m.size), count++;
+  return { ok, bytes, count };
+}
+
 const waiters: ((a: Access) => void)[] = [];
 /** Ask Android for access to photos and videos. */
 export function askAccess(): Promise<Access> {
@@ -288,6 +342,11 @@ if (nat()) {
     const v: Access = a === "all" || a === "partial" ? a : "none";
     useCamera.setState({ access: v });
     waiters.splice(0).forEach((w) => w(v));
+  };
+  (window as any).__nimbusFreed = (ok: boolean) => {
+    const w = freeWaiter;
+    freeWaiter = undefined;
+    w?.(!!ok);
   };
   if (useCamera.getState().prefs.on) nat()!.watchMedia(true);
   window.addEventListener("pagehide", flushDone);

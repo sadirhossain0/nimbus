@@ -1,10 +1,12 @@
 // Settings → Camera backup (Android app only).
-import { CameraAltRounded, FolderRounded, MonitorHeartRounded, PauseRounded, PhotoLibraryRounded, PlayArrowRounded, ScreenshotMonitorRounded, SyncRounded, VideocamRounded, WifiRounded } from "@mui/icons-material";
+import { CameraAltRounded, CleaningServicesRounded, FolderRounded, MonitorHeartRounded, PauseRounded, PhotoLibraryRounded, PlayArrowRounded, ScreenshotMonitorRounded, SyncRounded, VideocamRounded, WifiRounded } from "@mui/icons-material";
 import { Alert, Box, Button, CircularProgress, IconButton, ListItem, ListItemButton, ListItemIcon, ListItemText, Switch, Tooltip, Typography } from "@mui/material";
-import { addBackup, removeBackup, runBackup, updateBackup, useBackups } from "../core/backup";
-import { askAccess, askNotify, CAMERA_ID, cameraAvailable, countOnPhone, setCameraPrefs, useCamera, type CameraPrefs } from "../core/cameraRoll";
-import { useLibrary } from "../core/library";
-import { fmtDate } from "./common";
+import { useEffect, useState } from "react";
+import { accountKey, addBackup, removeBackup, runBackup, updateBackup, useBackups } from "../core/backup";
+import { askAccess, askNotify, CAMERA_ID, cameraAvailable, canFreeSpace, countOnPhone, findFreeable, freeUp, KEEP_DAYS, setCameraPrefs, useCamera, type CameraPrefs } from "../core/cameraRoll";
+import { countLine } from "../core/freeSpace";
+import { sync, useLibrary } from "../core/library";
+import { fmtDate, fmtSize } from "./common";
 import { choose, confirm, notify, prompt, setUI } from "./store";
 
 const openAndroidSettings = () => (window as any).NimbusAndroid?.openAppSettings?.();
@@ -72,6 +74,70 @@ async function turnOn() {
   setTimeout(askNotify, 1500);
 }
 
+/** "Free up space on this phone": delete from the phone what's safely in Nimbus (Android confirms). */
+function FreeSpace() {
+  const status = useBackups((x) => x.status[CAMERA_ID]);
+  const files = useLibrary((x) => x.files);
+  const [size, setSize] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const supported = canFreeSpace();
+  useEffect(() => {
+    if (!supported) return;
+    let live = true;
+    const t = setTimeout(() => {
+      findFreeable(accountKey(), true).then((r) => live && setSize(r.bytes)).catch(() => live && setSize(null));
+    }, 1500);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [supported, status?.last, files]);
+
+  const run = async () => {
+    if (!supported) return notify("Freeing up space needs Android 11 or newer.");
+    setBusy(true);
+    try {
+      // Read Nimbus again first, so only what's in Telegram right now counts.
+      await sync();
+      if (useLibrary.getState().error) return notify("Couldn't check Nimbus right now. Try again when you're online.");
+      const account = accountKey();
+      const [recent, all] = await Promise.all([findFreeable(account, true), findFreeable(account, false)]);
+      if (!all.items.length) return notify("Nothing to free up yet: photos are removed only once they're backed up.");
+      const options = [
+        ...(recent.items.length ? [{ label: `Free ${fmtSize(recent.bytes)}, keep last ${KEEP_DAYS} days`, value: "recent", primary: true }] : []),
+        ...(all.bytes > recent.bytes ? [{ label: `Free all ${fmtSize(all.bytes)}`, value: "all", primary: !recent.items.length }] : []),
+      ];
+      const pick = await choose(
+        "Free up space on this phone?",
+        `${countLine(all.photos, all.videos)} on this phone ${all.items.length === 1 ? "is" : "are"} safely in Nimbus. They're deleted from this phone only and stay in Nimbus. Android asks you to confirm next.`,
+        options,
+      );
+      if (!pick) return;
+      const r = await freeUp((pick === "all" ? all : recent).items);
+      if (r.ok && r.count) notify(`Freed ${fmtSize(r.bytes)} · ${r.count.toLocaleString()} removed from this phone`);
+      else if (r.ok) notify("Nothing was removed.");
+      setSize(null);
+      setSize((await findFreeable(account, true)).bytes);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sub = !supported
+    ? "Needs Android 11 or newer"
+    : size === null
+      ? "Delete photos and videos from this phone once they're safely in Nimbus"
+      : size > 0
+        ? `${fmtSize(size)} of photos and videos are safely in Nimbus (keeping the last ${KEEP_DAYS} days)`
+        : "Nothing to free up right now";
+  return (
+    <ListItemButton data-testid="camera-free" disabled={busy} onClick={run}>
+      <ListItemIcon>{busy ? <CircularProgress size={20} /> : <CleaningServicesRounded />}</ListItemIcon>
+      <ListItemText primary="Free up space on this phone" secondary={sub} />
+    </ListItemButton>
+  );
+}
+
 export function CameraBackup() {
   const p = useCamera((x) => x.prefs);
   const access = useCamera((x) => x.access);
@@ -120,6 +186,7 @@ export function CameraBackup() {
             <ListItemIcon><FolderRounded /></ListItemIcon>
             <ListItemText primary="Folder in Nimbus" secondary={p.cloud} />
           </ListItemButton>
+          <FreeSpace />
           <Option icon={<VideocamRounded />} label="Videos too" sub="Videos can be large" k="videos" testid="camera-videos" />
           <Option icon={<ScreenshotMonitorRounded />} label="Screenshots" sub="Screenshots and screen recordings" k="screenshots" testid="camera-screenshots" />
           <Option icon={<WifiRounded />} label="Only on Wi-Fi" sub="Wait for Wi-Fi instead of using mobile data" k="wifiOnly" testid="camera-wifi" />
@@ -140,7 +207,8 @@ export function CameraBackup() {
         <Box>
           <Typography variant="body2" color="text.secondary">
             Backup runs while Nimbus is open, and in the background until Android closes the app. Deleting a photo on the phone doesn't
-            delete it from Nimbus.
+            delete it from Nimbus. Backup never deletes anything from the phone; Free up space does, only for what's in Nimbus, and
+            only after you confirm.
           </Typography>
         </Box>
       </ListItem>
