@@ -48,6 +48,8 @@ interface UIState {
     persist?: boolean;
   } | null;
   busy: string;
+  /** Settings: the open group (phones show the list of groups when none is open). */
+  settingsGroup: string | null;
   /** Wide screen with a mouse: the desktop shell (sidebar and top bar) is showing. */
   desk: boolean;
   /** Desktop: last file clicked, for shift-click ranges and the details pane. */
@@ -110,6 +112,7 @@ export const useUI = create<UIState>(() => ({
   albumFolder: null,
   historyOf: null,
   renameMany: null,
+  settingsGroup: null,
 }));
 
 export const ui = () => useUI.getState();

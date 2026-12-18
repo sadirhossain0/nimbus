@@ -119,7 +119,7 @@ function Content() {
   if (tab === "home") return <HomeScreen notices={<Notices />} />;
   if (tab === "media") return <><Notices /><MediaView withTitle={false} /></>;
   if (tab === "transfers") return <Box sx={{ maxWidth: 820, mx: "auto", mt: -1.5 }}><Transfers /></Box>;
-  if (tab === "settings") return <Box sx={{ maxWidth: 780, mx: "auto", mt: -1.5 }}><Settings /></Box>;
+  if (tab === "settings") return <Box sx={{ maxWidth: 1040, mx: "auto" }}><Settings /></Box>;
   if (mode === "vault") return <Box sx={{ maxWidth: 900, mx: "auto", mt: -1 }}><Files /></Box>;
   return <><Notices /><DeskBrowser /></>;
 }
@@ -157,7 +157,10 @@ export function DeskShell() {
           {syncing && <LinearProgress aria-label="Syncing" data-testid="sync-bar" sx={{ position: "absolute", top: 0, left: 0, right: 0, height: 2, borderRadius: 0, zIndex: 6 }} />}
           <Box component="main" ref={main} sx={{ flex: 1, minWidth: 0, overflowY: lb.scope === "places" && tab === "media" ? "hidden" : "auto", position: "relative", ...pad, pb: lb.scope === "places" && tab === "media" ? 0 : 12, scrollbarGutter: "stable" }} data-testid="desk-main">
             <ScreenHeading>{APP_NAME}</ScreenHeading>
-            <Content />
+            {/* A quick fade when moving to another place (not between folders or photo scopes, which stay put). */}
+            <Box key={tab === "files" ? `files-${mode === "vault" ? "vault" : "browse"}` : tab} sx={{ animation: "placeIn .18s ease-out both", "@keyframes placeIn": { from: { opacity: 0, transform: "translateY(3px)" }, to: { opacity: 1, transform: "none" } }, "@media (prefers-reduced-motion: reduce)": { animation: "none" } }}>
+              <Content />
+            </Box>
           </Box>
           {showDetails && <DetailsPane />}
         </Box>

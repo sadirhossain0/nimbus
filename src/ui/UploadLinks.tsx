@@ -208,7 +208,7 @@ export function UploadLinkDialog() {
               <Button variant="contained" startIcon={<ContentCopyRounded />} onClick={() => copyLink(linkUrl(info.username, made.c))}>Copy</Button>
               <Button startIcon={<IosShareRounded />} onClick={() => shareLink(linkUrl(info.username, made.c), linkLabel(made))}>Share</Button>
             </Box>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>{stateText(made)}. Turn it off or delete it any time in Settings → Upload links.</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>{stateText(made)}. Turn it off or delete it any time in Settings → Sharing → Upload links.</Typography>
           </>
         ) : (
           <>

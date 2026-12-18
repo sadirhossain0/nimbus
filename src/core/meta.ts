@@ -43,7 +43,7 @@ export function buildCaption(displayName: string, meta: FileMeta): string {
   } else if (meta.k === "prefs") {
     // A text message (up to 4096 characters), so the whole line always fits.
     const when = meta.pf ? new Date(meta.pf.at).toISOString().slice(0, 16).replace("T", " ") : "";
-    return `⚙️ ${APP_NAME} settings backup ${when} UTC${meta.pf?.dev ? ` · ${meta.pf.dev}` : ""}\nRestore it in the app: Settings → Backup & restore.\n${json}`;
+    return `⚙️ ${APP_NAME} settings backup ${when} UTC${meta.pf?.dev ? ` · ${meta.pf.dev}` : ""}\nRestore it in the app's Settings, under Backup & restore.\n${json}`;
   } else if (meta.k === "links") {
     // A text message (up to 4096 characters), pinned so the upload bot can read it.
     return `🔗 ${APP_NAME} upload links. The app keeps this list pinned; don't unpin or delete it.\n${json}`;

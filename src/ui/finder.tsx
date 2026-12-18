@@ -3,6 +3,7 @@
  * (upload, empty trash, storage insights…) and Telegram chats. Settings open on their section,
  * highlighted; actions run the same code as their buttons, with the same confirmations.
  */
+import { groupOf } from "./settingsGroups";
 import { ImageSearchRounded, MonitorHeartRounded, PhotoLibraryRounded, WorkspacesRounded } from "@mui/icons-material";
 import { spacesAvailable } from "../core/spaces";
 import { useBackups } from "../core/backup";
@@ -79,7 +80,7 @@ const SETTINGS: SettingEntry[] = [
 
 /** Open Settings on one section and highlight it for a moment. */
 export function openSetting(section: string) {
-  go("settings", { page: null, query: "", searchOpen: false });
+  go("settings", { page: null, query: "", searchOpen: false, settingsGroup: groupOf(section) });
   let tries = 0;
   const find = () => {
     const el = document.getElementById(settingId(section));
@@ -138,7 +139,7 @@ const ACTIONS: ActionEntry[] = [
   A("sync", "Sync now", ["refresh", "reload"], <SyncRounded />, () => busy("Syncing…", sync)),
   A("updates", "Check for updates", ["new version", "upgrade", "update the app"], <SystemUpdateRounded />, async () => {
     const r = await checkForUpdates();
-    notify(r ? `Version ${r.version} is available: Settings → App updates` : useUpdates.getState().error || "You're up to date");
+    notify(r ? `Version ${r.version} is available: Settings → Updates & about` : useUpdates.getState().error || "You're up to date");
   }),
   A("export", "Export library list", ["json", "list of files", "checksums"], <BackupRounded />, exportIndex),
   A("dark", "Dark theme", ["dark mode", "night mode"], <BrightnessMediumRounded />, () => useSettings.getState().set({ theme: "dark" }), () => useSettings.getState().theme !== "dark"),
