@@ -43,7 +43,6 @@ interface SettingEntry extends Entry {
   when?: () => boolean;
 }
 
-const desk = () => ui().desk;
 const S = (section: string, label: string, keywords: string[], icon: ReactNode, when?: () => boolean): SettingEntry => ({ section, label, keywords, icon, when });
 
 const SETTINGS: SettingEntry[] = [
@@ -67,7 +66,7 @@ const SETTINGS: SettingEntry[] = [
   S("Protected storage", "Confirm before deleting", ["delete confirmation", "ask before deleting"], <DeleteRounded />),
   S("Appearance", "Theme", ["dark mode", "light mode", "system theme", "night mode", "appearance"], <BrightnessMediumRounded />),
   S("Appearance", "Accent color", ["colour", "color", "palette", "appearance"], <PaletteRounded />),
-  S("Appearance", "Layout", ["studio", "lightbox", "desktop layout", "appearance"], <ViewQuiltRounded />, desk),
+  S("Appearance", "Home screen", ["layout", "drive", "dashboard", "browse by type", "categories", "search first", "home layout", "appearance"], <ViewQuiltRounded />),
   S("Backup & restore", "Back up & restore settings", ["export settings", "import settings", "new phone", "backup"], <BackupRounded />),
   S("Cache", "Clear cache", ["thumbnails", "streaming cache", "free space", "memory"], <CleaningServicesRounded />),
   S("Cache", "Clear recent & continue-watching history", ["history", "recent files", "continue watching"], <HistoryRounded />),
@@ -144,8 +143,9 @@ const ACTIONS: ActionEntry[] = [
   A("export", "Export library list", ["json", "list of files", "checksums"], <BackupRounded />, exportIndex),
   A("dark", "Dark theme", ["dark mode", "night mode"], <BrightnessMediumRounded />, () => useSettings.getState().set({ theme: "dark" }), () => useSettings.getState().theme !== "dark"),
   A("light", "Light theme", ["light mode", "day mode"], <BrightnessMediumRounded />, () => useSettings.getState().set({ theme: "light" }), () => useSettings.getState().theme !== "light"),
-  A("studio", "Studio layout", ["desktop layout", "files layout"], <ViewQuiltRounded />, () => useSettings.getState().set({ layout: "studio" }), () => desk() && useSettings.getState().layout !== "studio"),
-  A("lightbox", "Lightbox layout", ["photo layout", "desktop layout"], <ViewQuiltRounded />, () => useSettings.getState().set({ layout: "lightbox" }), () => desk() && useSettings.getState().layout !== "lightbox"),
+  ...(["drive", "dashboard", "types", "search"] as const).map((l) =>
+    A(`home-${l}`, `${{ drive: "Drive", dashboard: "Dashboard", types: "Browse by type", search: "Search first" }[l]} home screen`, ["home layout", "home screen", "layout"], <ViewQuiltRounded />,
+      () => useSettings.getState().set({ layout: l }), () => useSettings.getState().layout !== l)),
   A("settings", "Settings", ["preferences", "options"], <TuneRounded />, () => go("settings", { page: null, query: "", searchOpen: false })),
 ];
 

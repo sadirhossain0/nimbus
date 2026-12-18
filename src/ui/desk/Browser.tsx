@@ -1,18 +1,17 @@
-// Studio's pages: Home (folders + recent files) and the file browser (grid or list).
+// The desktop file browser (grid or list) and the notices above it.
 import { PhotoMatches } from "../PhotoMatches";
 import { TextMatches } from "../TextMatches";
 import { useAnySmartHits } from "../smartHits";
 import {
   ArrowDownwardRounded, ArrowUpwardRounded, CloseRounded, ContentCopyRounded, ContentCutRounded, ContentPasteRounded,
-  CreateNewFolderRounded, DeleteSweepRounded, FolderCopyRounded, FolderOpenRounded, HistoryRounded, OfflinePinRounded,
+  DeleteSweepRounded, FolderCopyRounded, FolderOpenRounded, HistoryRounded, OfflinePinRounded,
   RestoreRounded, SearchOffRounded, StarRounded, WarningAmberRounded,
 } from "@mui/icons-material";
 import { Alert, Box, Button, Chip, IconButton, Typography } from "@mui/material";
 import { useEffect, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { allPositions, recentKeys } from "../../core/history";
-import { createFolder, useLibrary } from "../../core/library";
-import { baseName, joinPath, parentPath } from "../../core/meta";
+import { useLibrary } from "../../core/library";
+import { baseName, parentPath } from "../../core/meta";
 import { useOffline } from "../../core/offline";
 import { useSettings, type SortKey } from "../../core/settings";
 import { useTransfers } from "../../core/transfers";
@@ -23,25 +22,15 @@ import { actEmptyTrash, actPaste } from "../actions";
 import { Empty, fmtDate, fmtSize, fmtTime } from "../common";
 import { removePart } from "../../core/search";
 import { structuredChips, useBrowseData } from "../Files";
-import { busy, go, notify, openFolder, prompt, setUI, useUI } from "../store";
+import { go, notify, openFolder, setUI, useUI } from "../store";
 import { openFile } from "../viewers/open";
-import { QUICK_SAVE, useLive, useTopFolders } from "./data";
 import { FileCard, FolderCard, MiniThumb, useDesk } from "./parts";
 import { clearSelection, coarse, openContext, selectClick, setVisible } from "./select";
 import { openFolderMenu } from "./Details";
-import { MemoriesRow } from "../Memories";
 import { Chunks } from "../Chunks";
 
 const GRID = "repeat(auto-fill, minmax(176px, 1fr))";
 
-function relDay(ms: number) {
-  const d = new Date(ms).toDateString();
-  if (d === new Date().toDateString()) return "today";
-  if (d === new Date(Date.now() - 86400000).toDateString()) return "yesterday";
-  return "";
-}
-
-/** Files as cards or a table, with desktop selection. */
 export function FileArea({ files, flat, trash, sub }: { files: CloudFile[]; flat?: boolean; trash?: boolean; sub?: (f: CloudFile) => string | undefined }) {
   const view = useSettings((s) => s.deskView);
   const selectedList = useUI((s) => s.selected);
@@ -119,20 +108,6 @@ function ListTable({ files, flat, trash, onClick, onOpen }: {
   );
 }
 
-function Section({ title, aside, action, children }: { title: string; aside?: string; action?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <Box component="section" sx={{ mb: 4 }}>
-      <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, mb: 1.75 }}>
-        <Typography fontSize={15} fontWeight={700}>{title}</Typography>
-        {aside && <Typography fontSize={13.5} color="text.secondary">· {aside}</Typography>}
-        <Box sx={{ flex: 1 }} />
-        {action}
-      </Box>
-      {children}
-    </Box>
-  );
-}
-
 export function Notices() {
   const update = useUpdates();
   const pending = useTransfers((s) => s.pending);
@@ -152,61 +127,6 @@ export function Notices() {
         </Alert>
       )}
     </>
-  );
-}
-
-async function newFolderIn(folder: string) {
-  const name = await prompt("New folder", "Folder name", "", { ok: "Create" });
-  if (name?.trim()) await busy("Creating folder…", () => createFolder(joinPath(folder, name.replace(/\//g, "-"))));
-}
-
-export function StudioHome() {
-  const live = useLive();
-  const syncing = useLibrary((s) => s.syncing);
-  const folders = useTopFolders();
-  const quick = live.filter((f) => f.folder === QUICK_SAVE).length;
-  const recent = useMemo(() => {
-    // What you were watching or opened first, then the newest uploads.
-    const byKey = new Map(live.map((f) => [f.key, f]));
-    const seen = new Set<string>();
-    const out: CloudFile[] = [];
-    const add = (f?: CloudFile) => f && !seen.has(f.key) && out.length < 15 && (seen.add(f.key), out.push(f));
-    for (const [k] of Object.entries(allPositions()).sort((a, b) => b[1].at - a[1].at).slice(0, 3)) add(byKey.get(k));
-    for (const k of recentKeys().slice(0, 3)) add(byKey.get(k));
-    for (const f of live) add(f);
-    return out;
-  }, [live]);
-  useEffect(() => {
-    setVisible(recent);
-    return () => setVisible([]);
-  }, [recent]);
-  const positions = allPositions();
-  const newest = recent.find((f) => !positions[f.key]);
-  const day = newest ? relDay(newest.date) : "";
-  return (
-    <Box onClick={clearSelection} sx={{ minHeight: "100%" }}>
-      <MemoriesRow />
-      <Section title="Folders" action={<Button size="small" startIcon={<CreateNewFolderRounded />} onClick={(e) => { e.stopPropagation(); newFolderIn("/"); }} sx={{ color: "text.secondary" }}>New folder</Button>}>
-        {folders.length || quick ? (
-          <Box sx={{ display: "grid", gridTemplateColumns: GRID, gap: 2 }}>
-            {folders.map((f) => <FolderCard key={f.path} path={f.path} name={baseName(f.path)} count={f.count} size={f.size} main={f.main} onOpen={() => openFolder(f.path)} onContextMenu={(e) => openFolderMenu(e, f.path)} />)}
-            {quick > 0 && <FolderCard path={QUICK_SAVE} name="Quick Save" count={quick} main={null} quick onOpen={() => openFolder(QUICK_SAVE)} onContextMenu={(e) => openFolderMenu(e, QUICK_SAVE)} />}
-          </Box>
-        ) : (
-          <Box sx={{ p: 3, borderRadius: "14px", border: 1, borderStyle: "dashed", borderColor: "divider", textAlign: "center" }}>
-            <Typography color="text.secondary" sx={{ mb: 1.5 }}>Folders keep your cloud tidy.</Typography>
-            <Button variant="outlined" startIcon={<CreateNewFolderRounded />} onClick={() => newFolderIn("/")}>Create a folder</Button>
-          </Box>
-        )}
-      </Section>
-      <Section title="Recent" aside={day || undefined} action={<Button size="small" onClick={() => openFolder("/")} sx={{ color: "text.secondary" }}>All files</Button>}>
-        {recent.length ? (
-          <FileArea files={recent} flat sub={(f) => (positions[f.key] ? `Continue · ${fmtTime(positions[f.key].d - positions[f.key].t)} left` : undefined)} />
-        ) : !syncing ? (
-          <Empty icon={<FolderOpenRounded />} title="No files yet" text="Drop files anywhere in this window, or use New → Upload files." />
-        ) : null}
-      </Section>
-    </Box>
   );
 }
 

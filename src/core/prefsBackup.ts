@@ -9,6 +9,7 @@
 import { APP_NAME, APP_VERSION, FLAVOR, NS } from "../config";
 import { isAndroidApp } from "./android";
 import { addItem, requireOnline, useLibrary } from "./library";
+import { HOME_LAYOUTS } from "./homeData";
 import { useSettings } from "./settings";
 import { saveBlob } from "./stream";
 import type { FileMeta, PrefsData, RawItem } from "./types";
@@ -32,7 +33,7 @@ const VALID: Record<string, (v: unknown) => boolean> = {
   homeView: oneOf("list", "grid"),
   deskView: oneOf("list", "grid"),
   sort: oneOf("date", "name", "size", "type"),
-  layout: oneOf("studio", "lightbox"),
+  layout: oneOf(...HOME_LAYOUTS),
   splitMB: within(50, 4000),
   parallelUploads: within(1, 6),
   workers: within(1, 16),

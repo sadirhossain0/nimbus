@@ -48,11 +48,11 @@ interface UIState {
     persist?: boolean;
   } | null;
   busy: string;
-  /** Wide screen with a mouse: the desktop layouts (Studio / Lightbox) are showing. */
+  /** Wide screen with a mouse: the desktop shell (sidebar and top bar) is showing. */
   desk: boolean;
   /** Desktop: last file clicked, for shift-click ranges and the details pane. */
   anchor: string | null;
-  /** Lightbox: which photos and videos the grid shows. */
+  /** Photos on computers: which photos and videos the grid shows. */
   lb: LbScope;
   /** Photo grid filter chip: everything, only photos, only videos, or screenshots. */
   lbKind: "all" | "photo" | "video" | "shot";

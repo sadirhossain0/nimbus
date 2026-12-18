@@ -34,7 +34,8 @@ import { AppBoundary, ProblemToast, ReportDialog } from "./ui/ReportProblem";
 import { setWhere } from "./core/problems";
 import { FileSheet } from "./ui/FileSheet";
 import { Files } from "./ui/Files";
-import { Home } from "./ui/Home";
+import { HomeScreen } from "./ui/homes/Homes";
+import { Notices } from "./ui/desk/Browser";
 import { Insights } from "./ui/Insights";
 import { Chats } from "./ui/Chats";
 import { Spaces } from "./ui/Spaces";
@@ -347,7 +348,7 @@ function Shell() {
     <Box sx={{ minHeight: "100dvh" }}>
       <Box component="main" ref={mainRef}>
         <ScreenHeading>{`${APP_NAME}: ${SCREEN_NAMES[tab] || tab}`}</ScreenHeading>
-        {tab === "home" && <Home />}
+        {tab === "home" && <HomeScreen notices={<Notices />} />}
         {tab === "files" && <Files />}
         {tab === "media" && <Media />}
         {tab === "transfers" && <Transfers />}
@@ -387,7 +388,7 @@ function Shell() {
 export function App() {
   const { theme: pref, accent } = useSettings();
   const prefersDark = useMediaQuery("(prefers-color-scheme: dark)", { noSsr: true });
-  // Computers and other wide screens with a mouse get the desktop layouts (Studio / Lightbox).
+  // Computers and other wide screens with a mouse get the desktop shell (sidebar and top bar).
   const wide = useMediaQuery(DESK_QUERY, { noSsr: true }) && !isAndroidApp;
   const mode = pref === "system" ? (prefersDark ? "dark" : "light") : pref;
   const theme = useMemo(() => makeTheme(mode, accent, wide), [mode, accent, wide]);

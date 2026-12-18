@@ -1,4 +1,4 @@
-// Studio's details pane, the right-click menu and the floating bar for selected files.
+// The details pane, the right-click menu and the floating bar for selected files.
 import { LinkRounded,
   AddRounded, CloseRounded, ContentCopyRounded, DeleteForeverRounded, DeleteRounded, DownloadRounded, DriveFileMoveRounded,
   EditRounded, LocalOfferRounded, OpenInNewRounded, RestoreFromTrashRounded, SendRounded, ShareRounded, StarBorderRounded,
@@ -299,7 +299,7 @@ export function FolderMenu() {
   );
 }
 
-/** Floating bar while files are selected (Lightbox, and Studio without the details pane). */
+/** Floating bar while files are selected (photos, and folders without the details pane). */
 export function SelectionBar() {
   const files = useSelectedFiles();
   const [more, setMore] = useState<HTMLElement | null>(null);

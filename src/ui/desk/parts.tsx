@@ -140,7 +140,7 @@ interface CardProps {
   onContextMenu: (e: React.MouseEvent) => void;
 }
 
-/** Studio's file card: picture on top, name and details below. */
+/** File card: picture on top, name and details below. */
 export function FileCard({ file, selected, offline, sub, onClick, onDoubleClick, onContextMenu }: CardProps) {
   return (
     <Box data-testid="file-card" data-key={file.key} aria-selected={selected} onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu}

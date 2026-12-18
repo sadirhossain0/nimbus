@@ -153,21 +153,36 @@ Download the installer from the [latest release](https://github.com/sadirhossain
   limits the sandbox it uses; use the `.deb` there (or start the AppImage with `--no-sandbox`).
 
 The desktop app is the same Nimbus in its own window: same login, library, streaming and features,
-with a layout made for big screens. Pick the style you like in **Settings → Appearance → Layout**:
+with a sidebar and top bar made for big screens.
 
-| Studio: files first | Lightbox: photos first |
+### Home screen
+
+Pick what you see first in **Settings → Appearance → Home screen**. It works the same on phones and
+computers, and each device keeps its own choice.
+
+| Drive (default) | Dashboard |
 |---|---|
-| ![](screenshots/desk-studio.png) | ![](screenshots/desk-lightbox.png) |
+| ![](screenshots/home-drive.webp) | ![](screenshots/home-dashboard.webp) |
+| **Browse by type** | **Search first** |
+| ![](screenshots/home-types.webp) | ![](screenshots/home-search.webp) |
 
-- **Studio:** sidebar with your places, library and folders; folders and recent files as cards; a
-  details pane with a preview, tags, info and quick actions.
-- **Lightbox:** photos and videos in a big picture grid by day, albums from your folders, a size
-  slider and quick selection.
+- **Drive:** suggested folders and a list of files you're likely to open next, with why each one
+  is there (what you were watching, what you opened, what's new), its size and its folder.
+- **Dashboard:** a greeting with how things stand, quick actions (upload, new folder, vault,
+  chats, shared spaces), storage by kind, your latest photos and backups, what's uploading, and
+  recent files.
+- **Browse by type:** clean-up, offline and vault shortcuts, then Documents, Images, Videos,
+  Audio, PDFs, Archives, Apps and Sheets with how many of each you have.
+- **Search first:** a big search box (Ctrl/⌘+K), suggestions that only appear when they find
+  something, where you left off and your folders.
+
+The older Studio and Lightbox layouts are gone; if you used one, Nimbus opens on Drive. Photos,
+People and Places are in the sidebar under Library, and your folders are listed below them.
 
 Click to select, double-click to open, Ctrl/⌘- or Shift-click to select several, right-click for all
-actions, Delete to move to trash, Ctrl/⌘+A to select all, Ctrl/⌘+K to search everything (in Lightbox too), Alt+←/→ or the mouse's
+actions, Delete to move to trash, Ctrl/⌘+A to select all, Ctrl/⌘+K to search everything, Alt+←/→ or the mouse's
 side buttons to go back and forward, and drop files anywhere in the window to upload them. The web
-app uses the same layouts on a computer; phones and narrow windows keep the phone layout.
+app looks the same on a computer; phones and narrow windows get the phone layout with tabs at the bottom.
 
 Fingerprint unlock is phone-only; use the PIN on desktop.
 

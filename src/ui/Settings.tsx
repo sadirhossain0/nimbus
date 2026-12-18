@@ -28,7 +28,7 @@ import { exportIndex } from "./actions";
 import { fmtDate, fmtSize } from "./common";
 import { PinSetup } from "./Security";
 import { busy, confirm, go, notify, notifyError, setUI, useUI } from "./store";
-import { LayoutPicker } from "./desk/LayoutPicker";
+import { LayoutPicker } from "./homes/LayoutPicker";
 import { BackupSettings } from "./BackupSettings";
 import { DriveSettings } from "./DriveSettings";
 import { PhotoSearchSettings } from "./PhotoSearchSettings";
@@ -305,7 +305,7 @@ export function Settings() {
       </Section>
 
       <Section title="Appearance">
-        {desk && <ListItem><LayoutPicker /></ListItem>}
+        <ListItem><LayoutPicker /></ListItem>
         <ListItem>
           <ListItemIcon><BrightnessMediumRounded /></ListItemIcon>
           <ToggleButtonGroup size="small" exclusive value={s.theme} onChange={(_, v) => v && s.set({ theme: v })} fullWidth>

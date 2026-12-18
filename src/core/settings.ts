@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { ChannelRef } from "./telegramBackend";
 import { NS } from "../config";
+import { asLayout, type HomeLayout } from "./homeData";
 
 export type SortKey = "date" | "name" | "size" | "type";
 
@@ -25,13 +26,13 @@ export interface Settings {
   rememberPosition: boolean;
   cacheMB: number;
   autoUpdate: boolean;
-  /** Look on computers and other wide screens: Studio (files first) or Lightbox (photos first). */
-  layout: "studio" | "lightbox";
+  /** The home screen: Drive, Dashboard, Browse by type or Search first (phones and computers). */
+  layout: HomeLayout;
   /** Desktop layouts: files as a grid of cards or a list. */
   deskView: "grid" | "list";
-  /** Studio: the details pane on the right. */
+  /** Computers: the details pane on the right of a folder. */
   detailsPane: boolean;
-  /** Lightbox: row height of the photo grid, in pixels. */
+  /** Photos on computers: row height of the picture grid, in pixels. */
   lbZoom: number;
   set: (patch: Partial<Settings>) => void;
 }
@@ -56,13 +57,17 @@ export const useSettings = create<Settings>()(
       rememberPosition: true,
       cacheMB: 64,
       autoUpdate: true,
-      layout: "studio",
+      layout: "drive",
       deskView: "grid",
       detailsPane: true,
       lbZoom: 220,
       set: (patch) => set(patch),
     }),
-    { name: `${NS}-settings` },
+    {
+      name: `${NS}-settings`,
+      // The old desktop layouts (Studio, Lightbox) became Drive.
+      merge: (saved, cur) => ({ ...cur, ...(saved as object), layout: asLayout((saved as any)?.layout) }),
+    },
   ),
 );
 
