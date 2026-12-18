@@ -145,6 +145,7 @@ export function duplicateSize(files: Pick<HomeFile, "name" | "size" | "hash">[])
   let count = 0;
   let size = 0;
   for (const f of files) {
+    if (!f.size) continue; // empty files free nothing
     const k = f.hash ? `h:${f.hash}` : `n:${f.name.toLowerCase()}|${f.size}`;
     const n = (by.get(k) || 0) + 1;
     by.set(k, n);
