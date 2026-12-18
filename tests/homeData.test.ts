@@ -47,6 +47,8 @@ ok(statusLine({ uploading: 0, unfinished: 0, backupsBehind: 0, offline: true }).
 
 const d = duplicateSize(files);
 ok(d.count === 1 && d.size === 3_000_000, "duplicates: copies after the first");
+const empty = duplicateSize([{ name: "a.txt", size: 0 }, { name: "a.txt", size: 0 }]);
+ok(empty.count === 0 && empty.size === 0, "duplicates: empty files don't count");
 
 // Every chip phrase must be understood by the search parser, and only useful ones show.
 for (const q of ["pdf this month", "photos this week", "starred", "videos over 500mb", "documents this year", "#taxes"]) {

@@ -125,6 +125,17 @@ function Toggle({ icon, primary, secondary, checked, onChange, disabled }: any) 
   );
 }
 
+/** A row whose control is wider than a switch: the text wraps beside it instead of running under it. */
+function WideRow({ icon, primary, secondary, action, ...rest }: { icon: React.ReactNode; primary: React.ReactNode; secondary?: React.ReactNode; action: React.ReactNode; [k: string]: any }) {
+  return (
+    <ListItem {...rest}>
+      <ListItemIcon>{icon}</ListItemIcon>
+      <ListItemText primary={primary} secondary={secondary} sx={{ minWidth: 0 }} />
+      <Box sx={{ flexShrink: 0, ml: 1 }}>{action}</Box>
+    </ListItem>
+  );
+}
+
 function UpdateRow() {
   const u = useUpdates();
   const status = u.checking ? "Checking…" : u.error ? u.error
@@ -134,14 +145,11 @@ function UpdateRow() {
     : u.lastCheck ? `You're up to date (${APP_VERSION}) · checked ${fmtDate(u.lastCheck)}` : `Version ${APP_VERSION}`;
   return (
     <>
-      <ListItem data-testid="update-row" secondaryAction={
+      <WideRow data-testid="update-row" icon={<SystemUpdateRounded color={u.available ? "success" : "inherit"} />} primary="Check for updates" secondary={status} action={
         u.available && u.latest
           ? <Button variant="contained" size="small" onClick={async () => { const m = await installUpdate(u.latest!); if (m) notify(m); }} disabled={u.progress !== null}>{updateLabel(u.progress)}</Button>
           : <Button size="small" disabled={u.checking} onClick={async () => { const r = await checkForUpdates(); notify(r ? `Version ${r.version} is available` : useUpdates.getState().error || "You're up to date"); }}>Check now</Button>
-      }>
-        <ListItemIcon><SystemUpdateRounded color={u.available ? "success" : "inherit"} /></ListItemIcon>
-        <ListItemText primary="Check for updates" secondary={status} />
-      </ListItem>
+      } />
       {u.available && u.latest && (
         <ListItem sx={{ display: "block" }}>
           <Typography variant="body2" fontWeight={700} sx={{ mb: 1 }}>What's new since {APP_VERSION}</Typography>
@@ -266,20 +274,14 @@ export function Settings() {
       {textSearchAvailable() && <Section title="Text in photos and PDFs"><TextSearchSettings /></Section>}
 
       <Section title="Uploads & file splitting">
-        <ListItem secondaryAction={
+        <WideRow icon={<StorageRounded />} primary="Split files larger than" secondary="Bigger files are uploaded in parts and joined on download" action={
           <Select size="small" value={s.splitMB} onChange={(e) => s.set({ splitMB: Number(e.target.value) })} inputProps={{ "aria-label": "Split size" }}>
             {[100, 500, 1024, 1536, MAX_PART_MB, MAX_PART_MB_PREMIUM].map((v) => <MenuItem key={v} value={v}>{v === MAX_PART_MB_PREMIUM ? "3.9 GB (Premium)" : v >= 1024 ? `${(v / 1024).toFixed(v === MAX_PART_MB ? 2 : 1)} GB` : `${v} MB`}</MenuItem>)}
-          </Select>}>
-          <ListItemIcon><StorageRounded /></ListItemIcon>
-          <ListItemText primary="Split files larger than" secondary="Bigger files are uploaded in parts and joined on download" />
-        </ListItem>
-        <ListItem secondaryAction={
+          </Select>} />
+        <WideRow icon={<UploadRounded />} primary="Files at once" action={
           <ToggleButtonGroup size="small" exclusive value={s.parallelUploads} onChange={(_, v) => v && s.set({ parallelUploads: v })}>
             {[1, 2, 3].map((n) => <ToggleButton key={n} value={n}>{n}</ToggleButton>)}
-          </ToggleButtonGroup>}>
-          <ListItemIcon><UploadRounded /></ListItemIcon>
-          <ListItemText primary="Files at once" />
-        </ListItem>
+          </ToggleButtonGroup>} />
         <Toggle icon={<SecurityRounded />} primary="Integrity checksum (SHA-256)" secondary="Lets you verify files later" checked={s.verifyHash} onChange={(v: boolean) => s.set({ verifyHash: v })} />
         <Toggle icon={<PaletteRounded />} primary="Make thumbnails" secondary="For photos and videos" checked={s.makeThumbs} onChange={(v: boolean) => s.set({ makeThumbs: v })} />
       </Section>
@@ -353,13 +355,10 @@ export function Settings() {
           <ListItemIcon><CleaningServicesRounded /></ListItemIcon>
           <ListItemText primary="Clear cache" secondary={`Thumbnails ${fmtSize(cache.thumbs)} · streaming ${fmtSize(cache.chunks)}`} />
         </ListItemButton>
-        <ListItem secondaryAction={
+        <WideRow icon={<StorageRounded />} primary="Streaming memory cache" action={
           <Select size="small" value={s.cacheMB} onChange={(e) => s.set({ cacheMB: Number(e.target.value) })} inputProps={{ "aria-label": "Streaming cache size" }}>
             {[32, 64, 128, 256].map((v) => <MenuItem key={v} value={v}>{v} MB</MenuItem>)}
-          </Select>}>
-          <ListItemIcon><StorageRounded /></ListItemIcon>
-          <ListItemText primary="Streaming memory cache" />
-        </ListItem>
+          </Select>} />
         <ListItemButton onClick={() => { clearPlayback(); notify("Playback & recent history cleared"); }}>
           <ListItemIcon><PlayCircleRounded /></ListItemIcon>
           <ListItemText primary="Clear recent & continue-watching history" />
