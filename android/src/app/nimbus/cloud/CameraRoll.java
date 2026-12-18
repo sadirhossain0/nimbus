@@ -36,6 +36,7 @@ import java.util.Map;
 class CameraRoll {
     static final String PREFIX = "/__media/";
     static final int ASK = 77;
+    static final int FREE = 78;
 
     private final Activity activity;
     private final WebView web;
@@ -229,6 +230,35 @@ class CameraRoll {
         headers.put("Content-Range", "bytes " + start + "-" + end + "/" + total);
         headers.put("Content-Length", String.valueOf(length));
         return new WebResourceResponse(type, null, 206, "Partial Content", headers, new Limited(in, length));
+    }
+
+    /** Free up space: Android 11+ has a delete request that the person confirms in a system dialog. */
+    static boolean canFree() {
+        return Build.VERSION.SDK_INT >= 30;
+    }
+
+    /**
+     * Asks Android to delete these photos and videos ([{id, video}]). Android shows its own
+     * confirmation; the answer comes back to MainActivity.onActivityResult with FREE. Returns false
+     * when the request couldn't be made (then nothing was shown and nothing deleted).
+     */
+    boolean delete(String json) {
+        if (!canFree()) return false;
+        try {
+            JSONArray a = new JSONArray(json);
+            List<Uri> uris = new ArrayList<>();
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                Uri base = o.optBoolean("video") ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                uris.add(ContentUris.withAppendedId(base, o.getLong("id")));
+            }
+            if (uris.isEmpty()) return false;
+            android.app.PendingIntent pi = MediaStore.createDeleteRequest(activity.getContentResolver(), uris);
+            activity.startIntentSenderForResult(pi.getIntentSender(), FREE, null, 0, 0, 0);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** Reads at most `left` bytes from the stream. */

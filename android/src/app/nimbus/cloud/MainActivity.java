@@ -310,6 +310,11 @@ public class MainActivity extends Activity {
         customViewCallback = null;
     }
 
+    /** Tells the web app whether the person allowed the delete ("Free up space"). */
+    private void freed(boolean ok) {
+        web.evaluateJavascript("window.__nimbusFreed && window.__nimbusFreed(" + ok + ")", null);
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         if (requestCode == PICK_FILES && fileCallback != null) {
@@ -325,6 +330,10 @@ public class MainActivity extends Activity {
             }
             fileCallback.onReceiveValue(result);
             fileCallback = null;
+            return;
+        }
+        if (requestCode == CameraRoll.FREE) {
+            freed(resultCode == RESULT_OK);
             return;
         }
         super.onActivityResult(requestCode, resultCode, data);
@@ -461,6 +470,20 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String mediaList(double after, int limit) {
             return camera.list((long) after, Math.max(1, Math.min(limit, 2000)));
+        }
+
+        /** Free up space: whether this Android can delete photos (with its own confirmation). */
+        @JavascriptInterface
+        public boolean canFreeSpace() {
+            return CameraRoll.canFree();
+        }
+
+        /** Asks Android to delete these backed-up photos and videos; the answer arrives as __nimbusFreed. */
+        @JavascriptInterface
+        public void mediaDelete(String json) {
+            runOnUiThread(() -> {
+                if (!camera.delete(json)) freed(false);
+            });
         }
 
         /** Android's page for this app, where access to photos can be changed. */
