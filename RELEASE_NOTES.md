@@ -1,3 +1,10 @@
+**Nimbus 1.9.0**
+- **Free up space on this phone** (Android app): in Settings → Backups → Camera backup, Nimbus shows how much space your backed-up photos and videos take on the phone, and can delete them for you.
+  - Only photos and videos that camera backup uploaded *and* that are still in Nimbus right now are deleted. Nimbus checks with Telegram first.
+  - By default the last 30 days stay on the phone; *Free all* removes everything that's backed up.
+  - Android asks you to confirm before anything is deleted. Nothing is removed from Nimbus.
+  - Needs Android 11 or newer.
+
 **Nimbus 1.8.1**
 - Fixed on phones: in Settings, the *Check now* button and the *Split files larger than*, *Files at once* and *Streaming memory cache* controls covered their text. They now sit beside it.
 - The *Browse by type* home no longer offers to "free 0 B of duplicates" when the only copies are empty files.
