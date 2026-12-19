@@ -3,7 +3,7 @@
  * (and stream) without internet. Pieces are stored exactly as read from storage, keyed by
  * account + storage location + message, so copies from different storages never mix.
  */
-import { clear, createStore, del, delMany, get, keys, set, setMany } from "idb-keyval";
+import { clear, createStore, del, delMany, get, getMany, keys, set, setMany } from "idb-keyval";
 import { create } from "zustand";
 import { CHUNK, NS } from "../config";
 import type { Backend, CloudFile, RawItem } from "./types";
@@ -75,7 +75,26 @@ export function offlineBytes() {
 }
 
 /** Copy every part of a file onto this device. */
-export async function makeOffline(backend: Backend, file: CloudFile, onProgress?: (done: number) => void) {
+/** Bytes of chunk i of a piece (all are CHUNK long but the last). */
+const chunkLen = (size: number, i: number) => Math.max(0, Math.min(CHUNK, size - i * CHUNK));
+
+export interface OfflineOpts {
+  /**
+   * Keep what was saved when it fails or is stopped, so the next try goes on from there (Nimbus TV
+   * downloads). Then `dropPartial` removes what was saved of a download that won't be tried again.
+   */
+  resume?: boolean;
+  /** Stop between pieces (throws an AbortError). */
+  signal?: AbortSignal;
+}
+
+/** A download that won't be tried again: remove the pieces saved so far (not a finished offline copy). */
+export async function dropPartial(file: CloudFile) {
+  if (metas.has(file.key)) return;
+  await dropChunks(file.parts.filter((p) => !partSet.has(pk(p))));
+}
+
+export async function makeOffline(backend: Backend, file: CloudFile, onProgress?: (done: number) => void, opts: OfflineOpts = {}) {
   if (metas.has(file.key)) return;
   if (networkOff) throw new Error("You're offline. Connect to the internet to keep files offline.");
   if (file.missing.length) throw new Error("Some parts of this file are missing in Telegram.");
@@ -87,7 +106,19 @@ export async function makeOffline(backend: Backend, file: CloudFile, onProgress?
     for (const part of parts) {
       const n = chunkCount(part.size);
       for (let i = 0; i < n; i += 8) {
-        const arr = await backend.readChunks(part, i, Math.min(8, n - i));
+        const count = Math.min(8, n - i);
+        if (opts.signal?.aborted) throw new DOMException("Stopped", "AbortError");
+        if (opts.resume) {
+          // Saved by an earlier try: skip it.
+          const have = await getMany(Array.from({ length: count }, (_, j) => chunkKey(part, i + j)), store);
+          if (have.every((c) => c)) {
+            for (let j = 0; j < count; j++) done += chunkLen(part.size, i + j);
+            onProgress?.(done);
+            useOffline.setState((s) => ({ saving: { ...s.saving, [file.key]: file.size ? Math.min(1, done / file.size) : 1 } }));
+            continue;
+          }
+        }
+        const arr = await backend.readChunks(part, i, count);
         if (!arr.length) throw new Error("Couldn't read the file from storage.");
         await setMany(arr.map((c, j) => [chunkKey(part, i + j), c] as [string, Uint8Array]), store);
         done += arr.reduce((s, c) => s + c.length, 0);
@@ -102,7 +133,8 @@ export async function makeOffline(backend: Backend, file: CloudFile, onProgress?
     parts.forEach((p) => partSet.add(pk(p)));
     publish();
   } catch (e: any) {
-    await dropChunks(parts).catch(() => {});
+    // Pieces another offline copy uses stay; with `resume` the new ones stay too, for the next try.
+    if (!opts.resume) await dropChunks(parts.filter((p) => !partSet.has(pk(p)))).catch(() => {});
     if (e?.name === "QuotaExceededError" || /quota/i.test(String(e?.message))) {
       throw new Error("Not enough free space on this device to keep this file offline.");
     }
