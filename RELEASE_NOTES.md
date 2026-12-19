@@ -1,3 +1,7 @@
+**Nimbus 1.10.0**
+- **Fixed:** when making a file available offline failed partway, Nimbus could also remove saved pieces that another offline file shared with it. Only the failed file's own pieces are cleared now.
+- Behind the scenes for Nimbus TV: offline copies can pick up where they stopped, and TV's download settings are included in its settings backups.
+
 **Nimbus 1.9.0**
 - **Free up space on this phone** (Android app): in Settings → Backups → Camera backup, Nimbus shows how much space your backed-up photos and videos take on the phone, and can delete them for you.
   - Only photos and videos that camera backup uploaded *and* that are still in Nimbus right now are deleted. Nimbus checks with Telegram first.
