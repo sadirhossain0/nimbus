@@ -50,3 +50,20 @@ To build a Telegram API key into the APK, the installers and the web app, so peo
 just their phone number, add `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` too (from
 [my.telegram.org](https://my.telegram.org)). Anyone with the installer can read them out of it.
 Without them, the app asks each person for their own key once.
+
+To stop Macs asking for the password after each update, sign the Mac app with your own free
+signing key. Make it once on a Mac:
+
+1. Open **Keychain Access**, then **Keychain Access → Certificate Assistant → Create a Certificate…**.
+   Name: `Nimbus Signing`, Identity Type: **Self Signed Root**, Certificate Type: **Code Signing**.
+   Click Create.
+2. In **My Certificates**, right-click **Nimbus Signing** → **Export…**, save as `nimbus-signing.p12`
+   and choose a password.
+3. In Terminal: `base64 -i nimbus-signing.p12 | pbcopy`, then add the repository secrets
+   `MAC_CERT_P12` (paste) and `MAC_CERT_PASSWORD` (the password from step 2), in **both** the nimbus
+   and nimbus-tv repositories.
+4. Keep `nimbus-signing.p12` somewhere safe and use the same key for every release. A new key makes
+   Macs ask once more. The first update signed with the key asks once too: choose **Always Allow**.
+
+Without these secrets the Mac app is signed ad-hoc, as before. Either way it's not an Apple Developer
+ID, so the first launch still needs right-click → Open.
