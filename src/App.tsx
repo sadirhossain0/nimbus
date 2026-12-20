@@ -11,7 +11,9 @@ import {
 import { useEffect, useMemo, useRef } from "react";
 import { isAndroidApp, native } from "./core/android";
 import { createFolder, useLibrary } from "./core/library";
-import { joinPath, normPath } from "./core/meta";
+import { joinPath, normPath, parentPath } from "./core/meta";
+import { installDesktopBack } from "./core/desktopBack";
+import { navBack, navForward } from "./ui/desk/nav";
 import { restore } from "./core/session";
 import { useSecurity } from "./core/security";
 import { autoCheck, confirmStarted } from "./core/updates";
@@ -44,7 +46,7 @@ import { Login } from "./ui/Login";
 import { Media } from "./ui/Media";
 import { AuthDialog, LockScreen } from "./ui/Security";
 import { Settings } from "./ui/Settings";
-import { DESK_QUERY, busy, choose, confirm, askSignInAgain, getUploadTarget, go, notify, notifyError, pickFolder, pickUpload, prompt, setUI, ui, useUI, type Tab } from "./ui/store";
+import { DESK_QUERY, busy, choose, confirm, askSignInAgain, getUploadTarget, go, notify, openFolder, notifyError, pickFolder, pickUpload, prompt, setUI, ui, useUI, type Tab } from "./ui/store";
 import { VersionsDialog } from "./ui/VersionsDialog";
 import { WhatsNewDialog } from "./ui/WhatsNew";
 import { RenameManyDialog } from "./ui/RenameMany";
@@ -64,6 +66,15 @@ import { DeskShell } from "./ui/desk/DeskShell";
 import { macInset } from "./ui/desk/data";
 
 /** Room above full-screen views: the phone's notch, or the window buttons of the Mac app (which has no title bar). */
+/** A tab's icon gives a small bounce when it becomes the open one; pressing one dips it a little. */
+const NAV_POP_CSS = `
+@keyframes navPop{0%{transform:scale(1)}35%{transform:scale(.84)}70%{transform:scale(1.1)}100%{transform:scale(1)}}
+.Mui-selected .nav-pill svg,[aria-current=page] .ico svg{animation:navPop .38s cubic-bezier(.3,.7,.4,1)}
+.nav-pill svg,.ico svg{transition:transform .12s ease}
+.MuiBottomNavigationAction-root:active .nav-pill svg,button:active>.ico svg{transform:scale(.88)}
+@media (prefers-reduced-motion:reduce){.Mui-selected .nav-pill svg,[aria-current=page] .ico svg{animation:none}}
+`;
+
 const TOP_INSET_CSS = { ":root": { "--top-inset": macInset() ? "30px" : "env(safe-area-inset-top, 0px)" } };
 /** Mac app: the strip above full-screen views drags the window, like a title bar. */
 const OVERLAYS = ["photo-viewer", "video-player", "text-viewer", "pdf-viewer", "archive-viewer"].map((t) => `[data-testid=${t}]`).join(", ");
@@ -237,6 +248,26 @@ function Shell() {
       }
     };
     window.addEventListener("popstate", onPop);
+    // Desktop app: a two-finger swipe (Mac), the mouse's back button or ⌘[ goes back: out of a viewer
+    // or page, out of a search, then up a folder.
+    installDesktopBack(() => {
+      const s = useUI.getState();
+      if (s.dialog) return false;
+      if (overlay(s)) {
+        history.back();
+        return true;
+      }
+      if (s.desk) return navBack(); // the same as the ← button in the top bar
+      if (s.tab === "files" && (s.query || s.searchOpen)) {
+        setUI({ query: "", searchOpen: false });
+        return true;
+      }
+      if (s.tab === "files" && s.mode === "browse" && s.folder !== "/") {
+        openFolder(parentPath(s.folder));
+        return true;
+      }
+      return false;
+    }, { forward: () => !!useUI.getState().desk && navForward() });
     return () => {
       unsub();
       window.removeEventListener("popstate", onPop);
@@ -368,7 +399,7 @@ function Shell() {
         <ActivityLine variant="bar" />
         <BottomNavigation showLabels value={tab} onChange={(_, v) => go(v)} sx={{ maxWidth: 720, mx: "auto" }}>
           {TABS.map(({ key, label, Icon }) => (
-            <BottomNavigationAction key={key} value={key} label={label} data-testid={`nav-${key}`}
+            <BottomNavigationAction key={key} value={key} label={label} data-testid={`nav-${key}`} onClick={() => key === tab && tapAgain(key)}
               icon={
                 <Box className="nav-pill" sx={{ px: 2.5, py: 0.5, borderRadius: 4, display: "grid", placeItems: "center" }}>
                   {key === "transfers" ? <Badge color="primary" badgeContent={active} max={99}><Icon /></Badge> : <Icon />}
@@ -383,6 +414,14 @@ function Shell() {
       {overlays}
     </Box>
   );
+}
+
+/** Tapping the open tab again: back to its start (Files: the top folder) and up to the top. */
+function tapAgain(key: Tab) {
+  const s = ui();
+  if (key === "files" && (s.folder !== "/" || s.query || s.searchOpen || s.mode !== "browse")) openFolder("/");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
 }
 
 export function App() {
@@ -413,6 +452,7 @@ export function App() {
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <GlobalStyles styles={TOP_INSET_CSS} />
+      <GlobalStyles styles={NAV_POP_CSS} />
       {macInset() && <GlobalStyles styles={MAC_DRAG_CSS} />}
       <AppBoundary>
       {booting ? (

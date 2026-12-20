@@ -61,7 +61,10 @@ function Dot({ path }: { path: string }) {
 function Brand() {
   if (macInset()) return <Box sx={{ height: 46, WebkitAppRegion: "drag" } as any} />;
   return (
-    <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, px: 1.25, pt: 2, pb: 1.5 }}>
+    <Box component="button" data-testid="brand-home" aria-label={`${APP_NAME}: Home`} onClick={() => go("home")}
+      sx={{ all: "unset", boxSizing: "border-box", cursor: "pointer", display: "flex", alignItems: "center", gap: 1.25, px: 1.25, pt: 2, pb: 1.5, borderRadius: "9px",
+        "& img": { transition: "transform .2s ease" }, "&:hover img": { transform: "rotate(-6deg) scale(1.06)" }, "&:active img": { transform: "scale(.92)" },
+        "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } }}>
       <Box component="img" src="./icon.svg" alt="" sx={{ width: 28, height: 28, borderRadius: "8px" }} />
       <Typography fontWeight={800} fontSize={17} letterSpacing="-.01em">{APP_NAME}</Typography>
     </Box>
