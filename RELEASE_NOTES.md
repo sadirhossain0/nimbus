@@ -1,3 +1,9 @@
+**Nimbus 1.10.1**
+- **Mac:** two-finger swipe left or right on the trackpad goes back or forward, with an arrow that slides in while you swipe. ⌘[ and ⌘] work too.
+- **Tap the Nimbus logo** to go Home. Tap the tab you're already on to jump back to the top (in Files, back to the main folder).
+- The icons in the tab bar give a small bounce when you pick them.
+- **Mac updates stop asking for your password:** the Mac app is now signed with the same key every time, so macOS keeps letting the new version open your saved data. The first update to 1.10.1 may still ask once.
+
 **Nimbus 1.10.0**
 - **Fixed:** when making a file available offline failed partway, Nimbus could also remove saved pieces that another offline file shared with it. Only the failed file's own pieces are cleared now.
 - Behind the scenes for Nimbus TV: offline copies can pick up where they stopped, and TV's download settings are included in its settings backups.
