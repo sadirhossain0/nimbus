@@ -25,18 +25,20 @@ function jump(to: Loc) {
   applying = false;
 }
 
-export function navBack() {
+export function navBack(): boolean {
   const { past, future } = useNav.getState();
   const to = past[past.length - 1];
-  if (!to) return;
+  if (!to) return false;
   useNav.setState({ past: past.slice(0, -1), future: [locOf(useUI.getState()), ...future] });
   jump(to);
+  return true;
 }
 
-export function navForward() {
+export function navForward(): boolean {
   const { past, future } = useNav.getState();
   const to = future[0];
-  if (!to) return;
+  if (!to) return false;
   useNav.setState({ past: [...past, locOf(useUI.getState())], future: future.slice(1) });
   jump(to);
+  return true;
 }
