@@ -19,6 +19,8 @@ Everything about installing and using Nimbus. For a short overview, see the [REA
   and it continues; parts already in Telegram are skipped
 - **Quick Save** to Saved Messages, also from Android's **Share** menu
 - Thumbnails made on your phone for photos and videos
+- **Document scanner:** take or choose photos of pages; the edges are found, straightened and cleaned up,
+  and the pages become one PDF. With text search on, scanned PDFs are found by their words too
 - **Version history:** upload a file with the same name and choose *Replace*: the old one is
   kept as an earlier version you can open, download, restore or delete (identical content is skipped)
 - **Folder backup** (Windows / Mac app): pick folders on your computer; new files are uploaded and
@@ -46,6 +48,8 @@ Everything about installing and using Nimbus. For a short overview, see the [REA
 - Video player: streams without downloading first, seek anywhere, playback speed,
   **subtitles** (.srt / .vtt, picked up automatically when names match), full screen,
   **continue watching**, next video
+- **Import from Google Photos:** choose the ZIP files of a Google Takeout export; photos and videos come
+  in with their dates, places, albums, favorites and descriptions
 - Audio player: background playback with lock-screen controls, queue, play all, shuffle,
   repeat, speed
 - Photo viewer: full screen, original quality, pinch to zoom, double-tap zoom, swipe,

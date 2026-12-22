@@ -166,11 +166,10 @@ export async function runBackup(id: string) {
           resolve();
         };
         // Turned off, paused, or off Wi-Fi meanwhile: stop the files still uploading, not just the next batch.
-        // (Uploads cancelled before they started don't report back, so the batch ends here.)
         watch = setInterval(() => {
           if (stop() || bridge()!.hold?.()) {
+            end(); // first, so the ones stopped here don't count as failed
             ids.forEach(cancelTransfer);
-            end();
           }
         }, 1000);
         let left = batch.length;
@@ -195,6 +194,7 @@ export async function runBackup(id: string) {
               bridge()!.ack(id, account, lf.rel, lf.size, lf.lastModified).finally(one);
             },
             onFail: () => {
+              if (over) return;
               failed++;
               one();
             },

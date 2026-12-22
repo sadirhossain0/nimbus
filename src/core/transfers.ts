@@ -187,8 +187,12 @@ export function resumePending(p: PendingUpload, file: File): boolean {
 export function cancelTransfer(id: string) {
   const t = T().transfers.find((x) => x.id === id);
   if (!t) return;
-  if (t.status === "queued" || t.status === "paused") finish(id, { status: "canceled" });
-  else aborts.get(id)?.abort("cancel");
+  if (t.status === "queued" || t.status === "paused") {
+    const [file, hook] = [files.get(id), hooks.get(id)];
+    finish(id, { status: "canceled" });
+    hooks.delete(id);
+    if (file) hook?.onFail?.(file, "canceled"); // whoever queued it isn't left waiting
+  } else aborts.get(id)?.abort("cancel");
 }
 
 export function pauseTransfer(id: string) {

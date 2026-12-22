@@ -82,6 +82,13 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
         </receiver>
 
+        <!-- Where the camera app leaves a photo taken for the document scanner -->
+        <provider
+            android:name=".SnapFile"
+            android:authorities="app.nimbus.cloud.snap"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <receiver android:name=".BackupCheck" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

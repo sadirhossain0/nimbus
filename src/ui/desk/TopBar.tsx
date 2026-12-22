@@ -1,6 +1,6 @@
 // The desktop top bar: back/forward, where you are, search, view options, upload and New.
 import {
-  AddRounded, BookmarkAddRounded, ChevronLeftRounded, ChevronRightRounded, CloseRounded, CreateNewFolderRounded,
+  AddRounded, BookmarkAddRounded, ChevronLeftRounded, ChevronRightRounded, CloseRounded, CreateNewFolderRounded, DocumentScannerRounded,
   DriveFolderUploadRounded, FileUploadOutlined, GridViewRounded, InfoOutlined, SearchRounded, SortRounded, TuneRounded,
   UploadFileRounded, ViewListRounded,
 } from "@mui/icons-material";
@@ -161,6 +161,10 @@ export function NewButton({ compact }: { compact?: boolean }) {
             <ListItemText primary="Upload a folder" secondary="Keeps the folder structure" secondaryTypographyProps={{ fontSize: 12 }} />
           </MenuItem>
         )}
+        <MenuItem onClick={() => { close(); setUI({ scan: folder }); }}>
+          <ListItemIcon><DocumentScannerRounded fontSize="small" /></ListItemIcon>
+          <ListItemText primary="Scan a document" secondary="Photos of pages become a PDF" secondaryTypographyProps={{ fontSize: 12 }} />
+        </MenuItem>
         <MenuItem onClick={async () => {
           close();
           const name = await prompt("New folder", "Folder name", "", { ok: "Create" });
