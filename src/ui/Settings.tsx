@@ -31,6 +31,7 @@ import { PinSetup } from "./Security";
 import { busy, confirm, go, notify, notifyError, setUI, ui, useUI } from "./store";
 import { LayoutPicker } from "./homes/LayoutPicker";
 import { BackupSettings } from "./BackupSettings";
+import { TakeoutSettings } from "./TakeoutSettings";
 import { DriveSettings } from "./DriveSettings";
 import { TraySettings } from "./TraySettings";
 import { trayAvailable } from "../core/tray";
@@ -262,6 +263,8 @@ export function Settings() {
       </Section>
 
       {cameraAvailable() && <Section title="Camera backup"><CameraBackup /></Section>}
+
+      <Section title="Import from Google Photos"><TakeoutSettings /></Section>
 
       <Section title="Upload links"><UploadLinksSettings /></Section>
       <Section title="Album links"><AlbumLinksSettings /></Section>
