@@ -5,11 +5,11 @@ import {
 } from "@mui/icons-material";
 import { formatDate } from "../core/dates";
 import {
-  Backdrop, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, List,
+  Alert, Backdrop, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, List,
   ListItemButton, ListItemIcon, ListItemText, Skeleton, Snackbar, TextField, Typography, useTheme,
 } from "@mui/material";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { createFolder, useLibrary } from "../core/library";
+import { createFolder, sync, useLibrary } from "../core/library";
 import { baseName, joinPath, normPath, parentPath } from "../core/meta";
 import { cachedThumb, thumbUrl } from "../core/thumbs";
 import type { Category, CloudFile } from "../core/types";
@@ -29,6 +29,28 @@ export const FADE = { className: "nb-fade", onLoad: fadeOnLoad, ref: fadeRef } a
 /** First sync of a storage with nothing saved yet: show placeholders, not "This folder is empty". */
 export function useFirstLoad() {
   return useLibrary((s) => !!s.backend && !s.offline && !s.error && !s.lastSync && !s.files.length);
+}
+
+/**
+ * The latest sync failed, or the app is offline: what's shown is what was saved on this device.
+ * A failed sync can be tried again (offline can't, until the connection is back).
+ */
+export function SyncAlert({ sx }: { sx?: object }) {
+  const error = useLibrary((s) => s.error);
+  const offline = useLibrary((s) => s.offline);
+  const syncing = useLibrary((s) => s.syncing);
+  if (!error) return null;
+  return (
+    <Alert severity="warning" sx={{ mb: 2, ...sx }} data-testid="sync-alert"
+      action={offline ? undefined : <Button color="inherit" size="small" sx={{ whiteSpace: "nowrap" }} disabled={syncing} data-testid="sync-retry" onClick={() => sync().catch(() => {})}>{syncing ? "Trying…" : "Try again"}</Button>}>
+      {error}
+    </Alert>
+  );
+}
+
+/** Nothing saved on this device and the listing failed: an empty folder would be misleading. */
+export function useSyncFailedEmpty() {
+  return useLibrary((s) => !!s.error && !s.offline && !s.files.length);
 }
 
 /** Grey rows shaped like file rows. */

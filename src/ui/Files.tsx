@@ -1,4 +1,4 @@
-import { WorkspacesRounded } from "@mui/icons-material";
+import { WorkspacesRounded, CloudOffRounded } from "@mui/icons-material";
 import { spacesAvailable } from "../core/spaces";
 import {
   ArchiveRounded, ArrowBackRounded, CloseRounded, ContentCopyRounded, ContentCutRounded, ContentPasteRounded,
@@ -25,7 +25,7 @@ import { actAddToSpace,
   actClipboard, actCopy, actDelete, actDeleteFolder, actDeleteForever, actDownload, actEmptyTrash, actFavorite,
   actFavoriteMany, actKeepOffline, actMove, actPaste, actRemoveOffline, actRenameFolder, actRestore, actZip,
 } from "./actions";
-import { CATEGORIES, Empty, SkeletonGrid, SkeletonRows, useFirstLoad, FileRow, FileThumb, FileTile, FolderRow, fileSecondary, fmtDate, fmtSize } from "./common";
+import { CATEGORIES, Empty, SkeletonGrid, SkeletonRows, SyncAlert, useFirstLoad, useSyncFailedEmpty, FileRow, FileThumb, FileTile, FolderRow, fileSecondary, fmtDate, fmtSize } from "./common";
 import { PhotoMatches } from "./PhotoMatches";
 import { TextMatches } from "./TextMatches";
 import { useAnySmartHits } from "./smartHits";
@@ -243,6 +243,7 @@ function FileBrowser() {
   const { live, parsed, searching, flat, list, groups, subfolders, folderCounts, offlineKeys, folders, photoWords, photoPool, textPool } = useBrowseData();
   const smartHits = useAnySmartHits();
   const firstLoad = useFirstLoad() && mode === "browse" && !searching;
+  const failedEmpty = useSyncFailedEmpty();
 
   const selecting = selected.length > 0;
   const selFiles = list.filter((f) => selected.includes(f.key));
@@ -406,6 +407,7 @@ function FileBrowser() {
           </Box>
         )}
 
+        {mode === "browse" && <SyncAlert sx={{ mx: 1.5, mb: 1.5 }} />}
         {subfolders.length > 0 && (
           <List disablePadding>
             {subfolders.map((p) => <FolderRow key={p} path={p} count={folderCounts.get(p) || 0} onOpen={() => setUI({ folder: p, selected: [] })} onMore={(el) => setFolderMenu({ el, path: p })} />)}
@@ -430,6 +432,7 @@ function FileBrowser() {
           : mode === "missing" ? <Empty icon={<WarningAmberRounded />} title="All files are complete" text="No split file is missing any parts." />
           : mode === "offline" ? <Empty icon={<OfflinePinRounded />} title="No offline files" text="Open a file's menu and choose “Keep offline” to use it without internet." />
           : searching ? (smartHits ? null : <Empty icon={<SearchOffRounded />} title="No matches" text="Try fewer words or remove a filter." />)
+          : failedEmpty ? <Empty icon={<CloudOffRounded />} title="Couldn't load your files" text="They're safe in Telegram. Try again above." />
           : <Empty icon={<FolderOpenRounded />} title="This folder is empty" text="Upload files or create a folder." action={<Button variant="contained" onClick={() => setUI({ uploadMenu: true })}>Upload</Button>} />
         )}
       </Box>
