@@ -45,6 +45,18 @@ await until(async () => {
 if (!page) throw new Error("Couldn't reach the app's WebView");
 const ws = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+/** The part of the phone's log that says why something died. */
+function showLog() {
+  const log = adb("logcat", "-d", "-b", "main,system,crash,events").split("\n");
+  console.log(log.filter((l) => /nimbus|AndroidRuntime|ForegroundService|FATAL|am_kill|am_proc_died|am_crash|am_anr|lowmemorykiller|killinfo|OutOfMemory|sandboxed_process|onRenderProcessGone/i.test(l)).slice(-200).map((l) => l.slice(0, 400)).join("\n"));
+}
+ws.onclose = () => {
+  if (done) return;
+  console.log("FAIL the app went away in the middle of the test");
+  showLog();
+  process.exit(1);
+};
+let done = false;
 let seq = 0;
 const waiting = new Map();
 ws.onmessage = (m) => {
@@ -81,6 +93,8 @@ check(await until(service, 8000), "another app in front: the service runs");
 adb("shell", "input", "keyevent", "KEYCODE_SLEEP");
 await sleep(2000);
 check((await js("document.hidden")) === true, "the page counts as hidden");
+// (Android shows such a notification up to 10 seconds late, so a quick look elsewhere doesn't flash one.)
+await until(() => notes().length, 15_000);
 const before = notes();
 check(before.some((n) => n.includes("holiday.bin")), `the notification names the upload (${JSON.stringify(before)})`);
 const ticks = await js(`new Promise((ok) => {
@@ -116,9 +130,10 @@ const task = adb("shell", "am", "stack", "list").match(new RegExp(`taskId=(\\d+)
 adb("shell", "am", "stack", "remove", task);
 check(await until(() => notes().some((n) => n.includes("Nimbus was closed")), 10_000), `swiped away: a notification says it stopped (${JSON.stringify(notes())})`);
 check(await until(() => !service(), 5000), "and the service is gone");
+done = true;
 ws.close();
 const log = adb("logcat", "-d").split("\n");
 check(!log.some((l) => /FATAL EXCEPTION/.test(l)), "no crash in the log");
-if (failed) console.log(log.filter((l) => /nimbus|AndroidRuntime|ForegroundService|FATAL/i.test(l)).slice(-150).join("\n"));
+if (failed) showLog();
 console.log(`\n${passed}/${passed + failed} passed`);
 process.exit(failed ? 1 : 0);
