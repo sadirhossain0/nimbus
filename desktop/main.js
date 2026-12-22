@@ -15,6 +15,7 @@ const path = require("path");
 
 const FLAVOR = process.env.NIMBUS_FLAVOR || require("./package.json").nimbusFlavor || "nimbus";
 const TV = FLAVOR === "tv";
+const { mirrorIpc, isCopy, inCopy } = TV ? {} : require("./mirror");
 const WWW = path.join(__dirname, TV ? "www-tv" : "www");
 const TITLE = TV ? "Nimbus TV" : "Nimbus";
 // Nimbus on a Mac: the window buttons sit inside the sidebar, like Finder (the page leaves room for them).
@@ -265,7 +266,8 @@ async function walk(dir, base, out, depth = 0) {
   for (const e of entries) {
     if (SKIP.test(e.name)) continue;
     const full = path.join(dir, e.name);
-    if (e.isDirectory()) await walk(full, base, out, depth + 1);
+    // (The copy of your library isn't backed up into the library again.)
+    if (e.isDirectory()) isCopy(full) || (await walk(full, base, out, depth + 1));
     else if (e.isFile()) {
       try {
         const st = await fs.promises.stat(full);
@@ -319,6 +321,7 @@ function backupIpc() {
       dir = r.filePaths[0];
     }
     dir = await fs.promises.realpath(dir);
+    if (inCopy(dir)) return { error: "That folder is inside the copy of your library, so its files are already in Nimbus. Choose another one." };
     const list = await backups();
     if (list.some((b) => b.dir === dir)) return list.find((b) => b.dir === dir);
     const b = { id: Math.random().toString(36).slice(2, 10), dir, name: path.basename(dir), cloud: cloud || `/Backups/${path.basename(dir)}`, added: Date.now() };
@@ -818,6 +821,7 @@ app.whenReady().then(() => {
   if (!TV) {
     backupIpc();
     driveIpc();
+    mirrorIpc({ app, ipcMain, dialog, shell, getWindow: () => win });
     backups().then((l) => l.forEach(watch));
   } else remoteIpc();
   updateIpc();

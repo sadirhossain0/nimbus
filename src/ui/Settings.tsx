@@ -35,6 +35,8 @@ import { TakeoutSettings } from "./TakeoutSettings";
 import { DriveSettings } from "./DriveSettings";
 import { TraySettings } from "./TraySettings";
 import { trayAvailable } from "../core/tray";
+import { MirrorSettings } from "./MirrorSettings";
+import { mirrorAvailable } from "../core/mirror";
 import { PhotoSearchSettings } from "./PhotoSearchSettings";
 import { TextSearchSettings } from "./TextSearchSettings";
 import { textSearchAvailable } from "../core/textSearch";
@@ -198,7 +200,7 @@ export function Settings() {
   // Phones: leaving Settings goes back to the list of groups next time.
   useEffect(() => () => void (!ui().desk && setUI({ settingsGroup: null })), []);
   const offered: Record<string, boolean> = {
-    "Camera backup": cameraAvailable(), "Folder backup": backupAvailable(), "Nimbus as a drive": driveAvailable(), "Running in the background": trayAvailable(),
+    "Camera backup": cameraAvailable(), "Folder backup": backupAvailable(), "Nimbus as a drive": driveAvailable(), "Running in the background": trayAvailable(), "Copy of your library": mirrorAvailable(),
     "Photo search": photoSearchAvailable(), "People in photos": peopleAvailable(), "Text in photos and PDFs": textSearchAvailable(),
   };
   const groups = SETTINGS_GROUPS.filter((g) => g.sections.some((t) => offered[t] !== false));
@@ -272,6 +274,8 @@ export function Settings() {
       <BotSection />
 
       {backupAvailable() && <Section title="Folder backup"><BackupSettings /></Section>}
+
+      {mirrorAvailable() && <Section title="Copy of your library"><MirrorSettings /></Section>}
 
       {trayAvailable() && <Section title="Running in the background"><TraySettings /></Section>}
 

@@ -62,6 +62,10 @@ contextBridge.exposeInMainWorld("NimbusDesktop", {
         onChanged: (cb) => ipcRenderer.on("backup-changed", (_e, id) => cb(id)),
       }
     : undefined,
+  // Copy of your library in a folder or on a drive (Nimbus only, mirror.js).
+  mirror: process.argv.includes("--nimbus-backup")
+    ? Object.fromEntries(["get", "pick", "start", "pause", "stop", "load", "save", "begin", "write", "finish", "leave", "move", "show"].map((op) => [op, (...a) => ipcRenderer.invoke(`mirror:${op}`, ...a)]))
+    : undefined,
   // Staying in the tray, and starting at login (Nimbus only, tray.js).
   tray: process.argv.includes("--nimbus-backup")
     ? {
