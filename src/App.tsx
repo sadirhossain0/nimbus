@@ -500,7 +500,7 @@ export function App() {
   const deskMode = useUI((s) => s.desk);
   return (
     <ThemeProvider theme={theme}>
-      <CssBaseline />
+      <CssBaseline enableColorScheme />
       <GlobalStyles styles={TOP_INSET_CSS} />
       <GlobalStyles styles={NAV_POP_CSS} />
       {macInset() && <GlobalStyles styles={MAC_DRAG_CSS} />}
