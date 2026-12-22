@@ -2,7 +2,7 @@ import {
   AccountCircleRounded, BackupRounded, BookmarkRounded, BrightnessMediumRounded, CleaningServicesRounded, CloudQueueRounded,
   BugReportRounded, DeleteRounded, FingerprintRounded, FolderCopyRounded, InfoRounded, LockRounded, LogoutRounded, PaletteRounded, PinRounded,
   ScienceRounded, SecurityRounded, ShieldRounded, SmartToyRounded, ContentCopyRounded, SyncRounded, UploadRounded, WarningAmberRounded, PlayCircleRounded, StorageRounded, InsightsRounded,
-  SystemUpdateRounded, GitHub, NewReleasesRounded, ArrowBackRounded, ChevronRightRounded, ShareRounded, ImageSearchRounded,
+  SystemUpdateRounded, KeyboardRounded, GitHub, NewReleasesRounded, ArrowBackRounded, ChevronRightRounded, ShareRounded, ImageSearchRounded,
 } from "@mui/icons-material";
 import {
   Alert, Avatar, Box, Button, Card, IconButton, List, ListItem, ListItemButton, ListItemIcon, ListItemText, ListSubheader,
@@ -10,6 +10,7 @@ import {
   ThemeProvider, type Theme,
 } from "@mui/material";
 import { createContext, useContext, useEffect, useState } from "react";
+import { openShortcuts } from "../core/shortcutSheet";
 import { openReport } from "../core/problems";
 import { APP_NAME, APP_VERSION, MAX_PART_MB, MAX_PART_MB_PREMIUM, UPDATE_REPO } from "../config";
 import { checkForUpdates, dismissUpdate, installUpdate, updateLabel, platformName, useUpdates } from "../core/updates";
@@ -382,6 +383,12 @@ export function Settings() {
           <ListItemIcon><InfoRounded /></ListItemIcon>
           <ListItemText primary={`${APP_NAME} ${APP_VERSION} · ${platformName()}`} secondary={`Files live in your own Telegram account. This app talks to Telegram directly from your device — there is no server in between. ${files.length} files indexed.`} />
         </ListItem>
+        {desk && (
+          <ListItemButton onClick={openShortcuts} data-testid="settings-shortcuts">
+            <ListItemIcon><KeyboardRounded /></ListItemIcon>
+            <ListItemText primary="Keyboard shortcuts" secondary="Every shortcut in one list. Press ? any time to see it." />
+          </ListItemButton>
+        )}
         <ListItemButton onClick={() => openReport()} data-testid="settings-report">
           <ListItemIcon><BugReportRounded /></ListItemIcon>
           <ListItemText primary="Report a problem" secondary="Opens a report on GitHub with the details filled in. Nothing is sent until you submit it there." />
