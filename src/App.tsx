@@ -73,6 +73,11 @@ const NAV_POP_CSS = `
 .nav-pill svg,.ico svg{transition:transform .12s ease}
 .MuiBottomNavigationAction-root:active .nav-pill svg,button:active>.ico svg{transform:scale(.88)}
 @media (prefers-reduced-motion:reduce){.Mui-selected .nav-pill svg,[aria-current=page] .ico svg{animation:none}}
+img.nb-fade{opacity:0;transition:opacity .28s ease}
+img.nb-fade.on{opacity:1}
+@keyframes nbTabIn{from{opacity:0}to{opacity:1}}
+.nb-tab{animation:nbTabIn .18s ease-out both}
+@media (prefers-reduced-motion:reduce){img.nb-fade{transition:none}.nb-tab{animation:none}}
 `;
 
 const TOP_INSET_CSS = { ":root": { "--top-inset": macInset() ? "30px" : "env(safe-area-inset-top, 0px)" } };
@@ -379,11 +384,13 @@ function Shell() {
     <Box sx={{ minHeight: "100dvh" }}>
       <Box component="main" ref={mainRef}>
         <ScreenHeading>{`${APP_NAME}: ${SCREEN_NAMES[tab] || tab}`}</ScreenHeading>
-        {tab === "home" && <HomeScreen notices={<Notices />} />}
-        {tab === "files" && <Files />}
-        {tab === "media" && <Media />}
-        {tab === "transfers" && <Transfers />}
-        {tab === "settings" && <Settings />}
+        <Box key={tab} className="nb-tab">
+          {tab === "home" && <HomeScreen notices={<Notices />} />}
+          {tab === "files" && <Files />}
+          {tab === "media" && <Media />}
+          {tab === "transfers" && <Transfers />}
+          {tab === "settings" && <Settings />}
+        </Box>
       </Box>
       {(tab === "home" || tab === "files") && !viewer && !page && (!inVault || vaultStatus === "unlocked") && (
         <Fab color="primary" variant={tab === "home" ? "extended" : "circular"} aria-label={tab === "home" ? "New" : "Upload"}

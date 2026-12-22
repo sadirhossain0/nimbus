@@ -9,7 +9,7 @@ import { extOf } from "../../core/meta";
 import { cachedPreview, cachedThumb, canPreview, previewUrl, thumbUrl } from "../../core/thumbs";
 import type { Category, CloudFile } from "../../core/types";
 import { CATEGORY_COLORS, DESK } from "../../theme";
-import { fmtDate, fmtSize, fmtTime } from "../common";
+import { FADE, fmtDate, fmtSize, fmtTime } from "../common";
 import { folderTint } from "./data";
 
 export const CAT_ICON: Record<Category, any> = {
@@ -121,7 +121,7 @@ export function TilePicture({ file, height, radius = 12, sharpPx }: { file: Clou
   return (
     <Box ref={ref} sx={{ position: "relative", height, borderRadius: `${radius}px`, overflow: "hidden", bgcolor: url ? (dark ? "#2a2b30" : "#ececf0") : bg, display: "grid", placeItems: "center" }}>
       {url ? (
-        <Box component="img" src={url} alt="" draggable={false} sx={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+        <Box component="img" {...FADE} src={url} alt="" draggable={false} sx={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
       ) : (
         <Icon sx={{ fontSize: 40, color: fg, opacity: 0.95 }} />
       )}

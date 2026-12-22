@@ -25,7 +25,7 @@ import { actAddToSpace,
   actClipboard, actCopy, actDelete, actDeleteFolder, actDeleteForever, actDownload, actEmptyTrash, actFavorite,
   actFavoriteMany, actKeepOffline, actMove, actPaste, actRemoveOffline, actRenameFolder, actRestore, actZip,
 } from "./actions";
-import { CATEGORIES, Empty, FileRow, FileThumb, FileTile, FolderRow, fileSecondary, fmtDate, fmtSize } from "./common";
+import { CATEGORIES, Empty, SkeletonGrid, SkeletonRows, useFirstLoad, FileRow, FileThumb, FileTile, FolderRow, fileSecondary, fmtDate, fmtSize } from "./common";
 import { PhotoMatches } from "./PhotoMatches";
 import { TextMatches } from "./TextMatches";
 import { useAnySmartHits } from "./smartHits";
@@ -242,6 +242,7 @@ function FileBrowser() {
   const sugg = useRef<HTMLDivElement>(null);
   const { live, parsed, searching, flat, list, groups, subfolders, folderCounts, offlineKeys, folders, photoWords, photoPool, textPool } = useBrowseData();
   const smartHits = useAnySmartHits();
+  const firstLoad = useFirstLoad() && mode === "browse" && !searching;
 
   const selecting = selected.length > 0;
   const selFiles = list.filter((f) => selected.includes(f.key));
@@ -420,7 +421,8 @@ function FileBrowser() {
             ))
           : list.length > 0 && container(list)}
 
-        {!list.length && !subfolders.length && (
+        {firstLoad && (view === "grid" ? <Box sx={{ px: 1.5, py: 1 }}><SkeletonGrid n={8} cols="repeat(auto-fill, minmax(140px, 1fr))" label gap={1.25} radius={16} /></Box> : <SkeletonRows />)}
+        {!list.length && !subfolders.length && !firstLoad && (
           mode === "trash" ? <Empty icon={<DeleteSweepRounded />} title="Trash is empty" />
           : mode === "favorites" ? <Empty icon={<StarRounded />} title="No favorites yet" text="Tap the star next to a file to add it here." />
           : mode === "recent" ? <Empty icon={<HistoryRounded />} title="Nothing opened yet" />
