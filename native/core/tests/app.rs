@@ -52,6 +52,13 @@ fn from_sign_in_to_upload() {
     assert!(std::fs::read_to_string(&to).unwrap().starts_with("This is a demo account."));
     assert_eq!(ok(json!({ "call": "thumb", "key": top["files"][2]["key"], "to": dir.join("t.jpg") })), false);
 
+    let open = json!({ "call": "open", "key": top["files"][2]["key"], "cache": dir.join("cache") });
+    let path = ok(open.clone())["path"].as_str().unwrap().to_string();
+    assert!(path.ends_with("Welcome.txt"));
+    let first = std::fs::metadata(&path).unwrap().modified().unwrap();
+    assert_eq!(ok(open)["path"], path.as_str());
+    assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), first, "fetched again");
+
     // Upload one of several pieces, see it, and get the same bytes back.
     let mine = dir.join("local.bin");
     let bytes: Vec<u8> = (0..3_000_000u32).map(|i| (i * 7 % 251) as u8).collect();
@@ -101,4 +108,14 @@ fn uploads_are_labelled_like_the_current_app_does() {
     let caption = nimbus_core::meta::build_caption(nimbus_core::config::App::Nimbus, &f.display_name, &f.meta);
     assert!(caption.ends_with(r#"nimbus:{"v":1,"p":"/Trips/Lisbon","h":"ab12"}"#), "{caption}");
     assert_eq!(f.mime, "application/pdf");
+}
+
+#[test]
+fn names_are_safe_on_every_system() {
+    let safe = nimbus_core::client::safe_name;
+    for (name, want) in [("Plan.pdf", "Plan.pdf"), ("../../etc/passwd", ".._.._etc_passwd"), ("a/b:c?.txt", "a_b_c_.txt"), ("..", "file"), ("", "file"), ("con.txt", "_con.txt"), ("Lpt1", "_Lpt1"), ("Console.txt", "Console.txt"), (".bashrc", ".bashrc"), ("end. ", "end")] {
+        assert_eq!(safe(name), want, "{name}");
+    }
+    let long = safe(&format!("{}.jpeg", "日本".repeat(200)));
+    assert!(long.len() < 220 && long.ends_with(".jpeg"));
 }

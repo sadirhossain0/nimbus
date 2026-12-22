@@ -35,6 +35,8 @@ enum Call {
     Browse { folder: String },
     Thumb { key: String, to: PathBuf },
     Download { key: String, to: PathBuf, op: Option<String> },
+    /// For opening: goes into `cache` under its own name, and is there at once the next time.
+    Open { key: String, cache: PathBuf, op: Option<String> },
     Upload { path: PathBuf, name: String, folder: String, op: Option<String> },
     /// Null when nothing with this name is running.
     Progress { op: String },
@@ -123,6 +125,7 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Browse { folder } => client()?.browse(&folder),
         Call::Thumb { key, to } => wait(client()?.thumbnail(&key, &to))?,
         Call::Download { key, to, op } => wait(client()?.download(&key, &to, &OPS.begin(op).op))?,
+        Call::Open { key, cache, op } => wait(client()?.open(&key, &cache, &OPS.begin(op).op))?,
         Call::Upload { path, name, folder, op } => wait(client()?.upload(&path, &name, &folder, &OPS.begin(op).op))?,
         Call::Progress { op } => OPS.get(&op).map_or(Value::Null, |o| json!({ "done": o.done.load(Relaxed), "total": o.total.load(Relaxed) })),
         Call::Cancel { op } => json!(OPS.get(&op).map(|o| o.cancelled.store(true, Relaxed)).is_some()),

@@ -253,6 +253,11 @@ impl Telegram {
         R::Return::from_bytes(&answer).map_err(|_| Error::Other("Telegram's answer couldn't be read. Try again.".into()))
     }
 
+    #[doc(hidden)]
+    pub async fn use_server(&self, server: i32) {
+        self.wire.set_home(server).await;
+    }
+
     #[doc(hidden)] // for the test on Telegram's test network, which also has to make an account
     pub async fn ask<R: RemoteCall>(&self, r: &R) -> Res<R::Return> {
         self.at(self.wire.home(), r).await

@@ -2,10 +2,10 @@
 //! Its accounts are throwaway ones anyone can open, so only made-up data goes there.
 //! Needs an API key in NIMBUS_API_ID and NIMBUS_API_HASH: cargo test --test testnet -- --ignored
 use grammers_session::SessionData;
-use grammers_tl_types::{enums, functions};
+use grammers_tl_types::{enums, functions, types};
 use nimbus_core::client::{Client, Op};
 use nimbus_core::config::App;
-use nimbus_core::telegram::{Api, Telegram};
+use nimbus_core::telegram::{Api, SignIn, Telegram};
 
 fn number() -> u32 {
     let mut b = [0; 4];
@@ -25,26 +25,45 @@ fn connect() -> Client {
     Client::over(App::Nimbus, Telegram::new(App::Nimbus, api, data))
 }
 
-/// Signs in to one of the test accounts, making it if this number has none.
+/// Signs in to one of the test accounts, making it if this number has none. The app's own code screen is
+/// tested against the stand-in server; here the length of the code has to be read from the answer.
 async fn sign_in(c: &Client) {
+    let (t, get) = (c.telegram(), |k| std::env::var(k).unwrap().trim().to_string());
     let mut last = String::new();
-    for _ in 0..8 {
-        let phone = format!("+999662{:04}", number());
-        if let Err(e) = c.send_code(&phone).await {
-            last = format!("send code: {}", e.code());
-            continue;
-        }
-        match c.code("22222").await {
-            Ok(v) if v["step"] == "done" => return,
+    for i in 0..9 {
+        let server = 1 + i % 3;
+        let phone = format!("+99966{server}{:04}", number());
+        t.use_server(server).await;
+        let settings = types::CodeSettings {
+            allow_flashcall: false, current_number: false, allow_app_hash: false, allow_missed_call: false, allow_firebase: false, unknown_number: false, logout_tokens: None, token: None, app_sandbox: None,
+        };
+        let r = functions::auth::SendCode { phone_number: phone.clone(), api_id: get("NIMBUS_API_ID").parse().unwrap(), api_hash: get("NIMBUS_API_HASH"), settings: settings.into() };
+        let (hash, length) = match t.ask(&r).await {
+            Ok(enums::auth::SentCode::Code(s)) => {
+                // Says how the code was sent; nothing in it is secret.
+                println!("server {server}: {:?}", s.r#type);
+                let length = match s.r#type {
+                    enums::auth::SentCodeType::App(x) => x.length,
+                    enums::auth::SentCodeType::Sms(x) => x.length,
+                    _ => 5,
+                };
+                (s.phone_code_hash, length)
+            }
+            Ok(_) => continue,
+            Err(e) => {
+                last = format!("server {server}, send code: {}", e.code());
+                println!("{last}");
+                if let nimbus_core::telegram::Error::Telegram { value: Some(s), .. } = e {
+                    tokio::time::sleep(std::time::Duration::from_secs(u64::from(s).min(15) + 1)).await;
+                }
+                continue;
+            }
+        };
+        let code = server.to_string().repeat(length as usize);
+        match t.sign_in(&phone, &hash, &code).await {
+            Ok(SignIn::Done(_)) => return,
             Ok(_) => last = "has a password".into(),
             Err(e) if e.to_string().starts_with("There's no Telegram account") => {
-                // Making an account isn't something the app does, so the requests are made here.
-                let t = c.telegram();
-                let hash = match t.send_code(&phone).await {
-                    Ok(h) => h,
-                    Err(e) => { last = format!("send code again: {}", e.code()); continue }
-                };
-                let _ = t.sign_in(&phone, &hash, "22222").await;
                 let r = functions::auth::SignUp { no_joined_notifications: true, phone_number: phone, phone_code_hash: hash, first_name: "Test".into(), last_name: String::new() };
                 match t.ask(&r).await {
                     Ok(enums::auth::Authorization::Authorization(_)) => return,
@@ -54,7 +73,7 @@ async fn sign_in(c: &Client) {
             }
             Err(e) => last = format!("sign in: {}", e.code()),
         }
-        println!("{last}");
+        println!("server {server}, {last}");
     }
     panic!("no test account could be used; the last problem was: {last}");
 }

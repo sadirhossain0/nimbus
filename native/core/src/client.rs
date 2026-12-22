@@ -237,6 +237,19 @@ impl Client {
         done.map(|()| json!({ "path": to }))
     }
 
+    /// Fetches a file into the app's cache under its own name, to open it with. Kept for the next time.
+    pub async fn open(&self, key: &str, cache: &Path, op: &Op) -> Res<Value> {
+        let f = self.file(key)?;
+        let folder = cache.join(key.bytes().map(|b| if b.is_ascii_alphanumeric() { b as char } else { '-' }).collect::<String>());
+        let to = folder.join(safe_name(&f.name));
+        // A stored file never changes: a new version is a new message.
+        if std::fs::metadata(&to).is_ok_and(|m| m.is_file() && m.len() == f.size.max(0) as u64) {
+            return Ok(json!({ "path": to }));
+        }
+        std::fs::create_dir_all(&folder).map_err(|e| disk(&e))?;
+        self.download(key, &to, op).await
+    }
+
     async fn fetch(&self, f: &CloudFile, to: &Path, op: &Op) -> Res<()> {
         let mut out = std::fs::File::create(to).map_err(|e| disk(&e))?;
         let mut hash = Sha256::new();
@@ -349,6 +362,23 @@ fn piece(f: &mut std::fs::File, index: i32, size: u64) -> Res<Vec<u8>> {
     let mut b = vec![0; (size - at).min(CHUNK as u64) as usize];
     f.seek(SeekFrom::Start(at)).and_then(|_| f.read_exact(&mut b)).map_err(|e| disk(&e))?;
     Ok(b)
+}
+
+/// A name every system accepts, and that can't lead out of its folder.
+pub fn safe_name(name: &str) -> String {
+    let clean: String = name.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '_' } else { c }).collect();
+    let clean = clean.trim().trim_end_matches(['.', ' ']);
+    let (stem, ext) = clean.rsplit_once('.').filter(|(s, e)| !s.is_empty() && e.len() <= 16).unwrap_or((clean, ""));
+    // 255 bytes is the most a name can be; the download adds ".part" for a while.
+    let mut end = stem.len().min(200);
+    while !stem.is_char_boundary(end) {
+        end -= 1;
+    }
+    // Windows keeps these for devices, with any ending.
+    let first = stem.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    let device = ["CON", "PRN", "AUX", "NUL"].contains(&first.as_str()) || (first.len() == 4 && (first.starts_with("COM") || first.starts_with("LPT")) && first.ends_with(|c: char| c.is_ascii_digit()));
+    let stem = if stem.is_empty() { "file" } else { &stem[..end] };
+    format!("{}{stem}{}{ext}", if device { "_" } else { "" }, if ext.is_empty() { "" } else { "." })
 }
 
 fn beside(to: &Path) -> PathBuf {
