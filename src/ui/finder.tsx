@@ -4,7 +4,7 @@
  * highlighted; actions run the same code as their buttons, with the same confirmations.
  */
 import { groupOf } from "./settingsGroups";
-import { LoginRounded, SaveRounded, WebAssetOffRounded, ImageSearchRounded, MonitorHeartRounded, PhotoLibraryRounded, WorkspacesRounded } from "@mui/icons-material";
+import { FolderZipRounded, LoginRounded, SaveRounded, WebAssetOffRounded, ImageSearchRounded, MonitorHeartRounded, PhotoLibraryRounded, WorkspacesRounded } from "@mui/icons-material";
 import { spacesAvailable } from "../core/spaces";
 import { useBackups } from "../core/backup";
 import { driveAvailable } from "../core/drive";
@@ -74,6 +74,7 @@ const SETTINGS: SettingEntry[] = [
   S("Appearance", "Accent color", ["colour", "color", "palette", "appearance"], <PaletteRounded />),
   S("Appearance", "Home screen", ["layout", "drive", "dashboard", "browse by type", "categories", "search first", "home layout", "appearance"], <ViewQuiltRounded />),
   S("Backup & restore", "Back up & restore settings", ["export settings", "import settings", "new phone", "backup"], <BackupRounded />),
+  S("Import from Google Photos", "Import from Google Photos", ["google takeout", "move from google", "photos export", "zip", "albums", "switch"], <FolderZipRounded />),
   S("Cache", "Clear cache", ["thumbnails", "streaming cache", "free space", "memory"], <CleaningServicesRounded />),
   S("Cache", "Clear recent & continue-watching history", ["history", "recent files", "continue watching"], <HistoryRounded />),
   S("App updates", "Check for updates automatically", ["auto update", "new version", "releases"], <SystemUpdateRounded />),
