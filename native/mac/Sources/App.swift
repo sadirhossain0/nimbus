@@ -134,7 +134,7 @@ struct Files: View {
             }
             ToolbarItemGroup {
                 Button { Task { await model.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }.disabled(model.refreshing).help("Refresh")
-                Button { model.pick() } label: { Label("Upload", systemImage: "square.and.arrow.up") }.disabled(!model.canUpload).help("Upload files to this folder")
+                Button { model.pick() } label: { Label("Upload", systemImage: "arrow.up.doc") }.disabled(!model.canUpload).help("Upload files to this folder")
                 Menu { Button("Sign Out…") { leaving = true } } label: { Label("Account", systemImage: "person.crop.circle") }.help("Account")
             }
         }

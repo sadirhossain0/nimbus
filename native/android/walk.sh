@@ -4,7 +4,7 @@
 set -euo pipefail
 ID=app.nimbus.cloud.preview; OUT="$2"; mkdir -p "$OUT"
 shot() { sleep 1; adb exec-out screencap -p > "$OUT/$1.png"; }
-fail() { shot failed; echo "FAILED: $1"; adb logcat -d -t 80 '*:E' || true; exit 1; }
+fail() { shot failed; echo "FAILED: $1"; adb logcat -d -b crash -t 60 || true; exit 1; }
 # Where something with this text is, as "x y".
 where() {
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
@@ -19,7 +19,8 @@ see() { for _ in $(seq 20); do P=$(where "$1"); [ -n "$P" ] && return; sleep 1; 
 tap() { see "$1"; adb shell input tap $P; sleep 1; }
 
 adb install -r "$1" >/dev/null
-adb shell am start -W -n "$ID/.MainActivity" --ez demo true >/dev/null
+adb logcat -c || true
+adb shell am start -W -n "$ID/app.nimbus.preview.MainActivity" --ez demo true
 see "Sign in to Nimbus"; shot 1-sign-in
 tap "Phone number"; adb shell input text "+15550100"; adb shell input keyevent ENTER
 see "Enter the code"; tap "Code"; adb shell input text 9; adb shell input keyevent ENTER
