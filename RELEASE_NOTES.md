@@ -1,3 +1,10 @@
+**Nimbus 1.11.0**
+- **Drag files onto a folder to move them** (on a computer): drop a file or a selection on a folder, a folder in the side bar, or a folder in the path at the top. The folder lights up while you drag, and you can undo the move. Dropping files from your computer still uploads them.
+- **Keyboard shortcuts:** press **?** on a computer to see them all, or open Settings → Updates & about → *Keyboard shortcuts*.
+- **Smoother loading:** while your files first load, grey placeholders show instead of "This folder is empty", and pictures fade in as they arrive.
+- **Fixed:** on a phone, a failed sync wasn't shown in Files, which could look empty. Files and Home now say the sync failed, with a *Try again* button.
+- **Fixed:** folders now sort by number, so *Folder 2* comes before *Folder 10*.
+
 **Nimbus 1.10.1**
 - **Mac:** two-finger swipe left or right on the trackpad goes back or forward, with an arrow that slides in while you swipe. ⌘[ and ⌘] work too.
 - **Tap the Nimbus logo** to go Home. Tap the tab you're already on to jump back to the top (in Files, back to the main folder).
