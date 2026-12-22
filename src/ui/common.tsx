@@ -6,7 +6,7 @@ import {
 import { formatDate } from "../core/dates";
 import {
   Backdrop, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, List,
-  ListItemButton, ListItemIcon, ListItemText, Snackbar, TextField, Typography, useTheme,
+  ListItemButton, ListItemIcon, ListItemText, Skeleton, Snackbar, TextField, Typography, useTheme,
 } from "@mui/material";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createFolder, useLibrary } from "../core/library";
@@ -16,6 +16,52 @@ import type { Category, CloudFile } from "../core/types";
 import { CATEGORY_COLORS } from "../theme";
 import { useTransfers } from "../core/transfers";
 import { busy, setUI, useUI } from "./store";
+
+// ---- loading -----------------------------------------------------------------
+
+/** Pictures fade in once loaded (styles in App: `img.nb-fade`). Already loaded ones show at once. */
+export const fadeOnLoad = (e: React.SyntheticEvent<HTMLImageElement>) => e.currentTarget.classList.add("on");
+const fadeRef = (el: HTMLImageElement | null) => {
+  if (el?.complete && el.naturalWidth) el.classList.add("on");
+};
+export const FADE = { className: "nb-fade", onLoad: fadeOnLoad, ref: fadeRef } as const;
+
+/** First sync of a storage with nothing saved yet: show placeholders, not "This folder is empty". */
+export function useFirstLoad() {
+  return useLibrary((s) => !!s.backend && !s.offline && !s.error && !s.lastSync && !s.files.length);
+}
+
+/** Grey rows shaped like file rows. */
+export function SkeletonRows({ n = 8, size = 44 }: { n?: number; size?: number }) {
+  return (
+    <Box data-testid="skeleton-rows" aria-busy="true" aria-label="Loading your files" sx={{ px: 2, py: 1 }}>
+      {Array.from({ length: n }, (_, i) => (
+        <Box key={i} sx={{ display: "flex", alignItems: "center", gap: 2, py: 1.1 }}>
+          <Skeleton variant="rounded" width={size} height={size} sx={{ borderRadius: "12px", flexShrink: 0 }} />
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Skeleton variant="text" width={`${45 + ((i * 37) % 40)}%`} sx={{ fontSize: 15 }} />
+            <Skeleton variant="text" width={`${22 + ((i * 23) % 18)}%`} sx={{ fontSize: 12 }} />
+          </Box>
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
+/** Grey tiles in a grid (`cols` is a CSS grid-template-columns value). */
+export function SkeletonGrid({ n = 12, cols, ratio = "1", label, radius = 12, gap = 1 }: { n?: number; cols: string; ratio?: string; label?: boolean; radius?: number; gap?: number }) {
+  return (
+    <Box data-testid="skeleton-grid" aria-busy="true" aria-label="Loading" sx={{ display: "grid", gridTemplateColumns: cols, gap }}>
+      {Array.from({ length: n }, (_, i) => (
+        <Box key={i}>
+          <Skeleton variant="rounded" sx={{ width: "100%", height: "auto", aspectRatio: ratio, borderRadius: `${radius}px` }} />
+          {label && <Skeleton variant="text" width={`${55 + ((i * 29) % 35)}%`} sx={{ mt: 1, fontSize: 14 }} />}
+          {label && <Skeleton variant="text" width="35%" sx={{ fontSize: 12 }} />}
+        </Box>
+      ))}
+    </Box>
+  );
+}
 
 // ---- formatting --------------------------------------------------------------
 
@@ -103,7 +149,7 @@ export function useThumb(file: CloudFile | null | undefined) {
 export function FileThumb({ file, size = 44, radius = 12 }: { file: CloudFile; size?: number; radius?: number }) {
   const url = useThumb(file);
   if (url) {
-    return <Box component="img" src={url} alt="" loading="lazy" sx={{ width: size, height: size, borderRadius: `${radius}px`, objectFit: "cover", flexShrink: 0, bgcolor: "action.hover" }} />;
+    return <Box component="img" {...FADE} src={url} alt="" loading="lazy" sx={{ width: size, height: size, borderRadius: `${radius}px`, objectFit: "cover", flexShrink: 0, bgcolor: "action.hover" }} />;
   }
   return <CategoryIcon cat={file.category} size={size} radius={radius} />;
 }
@@ -195,7 +241,7 @@ export function FileTile({ file, onOpen, onMore, selecting, selected, onLongPres
     <Box onClick={onOpen} {...lp} data-testid="file-tile"
       sx={{ cursor: "pointer", borderRadius: "16px", overflow: "hidden", border: 1, borderColor: selected ? "primary.main" : "divider", bgcolor: "background.paper", position: "relative" }}>
       <Box sx={{ aspectRatio: "1", display: "grid", placeItems: "center", bgcolor: "action.hover" }}>
-        {url ? <Box component="img" src={url} alt="" loading="lazy" sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <CategoryIcon cat={file.category} size={56} radius={16} />}
+        {url ? <Box component="img" {...FADE} src={url} alt="" loading="lazy" sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <CategoryIcon cat={file.category} size={56} radius={16} />}
       </Box>
       <Box sx={{ p: 1, pr: onMore ? 4 : 1 }}>
         <Typography variant="body2" noWrap fontWeight={600}>{file.name}</Typography>

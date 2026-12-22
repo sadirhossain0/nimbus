@@ -17,7 +17,7 @@ import { useOffline } from "../../core/offline";
 import { matches, parseQuery } from "../../core/search";
 import { useSettings } from "../../core/settings";
 import type { CloudFile } from "../../core/types";
-import { Empty } from "../common";
+import { Empty, FADE, fadeOnLoad, SkeletonGrid } from "../common";
 import { pickUpload, setUI, useUI } from "../store";
 import { openFile } from "../viewers/open";
 import { isMedia, isScreenshot, macInset, useLive, whenOf } from "./data";
@@ -88,8 +88,8 @@ function Tile({ file, w, h, selected, selecting, onClick, onCheck }: {
       <Box sx={{ position: "absolute", inset: selected ? 10 : 0, borderRadius: selected ? "10px" : "6px", overflow: "hidden", transition: "inset .14s ease, border-radius .14s ease", bgcolor: url ? (dark ? "#2a2b30" : "#e9e9ee") : bg, display: "grid", placeItems: "center",
         outline: selected ? "3px solid" : "none", outlineColor: "primary.main" }}>
         {url ? (
-          <Box component="img" src={url} alt={file.name} draggable={false}
-            onLoad={(e) => { const i = e.currentTarget; if (!file.media?.w && !known && i.naturalWidth) learnAspect(aspectKey(file), i.naturalWidth / i.naturalHeight); }}
+          <Box component="img" {...FADE} src={url} alt={file.name} draggable={false}
+            onLoad={(e) => { const i = e.currentTarget; fadeOnLoad(e); if (!file.media?.w && !known && i.naturalWidth) learnAspect(aspectKey(file), i.naturalWidth / i.naturalHeight); }}
             sx={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
         ) : (
           <Icon sx={{ fontSize: 36, color: fg }} />
@@ -319,9 +319,8 @@ function MediaGrid({ withTitle }: { withTitle: boolean }) {
           </Box>
         ))}
         {!shown.length && syncing && !live.length ? (
-          <Box sx={{ py: 10, textAlign: "center", color: "text.secondary" }} data-testid="lb-loading">
-            <CircularProgress size={28} />
-            <Typography sx={{ mt: 1.5 }}>Loading your library…</Typography>
+          <Box data-testid="lb-loading" sx={{ pt: 1 }}>
+            <SkeletonGrid n={18} cols="repeat(auto-fill, minmax(180px, 1fr))" ratio="4/3" radius={6} gap={0.5} />
           </Box>
         ) : !shown.length && (inScope.length || q ? (
           <Empty icon={<PhotoLibraryRounded />} title="Nothing here" text={q ? "No photos or videos match your search." : "Try another filter."} />
