@@ -27,6 +27,10 @@ jobs:
       - name: Engine tests
         working-directory: native/core
         run: cargo test --locked && cargo build --release --locked
+      - name: Reach Telegram itself, without an account
+        if: runner.os == 'Linux'
+        working-directory: native/core
+        run: cargo test --locked --test telegram -- --ignored
       - name: Call it from Swift
         if: runner.os == 'macOS'
         working-directory: native
