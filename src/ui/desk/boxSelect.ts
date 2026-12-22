@@ -5,18 +5,7 @@
  */
 import { type RefObject, useEffect } from "react";
 import { setUI, ui } from "../store";
-
-export interface Rect { left: number; top: number; right: number; bottom: number }
-
-export const boxOf = (x1: number, y1: number, x2: number, y2: number): Rect =>
-  ({ left: Math.min(x1, x2), top: Math.min(y1, y2), right: Math.max(x1, x2), bottom: Math.max(y1, y2) });
-
-/** The files the box touches, added after `keep` (what was selected before, when adding). */
-export function boxed(box: Rect, places: Map<string, Rect>, keep: string[] = []): string[] {
-  const out = new Set(keep);
-  for (const [key, r] of places) if (r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top) out.add(key);
-  return [...out];
-}
+import { boxed, boxOf, type Rect } from "./box";
 
 /** How far the mouse moves before it's a box rather than a click. */
 const START = 5;

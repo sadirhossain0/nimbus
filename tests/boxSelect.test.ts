@@ -1,4 +1,4 @@
-import { boxed, boxOf } from "../src/ui/desk/boxSelect";
+import { boxed, boxOf } from "../src/ui/desk/box";
 let failed = 0;
 const eq = (got: unknown, want: unknown, m: string) => {
   const g = JSON.stringify(got), w = JSON.stringify(want);
