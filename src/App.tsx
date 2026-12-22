@@ -31,6 +31,7 @@ import { initPeople } from "./core/people";
 import { useSettings } from "./core/settings";
 import { initServiceWorker, takeSharedFiles } from "./core/stream";
 import { useBackups } from "./core/backup";
+import { useKeepGoing } from "./ui/keepGoing";
 import { ActivityLine, useFinishNotices } from "./ui/Activity";
 import { useWidgetStatus } from "./ui/widgetStatus";
 import { pastedFiles } from "./core/pasted";
@@ -207,6 +208,7 @@ function Shell() {
   useBackupWarning(notify);
   useWidgetStatus();
   useFinishNotices();
+  useKeepGoing();
   // Background work found the Telegram login has ended: offer "Sign in again".
   useEffect(() => onSignInEnded(() => askSignInAgain()), []);
   // A short fade into the new tab (opacity only, so nothing fixed moves; off with reduced motion).
