@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="opening">Opening %1$s</string>
+    <string name="uploading">Uploading %1$s</string>
+    <string name="cant_read">This file couldn\'t be read.</string>
+</resources>

@@ -1,0 +1,142 @@
+# The native apps: built on their own systems, run on the made-up demo account with a picture of each screen,
+# then built again as test versions to install (under Artifacts, on this run's page). Nothing here is a release.
+name: Native apps
+
+on:
+  pull_request:
+    paths: ["native/**", ".github/workflows/native-apps.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-apps-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Read while the engine is compiled. Pull requests from forks get none: their builds can't sign in.
+  NIMBUS_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+  NIMBUS_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-4-dev libadwaita-1-dev adwaita-icon-theme xvfb xdotool imagemagick dbus-x11
+      - name: Run it on the demo account
+        working-directory: native/linux
+        run: |
+          cargo build --locked --features demo
+          ./walk.sh target/debug/nimbus-linux ../../shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screens-linux, path: shots/*.png }
+      - name: Test version
+        working-directory: native/linux
+        run: |
+          cargo build --release --locked
+          mkdir "nimbus-preview" && cp target/release/nimbus-linux nimbus-preview/
+          tar czf ../../Nimbus-Preview-linux-x64.tar.gz nimbus-preview
+      - uses: actions/upload-artifact@v4
+        with: { name: Nimbus-Preview-Linux, path: Nimbus-Preview-linux-x64.tar.gz }
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 9.0.x }
+      - name: Run it on the demo account
+        working-directory: native/windows
+        run: |
+          cargo build --release --locked --features demo --manifest-path ../core/Cargo.toml
+          dotnet publish -c Release -o demo
+          mkdir -p ../../shots
+          timeout 120 "demo/Nimbus Preview.exe" --demo --shots "$(cygpath -w "$(cd ../../shots && pwd)")" || true
+          cat ../../shots/failed.txt 2>/dev/null && exit 1
+          cat ../../shots/done.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screens-windows, path: shots/*.png }
+      - name: Test version
+        working-directory: native/windows
+        run: |
+          cargo build --release --locked --manifest-path ../core/Cargo.toml
+          dotnet publish -c Release -o out
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with: { name: Nimbus-Preview-Windows, path: native/windows/out/Nimbus Preview.exe }
+
+  mac:
+    # Apple-chip ones are often not free. The test version is for both kinds.
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run it on the demo account
+        working-directory: native/mac
+        run: |
+          ARCHS=x86_64 ./build.sh --features demo
+          mkdir -p ../../shots
+          "build/Nimbus Preview.app/Contents/MacOS/Nimbus" --demo --shots "$PWD/../../shots" & APP=$!
+          for i in $(seq 90); do kill -0 $APP 2>/dev/null || break; sleep 1; done
+          kill $APP 2>/dev/null && { echo "It didn't finish"; exit 1; }
+          wait $APP
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screens-mac, path: shots/*.png }
+      - name: Test version
+        working-directory: native/mac
+        run: |
+          ./build.sh
+          ditto -c -k --keepParent "build/Nimbus Preview.app" ../../Nimbus-Preview-mac.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: Nimbus-Preview-Mac, path: Nimbus-Preview-mac.zip }
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Build it with the demo account
+        working-directory: native/android
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          ./engine.sh --features demo -- x86_64
+          gradle -q --no-daemon :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk demo.apk
+          rm -rf app/src/main/jniLibs
+      - name: Run it on an emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          IMAGE="system-images;android-34;default;x86_64"
+          yes | sdkmanager "emulator" "$IMAGE" >/dev/null
+          echo no | avdmanager create avd -n t -k "$IMAGE" -d pixel_6 >/dev/null
+          (emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >/dev/null 2>&1 &)
+          timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          native/android/walk.sh native/android/demo.apk shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screens-android, path: shots/*.png }
+      - name: Test version
+        working-directory: native/android
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          ./engine.sh -- arm64-v8a armeabi-v7a
+          gradle -q --no-daemon :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../../Nimbus-Preview.apk
+          unzip -l ../../Nimbus-Preview.apk | grep nimbus_core
+      - uses: actions/upload-artifact@v4
+        with: { name: Nimbus-Preview-Android, path: Nimbus-Preview.apk }

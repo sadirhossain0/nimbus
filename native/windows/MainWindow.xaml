@@ -1,0 +1,60 @@
+<Window x:Class="Nimbus.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Nimbus Preview" Icon="nimbus.ico" Width="880" Height="600" MinWidth="520" MinHeight="380" WindowStartupLocation="CenterScreen"
+        PreviewKeyDown="OnWindowKey" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop">
+    <Grid>
+        <ProgressBar x:Name="Loading" IsIndeterminate="True" Width="200" VerticalAlignment="Center" />
+
+        <StackPanel x:Name="SignInPage" Visibility="Collapsed" Width="340" VerticalAlignment="Center">
+            <TextBlock x:Name="SignInTitle" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock x:Name="SignInText" Margin="0,8,0,16" TextWrapping="Wrap" Opacity="0.75" />
+            <TextBlock x:Name="FieldLabel" Margin="0,0,0,6" />
+            <TextBox x:Name="Plain" KeyDown="OnFieldKey" AutomationProperties.LabeledBy="{Binding ElementName=FieldLabel}" />
+            <PasswordBox x:Name="Secret" KeyDown="OnFieldKey" AutomationProperties.LabeledBy="{Binding ElementName=FieldLabel}" />
+            <Button x:Name="Next" Style="{DynamicResource AccentButtonStyle}" Margin="0,16,0,0" HorizontalAlignment="Stretch" Click="OnNext" />
+            <Button x:Name="Other" Content="Use another number" Margin="0,8,0,0" HorizontalAlignment="Stretch" Click="OnOther" />
+        </StackPanel>
+
+        <DockPanel x:Name="FilesPage" Visibility="Collapsed">
+            <DockPanel DockPanel.Dock="Top" Margin="16,12">
+                <Button x:Name="Back" DockPanel.Dock="Left" Content="&#xE72B;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" ToolTip="Back" AutomationProperties.Name="Back" Margin="0,0,12,0" Click="OnBack" />
+                <Button x:Name="SignOutButton" DockPanel.Dock="Right" Content="Sign out" Margin="8,0,0,0" Click="OnSignOut" />
+                <Button x:Name="Refresh" DockPanel.Dock="Right" Content="&#xE72C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" ToolTip="Refresh (F5)" AutomationProperties.Name="Refresh" Margin="8,0,0,0" Click="OnRefresh" />
+                <Button x:Name="Upload" DockPanel.Dock="Right" Content="Upload" Style="{DynamicResource AccentButtonStyle}" ToolTip="Upload files to this folder" Click="OnUpload" />
+                <TextBlock x:Name="FolderTitle" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+            <Border x:Name="MovingBar" DockPanel.Dock="Bottom" Visibility="Collapsed" Padding="16,10" BorderThickness="0,1,0,0" BorderBrush="#30808080">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Cancel" Margin="16,0,0,0" Click="OnCancel" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="MovingTitle" TextTrimming="CharacterEllipsis" Margin="0,0,0,6" />
+                        <ProgressBar x:Name="MovingProgress" Maximum="1" AutomationProperties.LabeledBy="{Binding ElementName=MovingTitle}" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Grid>
+                <ListView x:Name="List" BorderThickness="0" Margin="8,0" MouseDoubleClick="OnListDoubleClick" KeyDown="OnListKey" SelectionMode="Single" SizeChanged="OnListSize">
+                    <ListView.View>
+                        <GridView>
+                            <GridViewColumn Header="Name" Width="480">
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding Icon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                            <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                            <GridViewColumn Header="Date" Width="130" DisplayMemberBinding="{Binding Date}" />
+                            <GridViewColumn Header="Size" Width="120" DisplayMemberBinding="{Binding Size}" />
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+                <StackPanel x:Name="Note" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <TextBlock x:Name="NoteText" Opacity="0.75" HorizontalAlignment="Center" />
+                    <Button x:Name="Again" Content="Try again" Margin="0,12,0,0" HorizontalAlignment="Center" Click="OnRefresh" />
+                </StackPanel>
+            </Grid>
+        </DockPanel>
+    </Grid>
+</Window>

@@ -6,3 +6,6 @@ build/
 jniLibs/
 local.properties
 .build/
+*.apk
+demo/
+out/
