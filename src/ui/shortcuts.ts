@@ -19,6 +19,7 @@ export function nimbusShortcuts(): ShortcutGroup[] {
     {
       title: "Files",
       items: [
+        { label: "Upload a copied picture or file here", keys: [[m, "V"]] },
         { label: "Select all", keys: [[m, "A"]] },
         { label: "Add a file to the selection", keys: [[m, "Click"]] },
         { label: "Select a range", keys: [["Shift", "Click"]] },
