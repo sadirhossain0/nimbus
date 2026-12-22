@@ -174,6 +174,8 @@ function UpdateRow() {
   );
 }
 
+const trashCount = (files: { trashed?: unknown }[]) => { const n = files.filter((f) => f.trashed).length; return `${n} file${n === 1 ? "" : "s"}`; };
+
 export function Settings() {
   const s = useSettings();
   const sec = useSecurity();
@@ -245,7 +247,7 @@ export function Settings() {
         </ListItemButton>
         <ListItemButton onClick={() => go("files", { mode: "missing", category: "all", query: "" })}>
           <ListItemIcon><WarningAmberRounded color={missing ? "warning" : "inherit"} /></ListItemIcon>
-          <ListItemText primary="Missing file detection" secondary={missing ? `${missing} file(s) have missing parts` : "All split files are complete"} />
+          <ListItemText primary="Missing file detection" secondary={missing ? `${missing} ${missing === 1 ? "file has" : "files have"} missing parts` : "All split files are complete"} />
         </ListItemButton>
         <ListItemButton onClick={() => go("files", { mode: "duplicates", category: "all", query: "" })}>
           <ListItemIcon><FolderCopyRounded /></ListItemIcon>
@@ -253,7 +255,7 @@ export function Settings() {
         </ListItemButton>
         <ListItemButton onClick={() => go("files", { mode: "trash", category: "all", query: "" })}>
           <ListItemIcon><DeleteRounded /></ListItemIcon>
-          <ListItemText primary="Trash" secondary={`${files.filter((f) => f.trashed).length} file(s) — restore or delete forever`} />
+          <ListItemText primary="Trash" secondary={`${trashCount(files)} — restore or delete forever`} />
         </ListItemButton>
       </Section>
 

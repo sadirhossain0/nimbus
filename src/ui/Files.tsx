@@ -1,4 +1,4 @@
-import { WorkspacesRounded, CloudOffRounded } from "@mui/icons-material";
+import { WorkspacesRounded } from "@mui/icons-material";
 import { spacesAvailable } from "../core/spaces";
 import {
   ArchiveRounded, ArrowBackRounded, CloseRounded, ContentCopyRounded, ContentCutRounded, ContentPasteRounded,
@@ -25,7 +25,7 @@ import { actAddToSpace,
   actClipboard, actCopy, actDelete, actDeleteFolder, actDeleteForever, actDownload, actEmptyTrash, actFavorite,
   actFavoriteMany, actKeepOffline, actMove, actPaste, actRemoveOffline, actRenameFolder, actRestore, actZip,
 } from "./actions";
-import { CATEGORIES, Empty, SkeletonGrid, SkeletonRows, SyncAlert, useFirstLoad, useSyncFailedEmpty, FileRow, FileThumb, FileTile, FolderRow, fileSecondary, fmtDate, fmtSize } from "./common";
+import { CATEGORIES, Empty, SkeletonGrid, SkeletonRows, SyncAlert, useFirstLoad, useSyncFailedEmpty, FailedEmpty, FileRow, FileThumb, FileTile, FolderRow, fileSecondary, fmtDate, fmtSize } from "./common";
 import { PhotoMatches } from "./PhotoMatches";
 import { TextMatches } from "./TextMatches";
 import { useAnySmartHits } from "./smartHits";
@@ -432,7 +432,7 @@ function FileBrowser() {
           : mode === "missing" ? <Empty icon={<WarningAmberRounded />} title="All files are complete" text="No split file is missing any parts." />
           : mode === "offline" ? <Empty icon={<OfflinePinRounded />} title="No offline files" text="Open a file's menu and choose “Keep offline” to use it without internet." />
           : searching ? (smartHits ? null : <Empty icon={<SearchOffRounded />} title="No matches" text="Try fewer words or remove a filter." />)
-          : failedEmpty ? <Empty icon={<CloudOffRounded />} title="Couldn't load your files" text="They're safe in Telegram. Try again above." />
+          : failedEmpty ? <FailedEmpty />
           : <Empty icon={<FolderOpenRounded />} title="This folder is empty" text="Upload files or create a folder." action={<Button variant="contained" onClick={() => setUI({ uploadMenu: true })}>Upload</Button>} />
         )}
       </Box>

@@ -17,7 +17,7 @@ import { useOffline } from "../../core/offline";
 import { matches, parseQuery } from "../../core/search";
 import { useSettings } from "../../core/settings";
 import type { CloudFile } from "../../core/types";
-import { Empty, FADE, fadeOnLoad, SkeletonGrid } from "../common";
+import { Empty, FADE, fadeOnLoad, SkeletonGrid, FailedEmpty, useSyncFailedEmpty } from "../common";
 import { pickUpload, setUI, useUI } from "../store";
 import { openFile } from "../viewers/open";
 import { isMedia, isScreenshot, macInset, useLive, whenOf } from "./data";
@@ -224,6 +224,7 @@ function MediaGrid({ withTitle }: { withTitle: boolean }) {
     return m;
   }, [live, lb, offline]);
   const hasShots = inScope.some(isScreenshot);
+  const failedEmpty = useSyncFailedEmpty();
   const shown = useMemo(() => {
     let m = inScope;
     if (kind === "photo") m = m.filter((f) => f.category === "photo");
@@ -322,7 +323,7 @@ function MediaGrid({ withTitle }: { withTitle: boolean }) {
           <Box data-testid="lb-loading" sx={{ pt: 1 }}>
             <SkeletonGrid n={18} cols="repeat(auto-fill, minmax(180px, 1fr))" ratio="4/3" radius={6} gap={0.5} />
           </Box>
-        ) : !shown.length && (inScope.length || q ? (
+        ) : !shown.length && failedEmpty ? <FailedEmpty /> : !shown.length && (inScope.length || q ? (
           <Empty icon={<PhotoLibraryRounded />} title="Nothing here" text={q ? "No photos or videos match your search." : "Try another filter."} />
         ) : (
           <Empty icon={<PhotoLibraryRounded />} title={lb.scope === "all" ? "No photos or videos yet" : "Nothing here yet"}

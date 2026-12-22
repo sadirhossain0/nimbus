@@ -87,7 +87,7 @@ export function ArchiveViewer({ file }: { file: CloudFile }) {
       const folder = joinPath(target, dirOf(path));
       enqueueUploads([new File([blob], nameOf(path), { lastModified: Date.now() })], folder);
     }
-    notify(`Uploading ${out.length} extracted file(s) to ${target}`, { label: "View", run: () => go("transfers") });
+    notify(`Uploading ${out.length} extracted file${out.length === 1 ? "" : "s"} to ${target}`, { label: "View", run: () => go("transfers") });
   };
 
   const saveToDevice = async (paths: string[]) => {

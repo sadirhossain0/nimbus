@@ -11,7 +11,7 @@ import { allPositions } from "../core/history";
 import { useLibrary } from "../core/library";
 import type { CloudFile } from "../core/types";
 import { actFavorite } from "./actions";
-import { Empty, FADE, FileRow, fmtSize, fmtTime, SkeletonGrid, useFirstLoad, useThumb, CategoryIcon } from "./common";
+import { Empty, FADE, FileRow, fmtSize, fmtTime, SkeletonGrid, useFirstLoad, useSyncFailedEmpty, SyncAlert, FailedEmpty, useThumb, CategoryIcon } from "./common";
 import { setUI, useUI } from "./store";
 import { playQueue, useAudio } from "./viewers/audio";
 import { openFile } from "./viewers/open";
@@ -98,6 +98,7 @@ function Timeline({ photos }: { photos: CloudFile[] }) {
 export function Media() {
   const [tab, setTab] = useState(() => (useUI.getState().lb.scope === "people" && peopleAvailable() ? 4 : 0));
   const firstLoad = useFirstLoad();
+  const failedEmpty = useSyncFailedEmpty();
   const files = useLibrary((s) => s.files);
   const playingKey = useAudio((s) => s.queue[s.index]?.key);
   const { photos, videos, audio } = useMemo(() => {
@@ -119,7 +120,8 @@ export function Media() {
           {peopleAvailable() && <Tab label="People" value={4} data-testid="media-people" />}
         </Tabs>
       </Box>
-      {tab === 0 && (photos.length ? <Timeline photos={photos} /> : firstLoad ? <Box sx={{ px: 0.5, py: 1 }}><SkeletonGrid n={15} cols="repeat(3, 1fr)" ratio="1" radius={6} gap={0.5} /></Box> : <Empty icon={<PhotoLibraryRounded />} title="No photos yet" />)}
+      <SyncAlert sx={{ mx: 1.5, mt: 1.5, mb: 0 }} />
+      {tab === 0 && (photos.length ? <Timeline photos={photos} /> : firstLoad ? <Box sx={{ px: 0.5, py: 1 }}><SkeletonGrid n={15} cols="repeat(3, 1fr)" ratio="1" radius={6} gap={0.5} /></Box> : failedEmpty ? <FailedEmpty /> : <Empty icon={<PhotoLibraryRounded />} title="No photos yet" />)}
       {tab === 1 && (
         <Box sx={{ p: 2 }}>
           {continuing.length > 0 && (
@@ -137,7 +139,7 @@ export function Media() {
                 {videos.map((v) => <VideoCard key={v.key} file={v} list={videos} />)}
               </Box>
             </>
-          ) : <Empty icon={<VideoLibraryRounded />} title="No videos yet" />}
+          ) : failedEmpty ? <FailedEmpty /> : <Empty icon={<VideoLibraryRounded />} title="No videos yet" />}
         </Box>
       )}
       {tab === 3 && (
@@ -161,7 +163,7 @@ export function Media() {
             ))}
           </List>
         </Box>
-      ) : <Empty icon={<LibraryMusicRounded />} title="No audio yet" />)}
+      ) : failedEmpty ? <FailedEmpty /> : <Empty icon={<LibraryMusicRounded />} title="No audio yet" />)}
     </Box>
   );
 }
