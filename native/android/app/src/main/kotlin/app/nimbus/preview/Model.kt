@@ -41,21 +41,26 @@ class Model(private val app: Application) : AndroidViewModel(app) {
 
     private val keep = Keep(app)
     private var started = false
+    private var demo = false
 
     fun start(demo: Boolean) {
         if (started) return
         started = true
         viewModelScope.launch {
-            val saved = keep.signIn
-            if (!begin(if (demo) "demo" else saved, demo) && saved != null) begin(null, demo)
+            this@Model.demo = demo
+            val saved = if (demo) null else keep.signIn
+            // An unreadable saved sign-in shouldn't stop a new one.
+            if (!begin(saved) && saved != null) begin(null)
         }
     }
 
-    private suspend fun begin(saved: String?, demo: Boolean = false): Boolean = guarded {
+    private suspend fun begin(saved: String?): Boolean = guarded {
         val device = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
         val a = Engine.ask("start", "app" to "nimbus", "device" to device, "saved" to saved, "demo" to demo) as JSONObject
         if (a.getBoolean("signedIn")) enter() else step = Step.Phone
     } || run { if (step == Step.Loading) step = Step.Phone; false }
+
+    private fun save(a: JSONObject) { if (!demo) keep.signIn = a.getString("saved") }
 
     /** Shows what went wrong instead of throwing. */
     private suspend fun guarded(work: suspend () -> Unit): Boolean = try {
@@ -68,11 +73,11 @@ class Model(private val app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun signedOut() {
-        keep.signIn = null
+        if (!demo) keep.signIn = null
         listing = Listing()
         loaded = false
         step = Step.Phone
-        runCatching { Engine.ask("start", "app" to "nimbus", "device" to Build.MODEL) }
+        runCatching { Engine.ask("start", "app" to "nimbus", "device" to Build.MODEL, "demo" to demo) }
     }
 
     private fun signingIn(call: String, vararg fields: Pair<String, Any?>) {
@@ -84,7 +89,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
                 when (a.getString("step")) {
                     "code" -> step = Step.Code
                     "password" -> { hint = a.optString("hint").takeUnless { a.isNull("hint") }; step = Step.Password }
-                    "done" -> { keep.signIn = a.getString("saved"); enter() }
+                    "done" -> { save(a); enter() }
                 }
             }
             busy = false
@@ -103,7 +108,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
     private suspend fun load() {
         refreshing = true
         guarded {
-            keep.signIn = (Engine.ask("ready") as JSONObject).getString("saved")
+            save(Engine.ask("ready") as JSONObject)
             Engine.ask("refresh")
             show(listing.path)
             loaded = true
