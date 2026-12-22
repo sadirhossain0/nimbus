@@ -1,3 +1,16 @@
+**Nimbus 1.12.0**
+- **Uploads go on in the background on Android:** uploads, downloads and backups carry on with another app open or the screen off, and a notification shows how far they are. Swiping Nimbus away still stops them, and it tells you so.
+- **Scan documents:** *New* → *Scan a document* turns photos of pages into one PDF. The edges are found and shadows evened out. With text search on, scanned PDFs can be found by their words.
+- **Import from Google Photos:** Settings → Backups. Choose the ZIP files from Google Takeout; dates, places, albums, favorites and descriptions come along.
+- **Copy on a second Telegram account:** Settings → Backups. Keeps a second copy of your files on another account of yours, in case you lose the first. Telegram copies them itself, so nothing is downloaded or uploaded.
+- **Copy of your library in a folder** (Windows, Mac and Linux apps): keeps your files in a folder on your computer or an external drive too. The vault isn't copied.
+- **Keep running with the window closed** (Windows, Mac and Linux apps): folder backup and uploads carry on, and Nimbus can start when you log in. Both are off until you turn them on in Settings → Backups.
+- **Faster start:** your saved files show at once, and Nimbus connects to Telegram behind them.
+- **On a computer:** paste a copied picture or file with Ctrl+V (⌘V) to upload it, and drag a box over files to select them.
+- **Fixed:** Photos and Media looked empty after a failed sync. They now say so, with a *Try again* button.
+- **Fixed:** scrollbars were white in the dark theme, and pages could slide sideways on a computer.
+- This update is a full download, a bit bigger than usual.
+
 **Nimbus 1.11.1**
 - **Drag files onto a folder to move them** (on a computer): drop a file or a selection on a folder, a folder in the side bar, or a folder in the path at the top. The folder lights up while you drag, and you can undo the move. Dropping files from your computer still uploads them.
 
