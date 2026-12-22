@@ -19,10 +19,15 @@ Everything about installing and using Nimbus. For a short overview, see the [REA
   and it continues; parts already in Telegram are skipped
 - **Quick Save** to Saved Messages, also from Android's **Share** menu
 - Thumbnails made on your phone for photos and videos
+- **Document scanner:** take or choose photos of pages; the edges are found, straightened and cleaned up,
+  and the pages become one PDF. With text search on, scanned PDFs are found by their words too
 - **Version history:** upload a file with the same name and choose *Replace*: the old one is
   kept as an earlier version you can open, download, restore or delete (identical content is skipped)
 - **Folder backup** (Windows / Mac app): pick folders on your computer; new files are uploaded and
   changed files become a new version, while Nimbus is open. One-way: nothing on the computer is touched
+- **Copy of your library** (Windows / Mac / Linux app): keeps a second copy of your files in a folder or
+  on an external drive, outside Telegram. New files, versions, renames and moves are followed; what you
+  delete in Nimbus stays in the copy. The vault isn't copied
 - **Runs in the background** (Windows / Mac / Linux app, off until you turn it on): closing the window
   leaves Nimbus in the tray, so backups carry on; it can also start when you log in
 
@@ -41,8 +46,6 @@ Everything about installing and using Nimbus. For a short overview, see the [REA
 - Video player: streams without downloading first, seek anywhere, playback speed,
   **subtitles** (.srt / .vtt, picked up automatically when names match), full screen,
   **continue watching**, next video
-- **Document scanner:** take or choose photos of pages; the edges are found, straightened and cleaned up,
-  and the pages become one PDF. With text search on, scanned PDFs are found by their words too
 - Audio player: background playback with lock-screen controls, queue, play all, shuffle,
   repeat, speed
 - Photo viewer: full screen, original quality, pinch to zoom, double-tap zoom, swipe,

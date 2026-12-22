@@ -6,7 +6,7 @@ import { addBackup, backupAvailable, removeBackup, runBackup, skippedNote, start
 import { useLibrary } from "../core/library";
 import { trayAvailable, useTray } from "../core/tray";
 import { fmtDate } from "./common";
-import { confirm, notify, prompt, setUI } from "./store";
+import { confirm, notify, notifyError, prompt, setUI } from "./store";
 
 function statusText(s: BackupStatus | undefined, b: Backup) {
   if (b.paused) return "Paused";
@@ -63,7 +63,7 @@ export function BackupSettings() {
       {list.map((b) => <Row key={b.id} b={b} />)}
       <ListItem>
         <Button variant="outlined" startIcon={<BackupRounded />} data-testid="backup-add" disabled={demo} onClick={async () => {
-          const b = await addBackup();
+          const b = await addBackup().catch((e) => void notifyError(e, "Couldn't add that folder"));
           if (!b) return;
           const cloud = await prompt("Back up into", "Folder in Nimbus", b.cloud, { ok: "Save", message: "Where the files go in Nimbus. Sub-folders are kept." });
           if (cloud && cloud.trim() && cloud.trim() !== b.cloud) await updateBackup(b.id, { cloud: cloud.trim().startsWith("/") ? cloud.trim() : "/" + cloud.trim() });
