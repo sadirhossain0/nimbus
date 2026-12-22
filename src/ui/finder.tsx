@@ -18,6 +18,7 @@ import {
   ViewQuiltRounded,
 } from "@mui/icons-material";
 import { ListItemButton, ListItemIcon, ListItemText, ListSubheader } from "@mui/material";
+import DocumentScannerRounded from "@mui/icons-material/DocumentScannerRounded";
 import { useEffect, useState, type ReactNode } from "react";
 import { isAndroidApp } from "../core/android";
 import { backupAvailable } from "../core/backup";
@@ -125,6 +126,7 @@ const A = (id: string, label: string, keywords: string[], icon: ReactNode, run: 
 const ACTIONS: ActionEntry[] = [
   A("upload", "Upload files", ["add files", "import", "send files"], <UploadFileRounded />, () => pickUpload(here())),
   A("upload-folder", "Upload a folder", ["add folder", "import folder"], <DriveFolderUploadRounded />, () => pickUpload(here(), "main", true), () => !isAndroidApp),
+  A("scan", "Scan a document", ["scanner", "camera", "receipt", "paper", "pdf from photos", "photos to pdf"], <DocumentScannerRounded />, () => setUI({ scan: here() })),
   A("new-folder", "New folder", ["create folder", "make folder", "add folder"], <CreateNewFolderRounded />, () => newFolderIn(here())),
   A("quick-save", "Quick save to Saved Messages", ["saved messages", "quick save"], <BookmarkAddRounded />, () => pickUpload("/Quick Save", "saved")),
   A("backup-health", "Backup health", ["backup stopped", "camera backup", "folder backup", "last backup", "backup status"], <MonitorHeartRounded />, () => setUI({ backupHealth: true }), () => useBackups.getState().list.length > 0),
