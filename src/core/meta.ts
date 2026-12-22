@@ -267,7 +267,7 @@ export function assemble(items: RawItem[]): { files: CloudFile[]; folders: strin
   const { shown, versions } = splitVersions(files);
   for (const f of shown) if (!f.trashed) addFolderChain(folders, f.folder);
   shown.sort((a, b) => b.date - a.date);
-  return { files: shown, folders: [...folders].sort((a, b) => a.localeCompare(b)), versions };
+  return { files: shown, folders: [...folders].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), versions };
 }
 
 /** Earlier versions are kept apart from the file list. A lineage whose current file is gone (deleted
