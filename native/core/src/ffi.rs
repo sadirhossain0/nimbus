@@ -1,14 +1,19 @@
 //! The C interface every app calls: JSON text in, JSON text out. One pair of functions means Kotlin,
 //! Swift and C# need no generated code, and a new call needs no change in the bridge.
 //!
-//! Answers are {"ok": …} or {"error": "…"}. See include/nimbus_core.h.
+//! Answers are {"ok": …} or {"error": "…", "code": "…", "signedOut": false}. See include/nimbus_core.h.
+use crate::client::{Client, Ops};
+use crate::telegram::{Api, Error};
 use crate::{config::App, meta, session};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::ffi::{c_char, CStr, CString};
+use std::future::Future;
+use std::path::PathBuf;
+use std::sync::{atomic::Ordering::Relaxed, Arc, LazyLock, Mutex, PoisonError};
 
 #[derive(Deserialize)]
-#[serde(tag = "call", rename_all = "camelCase")]
+#[serde(tag = "call", rename_all = "camelCase", rename_all_fields = "camelCase")]
 enum Call {
     Version,
     ParseCaption { caption: String },
@@ -16,15 +21,111 @@ enum Call {
     Assemble { items: Vec<meta::RawItem> },
     /// Whether the saved sign-in can be used. Never returns the key.
     CheckSession { session: String },
+
+    // One signed-in app. These wait for their answer: call them away from the thread that draws.
+    /// `saved` is what an earlier answer gave to keep. `api` is only for builds without a built-in one.
+    Start { app: App, device: String, saved: Option<String>, api: Option<ApiKey>, #[serde(default)] demo: bool },
+    SendCode { phone: String },
+    Code { code: String },
+    Password { password: String },
+    Qr,
+    Ready,
+    SignOut,
+    Refresh { op: Option<String> },
+    Browse { folder: String },
+    Thumb { key: String, to: PathBuf },
+    Download { key: String, to: PathBuf, op: Option<String> },
+    Upload { path: PathBuf, name: String, folder: String, op: Option<String> },
+    /// Null when nothing with this name is running.
+    Progress { op: String },
+    Cancel { op: String },
 }
 
-fn run(c: Call) -> Result<Value, String> {
+#[derive(Deserialize)]
+struct ApiKey {
+    id: i32,
+    hash: String,
+}
+
+/// What went wrong: a sentence for people, a code for "Copy details", and whether to show sign-in again.
+struct Fail {
+    text: String,
+    code: String,
+    signed_out: bool,
+}
+impl From<&str> for Fail {
+    fn from(t: &str) -> Self {
+        Fail { text: t.into(), code: "APP".into(), signed_out: false }
+    }
+}
+impl From<Error> for Fail {
+    fn from(e: Error) -> Self {
+        Fail { text: e.to_string(), code: e.code(), signed_out: e.signed_out() }
+    }
+}
+
+static CLIENT: Mutex<Option<Arc<Client>>> = Mutex::new(None);
+static OPS: LazyLock<Ops> = LazyLock::new(Ops::default);
+static RUNTIME: LazyLock<Option<tokio::runtime::Runtime>> = LazyLock::new(|| tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().ok());
+
+fn wait<T, E: Into<Fail>>(f: impl Future<Output = Result<T, E>>) -> Result<T, Fail> {
+    RUNTIME.as_ref().ok_or("This device couldn't start Nimbus's connection.")?.block_on(f).map_err(Into::into)
+}
+fn set_client(c: Option<Client>) {
+    let old = std::mem::replace(&mut *CLIENT.lock().unwrap_or_else(PoisonError::into_inner), c.map(Arc::new));
+    drop(old);
+}
+fn client() -> Result<Arc<Client>, Fail> {
+    CLIENT.lock().unwrap_or_else(PoisonError::into_inner).clone().ok_or_else(|| "The app hasn't started yet.".into())
+}
+
+fn start(app: App, device: String, saved: Option<String>, api: Option<ApiKey>, demo: bool) -> Result<Value, Fail> {
+    let built_in = option_env!("NIMBUS_API_ID").and_then(|i| i.trim().parse().ok()).zip(option_env!("NIMBUS_API_HASH").map(|h| h.trim().to_string()).filter(|h| !h.is_empty()));
+    let api = api.map(|a| (a.id, a.hash)).or(built_in);
+    if demo {
+        #[cfg(feature = "demo")]
+        {
+            let c = crate::demo::client(app, saved.is_some_and(|s| !s.is_empty()));
+            let signed_in = c.signed_in();
+            set_client(Some(c));
+            return Ok(json!({ "signedIn": signed_in }));
+        }
+        #[cfg(not(feature = "demo"))]
+        return Err("This build has no demo account.".into());
+    }
+    let (id, hash) = api.ok_or("This build has no Telegram API key.")?;
+    let c = wait(async { Client::start(app, Api { id, hash, device }, saved.as_deref()) })?;
+    let signed_in = c.signed_in();
+    set_client(Some(c));
+    Ok(json!({ "signedIn": signed_in }))
+}
+
+fn run(c: Call) -> Result<Value, Fail> {
     Ok(match c {
         Call::Version => json!(env!("CARGO_PKG_VERSION")),
         Call::ParseCaption { caption } => json!(meta::parse_caption(&caption)),
         Call::BuildCaption { app, name, meta } => json!(meta::build_caption(app, &name, &meta)),
         Call::Assemble { items } => json!(meta::assemble(&items)),
         Call::CheckSession { session } => json!({ "server": session::import(&session)?.home_dc }),
+        Call::Start { app, device, saved, api, demo } => start(app, device, saved, api, demo)?,
+        Call::SendCode { phone } => wait(client()?.send_code(&phone))?,
+        Call::Code { code } => wait(client()?.code(&code))?,
+        Call::Password { password } => wait(client()?.password(&password))?,
+        Call::Qr => wait(client()?.qr())?,
+        Call::Ready => wait(client()?.ready())?,
+        Call::SignOut => {
+            let r = wait(client()?.sign_out());
+            // Without a connection the person is still signed out here; Telegram lists it under Devices.
+            set_client(None);
+            r?
+        }
+        Call::Refresh { op } => wait(client()?.refresh(&OPS.begin(op).op))?,
+        Call::Browse { folder } => client()?.browse(&folder),
+        Call::Thumb { key, to } => wait(client()?.thumbnail(&key, &to))?,
+        Call::Download { key, to, op } => wait(client()?.download(&key, &to, &OPS.begin(op).op))?,
+        Call::Upload { path, name, folder, op } => wait(client()?.upload(&path, &name, &folder, &OPS.begin(op).op))?,
+        Call::Progress { op } => OPS.get(&op).map_or(Value::Null, |o| json!({ "done": o.done.load(Relaxed), "total": o.total.load(Relaxed) })),
+        Call::Cancel { op } => json!(OPS.get(&op).map(|o| o.cancelled.store(true, Relaxed)).is_some()),
     })
 }
 
@@ -34,11 +135,11 @@ pub fn call(request: &str) -> String {
     let answer = match serde_json::from_str::<Call>(request) {
         // A bug here must not take the whole app down, and unwinding into another language isn't allowed.
         Ok(c) => std::panic::catch_unwind(|| run(c)).unwrap_or_else(|_| Err("Something went wrong inside Nimbus.".into())),
-        Err(e) => Err(format!("Unknown or malformed call (column {}).", e.column())),
+        Err(e) => Err(format!("Unknown or malformed call (column {}).", e.column()).as_str().into()),
     };
     match answer {
         Ok(v) => json!({ "ok": v }),
-        Err(e) => json!({ "error": e }),
+        Err(e) => json!({ "error": e.text, "code": e.code, "signedOut": e.signed_out }),
     }
     .to_string()
 }

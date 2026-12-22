@@ -36,6 +36,17 @@ impl Error {
         matches!(self, Error::Telegram { name, .. } if name == what)
     }
 
+    /// Telegram's own name for the problem, for "Copy details". Never private.
+    pub fn code(&self) -> String {
+        match self {
+            Error::Telegram { name, value: Some(v), .. } => format!("{name}_{v}"),
+            Error::Telegram { name, .. } => name.clone(),
+            Error::Offline => "OFFLINE".into(),
+            Error::MissingPart(n) => format!("FILE_PART_{n}_MISSING"),
+            Error::Other(_) => "APP".into(),
+        }
+    }
+
     /// The sign-in has ended: only this may sign someone out, never a lost connection.
     pub fn signed_out(&self) -> bool {
         ["AUTH_KEY_UNREGISTERED", "AUTH_KEY_INVALID", "SESSION_REVOKED", "SESSION_EXPIRED", "USER_DEACTIVATED"].iter().any(|n| self.is(n))
@@ -57,6 +68,7 @@ impl std::fmt::Display for Error {
         }
         f.write_str(match name {
             _ if self.signed_out() => "Your Telegram sign-in has ended. Sign in again.",
+            "CANCELLED" => "Cancelled.",
             "PHONE_NUMBER_INVALID" => "That phone number isn't right. Include the country code, like +1.",
             "PHONE_NUMBER_BANNED" => "Telegram has blocked this phone number.",
             "PHONE_CODE_INVALID" | "PHONE_CODE_EMPTY" => "That code isn't right. Check it and try again.",
@@ -241,7 +253,8 @@ impl Telegram {
         R::Return::from_bytes(&answer).map_err(|_| Error::Other("Telegram's answer couldn't be read. Try again.".into()))
     }
 
-    async fn ask<R: RemoteCall>(&self, r: &R) -> Res<R::Return> {
+    #[doc(hidden)] // for the test on Telegram's test network, which also has to make an account
+    pub async fn ask<R: RemoteCall>(&self, r: &R) -> Res<R::Return> {
         self.at(self.wire.home(), r).await
     }
 

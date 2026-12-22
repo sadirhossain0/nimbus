@@ -5,7 +5,7 @@ in a release yet.** The apps people use are still the ones in `src/`, `desktop/`
 
 | Part | Language | State |
 | --- | --- | --- |
-| `core/` | Rust | file format, vault, sign-in, and storing and reading files in Telegram; not yet callable from the apps |
+| `core/` | Rust | file format, vault, sign-in, and storing and reading files in Telegram, and the calls for the first apps |
 | Android and Android TV | Kotlin | not started |
 | Mac | Swift | not started |
 | Windows | C# | not started |
@@ -20,7 +20,7 @@ text through two C functions (`core/include/nimbus_core.h`; Kotlin goes through 
 
 ```bash
 cd native/core
-cargo test
+cargo test --features demo   # demo: a made-up account that works without Telegram
 ```
 
 The expected answers in `core/tests/vectors` come from the TypeScript app. When its format changes,

@@ -12,12 +12,15 @@ crate-type = ["lib", "cdylib", "staticlib"]
 [features]
 # The bridge for Kotlin (Android).
 jni = ["dep:jni"]
+# A made-up account that works without Telegram, for tests and screenshots. Never in what people install.
+demo = ["grammers-tl-types/deserializable-functions"]
 
 [dependencies]
 aes = "0.8"
 aes-gcm = "0.10"
 base64 = "0.22"
 ctr = "0.9"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.2"
 grammers-crypto = "0.12"
 grammers-mtproto = "0.12"
