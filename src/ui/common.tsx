@@ -4,6 +4,7 @@ import {
   CheckCircleRounded, RadioButtonUncheckedRounded, OfflinePinRounded, CreateNewFolderRounded, ArrowBackRounded, HomeRounded, CloudOffRounded,
 } from "@mui/icons-material";
 import { formatDate } from "../core/dates";
+import { plainText } from "../core/plainError";
 import {
   Alert, Backdrop, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, List,
   ListItemButton, ListItemIcon, ListItemText, Skeleton, Snackbar, TextField, Typography, useTheme,
@@ -39,7 +40,8 @@ export function SyncAlert({ sx }: { sx?: object }) {
   const error = useLibrary((s) => s.error);
   const offline = useLibrary((s) => s.offline);
   const syncing = useLibrary((s) => s.syncing);
-  if (!error) return null;
+  // The login has ended: the "Sign in again" message says so, and trying again can't help.
+  if (!error || signedOut(error)) return null;
   return (
     <Alert severity="warning" sx={{ mb: 2, ...sx }} data-testid="sync-alert"
       action={offline ? undefined : <Button color="inherit" size="small" sx={{ whiteSpace: "nowrap" }} disabled={syncing} data-testid="sync-retry" onClick={() => sync().catch(() => {})}>{syncing ? "Trying…" : "Try again"}</Button>}>
@@ -55,8 +57,13 @@ export function useSyncFailedEmpty() {
 
 /** What an empty list shows when nothing is saved on this device and the sync failed. */
 export function FailedEmpty() {
-  return <Empty icon={<CloudOffRounded />} title="Couldn't load your files" text="They're safe in Telegram. Try again above." />;
+  const out = useLibrary((s) => signedOut(s.error));
+  return <Empty icon={<CloudOffRounded />} title="Couldn't load your files" text={out ? "They're safe in Telegram. Sign in again to see them." : "They're safe in Telegram. Try again above."} />;
 }
+
+/** The sync failed because the Telegram login has ended. */
+const SIGNED_OUT = plainText(new Error("SESSION_REVOKED"));
+const signedOut = (error: string) => !!error && error.includes(SIGNED_OUT);
 
 /** Grey rows shaped like file rows. */
 export function SkeletonRows({ n = 8, size = 44 }: { n?: number; size?: number }) {

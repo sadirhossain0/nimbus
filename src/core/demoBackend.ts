@@ -199,6 +199,8 @@ export class DemoBackend implements Backend {
     const slow = Number(localStorage.getItem(`${NS}-demo-list-delay`) || 0);
     if (slow) await sleep(slow);
     if (localStorage.getItem(`${NS}-demo-list-fail`)) throw new Error("Demo: listing failed (test)");
+    // Tests: Telegram answering as it does once the login has ended (signed out on another device).
+    if (localStorage.getItem(`${NS}-demo-signed-out`)) throw Object.assign(new Error("AUTH_KEY_UNREGISTERED"), { errorMessage: "AUTH_KEY_UNREGISTERED" });
     onProgress?.(r.length);
     return r.map((x) => this.toRaw(x));
   }
