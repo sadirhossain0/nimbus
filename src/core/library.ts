@@ -59,6 +59,12 @@ export function cachedAccount(): Account | null {
   }
 }
 
+/** The signed-in account as Telegram gives it now, kept for the next start. */
+export function keepAccount(account: Account) {
+  localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account));
+  useLibrary.setState({ account });
+}
+
 const S = () => useLibrary.getState();
 const itemKey = (i: RawItem) => `${i.src}:${i.id}`;
 /**
@@ -143,6 +149,10 @@ if (typeof window !== "undefined") {
 
 const cacheKey = (b: Backend, a: Account) => `${b.kind}:${a.id}:${b.storageId()}`;
 
+/**
+ * Opens a storage: its saved list first, then a sync. `account` skips asking Telegram who this is,
+ * for a start that is offline or still connecting.
+ */
 export async function connect(backend: Backend, opts: { offline?: boolean; account?: Account } = {}) {
   setReaderBackend(backend);
   lockVaultKeys();
@@ -151,14 +161,20 @@ export async function connect(backend: Backend, opts: { offline?: boolean; accou
   quiet = new Map();
   // Drop the previous storage's items first: message ids only mean something in their own chat.
   useLibrary.setState({ items: [], files: [], versions: [], folders: ["/"], lastSync: 0, syncing: false });
-  const account = opts.offline && opts.account ? opts.account : await backend.account();
-  if (!opts.offline && backend.kind === "telegram") localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account));
+  const account = opts.account || (await backend.account());
+  if (!opts.account && backend.kind === "telegram") localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account));
   await loadOffline(`${backend.kind}:${account.id}:${backend.storageId()}`);
   setNetworkOff(!!opts.offline);
   useLibrary.setState({ backend, account, error: opts.offline ? OFFLINE_MESSAGE : "", offline: !!opts.offline });
   const cached: RawItem[] | undefined = await get(cacheKey(backend, account), indexStore);
   if (cached?.length) applyItems(cached);
   if (!opts.offline) sync();
+}
+
+/** Telegram couldn't be reached after opening the saved list: carry on as an offline start would. */
+export function goOffline() {
+  setNetworkOff(true);
+  useLibrary.setState({ offline: true, error: OFFLINE_MESSAGE });
 }
 
 /** Connection is back after an offline start. */
@@ -219,7 +235,8 @@ async function listAll(gen: number) {
     useLibrary.setState({ lastSync: Date.now() });
     reconcileOffline(S().items).catch(() => {});
   } catch (e: any) {
-    if (gen === generation) useLibrary.setState({ error: `Sync failed: ${plainText(e)}` });
+    if (gen !== generation) return;
+    useLibrary.setState({ error: S().offline ? OFFLINE_MESSAGE : `Sync failed: ${plainText(e)}` });
     checkSignIn(e);
   } finally {
     if (gen === generation) useLibrary.setState({ syncing: false });
