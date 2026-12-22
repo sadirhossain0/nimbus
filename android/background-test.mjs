@@ -127,10 +127,10 @@ check(adb("shell", "pidof", PKG) === pid, "still the same app, nothing crashed")
 adb("shell", "input", "keyevent", "KEYCODE_HOME");
 await until(service, 8000);
 const task = adb("shell", "am", "stack", "list").match(new RegExp(`taskId=(\\d+): ${PKG}/`))?.[1];
+done = true; // Android ends the app now
 adb("shell", "am", "stack", "remove", task);
 check(await until(() => notes().some((n) => n.includes("Nimbus was closed")), 10_000), `swiped away: a notification says it stopped (${JSON.stringify(notes())})`);
 check(await until(() => !service(), 5000), "and the service is gone");
-done = true;
 ws.close();
 const log = adb("logcat", "-d").split("\n");
 check(!log.some((l) => /FATAL EXCEPTION/.test(l)), "no crash in the log");
