@@ -72,6 +72,8 @@ interface UIState {
   backupHealth: boolean;
   /** Folder whose album link dialog is open. */
   albumFolder: string | null;
+  /** The document scanner is open: the folder the scan goes in. */
+  scan: string | null;
 }
 
 export type LbScope = { scope: "all" | "fav" | "added" | "video" | "offline" | "album" | "places" | "people"; folder?: string; /** People: the person shown. */ person?: string };
@@ -110,6 +112,7 @@ export const useUI = create<UIState>(() => ({
   linkFolder: null,
   backupHealth: false,
   albumFolder: null,
+  scan: null,
   historyOf: null,
   renameMany: null,
   settingsGroup: null,

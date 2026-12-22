@@ -64,6 +64,7 @@ public class MainActivity extends Activity {
     private static final String HOME = "https://" + HOST + "/index.html";
     private static final String SHARED_PREFIX = "/__android_shared/";
     private static final int PICK_FILES = 1;
+    private static final int SNAP = 31;
     /**
      * What this app offers the page (bridge calls, served paths, bundled engines). Raise it, and
      * "nativeLevel" in package.json with it, for ANY change to the Java or the engines that people must
@@ -89,6 +90,8 @@ public class MainActivity extends Activity {
     private WebView web;
     private FrameLayout root;
     private ValueCallback<Uri[]> fileCallback;
+    /** Where the photo being taken for the scanner goes. */
+    private Uri snapUri;
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
     private int orientationBefore = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
@@ -261,6 +264,7 @@ public class MainActivity extends Activity {
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
             if (fileCallback != null) fileCallback.onReceiveValue(null);
             fileCallback = callback;
+            if (params.isCaptureEnabled() && snap()) return true;
             Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
             pick.addCategory(Intent.CATEGORY_OPENABLE);
             pick.setType("*/*");
@@ -315,8 +319,31 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("window.__nimbusFreed && window.__nimbusFreed(" + ok + ")", null);
     }
 
+    /** The document scanner's "Take a photo": the phone's own camera app, writing into SnapFile. */
+    private boolean snap() {
+        try {
+            snapUri = SnapFile.fresh(this);
+            Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            camera.putExtra(MediaStore.EXTRA_OUTPUT, snapUri);
+            camera.setClipData(ClipData.newRawUri("", snapUri)); // so the camera app may write there
+            camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(camera, SNAP);
+            return true;
+        } catch (Exception e) {
+            snapUri = null;
+            return false; // no camera app: choose a photo instead
+        }
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == SNAP && fileCallback != null) {
+            boolean taken = resultCode == RESULT_OK && snapUri != null && SnapFile.size(this, snapUri) > 0;
+            fileCallback.onReceiveValue(taken ? new Uri[]{snapUri} : null);
+            fileCallback = null;
+            snapUri = null;
+            return;
+        }
         if (requestCode == PICK_FILES && fileCallback != null) {
             Uri[] result = null;
             if (resultCode == RESULT_OK && data != null) {

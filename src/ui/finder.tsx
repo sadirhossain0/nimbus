@@ -4,7 +4,7 @@
  * highlighted; actions run the same code as their buttons, with the same confirmations.
  */
 import { groupOf } from "./settingsGroups";
-import { LoginRounded, WebAssetOffRounded, ImageSearchRounded, MonitorHeartRounded, PhotoLibraryRounded, WorkspacesRounded } from "@mui/icons-material";
+import { DocumentScannerRounded, LoginRounded, WebAssetOffRounded, ImageSearchRounded, MonitorHeartRounded, PhotoLibraryRounded, WorkspacesRounded } from "@mui/icons-material";
 import { spacesAvailable } from "../core/spaces";
 import { useBackups } from "../core/backup";
 import { driveAvailable } from "../core/drive";
@@ -122,6 +122,7 @@ const A = (id: string, label: string, keywords: string[], icon: ReactNode, run: 
 const ACTIONS: ActionEntry[] = [
   A("upload", "Upload files", ["add files", "import", "send files"], <UploadFileRounded />, () => pickUpload(here())),
   A("upload-folder", "Upload a folder", ["add folder", "import folder"], <DriveFolderUploadRounded />, () => pickUpload(here(), "main", true), () => !isAndroidApp),
+  A("scan", "Scan a document", ["scanner", "camera", "receipt", "paper", "pdf from photos", "photos to pdf"], <DocumentScannerRounded />, () => setUI({ scan: here() })),
   A("new-folder", "New folder", ["create folder", "make folder", "add folder"], <CreateNewFolderRounded />, () => newFolderIn(here())),
   A("quick-save", "Quick save to Saved Messages", ["saved messages", "quick save"], <BookmarkAddRounded />, () => pickUpload("/Quick Save", "saved")),
   A("backup-health", "Backup health", ["backup stopped", "camera backup", "folder backup", "last backup", "backup status"], <MonitorHeartRounded />, () => setUI({ backupHealth: true }), () => useBackups.getState().list.length > 0),

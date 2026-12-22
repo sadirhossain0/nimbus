@@ -41,6 +41,8 @@ Everything about installing and using Nimbus. For a short overview, see the [REA
 - Video player: streams without downloading first, seek anywhere, playback speed,
   **subtitles** (.srt / .vtt, picked up automatically when names match), full screen,
   **continue watching**, next video
+- **Document scanner:** take or choose photos of pages; the edges are found, straightened and cleaned up,
+  and the pages become one PDF. With text search on, scanned PDFs are found by their words too
 - Audio player: background playback with lock-screen controls, queue, play all, shuffle,
   repeat, speed
 - Photo viewer: full screen, original quality, pinch to zoom, double-tap zoom, swipe,

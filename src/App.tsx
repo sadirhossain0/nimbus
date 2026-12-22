@@ -1,7 +1,7 @@
 import { onSignInEnded } from "./core/plainError";
 import { enginesBundled } from "./core/engines";
 import {
-  CreateNewFolderRounded, DriveFolderUploadRounded, FolderRounded, HomeRounded, PermMediaRounded, SettingsRounded,
+  CreateNewFolderRounded, DocumentScannerRounded, DriveFolderUploadRounded, FolderRounded, HomeRounded, PermMediaRounded, SettingsRounded,
   SwapVertRounded, UploadFileRounded, BookmarkAddRounded, AddRounded,
 } from "@mui/icons-material";
 import {
@@ -56,6 +56,7 @@ import { WhatsNewDialog } from "./ui/WhatsNew";
 import { RenameManyDialog } from "./ui/RenameMany";
 import { onUploadSaved, watchUploadBot } from "./core/uploadBot";
 import { UploadLinkDialog } from "./ui/UploadLinks";
+import { Scanner, scanBack } from "./ui/Scanner";
 import { BackupHealthDialog, useBackupWarning } from "./ui/BackupHealth";
 import { AlbumLinkDialog } from "./ui/AlbumLinks";
 import { Transfers } from "./ui/Transfers";
@@ -86,7 +87,7 @@ img.nb-fade.on{opacity:1}
 
 const TOP_INSET_CSS = { ":root": { "--top-inset": macInset() ? "30px" : "env(safe-area-inset-top, 0px)" } };
 /** Mac app: the strip above full-screen views drags the window, like a title bar. */
-const OVERLAYS = ["photo-viewer", "video-player", "text-viewer", "pdf-viewer", "archive-viewer"].map((t) => `[data-testid=${t}]`).join(", ");
+const OVERLAYS = ["photo-viewer", "video-player", "text-viewer", "pdf-viewer", "archive-viewer", "scanner"].map((t) => `[data-testid=${t}]`).join(", ");
 const MAC_DRAG_CSS = {
   [`:is(${OVERLAYS})::before, .MuiDialog-paperFullScreen::before`]: { content: '""', position: "absolute", top: 0, left: 80, right: 0, height: 26, WebkitAppRegion: "drag", zIndex: 2000 },
 } as any;
@@ -165,6 +166,7 @@ function UploadMenu() {
     { icon: <UploadFileRounded />, label: "Upload files", sub: `To ${folder === "/" ? "Home" : folder}`, run: () => pickUpload(folder) },
     // Android's file picker can't choose folders, so this is browser-only.
     ...(isAndroidApp ? [] : [{ icon: <DriveFolderUploadRounded />, label: "Upload a folder", sub: "Keeps the folder structure", run: () => pickUpload(folder, "main", true) }]),
+    { icon: <DocumentScannerRounded />, label: "Scan a document", sub: "Photos of pages become a PDF", run: () => setUI({ uploadMenu: false, scan: folder }) },
     { icon: <BookmarkAddRounded />, label: "Quick save to Saved Messages", sub: "Also available from Android's Share menu", run: () => pickUpload("/Quick Save", "saved") },
     {
       icon: <CreateNewFolderRounded />, label: "New folder", sub: "", run: async () => {
@@ -241,7 +243,7 @@ function Shell() {
   useEffect(() => {
     let pushed = false;
     let ignore = false;
-    const overlay = (s: ReturnType<typeof useUI.getState>) => !!(s.viewer || s.page || (!s.desk && s.tab === "settings" && s.settingsGroup));
+    const overlay = (s: ReturnType<typeof useUI.getState>) => !!(s.viewer || s.scan !== null || s.page || (!s.desk && s.tab === "settings" && s.settingsGroup));
     const unsub = useUI.subscribe((s, prev) => {
       if (overlay(s) && !overlay(prev) && !pushed) {
         history.pushState({ nimbus: "overlay" }, "");
@@ -258,6 +260,12 @@ function Shell() {
       if (pushed) {
         pushed = false;
         const s = useUI.getState();
+        if (!s.viewer && s.scan !== null) {
+          // One step back in the scanner; it asks before pages are lost, and closes itself.
+          history.pushState({ nimbus: "overlay" }, "");
+          pushed = true;
+          return scanBack();
+        }
         setUI(s.viewer ? { viewer: null } : s.page ? { page: null } : { settingsGroup: null });
       }
     };
@@ -379,6 +387,7 @@ function Shell() {
       <BackupHealthDialog />
       <AlbumLinkDialog />
       <Viewer />
+      <Scanner />
       <input id="nimbus-file-input" type="file" multiple hidden onChange={(e) => {
         const t = getUploadTarget();
         startUploads(Array.from(e.target.files || []), t.folder, t.src === "saved" ? "saved" : "main", !!t.vault);

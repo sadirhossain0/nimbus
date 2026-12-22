@@ -1,6 +1,7 @@
 // Search the words inside photos and PDFs ("invoice 2024", "wifi password", "boarding pass").
 // Opt-in, and worked out on this device only:
 // - PDFs: the text a PDF already carries is read with the PDF viewer's own library. Nothing to download.
+//   Scanned pages carry none: they're read as pictures, like photos.
 // - Photos: Tesseract (Apache-2.0) reads the text. Its engine and language data are downloaded once from
 //   pinned addresses, checked against known SHA-256 fingerprints, and kept on this device.
 // The text found is kept on this device (IndexedDB), never in a backup, and wiped on sign-out.
@@ -40,6 +41,8 @@ const INDEX_VERSION = "text/1";
 const MAX_PHOTO = 25e6;
 const MAX_PDF = 60e6;
 const PDF_PAGES = 40;
+/** Scanned pages read per PDF (each takes a second or more). */
+const SCAN_PAGES = 12;
 const MAX_TEXT = { photo: 4000, pdf: 20000 };
 /** Photos are made smaller before reading: enough for text, quick to read. */
 const MAX_SIDE = 2000;
@@ -51,7 +54,8 @@ const textStore = createStore(`${NS}-ocr`, "text");
 const engineStore = createStore(`${NS}-ocr-engine`, "files");
 const PREFS = `${NS}-ocr`;
 
-type Entry = { t: string; e?: 1 };
+/** e: couldn't be read. o: a PDF whose pages without text were read as pictures. */
+type Entry = { t: string; e?: 1; o?: 1 };
 export type TextPhase = "off" | "download" | "index" | "ready" | "error";
 
 function readPrefs(): { on: boolean; langs: Lang[]; mobile: boolean } {
@@ -232,6 +236,10 @@ async function readPhoto(blob: Blob): Promise<string> {
   g.fillRect(0, 0, w, h);
   g.drawImage(img, 0, 0, w, h);
   img.close();
+  return readCanvas(canvas);
+}
+
+async function readCanvas(canvas: OffscreenCanvas): Promise<string> {
   const png = new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
   const { text, conf } = await call<{ text: string; conf: number }>({ op: "read", png }, [png.buffer]);
   readCount++;
@@ -248,10 +256,20 @@ async function readPdf(blob: Blob): Promise<string> {
   const doc = await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false }).promise;
   try {
     let out = "";
+    let scans = 0;
     for (let i = 1; i <= Math.min(doc.numPages, PDF_PAGES) && out.length < MAX_TEXT.pdf; i++) {
       const page = await doc.getPage(i);
       const tc = await page.getTextContent();
-      out += tc.items.map((it: any) => (it.str || "") + (it.hasEOL ? "\n" : " ")).join("") + "\n";
+      const text = tc.items.map((it: any) => (it.str || "") + (it.hasEOL ? "\n" : " ")).join("");
+      out += text + "\n";
+      if (!text.trim() && ocr && scans < SCAN_PAGES) {
+        scans++;
+        const v = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: Math.min(4, MAX_SIDE / Math.max(v.width, v.height)) });
+        const canvas = new OffscreenCanvas(Math.max(1, Math.round(viewport.width)), Math.max(1, Math.round(viewport.height)));
+        await page.render({ canvasContext: canvas.getContext("2d") as any, viewport, background: "#fff" }).promise;
+        out += (await readCanvas(canvas)) + "\n";
+      }
       page.cleanup();
     }
     return out.replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim().slice(0, MAX_TEXT.pdf);
@@ -286,10 +304,13 @@ async function loadIndex() {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** A PDF without a word in it that hasn't been read as pictures yet (a scan). */
+const unread = (e: Entry) => !e.t && !e.e && !e.o;
+
 function todo() {
   const files = useLibrary.getState().files.filter(readable);
   const canPhotos = !!ocr;
-  const need = files.filter((f) => !texts.has(thumbKey(f)) && !failed.has(thumbKey(f)) && (canPhotos || isPdf(f)));
+  const need = files.filter((f) => (!texts.has(thumbKey(f)) || (canPhotos && isPdf(f) && unread(texts.get(thumbKey(f))!))) && !failed.has(thumbKey(f)) && (canPhotos || isPdf(f)));
   return { files, need };
 }
 
@@ -357,9 +378,10 @@ async function indexLoop(my: number) {
     fresh.delete(f.key);
     // 2. reading it: a file that can't be read (damaged, password-protected) isn't tried again
     try {
+      const pictures = !!ocr;
       const t = isPdf(f) ? await readPdf(blob) : await readPhoto(blob);
       if (my !== gen) return;
-      const e: Entry = { t };
+      const e: Entry = isPdf(f) && pictures ? { t, o: 1 } : { t };
       texts.set(key, e);
       await set(key, e, textStore).catch(() => {});
     } catch (err: any) {
