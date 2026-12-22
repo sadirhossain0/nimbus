@@ -19,7 +19,7 @@ import { dismissUpdate, installUpdate, updateLabel, updateTitle, useUpdates } fr
 import { showWhatsNew } from "../../core/whatsNew";
 import type { CloudFile } from "../../core/types";
 import { actEmptyTrash, actPaste } from "../actions";
-import { Empty, fmtDate, fmtSize, fmtTime } from "../common";
+import { Empty, fmtDate, fmtSize, fmtTime, SkeletonGrid, SkeletonRows, useFirstLoad } from "../common";
 import { removePart } from "../../core/search";
 import { structuredChips, useBrowseData } from "../Files";
 import { go, notify, openFolder, setUI, useUI } from "../store";
@@ -136,6 +136,7 @@ export function DeskBrowser() {
   const { folder, mode, query, clipboard, filters: sheetFilters } = useUI();
   const { parsed, searching, flat, list, groups, subfolders, folderCounts, photoWords, photoPool, textPool } = useBrowseData();
   const smartHits = useAnySmartHits();
+  const view = useSettings((s) => s.deskView);
   const folderSizes = useLibrary((s) => s.files);
   // Size and main kind of each folder shown, in one pass over the files.
   const sizes = useMemo(() => {
@@ -162,7 +163,8 @@ export function DeskBrowser() {
     ...structuredChips(sheetFilters).map((c) => ({ key: `s${c.label}`, label: c.label, del: () => setUI({ filters: { ...sheetFilters, ...c.clear } }) })),
   ];
   const trash = mode === "trash";
-  const empty = !list.length && !subfolders.length;
+  const firstLoad = useFirstLoad() && mode === "browse" && !searching;
+  const empty = !list.length && !subfolders.length && !firstLoad;
   return (
     <Box onClick={clearSelection} sx={{ minHeight: "100%" }} data-testid="desk-browser">
       {chips.length > 0 && (
@@ -219,6 +221,7 @@ export function DeskBrowser() {
               <FileArea files={list} flat={flat} trash={trash} sub={trash ? (f) => `${fmtSize(f.size)} · deleted ${fmtDate(f.trashed!)}` : undefined} />
             </>
           )}
+      {firstLoad && (view === "list" ? <SkeletonRows n={10} size={32} /> : <SkeletonGrid n={12} cols={GRID} ratio="176/148" label gap={2.5} />)}
       {empty && (
         mode === "trash" ? <Empty icon={<DeleteSweepRounded />} title="Trash is empty" />
         : mode === "favorites" ? <Empty icon={<StarRounded />} title="No favorites yet" text="Right-click a file and choose Add to favorites." />

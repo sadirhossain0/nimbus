@@ -11,7 +11,7 @@ import { allPositions } from "../core/history";
 import { useLibrary } from "../core/library";
 import type { CloudFile } from "../core/types";
 import { actFavorite } from "./actions";
-import { Empty, FileRow, fmtSize, fmtTime, useThumb, CategoryIcon } from "./common";
+import { Empty, FADE, FileRow, fmtSize, fmtTime, SkeletonGrid, useFirstLoad, useThumb, CategoryIcon } from "./common";
 import { setUI, useUI } from "./store";
 import { playQueue, useAudio } from "./viewers/audio";
 import { openFile } from "./viewers/open";
@@ -20,7 +20,7 @@ function PhotoCell({ file, list }: { file: CloudFile; list: CloudFile[] }) {
   const url = useThumb(file);
   return (
     <Box onClick={() => openFile(file, list)} data-testid="photo-cell" sx={{ aspectRatio: "1", bgcolor: "action.hover", cursor: "pointer", overflow: "hidden", borderRadius: 1.5, display: "grid", placeItems: "center" }}>
-      {url ? <Box component="img" src={url} alt={file.name} loading="lazy" sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <CategoryIcon cat="photo" size={40} />}
+      {url ? <Box component="img" {...FADE} src={url} alt={file.name} loading="lazy" sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <CategoryIcon cat="photo" size={40} />}
     </Box>
   );
 }
@@ -30,7 +30,7 @@ function VideoCard({ file, list, pos }: { file: CloudFile; list: CloudFile[]; po
   return (
     <Box onClick={() => openFile(file, list)} sx={{ cursor: "pointer", minWidth: 200, maxWidth: 240 }}>
       <Box sx={{ position: "relative", aspectRatio: "16/9", borderRadius: 3, overflow: "hidden", bgcolor: "action.hover", display: "grid", placeItems: "center" }}>
-        {url ? <Box component="img" src={url} alt="" sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <CategoryIcon cat="video" size={48} />}
+        {url ? <Box component="img" {...FADE} src={url} alt="" sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <CategoryIcon cat="video" size={48} />}
         <PlayCircleRounded sx={{ position: "absolute", fontSize: 44, color: "#fffd", filter: "drop-shadow(0 1px 4px #0008)" }} />
         {pos && <LinearProgress variant="determinate" value={(pos.t / pos.d) * 100} sx={{ position: "absolute", left: 0, right: 0, bottom: 0, borderRadius: 0, height: 4 }} />}
       </Box>
@@ -97,6 +97,7 @@ function Timeline({ photos }: { photos: CloudFile[] }) {
 
 export function Media() {
   const [tab, setTab] = useState(() => (useUI.getState().lb.scope === "people" && peopleAvailable() ? 4 : 0));
+  const firstLoad = useFirstLoad();
   const files = useLibrary((s) => s.files);
   const playingKey = useAudio((s) => s.queue[s.index]?.key);
   const { photos, videos, audio } = useMemo(() => {
@@ -118,7 +119,7 @@ export function Media() {
           {peopleAvailable() && <Tab label="People" value={4} data-testid="media-people" />}
         </Tabs>
       </Box>
-      {tab === 0 && (photos.length ? <Timeline photos={photos} /> : <Empty icon={<PhotoLibraryRounded />} title="No photos yet" />)}
+      {tab === 0 && (photos.length ? <Timeline photos={photos} /> : firstLoad ? <Box sx={{ px: 0.5, py: 1 }}><SkeletonGrid n={15} cols="repeat(3, 1fr)" ratio="1" radius={6} gap={0.5} /></Box> : <Empty icon={<PhotoLibraryRounded />} title="No photos yet" />)}
       {tab === 1 && (
         <Box sx={{ p: 2 }}>
           {continuing.length > 0 && (
