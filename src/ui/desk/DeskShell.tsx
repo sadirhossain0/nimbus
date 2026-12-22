@@ -23,6 +23,7 @@ import { ScreenHeading } from "../common";
 import { APP_NAME } from "../../config";
 import { navBack, navForward, startNavHistory } from "./nav";
 import { useDesk } from "./parts";
+import { useBoxSelect } from "./boxSelect";
 import { clearSelection, getVisible } from "./select";
 import { Sidebar } from "./Sidebar";
 import { TopBar, uploadFolder } from "./TopBar";
@@ -138,6 +139,7 @@ export function DeskShell() {
   const lb = useUI((s) => s.lb);
   const main = useRef<HTMLElement>(null);
   useShortcuts();
+  useBoxSelect(main);
   useEffect(() => {
     startNavHistory();
   }, []);
