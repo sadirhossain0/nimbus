@@ -23,6 +23,7 @@ export function nimbusShortcuts(): ShortcutGroup[] {
         { label: "Select all", keys: [[m, "A"]] },
         { label: "Add a file to the selection", keys: [[m, "Click"]] },
         { label: "Select a range", keys: [["Shift", "Click"]] },
+        { label: "Select several at once", keys: [["Drag a box from an empty spot"]] },
         { label: "Open the selected file", keys: [["Enter"]] },
         { label: "Rename", keys: [["F2"]] },
         { label: "Move to Trash", keys: isMac() ? [[m, "⌫"]] : [["Delete"]] },
