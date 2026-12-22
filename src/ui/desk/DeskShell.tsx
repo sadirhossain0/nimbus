@@ -1,6 +1,7 @@
 // The desktop shell (computers and other wide screens): sidebar, top bar and the current place.
 import { CloudUploadRounded, LockRounded } from "@mui/icons-material";
-import { Box, LinearProgress, Typography } from "@mui/material";
+import { alpha, Box, GlobalStyles, LinearProgress, Typography } from "@mui/material";
+import { DROP_CLASS } from "./dragMove";
 import { useEffect, useRef, useState } from "react";
 import { baseName } from "../../core/meta";
 import { useSettings } from "../../core/settings";
@@ -150,6 +151,7 @@ export function DeskShell() {
   const pad = { px: 4, py: tab === "media" ? 0 : 3 };
   return (
     <Box sx={{ display: "flex", height: "100dvh", overflow: "hidden", bgcolor: d.main }} data-testid="desk" data-layout={layout}>
+      <GlobalStyles styles={(t) => ({ [`.${DROP_CLASS}`]: { outline: `2px solid ${t.palette.primary.main} !important`, outlineOffset: "-2px", backgroundColor: `${alpha(t.palette.primary.main, 0.14)} !important`, color: `${t.palette.text.primary} !important` } })} />
       <Sidebar />
       <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", position: "relative" }}>
         <TopBar details={filePage} />

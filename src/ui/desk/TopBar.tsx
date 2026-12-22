@@ -18,6 +18,7 @@ import { macInset, modKey, QUICK_SAVE } from "./data";
 import { navBack, navForward, useNav } from "./nav";
 import { useDesk } from "./parts";
 import { clearActive, suggestionKeys } from "../finder";
+import { folderDrop } from "./dragMove";
 
 export const TOPBAR_H = 60;
 
@@ -51,14 +52,14 @@ function Crumbs() {
   const parts = normPath(folder).split("/").filter(Boolean);
   return (
     <Box sx={{ display: "flex", alignItems: "center", minWidth: 0, gap: 0.25 }} data-testid="crumbs">
-      <Box component="button" onClick={() => openFolder("/")} sx={{ all: "unset", cursor: "pointer", color: "text.secondary", fontSize: 17, fontWeight: 600, "&:hover": { color: "text.primary" } }}>All files</Box>
+      <Box component="button" {...folderDrop("/")} onClick={() => openFolder("/")} sx={{ all: "unset", cursor: "pointer", color: "text.secondary", fontSize: 17, px: 0.5, mx: -0.5, borderRadius: "6px", fontWeight: 600, "&:hover": { color: "text.primary" } }}>All files</Box>
       {parts.map((p, i) => {
         const path = "/" + parts.slice(0, i + 1).join("/");
         const last = i === parts.length - 1;
         return (
           <Box key={path} sx={{ display: "flex", alignItems: "center", minWidth: 0 }}>
             <ChevronRightRounded sx={{ color: "text.disabled", fontSize: 20 }} />
-            <Box component={last ? "span" : "button"} onClick={last ? undefined : () => openFolder(path)}
+            <Box component={last ? "span" : "button"} {...(last ? {} : folderDrop(path))} onClick={last ? undefined : () => openFolder(path)}
               sx={{ all: "unset", cursor: last ? "default" : "pointer", fontSize: 17, fontWeight: last ? 700 : 600, color: last ? "text.primary" : "text.secondary", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", "&:hover": last ? undefined : { color: "text.primary" } }}>
               {path === QUICK_SAVE ? "Quick Save" : p}
             </Box>
