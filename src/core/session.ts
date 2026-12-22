@@ -1,10 +1,12 @@
 /** Telegram login session (in the system's protected storage where the app has one) and backend start-up. */
 import { Api } from "telegram";
-import { backOnline, cachedAccount, connect, disconnect, useLibrary } from "./library";
+import { backOnline, cachedAccount, connect, disconnect, goOffline, keepAccount, useLibrary } from "./library";
+import { holdCalls } from "./holdCalls";
 import { wipeOffline } from "./offline";
 import { DemoBackend } from "./demoBackend";
 import { settings, useSettings } from "./settings";
 import { findOrCreateChannel, makeClient, TelegramBackend } from "./telegramBackend";
+import type { Account } from "./types";
 import { NS } from "../config";
 import { readSecret, removeSecret, writeSecret } from "./secureStore";
 
@@ -81,6 +83,48 @@ function watchConnection(client: any) {
   const timer = setInterval(() => (useLibrary.getState().offline ? attempt() : clearInterval(timer)), 30000);
 }
 
+/**
+ * Opens the saved library at once and connects behind it, so a start doesn't wait for Telegram.
+ * What needs Telegram meanwhile (the sync, playing, changes) waits for the connection. If there's
+ * none, the app goes offline; if the login has ended, the saved list closes and sign-in shows.
+ */
+async function openSaved(client: any, account: Account) {
+  localStorage.setItem(`${NS}-mode`, "telegram");
+  const { dest, channel } = settings();
+  const backend = new TelegramBackend(client, dest, channel);
+  const mine = () => (useLibrary.getState().backend as TelegramBackend | null)?.client === client;
+  let opened: () => void;
+  const shown = new Promise<void>((ok) => (opened = ok));
+  const link = holdCalls(client, async (invoke) => {
+    try {
+      await withTimeout(client.connect(), 12000);
+      await withTimeout(invoke(new Api.updates.GetState()), 12000);
+    } catch (e: any) {
+      await shown;
+      if (mine()) {
+        if (AUTH_GONE.test(String(e?.errorMessage || e?.message))) endSession();
+        else {
+          goOffline();
+          watchConnection(client);
+        }
+      }
+      throw e;
+    }
+  });
+  link.then(async () => {
+    // The name may have changed; and never keep showing another account's list.
+    const me = await backend.account();
+    if (!mine()) return;
+    if (me.id !== account.id) return startTelegram(client);
+    keepAccount(me);
+  }).catch(() => {});
+  try {
+    await connect(backend, { account });
+  } finally {
+    opened!();
+  }
+}
+
 /** Resume the previous session on app start. Returns false when the user has to log in. */
 export async function restore(): Promise<boolean> {
   if (isDemo()) {
@@ -90,6 +134,12 @@ export async function restore(): Promise<boolean> {
   const s = storedSession();
   if (!s?.session) return false;
   const client = makeClient(s.apiId, s.apiHash, s.session);
+  const account = cachedAccount();
+  const { dest, channel } = settings();
+  if (navigator.onLine !== false && account && (dest === "saved" || channel)) {
+    await openSaved(client, account);
+    return true;
+  }
   // The phone already knows it has no network: open the saved library at once.
   let online = navigator.onLine !== false;
   if (online) try {
