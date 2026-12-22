@@ -479,7 +479,8 @@ export function App() {
   const deskMode = useUI((s) => s.desk);
   return (
     <ThemeProvider theme={theme}>
-      <CssBaseline />
+      {/* Scrollbars and other browser-drawn parts follow the app's theme, not the computer's. */}
+      <CssBaseline enableColorScheme />
       <GlobalStyles styles={TOP_INSET_CSS} />
       <GlobalStyles styles={NAV_POP_CSS} />
       {macInset() && <GlobalStyles styles={MAC_DRAG_CSS} />}

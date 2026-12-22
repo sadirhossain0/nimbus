@@ -449,7 +449,8 @@ export function GlobalDialogs() {
 /** The screen's top heading, for screen readers only (the visible title is styled differently). */
 export function ScreenHeading({ children }: { children: ReactNode }) {
   return (
-    <Box component="h1" sx={{ position: "absolute", width: 1, height: 1, p: 0, m: -1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap", border: 0 }}>
+    // Units spelled out: in sx, a bare 1 is 100% (and a margin of -1 is -8px), which made <main> scroll sideways.
+    <Box component="h1" sx={{ position: "absolute", width: "1px", height: "1px", p: 0, m: "-1px", overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap", border: 0 }}>
       {children}
     </Box>
   );

@@ -109,7 +109,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       {/* Rows here are buttons, switches and notes rather than list items: plain blocks, with a heading. */}
       <ThemeProvider theme={asBlocks}>
         <List component="div" disablePadding
-          subheader={<ListSubheader component="h3" id={`${settingId(title)}-title`} sx={{ bgcolor: "transparent", fontWeight: 700, lineHeight: "40px", fontSize: "0.875rem", ...(heading ? {} : { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }) }}>{title}</ListSubheader>}>
+          subheader={<ListSubheader component="h3" id={`${settingId(title)}-title`} sx={{ bgcolor: "transparent", fontWeight: 700, lineHeight: "40px", fontSize: "0.875rem", ...(heading ? {} : { position: "absolute", width: "1px", height: "1px", overflow: "hidden", clip: "rect(0 0 0 0)" }) }}>{title}</ListSubheader>}>
           {children}
         </List>
       </ThemeProvider>
