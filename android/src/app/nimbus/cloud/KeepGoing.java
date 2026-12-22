@@ -122,11 +122,17 @@ public final class KeepGoing extends Service {
                 .build();
     }
 
-    /** Swiped away from the recent apps: the page is gone, and the work with it. */
+    /** Closed in the middle of something (swiped away from the recent apps, say): says so. Android ends
+     *  the app right after its screen, so this can't wait for the service to hear about it. */
+    static void closed(Context c) {
+        JobDone.show(c, "Nimbus was closed", "What was still uploading or downloading has stopped. Open Nimbus to carry on.");
+        stop();
+    }
+
+    /** Swiped away while Android had already ended the screen to save memory. */
     @Override
     public void onTaskRemoved(Intent root) {
-        if (wanted) JobDone.show(this, "Nimbus was closed", "What was still uploading or downloading has stopped. Open Nimbus to carry on.");
-        stop();
+        if (wanted) closed(this);
     }
 
     @Override

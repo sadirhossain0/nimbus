@@ -900,7 +900,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         main.removeCallbacks(watchdog);
-        KeepGoing.stop();
+        if (working && isFinishing()) KeepGoing.closed(this);
+        else KeepGoing.stop();
         if (host != null) host.onHostDestroy();
         if (web != null) {
             root.removeView(web);
