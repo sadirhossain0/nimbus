@@ -5,7 +5,7 @@ import { useAnySmartHits } from "../smartHits";
 import {
   ArrowDownwardRounded, ArrowUpwardRounded, CloseRounded, ContentCopyRounded, ContentCutRounded, ContentPasteRounded,
   DeleteSweepRounded, FolderCopyRounded, FolderOpenRounded, HistoryRounded, OfflinePinRounded,
-  RestoreRounded, SearchOffRounded, StarRounded, WarningAmberRounded, CloudOffRounded
+  RestoreRounded, SearchOffRounded, StarRounded, WarningAmberRounded
 } from "@mui/icons-material";
 import { Alert, Box, Button, Chip, IconButton, Typography } from "@mui/material";
 import { useEffect, useMemo } from "react";
@@ -19,7 +19,7 @@ import { dismissUpdate, installUpdate, updateLabel, updateTitle, useUpdates } fr
 import { showWhatsNew } from "../../core/whatsNew";
 import type { CloudFile } from "../../core/types";
 import { actEmptyTrash, actPaste } from "../actions";
-import { Empty, fmtDate, fmtSize, fmtTime, SkeletonGrid, SkeletonRows, SyncAlert, useFirstLoad, useSyncFailedEmpty } from "../common";
+import { Empty, fmtDate, fmtSize, fmtTime, SkeletonGrid, SkeletonRows, SyncAlert, useFirstLoad, useSyncFailedEmpty, FailedEmpty } from "../common";
 import { removePart } from "../../core/search";
 import { structuredChips, useBrowseData } from "../Files";
 import { go, notify, openFolder, setUI, useUI } from "../store";
@@ -230,7 +230,7 @@ export function DeskBrowser() {
         : mode === "missing" ? <Empty icon={<WarningAmberRounded />} title="All files are complete" text="No split file is missing any parts." />
         : mode === "offline" ? <Empty icon={<OfflinePinRounded />} title="No offline files" text="Right-click a file and choose Keep offline to use it without internet." />
         : searching ? (smartHits ? null : <Empty icon={<SearchOffRounded />} title="No matches" text="Try fewer words or remove a filter." />)
-        : failedEmpty ? <Empty icon={<CloudOffRounded />} title="Couldn't load your files" text="They're safe in Telegram. Try again above." />
+        : failedEmpty ? <FailedEmpty />
         : <Empty icon={<FolderOpenRounded />} title="This folder is empty" text="Drop files here to upload them, or use New." />
       )}
     </Box>

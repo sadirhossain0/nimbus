@@ -1,7 +1,7 @@
 import {
   ArchiveRounded, AudioFileRounded, ChevronRightRounded, DescriptionRounded, FolderRounded, ImageRounded,
   InsertDriveFileRounded, MoreVertRounded, StarBorderRounded, StarRounded, VideoFileRounded, WarningAmberRounded,
-  CheckCircleRounded, RadioButtonUncheckedRounded, OfflinePinRounded, CreateNewFolderRounded, ArrowBackRounded, HomeRounded,
+  CheckCircleRounded, RadioButtonUncheckedRounded, OfflinePinRounded, CreateNewFolderRounded, ArrowBackRounded, HomeRounded, CloudOffRounded,
 } from "@mui/icons-material";
 import { formatDate } from "../core/dates";
 import {
@@ -51,6 +51,11 @@ export function SyncAlert({ sx }: { sx?: object }) {
 /** Nothing saved on this device and the listing failed: an empty folder would be misleading. */
 export function useSyncFailedEmpty() {
   return useLibrary((s) => !!s.error && !s.offline && !s.files.length);
+}
+
+/** What an empty list shows when nothing is saved on this device and the sync failed. */
+export function FailedEmpty() {
+  return <Empty icon={<CloudOffRounded />} title="Couldn't load your files" text="They're safe in Telegram. Try again above." />;
 }
 
 /** Grey rows shaped like file rows. */
