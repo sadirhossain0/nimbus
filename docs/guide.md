@@ -30,6 +30,10 @@ Everything about installing and using Nimbus. For a short overview, see the [REA
   delete in Nimbus stays in the copy. The vault isn't copied
 - **Uploads go on in the background** (Android): with another app in front or the screen off, a
   notification shows how far along they are. Swiping Nimbus away from the recent apps stops them
+- **Copy on a second Telegram account:** keeps a second copy of your library in a private channel on another
+  account of yours, in case you lose this one. Telegram copies the files itself, so it's quick. Set it up in
+  Settings → Backups. To use the copy, sign in to Nimbus with the other account and choose Settings →
+  Backups → "Open a copy on this account". Files in the copy are dated by when they were copied
 - **Runs in the background** (Windows / Mac / Linux app, off until you turn it on): closing the window
   leaves Nimbus in the tray, so backups carry on; it can also start when you log in
 

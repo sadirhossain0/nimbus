@@ -1,3 +1,4 @@
+import type { CopiedItem } from "./accountCopyPlan";
 /** Where a file lives: the main storage (private channel or Saved Messages) or Quick Save. */
 export type Src = "main" | "saved" | `chat:${string}` | `share:${string}` | `space:${string}`;
 /** Which media of a Telegram chat to list (Telegram chats). */
@@ -313,6 +314,19 @@ export interface Backend {
   /** Copy messages from a chat into storage. Telegram forwards them, so nothing is uploaded again.
    *  Returns the stored copies in the same order (null where one didn't arrive). */
   copyFromChat?(items: RawItem[]): Promise<(RawItem | null)[]>;
+  // ---- Copy on a second Telegram account (accountCopy.ts) ----
+  /** The channels that hold such a copy: ones this account owns, and ones on another account it posts to. */
+  copyChannels?(): Promise<{ own: CopyChannel[]; posting: CopyChannel[] }>;
+  /** Forward messages there as they are, details included. Returns their numbers there (null where one didn't arrive). */
+  copyInto?(to: CopyChannel, items: RawItem[]): Promise<(number | null)[]>;
+  /** Write a copy's details. False when it isn't there any more. */
+  copyDetails?(to: CopyChannel, id: number, meta: FileMeta, displayName: string): Promise<boolean>;
+  /** The newest message there. */
+  copyNewest?(to: CopyChannel): Promise<number>;
+  /** Everything that's there. */
+  copyList?(to: CopyChannel): Promise<CopiedItem[]>;
+  /** The Telegram file each stored message holds ("" for text messages). */
+  fileIds?(items: RawItem[]): Promise<string[]>;
   /** Send stored files to a chat as your own messages (no "forwarded from", no Nimbus captions). */
   sendToChat(items: RawItem[], chatId: string): Promise<void>;
   /** Make a bot an admin of the storage channel so it can post into it (downloader and upload bots). */
@@ -419,6 +433,13 @@ export interface Profile {
 }
 
 /** A shared library's Telegram channel. The access hash is per account: each side keeps its own. */
+/** The channel on a second Telegram account that a copy of the library goes to. */
+export interface CopyChannel {
+  id: string;
+  hash: string;
+  title: string;
+}
+
 export interface ShareRef {
   id: string;
   hash: string;

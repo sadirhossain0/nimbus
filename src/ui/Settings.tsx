@@ -35,6 +35,7 @@ import { TakeoutSettings } from "./TakeoutSettings";
 import { DriveSettings } from "./DriveSettings";
 import { TraySettings } from "./TraySettings";
 import { trayAvailable } from "../core/tray";
+import { AccountCopySettings } from "./AccountCopySettings";
 import { MirrorSettings } from "./MirrorSettings";
 import { mirrorAvailable } from "../core/mirror";
 import { PhotoSearchSettings } from "./PhotoSearchSettings";
@@ -276,6 +277,8 @@ export function Settings() {
       {backupAvailable() && <Section title="Folder backup"><BackupSettings /></Section>}
 
       {mirrorAvailable() && <Section title="Copy of your library"><MirrorSettings /></Section>}
+
+      <Section title="Copy on a second Telegram account"><AccountCopySettings /></Section>
 
       {trayAvailable() && <Section title="Running in the background"><TraySettings /></Section>}
 

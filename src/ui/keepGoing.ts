@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 import { summarize } from "../core/activity";
 import { native } from "../core/android";
+import { useAccountCopy } from "../core/accountCopy";
 import { useBackups } from "../core/backup";
 import { useCopyJobs } from "../core/chatCopy";
 import { steadyTimers } from "../core/steadyTimers";
@@ -51,7 +52,7 @@ export function useKeepGoing() {
     };
     tell("", "", -1); // the page may have been reloaded in the middle of something
     check();
-    const subs = [useTransfers.subscribe(check), useCopyJobs.subscribe(check), useBackups.subscribe(check)];
+    const subs = [useTransfers.subscribe(check), useCopyJobs.subscribe(check), useBackups.subscribe(check), useAccountCopy.subscribe(check)];
     return () => subs.forEach((u) => u());
   }, []);
 }
