@@ -14,9 +14,6 @@ jobs:
   background:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix: { round: [1, 2, 3, 4] } # for now: does it hold every time?
     env:
       NIMBUS_DEBUGGABLE: "1"
     steps:
