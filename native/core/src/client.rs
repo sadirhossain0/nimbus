@@ -307,12 +307,13 @@ impl Client {
         if name.is_empty() {
             return Err(other("This file has no name."));
         }
-        let mut file = std::fs::File::open(path).map_err(|e| disk(&e))?;
-        let info = file.metadata().map_err(|e| disk(&e))?;
+        // Asked before opening: Windows doesn't open folders, and gives another reason for it.
+        let info = std::fs::metadata(path).map_err(|e| disk(&e))?;
         let size = info.len();
         if !info.is_file() {
             return Err(other("Only files can be uploaded, not folders."));
         }
+        let mut file = std::fs::File::open(path).map_err(|e| disk(&e))?;
         if size == 0 {
             return Err(other("This file is empty, and Telegram can't store empty files."));
         }

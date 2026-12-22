@@ -32,23 +32,32 @@
                 </DockPanel>
             </Border>
             <Grid>
-                <ListView x:Name="List" BorderThickness="0" Margin="8,0" MouseDoubleClick="OnListDoubleClick" KeyDown="OnListKey" SelectionMode="Single" SizeChanged="OnListSize">
-                    <ListView.View>
-                        <GridView>
-                            <GridViewColumn Header="Name" Width="480">
-                                <GridViewColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding Icon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Margin="0,0,12,0" />
-                                            <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </GridViewColumn.CellTemplate>
-                            </GridViewColumn>
-                            <GridViewColumn Header="Date" Width="130" DisplayMemberBinding="{Binding Date}" />
-                            <GridViewColumn Header="Size" Width="120" DisplayMemberBinding="{Binding Size}" />
-                        </GridView>
-                    </ListView.View>
+                <!-- Its own columns: the system theme's list doesn't draw GridView ones. -->
+                <ListView x:Name="List" BorderThickness="0" Margin="8,0" MouseDoubleClick="OnListDoubleClick" KeyDown="OnListKey" SelectionMode="Single" HorizontalContentAlignment="Stretch"
+                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="32" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="110" />
+                                    <ColumnDefinition Width="100" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Icon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding Name}" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="{Binding Date}" Opacity="0.75" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="3" Text="{Binding Size}" Opacity="0.75" Margin="12,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem" BasedOn="{StaticResource {x:Type ListViewItem}}">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <!-- What a screen reader says -->
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
                 </ListView>
                 <StackPanel x:Name="Note" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center">
                     <TextBlock x:Name="NoteText" Opacity="0.75" HorizontalAlignment="Center" />

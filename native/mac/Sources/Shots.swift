@@ -18,9 +18,12 @@ enum Shots {
             try? await Task.sleep(nanoseconds: 900_000_000)
             guard let view = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil })?.contentView?.superview, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return need(false, "no window for \(name)") }
             view.cacheDisplay(in: view.bounds, to: image)
+            say(name)
             need((try? image.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(name + ".png"))) != nil, "couldn't save \(name)")
         }
 
+        func say(_ text: String) { FileHandle.standardError.write(Data((text + "\n").utf8)) }
+        say("Started")
         need(model.step == .phone, "sign-in isn't shown")
         await shot("1-sign-in")
         await model.submit("+1 555 0100")

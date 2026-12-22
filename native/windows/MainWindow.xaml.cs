@@ -318,7 +318,6 @@ public partial class MainWindow : Window
         else return;
         e.Handled = true;
     }
-    private void OnListSize(object sender, SizeChangedEventArgs e) => ((GridView)List.View).Columns[0].Width = Math.Max(160, List.ActualWidth - 290);
     private void OnDragOver(object sender, DragEventArgs e)
     {
         e.Effects = FilesPage.IsVisible && Upload.IsEnabled && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
@@ -350,7 +349,12 @@ public partial class MainWindow : Window
             var view = (FrameworkElement)Content;
             var image = new RenderTargetBitmap((int)ActualWidth, (int)ActualHeight, 96, 96, PixelFormats.Pbgra32);
             var back = new DrawingVisual();
-            using (var d = back.RenderOpen()) d.DrawRectangle(Background ?? Brushes.White, null, new Rect(0, 0, ActualWidth, ActualHeight));
+            using (var d = back.RenderOpen()) 
+            {
+                // The window's own colour is see-through: Windows draws the material behind it.
+                d.DrawRectangle(Brushes.White, null, new Rect(0, 0, ActualWidth, ActualHeight));
+                d.DrawRectangle(Background, null, new Rect(0, 0, ActualWidth, ActualHeight));
+            }
             image.Render(back);
             image.Render(view);
             var png = new PngBitmapEncoder();

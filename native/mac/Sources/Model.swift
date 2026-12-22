@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import SystemConfiguration
 
 struct Folder: Identifiable, Hashable {
     let path: String, name: String, files: Int
@@ -68,7 +69,7 @@ final class Model: ObservableObject {
 
     private func begin(_ saved: String?) async -> Bool {
         await guarded {
-            var fields: [String: Any] = ["app": "nimbus", "device": Host.current().localizedName ?? "Mac", "demo": self.demo]
+            var fields: [String: Any] = ["app": "nimbus", "device": SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac", "demo": self.demo]
             fields["saved"] = saved
             let a = try await Engine.object("start", fields)
             if a["signedIn"] as? Bool == true { await self.enter() } else { self.step = .phone }
