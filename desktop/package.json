@@ -28,6 +28,7 @@
       "ota.js",
       "dav.js",
       "tray.js",
+      "mirror.js",
       "www/**/*"
     ],
     "directories": {

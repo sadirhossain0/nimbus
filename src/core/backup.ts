@@ -248,6 +248,7 @@ export async function startBackups() {
 export async function addBackup(cloud?: string) {
   const b = await bridge()!.add(cloud);
   if (!b) return null;
+  if ((b as { error?: string }).error) throw new Error((b as { error?: string }).error);
   seen(b.id);
   useBackups.setState({ list: await bridge()!.list() });
   runBackup(b.id);
