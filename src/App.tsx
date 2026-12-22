@@ -31,6 +31,7 @@ import { initServiceWorker, takeSharedFiles } from "./core/stream";
 import { useBackups } from "./core/backup";
 import { ActivityLine, useFinishNotices } from "./ui/Activity";
 import { useWidgetStatus } from "./ui/widgetStatus";
+import { pastedFiles } from "./core/pasted";
 import { enqueueUploads, loadTransferState, useTransfers } from "./core/transfers";
 import { makeTheme } from "./theme";
 import { GlobalDialogs, ScreenHeading } from "./ui/common";
@@ -282,23 +283,40 @@ function Shell() {
     };
   }, []);
 
-  // Drag & drop upload (desktop).
+  // Drag & drop upload (desktop), and Ctrl/⌘V with a picture or files copied.
   useEffect(() => {
+    const add = (files: File[]) => {
+      const lock = useSecurity.getState();
+      if (lock.lockOnOpen && lock.pinHash && !lock.unlocked) return; // the lock screen is up
+      const s = ui();
+      if (s.tab === "files" && s.mode === "vault") {
+        // On the vault screen: encrypt them, or refuse while it's locked.
+        if (useLibrary.getState().vaultStatus !== "unlocked") return notify("Unlock the vault first to add files to it.");
+        return startUploads(files, "/", "main", true);
+      }
+      startUploads(files, currentFolder());
+    };
+    const paste = (e: ClipboardEvent) => {
+      const files = Array.from(e.clipboardData?.files || []);
+      const t = e.target;
+      // Typing somewhere, or something open on top: the paste is meant for that.
+      if (!files.length || (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) return;
+      const s = ui();
+      if (s.dialog || s.viewer || s.page || document.querySelector(".MuiDialog-root, .MuiDrawer-root")) return;
+      e.preventDefault();
+      add(pastedFiles(files));
+    };
     const over = (e: DragEvent) => e.preventDefault();
     const drop = (e: DragEvent) => {
       e.preventDefault();
       if (!e.dataTransfer?.files.length) return;
-      const s = ui();
-      if (s.tab === "files" && s.mode === "vault") {
-        // Dropped on the vault screen: encrypt them, or refuse while it's locked.
-        if (useLibrary.getState().vaultStatus !== "unlocked") return notify("Unlock the vault first to add files to it.");
-        return startUploads(Array.from(e.dataTransfer.files), "/", "main", true);
-      }
-      startUploads(Array.from(e.dataTransfer.files), currentFolder());
+      add(Array.from(e.dataTransfer.files));
     };
     window.addEventListener("dragover", over);
     window.addEventListener("drop", drop);
+    window.addEventListener("paste", paste);
     return () => {
+      window.removeEventListener("paste", paste);
       window.removeEventListener("dragover", over);
       window.removeEventListener("drop", drop);
     };
