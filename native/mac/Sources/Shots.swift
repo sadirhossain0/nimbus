@@ -1,13 +1,13 @@
 import AppKit
 
-/// "--demo --shots FOLDER": walks through the app on the made-up account and saves a picture of each screen,
-/// for the check on GitHub. Without the demo engine it does nothing.
+/// With NIMBUS_DEMO=1 and NIMBUS_SHOTS=FOLDER: walks through the app on the made-up account and saves a picture of each screen,
+/// for the check on GitHub. (Not arguments: macOS takes those for documents and then opens no window.)
+/// Without the demo engine it does nothing.
 @MainActor
 enum Shots {
     static func takeIfAsked(_ model: Model) async {
-        let args = CommandLine.arguments
-        guard model.demo, let at = args.firstIndex(of: "--shots"), at + 1 < args.count else { return }
-        let folder = URL(fileURLWithPath: args[at + 1], isDirectory: true)
+        guard model.demo, let path = ProcessInfo.processInfo.environment["NIMBUS_SHOTS"] else { return }
+        let folder = URL(fileURLWithPath: path, isDirectory: true)
         func need(_ ok: Bool, _ what: String) {
             if !ok {
                 FileHandle.standardError.write(Data("FAILED: \(what). \(model.trouble?.text ?? "")\n".utf8))

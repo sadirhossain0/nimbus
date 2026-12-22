@@ -7,7 +7,7 @@ struct NimbusApp: App {
     @StateObject private var model: Model
 
     init() {
-        _model = StateObject(wrappedValue: Model(demo: CommandLine.arguments.contains("--demo")))
+        _model = StateObject(wrappedValue: Model(demo: ProcessInfo.processInfo.environment["NIMBUS_DEMO"] != nil))
     }
 
     var body: some Scene {

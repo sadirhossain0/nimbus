@@ -86,7 +86,7 @@ jobs:
         run: |
           ARCHS=x86_64 ./build.sh --features demo
           mkdir -p ../../shots
-          "build/Nimbus Preview.app/Contents/MacOS/Nimbus" --demo --shots "$PWD/../../shots" & APP=$!
+          NIMBUS_DEMO=1 NIMBUS_SHOTS="$PWD/../../shots" "build/Nimbus Preview.app/Contents/MacOS/Nimbus" & APP=$!
           for i in $(seq 90); do kill -0 $APP 2>/dev/null || break; sleep 1; done
           if kill -0 $APP 2>/dev/null; then
             screencapture -x ../../shots/stuck.png || true
@@ -120,17 +120,20 @@ jobs:
           gradle -q --no-daemon :app:assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk demo.apk
           rm -rf app/src/main/jniLibs
-      - name: Run it on an emulator
+      - name: Let the emulator use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-          IMAGE="system-images;android-34;default;x86_64"
-          { yes || true; } | sdkmanager "emulator" "$IMAGE" >/dev/null
-          echo no | avdmanager create avd -n t -k "$IMAGE" -d pixel_6 >/dev/null
-          (emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >/dev/null 2>&1 &)
-          timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
-          native/android/walk.sh native/android/demo.apk shots
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run it on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: native/android/walk.sh native/android/demo.apk shots
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screens-android, path: shots/*.png }
