@@ -13,6 +13,8 @@ import { isAndroidApp, native } from "./core/android";
 import { createFolder, useLibrary } from "./core/library";
 import { joinPath, normPath, parentPath } from "./core/meta";
 import { installDesktopBack } from "./core/desktopBack";
+import { installShortcutKey, ShortcutSheet } from "./core/shortcutSheet";
+import { nimbusShortcuts } from "./ui/shortcuts";
 import { navBack, navForward } from "./ui/desk/nav";
 import { restore } from "./core/session";
 import { useSecurity } from "./core/security";
@@ -250,6 +252,7 @@ function Shell() {
     window.addEventListener("popstate", onPop);
     // Desktop app: a two-finger swipe (Mac), the mouse's back button or ⌘[ goes back: out of a viewer
     // or page, out of a search, then up a folder.
+    installShortcutKey(() => useUI.getState().desk);
     installDesktopBack(() => {
       const s = useUI.getState();
       if (s.dialog) return false;
@@ -337,6 +340,7 @@ function Shell() {
     <>
       <FileSheet />
       <WhatsNewDialog />
+      <ShortcutSheet groups={nimbusShortcuts()} />
       <VersionsDialog />
       <RenameManyDialog />
       <UploadMenu />
