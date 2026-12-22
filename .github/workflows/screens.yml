@@ -1,0 +1,40 @@
+# Builds the app and walks through its screens in a real browser (scripts/check-screens.mjs):
+# each size, with an empty library, a huge one, no internet, a failed sync and an ended sign-in.
+name: Screens
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Same as deploy.yml: skip onnxruntime-node's GPU download, which fails `npm ci`.
+env:
+  ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Get the browser
+        run: |
+          npm i --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - run: node scripts/check-screens.mjs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: screens
+          path: screens/
+          retention-days: 7

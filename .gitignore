@@ -16,3 +16,6 @@ android/build-tv/
 android/libs-tv/
 dist-tv/
 desktop/www-tv/
+
+# Screenshots from scripts/check-screens.mjs
+screens/
