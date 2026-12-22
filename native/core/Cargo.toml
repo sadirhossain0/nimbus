@@ -1,0 +1,38 @@
+# The engine all native apps share: file format, vault and Telegram sign-in, behind a small C interface.
+[package]
+name = "nimbus-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "nimbus_core"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[features]
+# The bridge for Kotlin (Android).
+jni = ["dep:jni"]
+
+[dependencies]
+aes = "0.8"
+aes-gcm = "0.10"
+base64 = "0.22"
+ctr = "0.9"
+getrandom = "0.2"
+grammers-session = { version = "0.12", default-features = false }
+hkdf = "0.12"
+jni = { version = "0.21", default-features = false, optional = true }
+pbkdf2 = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+unicode-normalization = "0.1"
+zeroize = "1"
+
+# Pure-Rust crypto is very slow without optimization; the tests derive passwords 310,000 rounds.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+strip = "debuginfo"
