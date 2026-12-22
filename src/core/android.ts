@@ -13,6 +13,8 @@ interface NativeBridge {
   setBars(color: string, light: boolean): void;
   setFullscreenOrientation(orientation: "landscape" | "portrait"): void;
   keepAwake?(on: boolean): void;
+  /** What's running and how far along (percent -1: unknown), so it goes on when the app isn't on screen; "" when done. */
+  working?(title: string, text: string, percent: number): void;
   installUpdate?(url: string, version: string): void;
   /** New screens over the air: fetched by the app itself, answered with window.__nimbusOta(json). */
   otaFetch?(): void;

@@ -7,6 +7,8 @@
 #
 # The first run creates nimbus-release.jks (your signing key). KEEP IT: Android only
 # installs an update over the existing app when it's signed with the same key.
+# NIMBUS_DEBUGGABLE=1 makes a build for the emulator tests only: its page can be inspected, and it
+# comes without the search engines.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -29,10 +31,11 @@ rm -rf build
 mkdir -p build/classes build/dex build/assets
 cp -r ../dist build/assets/www
 # Photo search, people in photos and reading text come inside the app (about 200 MB).
-node ../scripts/engines.cjs build/assets/www
+[ -n "${NIMBUS_DEBUGGABLE:-}" ] || node ../scripts/engines.cjs build/assets/www
 "$BT/aapt2" compile --dir res -o build/res.zip
 "$BT/aapt2" link -o build/unsigned.apk -I "$JAR" --manifest AndroidManifest.xml -A build/assets build/res.zip \
-  --min-sdk-version 24 --target-sdk-version 34 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME"
+  --min-sdk-version 24 --target-sdk-version 34 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
+  ${NIMBUS_DEBUGGABLE:+--debug-mode}
 
 echo "3/6 Compiling Java"
 javac -nowarn -Xlint:none -source 8 -target 8 -bootclasspath "$JAR" -classpath "$BT/core-lambda-stubs.jar" \

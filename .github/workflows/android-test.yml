@@ -1,0 +1,44 @@
+# Runs the Android app in an emulator: uploads go on in the background (android/background-test.mjs).
+# A test build with its own throw-away key; it isn't kept.
+name: Android test
+
+on:
+  pull_request:
+    paths: ["android/**", "src/ui/keepGoing.ts", "src/core/steadyTimers.ts", ".github/workflows/android-test.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  background:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NIMBUS_DEBUGGABLE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Build a test APK
+        run: |
+          npm ci
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;35.0.0" > /dev/null
+          android/build-apk.sh
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Uploads in the background
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: node android/background-test.mjs android/nimbus.apk

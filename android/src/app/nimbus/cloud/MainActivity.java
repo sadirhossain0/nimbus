@@ -89,6 +89,9 @@ public class MainActivity extends Activity {
     private WebView web;
     private FrameLayout root;
     private ValueCallback<Uri[]> fileCallback;
+    /** Uploads or other long jobs are running, and whether the app is in front. */
+    private boolean working;
+    private boolean onScreen;
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
     private int orientationBefore = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
@@ -748,7 +751,18 @@ public class MainActivity extends Activity {
             runOnUiThread(MainActivity.this::recreate);
         }
 
-        /** Keep the screen on while uploads/downloads run, so Android doesn't freeze the app. */
+        /** What's running, for the notification while the app isn't on screen (see KeepGoing); "" for nothing. */
+        @JavascriptInterface
+        public void working(final String title, final String text, final int percent) {
+            runOnUiThread(() -> {
+                working = !title.isEmpty();
+                if (working) KeepGoing.progress(title, text, percent);
+                if (!working) KeepGoing.stop();
+                else if (!onScreen) KeepGoing.start(MainActivity.this);
+            });
+        }
+
+        /** Keep the screen on while uploads/downloads run and the app is in front. */
         @JavascriptInterface
         public void keepAwake(final boolean on) {
             runOnUiThread(() -> {
@@ -824,6 +838,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        onScreen = true;
+        KeepGoing.stop();
         // Access may have been changed in Android's settings meanwhile.
         if (camera != null) camera.result();
     }
@@ -831,6 +847,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        onScreen = false;
+        if (working && !isFinishing()) KeepGoing.start(this); // now: a moment later Android doesn't allow it
         if (host != null) host.onHostPause();
     }
 
@@ -855,6 +873,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         main.removeCallbacks(watchdog);
+        KeepGoing.stop();
         if (host != null) host.onHostDestroy();
         if (web != null) {
             root.removeView(web);

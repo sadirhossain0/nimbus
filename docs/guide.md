@@ -26,6 +26,8 @@ Everything about installing and using Nimbus. For a short overview, see the [REA
 - **Copy of your library** (Windows / Mac / Linux app): keeps a second copy of your files in a folder or
   on an external drive, outside Telegram. New files, versions, renames and moves are followed; what you
   delete in Nimbus stays in the copy. The vault isn't copied
+- **Uploads go on in the background** (Android): with another app in front or the screen off, a
+  notification shows how far along they are. Swiping Nimbus away from the recent apps stops them
 - **Runs in the background** (Windows / Mac / Linux app, off until you turn it on): closing the window
   leaves Nimbus in the tray, so backups carry on; it can also start when you log in
 
