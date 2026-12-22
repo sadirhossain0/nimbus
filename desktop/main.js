@@ -29,7 +29,7 @@ const ORIGIN = "nimbus://app";
 // that people must get: after an update over the air the page reports the new version, so a shell
 // change that keeps the same level never reaches them. A release whose level is above what an
 // installed app has comes as a full update instead. Keep it in step with NATIVE_LEVEL in MainActivity.java.
-const NATIVE_LEVEL = 1;
+const NATIVE_LEVEL = 2;
 const MIME = {
   ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json",
   ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg",
@@ -40,12 +40,18 @@ protocol.registerSchemesAsPrivileged([
   { scheme: "nimbus", privileges: { standard: true, secure: true, supportFetchAPI: true, allowServiceWorkers: true, stream: true, corsEnabled: true } },
 ]);
 
+// In the tray the window is hidden: its timers must keep their pace, or uploads slow to a crawl.
+// (The page still knows it's hidden, so the vault locks and nothing is drawn.)
+if (!TV) app.commandLine.appendSwitch("disable-background-timer-throttling");
+
 if (!app.requestSingleInstanceLock()) app.quit();
 
 let win;
+let tray = null; // staying in the tray (tray.js), Nimbus only
 
-function createWindow() {
+function createWindow(show = true) {
   win = new BrowserWindow({
+    show,
     width: 1280,
     height: 860,
     // The Mac window always shows the computer layout, which has room for the window buttons.
@@ -65,6 +71,7 @@ function createWindow() {
   if (TV) win.on("closed", () => stopRemote());
   // The drive is answered by this window; it stops with it (the page starts it again when it loads).
   else win.on("closed", () => stopDrive());
+  tray?.guard(win);
   win.loadURL(`${ORIGIN}/index.html`);
   // Links to other sites (my.telegram.org, GitHub) open in the normal browser. Only https web
   // pages: never file:, custom app schemes or anything else the system could run.
@@ -78,6 +85,14 @@ function createWindow() {
       openWeb(url);
     }
   });
+}
+
+/** The window in front, wherever it was: hidden in the tray, minimized or closed. */
+function showWindow() {
+  if (!win || win.isDestroyed()) return createWindow();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
 }
 
 /** A page of this app (nimbus://app/...), judged on the parsed address rather than its text. */
@@ -699,8 +714,10 @@ let watchdog = null;
 /** Starts again on the newest version: a full update that's ready is installed first. */
 function restartApp() {
   if (ready?.kind === "exe") { installOnQuit = false; runInstaller(true); app.quit(); return; }
-  if (ready?.kind === "appimage") app.relaunch({ execPath: process.env.APPIMAGE, args: process.argv.slice(1) });
-  else app.relaunch();
+  // (With its window, also when this one was started hidden at login.)
+  const args = process.argv.slice(1).filter((a) => a !== "--hidden");
+  if (ready?.kind === "appimage") app.relaunch({ execPath: process.env.APPIMAGE, args });
+  else app.relaunch({ args });
   app.quit();
 }
 
@@ -715,6 +732,7 @@ function updateIpc() {
       updating = downloadUpdate((p) => !e.sender.isDestroyed() && e.sender.send("update-progress", p));
       const r = await updating;
       if (r.kind === "exe") installOnQuit = true;
+      tray?.refresh();
       return { ok: true, version: r.version, restarting: false };
     } catch (err) {
       return { ok: false, error: String(err?.message || err) };
@@ -730,7 +748,9 @@ function updateIpc() {
   ipcMain.handle("ota:state", () => ({ level: NATIVE_LEVEL, version: ota.version(), pending: ota.pending() }));
   ipcMain.handle("ota:fetch", async (e) => {
     try {
-      return { ok: true, ...(await ota.fetch((p) => !e.sender.isDestroyed() && e.sender.send("ota-progress", p))) };
+      const r = await ota.fetch((p) => !e.sender.isDestroyed() && e.sender.send("ota-progress", p));
+      tray?.refresh();
+      return { ok: true, ...r };
     } catch (err) {
       return { ok: false, error: String(err?.message || err) };
     }
@@ -810,16 +830,23 @@ app.whenReady().then(() => {
   } else {
     Menu.setApplicationMenu(null);
   }
-  createWindow();
+  if (!TV) {
+    tray = require("./tray").createTray({
+      app, ipcMain, title: TITLE, icon: path.join(WWW, "icon-512.png"),
+      show: showWindow, restart: restartApp, updateReady: () => !!ready || !!ota.pending(),
+    });
+  }
+  const hidden = !!tray?.startHidden();
+  createWindow(!hidden);
   startWatchdog();
-  app.on("activate", () => BrowserWindow.getAllWindows().length === 0 && createWindow());
+  // A click on the Mac's Dock icon (it also fires at launch, which mustn't open a window at login).
+  const launched = Date.now();
+  app.on("activate", () => (!hidden || Date.now() - launched > 3000) && showWindow());
 });
 
-app.on("second-instance", () => {
-  if (win) {
-    if (win.isMinimized()) win.restore();
-    win.focus();
-  }
+// Opened again while it runs: its window comes up (it may be hidden in the tray).
+app.on("second-instance", (_e, argv) => {
+  if (app.isReady() && !argv.includes("--hidden")) showWindow();
 });
 
 app.on("window-all-closed", () => {

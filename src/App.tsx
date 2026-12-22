@@ -21,6 +21,7 @@ import { useSecurity } from "./core/security";
 import { autoCheck, confirmStarted } from "./core/updates";
 import "./core/cameraRoll"; // camera backup on Android: registers itself with the backup runner
 import { startBackups } from "./core/backup";
+import { trayBridge } from "./core/tray";
 import { resumeCopies } from "./core/chatCopy";
 import { startDrive } from "./core/drive";
 import { initPhotoSearch } from "./core/photoAI";
@@ -61,7 +62,7 @@ import { Transfers } from "./ui/Transfers";
 import { useVaultLock } from "./ui/Vault";
 import { SendDialog } from "./ui/SendDialog";
 import { FullPlayer, MiniPlayer } from "./ui/viewers/AudioPlayer";
-import { useAudio } from "./ui/viewers/audio";
+import { toggle as toggleAudio, useAudio } from "./ui/viewers/audio";
 import { Viewer } from "./ui/viewers/Viewer";
 import { useState } from "react";
 import { APP_NAME, NS } from "./config";
@@ -105,6 +106,11 @@ function boot() {
     void enginesBundled();
     resumeCopies();
     startDrive();
+    // Closed to the tray: nothing goes on playing without a window.
+    trayBridge()?.onHidden(() => {
+      if (useAudio.getState().playing) toggleAudio(false);
+      document.querySelectorAll("video").forEach((v) => v.pause());
+    });
     try {
       await restore();
     } catch (e: any) {

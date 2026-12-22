@@ -26,6 +26,8 @@
       "preload.js",
       "engine.js",
       "ota.js",
+      "dav.js",
+      "tray.js",
       "www/**/*"
     ],
     "directories": {

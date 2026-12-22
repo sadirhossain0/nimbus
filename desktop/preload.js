@@ -62,6 +62,15 @@ contextBridge.exposeInMainWorld("NimbusDesktop", {
         onChanged: (cb) => ipcRenderer.on("backup-changed", (_e, id) => cb(id)),
       }
     : undefined,
+  // Staying in the tray, and starting at login (Nimbus only, tray.js).
+  tray: process.argv.includes("--nimbus-backup")
+    ? {
+        get: () => ipcRenderer.invoke("tray:get"),
+        set: (patch) => ipcRenderer.invoke("tray:set", patch),
+        status: (text) => ipcRenderer.send("tray:status", String(text)),
+        onHidden: (cb) => ipcRenderer.on("tray-hidden", () => cb()),
+      }
+    : undefined,
   // Nimbus as a drive (Nimbus only): a read-only WebDAV server on this computer, answered by the app.
   drive: process.argv.includes("--nimbus-backup")
     ? {

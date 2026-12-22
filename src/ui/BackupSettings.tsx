@@ -4,6 +4,7 @@ import { Alert, Box, Button, CircularProgress, IconButton, ListItem, Tooltip, Ty
 import { useEffect } from "react";
 import { addBackup, backupAvailable, removeBackup, runBackup, skippedNote, startBackups, updateBackup, useBackups, type Backup, type BackupStatus } from "../core/backup";
 import { useLibrary } from "../core/library";
+import { trayAvailable, useTray } from "../core/tray";
 import { fmtDate } from "./common";
 import { confirm, notify, prompt, setUI } from "./store";
 
@@ -43,6 +44,7 @@ function Row({ b }: { b: Backup }) {
 
 export function BackupSettings() {
   const list = useBackups((s) => s.list);
+  const keep = useTray((s) => s.keep);
   const demo = useLibrary((s) => s.backend?.kind === "demo") && localStorage.getItem("nimbus-backup-demo") !== "1";
   useEffect(() => {
     startBackups();
@@ -54,7 +56,7 @@ export function BackupSettings() {
         <Typography variant="body2" color="text.secondary">
           Files in these folders are uploaded to Nimbus and kept up to date: new files are added, and a changed file is uploaded as a
           new version (the old one stays in Version history). Deleting or moving files on this computer doesn't change Nimbus.
-          Backup runs while Nimbus is open.
+          Backup runs while Nimbus is open{!trayAvailable() ? "." : keep ? ", also with its window closed." : ". To keep it going with the window closed, turn on “Keep running” below."}
         </Typography>
       </ListItem>
       {demo && <ListItem><Alert severity="info" sx={{ width: "100%" }}>Folder backup is off in demo mode: sign in with Telegram to use it.</Alert></ListItem>}

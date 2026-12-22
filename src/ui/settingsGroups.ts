@@ -8,7 +8,7 @@ export interface SettingsGroup {
 
 export const SETTINGS_GROUPS: SettingsGroup[] = [
   { key: "account", title: "Account & storage", sub: "Login, where files are kept, health", sections: ["Telegram account", "Storage destination"] },
-  { key: "backup", title: "Backups", sub: "Camera, folders and your settings", sections: ["Camera backup", "Folder backup", "Backup & restore"] },
+  { key: "backup", title: "Backups", sub: "Camera, folders and your settings", sections: ["Camera backup", "Folder backup", "Running in the background", "Backup & restore"] },
   { key: "sharing", title: "Sharing", sub: "Links, downloader bot, drive", sections: ["Upload links", "Album links", "Downloader bot", "Nimbus as a drive"] },
   { key: "search", title: "Smart search", sub: "Photos, people and text", sections: ["Photo search", "People in photos", "Text in photos and PDFs"] },
   { key: "uploads", title: "Uploads & playback", sub: "Splitting, checksums, autoplay", sections: ["Uploads & file splitting", "Playback"] },

@@ -4,7 +4,7 @@
  * highlighted; actions run the same code as their buttons, with the same confirmations.
  */
 import { groupOf } from "./settingsGroups";
-import { ImageSearchRounded, MonitorHeartRounded, PhotoLibraryRounded, WorkspacesRounded } from "@mui/icons-material";
+import { LoginRounded, WebAssetOffRounded, ImageSearchRounded, MonitorHeartRounded, PhotoLibraryRounded, WorkspacesRounded } from "@mui/icons-material";
 import { spacesAvailable } from "../core/spaces";
 import { useBackups } from "../core/backup";
 import { driveAvailable } from "../core/drive";
@@ -21,6 +21,7 @@ import { ListItemButton, ListItemIcon, ListItemText, ListSubheader } from "@mui/
 import { useEffect, useState, type ReactNode } from "react";
 import { isAndroidApp } from "../core/android";
 import { backupAvailable } from "../core/backup";
+import { trayAvailable } from "../core/tray";
 import { cameraAvailable } from "../core/cameraRoll";
 import { chatsAvailable, telegramChats } from "../core/chats";
 import { rank, type Entry } from "../core/finder";
@@ -51,6 +52,8 @@ const SETTINGS: SettingEntry[] = [
   S("Telegram account", "Log out", ["sign out", "logout", "leave demo", "switch account"], <AccountCircleRounded />),
   S("Storage destination", "Storage destination", ["private channel", "saved messages", "where files are stored"], <CloudQueueRounded />),
   S("Folder backup", "Folder backup", ["back up a folder", "watch folder", "sync folder", "computer"], <FolderCopyRounded />, backupAvailable),
+  S("Running in the background", "Keep running when the window is closed", ["tray", "background", "minimize", "close window", "menu bar", "quit"], <WebAssetOffRounded />, trayAvailable),
+  S("Running in the background", "Start when I log in", ["autostart", "startup", "start with windows", "login", "boot"], <LoginRounded />, trayAvailable),
   S("Nimbus as a drive", "Nimbus as a drive", ["network drive", "map drive", "webdav", "explorer", "finder", "mount", "connect to server"], <LanRounded />, driveAvailable),
   S("Photo search", "Search photos by what's in them", ["photo search", "find photos", "ai", "image search", "what's in the photo", "objects", "scenes"], <ImageSearchRounded />, photoSearchAvailable),
   S("Camera backup", "Camera backup", ["back up photos", "camera roll", "gallery", "auto upload", "phone photos", "videos"], <CameraAltRounded />, cameraAvailable),

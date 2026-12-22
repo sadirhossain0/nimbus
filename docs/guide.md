@@ -23,6 +23,8 @@ Everything about installing and using Nimbus. For a short overview, see the [REA
   kept as an earlier version you can open, download, restore or delete (identical content is skipped)
 - **Folder backup** (Windows / Mac app): pick folders on your computer; new files are uploaded and
   changed files become a new version, while Nimbus is open. One-way: nothing on the computer is touched
+- **Runs in the background** (Windows / Mac / Linux app, off until you turn it on): closing the window
+  leaves Nimbus in the tray, so backups carry on; it can also start when you log in
 
 **Storage in Telegram**
 - Private channel created for you (or Saved Messages, your choice)
