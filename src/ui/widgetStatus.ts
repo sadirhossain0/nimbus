@@ -1,10 +1,11 @@
-/** Keeps the Android home-screen widget's line (what the backups are doing) up to date while the app runs. */
+/** Keeps one line on what the backups are doing up to date while the app runs: on the Android home-screen widget, and at the tray icon on a computer. */
 import { useEffect } from "react";
 import { native } from "../core/android";
 import { useBackups } from "../core/backup";
 import { CAMERA_ID } from "../core/cameraRoll";
 import { useHealth, verdict } from "../core/backupHealth";
 import { useLibrary } from "../core/library";
+import { trayBridge } from "../core/tray";
 import { widgetLine } from "../core/widgetLine";
 
 function line() {
@@ -21,8 +22,8 @@ function line() {
 
 export function useWidgetStatus() {
   useEffect(() => {
-    const send = (native as any)?.widgetStatus;
-    if (typeof send !== "function") return;
+    const to = typeof (native as any)?.widgetStatus === "function" ? (l: string) => (native as any).widgetStatus(l) : trayBridge()?.status;
+    if (!to) return;
     let last = "", timer: ReturnType<typeof setTimeout> | undefined;
     const push = () => {
       clearTimeout(timer);
@@ -32,7 +33,7 @@ export function useWidgetStatus() {
         if (l === last) return;
         last = l;
         try {
-          send.call(native, l);
+          to(l);
         } catch {
           /* an older app shell without the widget */
         }
