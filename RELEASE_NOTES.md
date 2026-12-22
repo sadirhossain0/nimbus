@@ -1,5 +1,7 @@
-**Nimbus 1.11.0**
+**Nimbus 1.11.1**
 - **Drag files onto a folder to move them** (on a computer): drop a file or a selection on a folder, a folder in the side bar, or a folder in the path at the top. The folder lights up while you drag, and you can undo the move. Dropping files from your computer still uploads them.
+
+**Nimbus 1.11.0**
 - **Keyboard shortcuts:** press **?** on a computer to see them all, or open Settings → Updates & about → *Keyboard shortcuts*.
 - **Smoother loading:** while your files first load, grey placeholders show instead of "This folder is empty", and pictures fade in as they arrive.
 - **Fixed:** on a phone, a failed sync wasn't shown in Files, which could look empty. Files and Home now say the sync failed, with a *Try again* button.
