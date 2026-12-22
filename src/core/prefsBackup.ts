@@ -48,7 +48,36 @@ export const KEEP_BACKUPS = 10;
 /** Telegram text messages hold up to 4096 characters. */
 const MAX_TEXT = 3900;
 
+/** Room for the extra parts in a backup file, in characters. */
+const FILE_ROOM = 30_000;
+
 const extraKeys = () => EXTRA_KEYS[FLAVOR] || [];
+
+/** Something else an app keeps in its backups: its own text, made to fit what the settings leave free. */
+export interface BackupPart {
+  /** At most `room` characters as JSON.stringify writes it; "" for nothing to keep. */
+  collect(room: number): string;
+  /** Whether restoring it would change anything here. */
+  changes(value: string): boolean;
+  restore(value: string): void;
+}
+const parts = new Map<string, BackupPart>();
+export const registerBackupPart = (key: string, part: BackupPart) => void parts.set(key, part);
+
+/** Adds the parts that fit. They come second: a backup never fails because of them. */
+function addParts(pf: PrefsData, room: (pf: PrefsData) => number): PrefsData {
+  for (const [key, part] of parts) {
+    try {
+      const free = room({ ...pf, l: { ...pf.l, [key]: "" } }) + 2; // its quotes are counted already
+      const v = free > 2 ? part.collect(free) : "";
+      if (v && JSON.stringify(v).length <= free) pf.l[key] = v;
+    } catch {
+      /* the settings are backed up without it */
+    }
+  }
+  return pf;
+}
+const partsIn = (pf: PrefsData) => [...parts].flatMap(([key, part]) => (typeof pf.l?.[key] === "string" ? [[part, pf.l[key]] as const] : []));
 
 export function deviceLabel(): string {
   const p = (window as any).NimbusDesktop?.platform;
@@ -106,7 +135,8 @@ export function differences(input: PrefsData): number {
   const { settings, local } = plan(check(input));
   const cur = collectPrefs();
   return Object.entries(settings).filter(([k, v]) => JSON.stringify(cur.s[k]) !== JSON.stringify(v)).length +
-    Object.entries(local).filter(([k, v]) => cur.l[k] !== v).length;
+    Object.entries(local).filter(([k, v]) => cur.l[k] !== v).length +
+    partsIn(input).filter(([part, v]) => part.changes(v)).length;
 }
 
 /**
@@ -123,6 +153,7 @@ export function applyPrefs(input: PrefsData) {
       /* storage blocked */
     }
   }
+  for (const [part, v] of partsIn(input)) part.restore(v);
 }
 
 // ---- in Telegram -------------------------------------------------------------------------------
@@ -141,6 +172,7 @@ export async function backupToTelegram(): Promise<PrefsData> {
   if (!backend) throw new Error("Not signed in.");
   const pf = collectPrefs();
   const meta: FileMeta = { v: 1, k: "prefs", p: "/", pf };
+  addParts(pf, (p) => MAX_TEXT - JSON.stringify({ ...meta, pf: p }).length);
   if (JSON.stringify(meta).length > MAX_TEXT) throw new Error("These settings are too long to back up to Telegram. Save them to a file instead.");
   addItem(await backend.addMarker(meta));
   const old = telegramBackups(useLibrary.getState().items).slice(KEEP_BACKUPS).map((b) => b.item);
@@ -161,7 +193,7 @@ export async function backupToTelegram(): Promise<PrefsData> {
 const FILE_MARK = "nimbusSettingsBackup";
 
 export function backupToFile() {
-  const pf = collectPrefs();
+  const pf = addParts(collectPrefs(), () => FILE_ROOM);
   const day = new Date(pf.at).toISOString().slice(0, 10);
   const blob = new Blob([JSON.stringify({ [FILE_MARK]: 1, ...pf }, null, 2)], { type: "application/json" });
   saveBlob(blob, `${APP_NAME.replace(/\s+/g, "-")}-settings-${day}.json`);
