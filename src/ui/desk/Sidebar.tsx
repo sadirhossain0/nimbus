@@ -23,15 +23,18 @@ import { QUICK_SAVE, folderTint, macInset, useCounts, useTopFolders } from "./da
 import { catColors, useDesk } from "./parts";
 import { openFolderMenu } from "./Details";
 import { useTheme } from "@mui/material";
+import { folderDrop } from "./dragMove";
 
 export const SIDEBAR_W = 252;
 
-function NavItem({ icon, label, count, active, onClick, testid, end, onContextMenu }: {
+function NavItem({ icon, label, count, active, onClick, testid, end, onContextMenu, drop }: {
   icon: React.ReactNode; label: string; count?: number | string; active?: boolean; onClick: (e: React.MouseEvent<HTMLElement>) => void; testid?: string; end?: React.ReactNode;
   onContextMenu?: (e: React.MouseEvent) => void;
+  /** Files dragged here move to this folder. */
+  drop?: string;
 }) {
   return (
-    <Box component="button" onClick={onClick} onContextMenu={onContextMenu} data-testid={testid} aria-current={active ? "page" : undefined}
+    <Box component="button" {...(drop !== undefined ? folderDrop(drop) : {})} onClick={onClick} onContextMenu={onContextMenu} data-testid={testid} aria-current={active ? "page" : undefined}
       sx={{ all: "unset", boxSizing: "border-box", width: "100%", display: "flex", alignItems: "center", gap: 1.25, height: 34, px: 1.25, borderRadius: "9px", cursor: "pointer",
         color: "text.primary", bgcolor: active ? "action.selected" : "transparent", fontWeight: active ? 650 : 500, fontSize: 14,
         "&:hover": { bgcolor: active ? "action.selected" : "action.hover" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" },
@@ -168,12 +171,12 @@ export function Sidebar() {
       <NavItem icon={<HomeRounded />} label="Home" active={w.tab === "home"} onClick={() => go("home")} testid="nav-home" />
       <NavItem icon={<ScheduleRounded />} label="Recent" active={w.files("recent")} onClick={() => go("files", { mode: "recent", category: "all", query: "" })} testid="nav-recent" />
       <NavItem icon={<StarRounded />} label="Favorites" count={c.fav} active={w.files("favorites")} onClick={() => go("files", { mode: "favorites", category: "all", query: "" })} testid="nav-starred" />
-      <NavItem icon={<BookmarkRounded />} label="Quick Save" count={c.quick} active={inFolder(QUICK_SAVE)} onClick={() => openFolder(QUICK_SAVE)} testid="nav-quick" />
+      <NavItem icon={<BookmarkRounded />} label="Quick Save" count={c.quick} active={inFolder(QUICK_SAVE)} onClick={() => openFolder(QUICK_SAVE)} testid="nav-quick" drop={QUICK_SAVE} />
       {chatsAvailable() && <NavItem icon={<ForumRounded />} label="Telegram chats" active={w.page === "chats"} onClick={() => setUI({ page: "chats" })} testid="nav-chats" />}
       {spacesAvailable() && <NavItem icon={<WorkspacesRounded />} label="Shared spaces" active={w.page === "spaces"} onClick={() => setUI({ page: "spaces" })} testid="nav-spaces" />}
 
       <Label>Library</Label>
-      <NavItem icon={<FolderRounded />} label="All files" count={c.all} active={w.tab === "files" && w.mode === "browse" && w.folder === "/" && w.category === "all"} onClick={() => openFolder("/")} testid="nav-files" />
+      <NavItem icon={<FolderRounded />} label="All files" count={c.all} active={w.tab === "files" && w.mode === "browse" && w.folder === "/" && w.category === "all"} onClick={() => openFolder("/")} testid="nav-files" drop="/" />
       <NavItem icon={<ImageRounded />} label="Photos" count={c.photo} active={media("all")} onClick={() => go("media", { lb: { scope: "all" }, lbKind: "photo" })} testid="nav-photos" />
       <NavItem icon={<VideocamRounded />} label="Videos" count={c.video} active={media("video")} onClick={() => go("media", { lb: { scope: "video" }, lbKind: "all" })} testid="nav-videos" />
       {peopleAvailable() && <NavItem icon={<FaceRounded />} label="People" active={media("people")} onClick={() => go("media", { lb: { scope: "people" }, lbKind: "all" })} testid="nav-people" />}
@@ -183,7 +186,7 @@ export function Sidebar() {
 
       <Label action={<Tooltip title="New folder"><IconButton size="small" onClick={newTopFolder} aria-label="New folder" sx={{ p: 0.25 }}><AddRounded sx={{ fontSize: 18 }} /></IconButton></Tooltip>}>Folders</Label>
       {folders.map((f) => (
-        <NavItem key={f.path} icon={<Dot path={f.path} />} label={baseName(f.path)} count={f.count} active={inFolder(f.path)} onClick={() => openFolder(f.path)} onContextMenu={(e) => openFolderMenu(e, f.path)} testid="nav-folder" />
+        <NavItem key={f.path} icon={<Dot path={f.path} />} label={baseName(f.path)} count={f.count} active={inFolder(f.path)} onClick={() => openFolder(f.path)} onContextMenu={(e) => openFolderMenu(e, f.path)} testid="nav-folder" drop={f.path} />
       ))}
       {!folders.length && <Typography fontSize={12.5} color="text.secondary" sx={{ px: 1.25, py: 0.5 }}>No folders yet</Typography>}
 

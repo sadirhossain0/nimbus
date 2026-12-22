@@ -25,6 +25,7 @@ import { structuredChips, useBrowseData } from "../Files";
 import { go, notify, openFolder, setUI, useUI } from "../store";
 import { openFile } from "../viewers/open";
 import { FileCard, FolderCard, MiniThumb, useDesk } from "./parts";
+import { fileDrag } from "./dragMove";
 import { clearSelection, coarse, openContext, selectClick, setVisible } from "./select";
 import { openFolderMenu } from "./Details";
 import { Chunks } from "../Chunks";
@@ -87,7 +88,7 @@ function ListTable({ files, flat, trash, onClick, onOpen }: {
       <Chunks items={files} guess={46} render={(part) => part.map((f) => {
         const on = selected.includes(f.key);
         return (
-          <Box role="row" key={f.key} data-testid="file-row" data-key={f.key} aria-selected={on} onClick={(e) => onClick(e, f)} onDoubleClick={() => onOpen(f)} onContextMenu={(e) => openContext(e, f)}
+          <Box role="row" key={f.key} data-testid="file-row" data-key={f.key} aria-selected={on} {...(trash ? {} : fileDrag(f))} onClick={(e) => onClick(e, f)} onDoubleClick={() => onOpen(f)} onContextMenu={(e) => openContext(e, f)}
             sx={{ display: "flex", alignItems: "center", gap: 2, px: 1.5, height: 46, borderRadius: "9px", cursor: "default", userSelect: "none",
               bgcolor: on ? "action.selected" : "transparent", "&:hover": { bgcolor: on ? "action.selected" : "action.hover" } }}>
             <Box sx={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 1.5 }}>
