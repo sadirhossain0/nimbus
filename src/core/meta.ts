@@ -31,6 +31,8 @@ export function isUnder(path: string, folder: string) {
 export const SHARE_SUFFIX = ` · ${APP_NAME}`;
 /** A shared space's group name ends with this. */
 export const SPACE_SUFFIX = ` · ${APP_NAME} space`;
+/** The channel on a second Telegram account that holds a copy of a library is named this, then whose it is. */
+export const COPY_TITLE = `${APP_NAME} copy · `;
 /** A watch party's group name ends with this. */
 export const PARTY_SUFFIX = ` · ${APP_NAME} party`;
 

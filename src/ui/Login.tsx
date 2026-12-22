@@ -28,7 +28,8 @@ function friendly(e: any): string {
   return plainText(e);
 }
 
-export function Login() {
+/** Sign-in. With `other`, a second account signs in for one job (in a dialog): it isn't kept, and `other` ends it. */
+export function Login({ other }: { other?: (client: any) => Promise<void> } = {}) {
   const prev = storedSession();
   // Which key to sign in with: the one used last time, then one typed on this device, then the
   // one built into the app. Only when there's none at all does the my.telegram.org step show.
@@ -66,6 +67,16 @@ export function Login() {
     }
     own(v.trim());
   };
+  // Closed halfway: that connection ends too.
+  const half = useRef<any>(null);
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      if (other) half.current?.disconnect?.();
+    };
+  }, []);
   const waiter = useRef<{ kind: Step; resolve: (v: string) => void } | null>(null);
   const phoneUsed = useRef(false);
   const resend = useRef(false);
@@ -105,6 +116,7 @@ export function Login() {
     // Telegram asks for the cloud password after the code; that step runs below (twoStep.ts).
     let twoStepHint: string | null = null;
     const client = makeClient(Number(apiId), apiHash.trim());
+    half.current = client;
     // Back to the phone-number step (the library's own restart): to resend the code, or another number.
     const restart = () => Object.assign(new Error("RESTART_AUTH"), { errorMessage: "RESTART_AUTH" });
     const params: any = {
@@ -171,6 +183,11 @@ export function Login() {
         }
       }
       setError("");
+      if (other) {
+        half.current = null; // signed in: `other` signs it out
+        await other(client);
+        return;
+      }
       saveSession({ apiId: Number(apiId), apiHash: apiHash.trim(), session: client.session.save() as unknown as string });
       await startTelegram(client);
     } catch (e: any) {
@@ -180,14 +197,14 @@ export function Login() {
   }
 
   return (
-    <Box component="main" sx={{ minHeight: "100dvh", display: "grid", placeItems: "center", p: 2 }}>
+    <Box component={other ? "div" : "main"} sx={other ? { pt: 1 } : { minHeight: "100dvh", display: "grid", placeItems: "center", p: 2 }}>
       <Box sx={{ width: "100%", maxWidth: 440 }}>
-        <Box sx={{ textAlign: "center", mb: 3 }}>
+        {!other && <Box sx={{ textAlign: "center", mb: 3 }}>
           <Box component="img" src="./icon.svg" alt="" sx={{ width: 80, height: 80, borderRadius: 5 }} />
           <Typography variant="h4" component="h1" fontWeight={800} sx={{ mt: 1 }}>{APP_NAME}</Typography>
           <Typography color="text.secondary">{LOGIN_TAGLINE}</Typography>
-        </Box>
-        <Card sx={{ p: 3 }}>
+        </Box>}
+        <Card elevation={0} sx={other ? { bgcolor: "transparent", border: 0, overflow: "visible" } : { p: 3 }}>
           {error && <Alert severity="error" sx={{ mb: 2 }} data-testid="login-error">{error}</Alert>}
           {step === "creds" && (
             <>
@@ -274,12 +291,12 @@ export function Login() {
             </>
           )}
           {step === "working" && <Box sx={{ textAlign: "center", py: 3 }}><CircularProgress /><Typography sx={{ mt: 1 }}>Talking to Telegram…</Typography></Box>}
-          <Divider sx={{ my: 2.5 }}>or</Divider>
-          <Button fullWidth variant="outlined" startIcon={<ScienceRounded />} onClick={startDemo} data-testid="demo-button">Try the demo (files stay in this browser)</Button>
+          {!other && <><Divider sx={{ my: 2.5 }}>or</Divider>
+          <Button fullWidth variant="outlined" startIcon={<ScienceRounded />} onClick={startDemo} data-testid="demo-button">Try the demo (files stay in this browser)</Button></>}
         </Card>
-        <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 2, textAlign: "center", px: 2 }}>
+        {!other && <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 2, textAlign: "center", px: 2 }}>
           Your login stays on this device and the app connects straight to Telegram. Anyone with access to this browser profile can use your Telegram session, so only use a device you trust.
-        </Typography>
+        </Typography>}
       </Box>
     </Box>
   );

@@ -15,8 +15,9 @@ import { Raw } from "telegram/events";
 import { StringSession } from "telegram/sessions";
 import { getFileInfo } from "telegram/Utils";
 import { APP_NAME, CHANNEL_TITLE, CHUNK, META_TAG, NS } from "../config";
-import { buildCaption, guessMime, parseCaption, PARTY_SUFFIX, SHARE_SUFFIX, SPACE_SUFFIX } from "./meta";
-import type { Account, Backend, ChatRef, FileMeta, FinishOpts, IncomingShare, PartyMessage, PartyRef, RawItem, ShareRef, SpaceInfo, SpacePerson, SpaceRef, Src, UploadSession, ChatMediaKind, ChatMediaOpts, ChatTopic } from "./types";
+import { buildCaption, COPY_TITLE, guessMime, parseCaption, PARTY_SUFFIX, SHARE_SUFFIX, SPACE_SUFFIX } from "./meta";
+import type { CopiedItem } from "./accountCopyPlan";
+import type { Account, Backend, ChatRef, CopyChannel, FileMeta, FinishOpts, IncomingShare, PartyMessage, PartyRef, RawItem, ShareRef, SpaceInfo, SpacePerson, SpaceRef, Src, UploadSession, ChatMediaKind, ChatMediaOpts, ChatTopic } from "./types";
 import { MissingChunkError, PartyEndedError, ShareGoneError } from "./types";
 
 const resumeStore = createStore(`${NS}-tg-resume`, "uploads");
@@ -61,6 +62,46 @@ export async function findOrCreateChannel(client: TelegramClient): Promise<Chann
   );
   const ch = res.chats[0] as Api.Channel;
   return { id: ch.id.toString(), hash: ch.accessHash!.toString(), title: ch.title };
+}
+
+/**
+ * On a second account (`other`, signed in only for this): a private channel it owns, where `mine` may
+ * post and change (or delete) its own posts, and nothing else.
+ */
+export async function makeCopyChannel(mine: TelegramClient, other: TelegramClient): Promise<CopyChannel> {
+  const me: any = await mine.getMe();
+  const them: any = await other.getMe();
+  if (me.id.toString() === them.id.toString()) throw new Error("That's the account you're using now. Sign in with your other phone number.");
+  const name = [me.firstName, me.lastName].filter(Boolean).join(" ") || me.username || "library";
+  const res: any = await other.invoke(
+    new Api.channels.CreateChannel({ title: `${COPY_TITLE}${name}`.slice(0, 128), about: `A copy of a ${APP_NAME} library. Don't delete it; to use it, sign in to ${APP_NAME} with this account.`, broadcast: true }),
+  );
+  const c = res.chats?.find((x: any) => x instanceof Api.Channel) as Api.Channel | undefined;
+  if (!c) throw new Error("Telegram didn't create the channel. Try again.");
+  const there = { id: c.id.toString(), hash: c.accessHash!.toString() };
+  try {
+    const inv: any = await other.invoke(new Api.messages.ExportChatInvite({ peer: sharePeer(there), title: APP_NAME, usageLimit: 1 }));
+    const hash = inviteHash(String(inv?.link || ""));
+    if (!hash) throw new Error("Telegram didn't make an invite link. Try again.");
+    const joined: any = await mine.invoke(new Api.messages.ImportChatInvite({ hash }));
+    const seen = joined.chats?.find((x: any) => x instanceof Api.Channel && x.id.toString() === there.id) as Api.Channel | undefined;
+    if (!seen) throw new Error("Your main account couldn't join the new channel. Try again.");
+    const people: any = await other.invoke(new Api.channels.GetParticipants({ channel: inputChannel(there), filter: new Api.ChannelParticipantsRecent(), offset: 0, limit: 10, hash: bigInt.zero }));
+    const user = people.users?.find((u: any) => u instanceof Api.User && u.id.toString() === me.id.toString()) as Api.User | undefined;
+    if (!user) throw new Error("Your main account couldn't join the new channel. Try again.");
+    await other.invoke(
+      new Api.channels.EditAdmin({
+        channel: inputChannel(there), userId: new Api.InputUser({ userId: user.id, accessHash: user.accessHash! }),
+        adminRights: new Api.ChatAdminRights({ postMessages: true }), rank: APP_NAME,
+      }),
+    );
+    await other.invoke(new Api.messages.EditExportedChatInvite({ peer: sharePeer(there), link: String(inv.link), revoked: true })).catch(() => {});
+    return { id: there.id, hash: seen.accessHash!.toString(), title: c.title };
+  } catch (e) {
+    // Don't leave a half-made channel behind.
+    await other.invoke(new Api.channels.DeleteChannel({ channel: inputChannel(there) })).catch(() => {});
+    throw e;
+  }
 }
 
 /** Captions and markers are sent as plain text: GramJS would otherwise read **, __, ~~, ` and
@@ -572,6 +613,77 @@ export class TelegramBackend implements Backend {
       }
     }
     return out;
+  }
+
+  // ---- Copy on a second Telegram account -------------------------------------------------------
+
+  async copyChannels() {
+    const own: CopyChannel[] = [];
+    const posting: CopyChannel[] = [];
+    for await (const d of this.client.iterDialogs({})) {
+      const e: any = d.entity;
+      if (!(e instanceof Api.Channel) || !e.broadcast || e.left || !String(e.title || "").startsWith(COPY_TITLE)) continue;
+      const ref = { id: e.id.toString(), hash: e.accessHash!.toString(), title: e.title };
+      if (e.creator) own.push(ref);
+      else if (e.adminRights?.postMessages) posting.push(ref);
+    }
+    return { own, posting };
+  }
+
+  async copyInto(to: CopyChannel, items: RawItem[]): Promise<(number | null)[]> {
+    const out: (number | null)[] = items.map(() => null);
+    const bySrc = new Map<Src, number[]>();
+    items.forEach((it, i) => bySrc.set(it.src, [...(bySrc.get(it.src) || []), i]));
+    for (const [src, idx] of bySrc) {
+      for (let k = 0; k < idx.length; k += 100) {
+        const batch = idx.slice(k, k + 100);
+        const randomId = batch.map(() => generateRandomLong());
+        const res: any = await this.client.invoke(
+          new Api.messages.ForwardMessages({ fromPeer: this.peer(src), toPeer: sharePeer(to), id: batch.map((i) => items[i].id), randomId, dropAuthor: true, silent: true }),
+        );
+        const newId = new Map<string, number>();
+        for (const u of res?.updates || []) if (u instanceof Api.UpdateMessageID) newId.set(u.randomId.toString(), u.id);
+        batch.forEach((i, j) => (out[i] = newId.get(randomId[j].toString()) ?? null));
+      }
+    }
+    return out;
+  }
+
+  async copyDetails(to: CopyChannel, id: number, meta: FileMeta, displayName: string) {
+    try {
+      await this.client.editMessage(sharePeer(to), { message: id, text: buildCaption(displayName, meta), parseMode: PLAIN });
+    } catch (e) {
+      const t = errText(e);
+      if (t.includes("MESSAGE_ID_INVALID")) return false;
+      if (!t.includes("MESSAGE_NOT_MODIFIED")) throw e;
+    }
+    return true;
+  }
+
+  async copyNewest(to: CopyChannel) {
+    const [m] = (await this.client.getMessages(sharePeer(to), { limit: 1 })) as any[];
+    return m?.id || 0;
+  }
+
+  async copyList(to: CopyChannel): Promise<CopiedItem[]> {
+    const out: CopiedItem[] = [];
+    for await (const m of this.client.iterMessages(sharePeer(to), { limit: undefined })) {
+      if (!(m instanceof Api.Message)) continue;
+      const item = this.toRaw(m, "main");
+      if (item) out.push({ id: m.id, doc: docId(m) || "", item: { meta: item.meta, folderMarker: item.folderMarker } });
+    }
+    return out;
+  }
+
+  async fileIds(items: RawItem[]): Promise<string[]> {
+    const lost = items.filter((i) => !i.folderMarker && !this.cache.has(`${i.src}:${i.id}`));
+    for (const src of ["main", "saved"] as Src[]) {
+      const ids = lost.filter((i) => i.src === src).map((i) => i.id);
+      for (let i = 0; i < ids.length; i += 100) {
+        for (const m of (await this.client.getMessages(this.peer(src), { ids: ids.slice(i, i + 100) })) as any[]) if (m instanceof Api.Message) this.cache.set(`${src}:${m.id}`, m);
+      }
+    }
+    return items.map((i) => (i.folderMarker ? "" : docId(this.cache.get(`${i.src}:${i.id}`)) || ""));
   }
 
   async sendToChat(items: RawItem[], chatId: string) {

@@ -22,6 +22,7 @@ import { autoCheck, confirmStarted } from "./core/updates";
 import "./core/cameraRoll"; // camera backup on Android: registers itself with the backup runner
 import { startBackups } from "./core/backup";
 import { trayBridge } from "./core/tray";
+import { startAccountCopy } from "./core/accountCopy";
 import { startMirror } from "./core/mirror";
 import { resumeCopies } from "./core/chatCopy";
 import { startDrive } from "./core/drive";
@@ -110,6 +111,7 @@ function boot() {
     resumeCopies();
     startDrive();
     startMirror();
+    startAccountCopy();
     // Closed to the tray: nothing goes on playing without a window.
     trayBridge()?.onHidden(() => {
       if (useAudio.getState().playing) toggleAudio(false);

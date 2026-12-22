@@ -2,6 +2,7 @@ import { Box, Button, ButtonBase, LinearProgress, Typography } from "@mui/materi
 import { useEffect, useRef, useState } from "react";
 import { FinishWatch, Job, Pace, finishedText, summarize, worthNotifyingAll } from "../core/activity";
 import { native } from "../core/android";
+import { useAccountCopy } from "../core/accountCopy";
 import { useBackups } from "../core/backup";
 import { useCopyJobs } from "../core/chatCopy";
 import { fmtWait } from "../core/plainError";
@@ -47,6 +48,12 @@ export function currentJobs(): Job[] {
       label: `Backing up ${b.name}`, doneLabel: `${b.name} backed up`,
     });
   }
+  const c = useAccountCopy.getState();
+  // (Not for the few new files that follow along every day.)
+  if (!c.paused && (c.state === "copying" || c.state === "waiting") && c.left >= 100) jobs.push({
+    id: "a:copy", unit: "items", done: c.done, total: c.done + c.left, startedAt: c.since, waitUntil: c.waitUntil || undefined,
+    label: "Copying to your second account", doneLabel: "Second account's copy is up to date",
+  });
   return jobs;
 }
 
@@ -80,6 +87,7 @@ export function useActivity() {
   useTransfers((s) => s.transfers);
   useCopyJobs((s) => s.jobs);
   useBackups((s) => s.status);
+  useAccountCopy((s) => s.left);
   const jobs = currentJobs();
   const busy = jobs.length > 0;
   useEffect(() => {

@@ -6,7 +6,7 @@ import { createStore, del, get, keys, set } from "idb-keyval";
 import { CHUNK, NS } from "../config";
 import { SpaceServer, type Me, type SpaceMsg } from "./demoSpaceServer";
 import { buildCaption, parseCaption } from "./meta";
-import type { Account, Backend, ChatMediaOpts, ChatRef, ChatTopic, FileMeta, FinishOpts, IncomingShare, MediaInfo, PartyMessage, PartyRef, RawItem, ShareRef, SpaceInfo, SpacePerson, SpaceRef, Src, UploadSession } from "./types";
+import type { CopyChannel, Account, Backend, ChatMediaOpts, ChatRef, ChatTopic, FileMeta, FinishOpts, IncomingShare, MediaInfo, PartyMessage, PartyRef, RawItem, ShareRef, SpaceInfo, SpacePerson, SpaceRef, Src, UploadSession } from "./types";
 import { PartyEndedError, ShareGoneError } from "./types";
 
 const store = createStore(`${NS}-demo`, "data");
@@ -844,6 +844,53 @@ export class DemoBackend implements Backend {
       doc: `${r.src}:${r.id}`, ...(forum ? { topic: r.topic || 1 } : {}),
     }));
     return { items, next: older.length > limit ? page[page.length - 1].id : undefined, count: list.length };
+  }
+
+  // ---- Copy on a second Telegram account (here: a second list in this browser) ----
+  async copyChannels() {
+    return { own: [], posting: [] };
+  }
+  async copyInto(to: CopyChannel, items: RawItem[]): Promise<(number | null)[]> {
+    const delay = demoDelay();
+    if (delay) await sleep(delay);
+    const flood = Number((globalThis as any).__NIMBUS_TEST_FLOOD__) || 0;
+    if (flood > 0) {
+      (globalThis as any).__NIMBUS_TEST_FLOOD__ = 0;
+      throw Object.assign(new Error(`A wait of ${flood} seconds is required (caused by FLOOD_WAIT_${flood})`), { seconds: flood });
+    }
+    return this.mutate(async (all) => {
+      const out: (number | null)[] = [];
+      for (const i of items) {
+        const r = all.find((x) => x.src === i.src && x.id === i.id);
+        if (!r) {
+          out.push(null);
+          continue;
+        }
+        const id = await this.nextId();
+        all.push({ ...r, src: `copy:${to.id}` as Src, id, from: `${i.src}:${i.id}` });
+        out.push(id);
+      }
+      return out;
+    });
+  }
+  private async copied(to: CopyChannel) {
+    return (await this.records()).filter((r) => (r.src as string) === `copy:${to.id}`);
+  }
+  async copyDetails(to: CopyChannel, id: number, meta: FileMeta, displayName: string) {
+    return this.mutate(async (all) => {
+      const r = all.find((x) => (x.src as string) === `copy:${to.id}` && x.id === id);
+      if (r) r.caption = buildCaption(displayName, meta);
+      return !!r;
+    });
+  }
+  async copyNewest(to: CopyChannel) {
+    return Math.max(0, ...(await this.copied(to)).map((r) => r.id));
+  }
+  async copyList(to: CopyChannel) {
+    return (await this.copied(to)).map((r) => ({ id: r.id, doc: r.folderMarker ? "" : r.from!, item: { meta: parseCaption(r.caption), folderMarker: r.folderMarker } }));
+  }
+  async fileIds(items: RawItem[]) {
+    return items.map((i) => (i.folderMarker ? "" : `${i.src}:${i.id}`));
   }
 
   async copyFromChat(items: RawItem[]): Promise<(RawItem | null)[]> {

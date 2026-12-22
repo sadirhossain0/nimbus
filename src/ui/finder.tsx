@@ -19,6 +19,7 @@ import {
 } from "@mui/icons-material";
 import { ListItemButton, ListItemIcon, ListItemText, ListSubheader } from "@mui/material";
 import DocumentScannerRounded from "@mui/icons-material/DocumentScannerRounded";
+import PeopleAltRounded from "@mui/icons-material/PeopleAltRounded";
 import { useEffect, useState, type ReactNode } from "react";
 import { isAndroidApp } from "../core/android";
 import { backupAvailable } from "../core/backup";
@@ -55,6 +56,7 @@ const SETTINGS: SettingEntry[] = [
   S("Storage destination", "Storage destination", ["private channel", "saved messages", "where files are stored"], <CloudQueueRounded />),
   S("Folder backup", "Folder backup", ["back up a folder", "watch folder", "sync folder", "computer"], <FolderCopyRounded />, backupAvailable),
   S("Copy of your library", "Copy of your library", ["mirror", "external drive", "usb", "second copy", "download everything", "local copy", "hard drive"], <SaveRounded />, mirrorAvailable),
+  S("Copy on a second Telegram account", "Copy on a second Telegram account", ["mirror", "another account", "second account", "banned", "lost account", "restore", "duplicate"], <PeopleAltRounded />),
   S("Running in the background", "Keep running when the window is closed", ["tray", "background", "minimize", "close window", "menu bar", "quit"], <WebAssetOffRounded />, trayAvailable),
   S("Running in the background", "Start when I log in", ["autostart", "startup", "start with windows", "login", "boot"], <LoginRounded />, trayAvailable),
   S("Nimbus as a drive", "Nimbus as a drive", ["network drive", "map drive", "webdav", "explorer", "finder", "mount", "connect to server"], <LanRounded />, driveAvailable),
