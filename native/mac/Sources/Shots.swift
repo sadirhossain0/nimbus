@@ -328,7 +328,7 @@ enum Shots {
         await shot("49c-people-off")
         await model.guarded { for what in ["people", "photos", "text"] { try await Engine.ask("smartSet", ["what": what, "on": true]) } }
         for _ in 0..<200 {
-            if let n = try? await model.everyone().count, n >= 3 { break }
+            if let p = try? await Engine.object("smart")["people"] as? [String: Any], p["state"] as? String == "ready" { break }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         try? await Task.sleep(nanoseconds: 1_500_000_000)
