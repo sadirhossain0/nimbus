@@ -219,6 +219,20 @@ macro_rules! pictures {
 /// Each with its small version, the size Telegram makes them.
 const PICTURES: [(&[u8], &[u8]); 8] = pictures!("dawn" "lake" "desert" "forest" "dusk" "field" "snow" "night");
 
+/// A quiet note going up and down, for 72 seconds.
+fn recording() -> Vec<u8> {
+    const RATE: u32 = 44_100;
+    let size = RATE * 72 * 2;
+    let mut wav = [b"RIFF".as_slice(), &(36 + size).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &1u16.to_le_bytes(), &1u16.to_le_bytes(), &RATE.to_le_bytes(), &(RATE * 2).to_le_bytes(), &2u16.to_le_bytes(), &16u16.to_le_bytes(), b"data", &size.to_le_bytes()].concat();
+    // Four seconds over and over, which fit together.
+    let round: Vec<u8> = (0..RATE * 4).flat_map(|i| {
+        let t = f64::from(i) / f64::from(RATE) * std::f64::consts::TAU;
+        (((t * 220.0 + (t * 0.25).sin() * 60.0).sin() * 1200.0) as i16).to_le_bytes()
+    }).collect();
+    wav.extend(round.repeat(18));
+    wav
+}
+
 /// NIMBUS_DEMO_FILES=5000 adds that many photos, to see how the apps do with a large library.
 pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
     let file = |folder: &str, name: &str, bytes: Vec<u8>, fav: bool| {
@@ -240,7 +254,7 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
         s.caption = crate::meta::build_caption(app, &name, &meta);
         s
     };
-    let video = |folder: &str, name: &str, n: usize, seconds: f64| Stored { seconds: Some(seconds), ..Stored { picture: Some(PICTURES[n].1.into()), ..file(folder, name, vec![0; 9_437_184], false) } };
+    let video = |folder: &str, name: &str, n: usize, seconds: f64| Stored { seconds: Some(seconds), ..Stored { picture: Some(PICTURES[n].1.into()), ..file(folder, name, include_bytes!("../demo/walk.mp4").to_vec(), false) } };
     let note = |s: &str| s.as_bytes().to_vec();
     let many = std::env::var("NIMBUS_DEMO_FILES").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
     let mut messages: Vec<Stored> = (0..many).map(|i| photo("/Camera", &format!("IMG_{:05}.jpg", i + 1), i, false)).collect();
@@ -252,14 +266,15 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
         file("/Work", "Project files.zip", vec![0; 5_242_880], false),
         file("/Trips/Lisbon", "Packing list.txt", note("Passport\nCharger\nSunscreen\n"), false),
         file("/Trips/Lisbon", "Tickets.pdf", vec![0; 92_160], false),
-        file("/Music", "Rainy evening.mp3", vec![0; 3_145_728], true),
-        file("/Music", "Long way home.mp3", vec![0; 4_194_304], false),
+        file("/Music", "Rainy evening.mp3", include_bytes!("../demo/song.mp3").to_vec(), true),
+        file("/Music", "Long way home.mp3", include_bytes!("../demo/song.mp3").to_vec(), false),
         old(photo("/Trips/Lisbon", "Harbour.jpg", 4, true), 1),
         old(photo("/Trips/Lisbon", "Old town.jpg", 2, false), 3),
+        file("/Camera", "Morning walk.srt", note("1\n00:00:01,000 --> 00:00:14,000\nThe lake is quiet this early.\n\n2\n00:00:15,000 --> 00:00:40,000\n<i>Birds in the distance</i>\n"), false),
         photo("/Camera", "IMG_2041.jpg", 7, false),
         photo("/Camera", "IMG_2042.jpg", 6, false),
         photo("/Camera", "IMG_2043.jpg", 5, true),
-        file("/", "Recording.wav", vec![0; 12_582_912], false),
+        file("/", "Recording.wav", recording(), false),
         file("/", "Garden plan.pdf", vec![0; 1_258_291], false),
         file("/", "Welcome.txt", note("This is a demo account. Nothing here is in Telegram.\n"), false),
         photo("/Camera", "IMG_2044.jpg", 3, false),

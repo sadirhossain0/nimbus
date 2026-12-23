@@ -5,7 +5,7 @@
 use crate::about;
 use crate::search::Picked;
 use crate::retouch::{self, Drag, Edit};
-use crate::client::{Upload, Client, Naming, Ops, Sort, View};
+use crate::client::{self, Queue, Upload, Client, Naming, Ops, Sort, View};
 use crate::telegram::{Api, Error};
 use crate::{config::App, meta, session};
 use serde::Deserialize;
@@ -98,6 +98,16 @@ enum Call {
     Crop { #[serde(flatten)] drag: Drag },
     /// From this day in earlier years: a `title` and `years`, each with a `title`, a `date` and its `files`.
     Memories,
+
+    // Playing. The address works while the app runs, also for jumping ahead, and only on this device.
+    /// `url` for the system's player, `from` where it was stopped, and `subtitles` lying next to it.
+    Stream { key: String },
+    /// Every few seconds while playing, and when leaving: `at` seconds of `of`.
+    Stopped { key: String, at: f64, of: f64 },
+    /// Lines with `from`, `to` and `text`, of a stored file or one on this device.
+    Subtitles { key: Option<String>, path: Option<PathBuf>, op: Option<String> },
+    /// Music: which one comes now, after next, back or ended. Null: it stops. Answers at once.
+    Queue { #[serde(flatten)] queue: Queue },
     /// Null when nothing with this name is running.
     Progress { op: String },
     Cancel { op: String },
@@ -234,6 +244,10 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::SaveEdit { key, edit, op } => wait(client()?.save_edit(&key, edit, as_chosen, &OPS.begin(op).op))?,
         Call::Crop { drag } => json!(retouch::dragged(&drag)),
         Call::Memories => client()?.memories(chrono::Local::now()),
+        Call::Stream { key } => wait(client()?.stream(&key))?,
+        Call::Stopped { key, at, of } => client()?.stopped(&key, at, of)?,
+        Call::Subtitles { key, path, op } => wait(client()?.subtitles(key.as_deref(), path.as_deref(), &OPS.begin(op).op))?,
+        Call::Queue { queue } => json!(client::turn_to(&queue)),
         Call::Trash { keys, op } => wait(client()?.trash(&keys, &OPS.begin(op).op))?,
         Call::Restore { keys, folders, op } => wait(client()?.restore(&keys, &folders, &OPS.begin(op).op))?,
         Call::DeleteForever { keys, op } => wait(client()?.delete_forever(keys.as_deref(), &OPS.begin(op).op))?,

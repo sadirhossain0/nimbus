@@ -50,7 +50,7 @@ enum Shots {
         }
         let (home, camera, documents) = (Place(view: "home"), Place(view: "folder", folder: "/Camera"), Place(view: "folder", folder: "/Documents"))
         await at(home)
-        need(model.overview.files == 22 && model.overview.folders.count == 5, "the first page is wrong")
+        need(model.overview.files == 23 && model.overview.folders.count == 5, "the first page is wrong")
         model.look = .grid
         for dark in [false, true] {
             NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)

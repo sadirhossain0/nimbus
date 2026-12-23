@@ -33,6 +33,12 @@ pub struct Settings {
     pub checksums: bool,
     pub thumbnails: bool,
     pub auto_update: bool,
+    /// Films go on where they were stopped.
+    pub remember_position: bool,
+    /// After a video, the next one in the list.
+    pub autoplay_next: bool,
+    /// How fast videos play: 1 is normal.
+    pub speed: f64,
     /// The version whose notes were seen, one the person doesn't want, and when GitHub was last asked.
     seen: String,
     pub skipped: String,
@@ -40,7 +46,7 @@ pub struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { theme: "system".into(), accent: "system".into(), split_mb: 1990, checksums: true, thumbnails: true, auto_update: true, seen: String::new(), skipped: String::new(), checked: 0 }
+        Settings { theme: "system".into(), accent: "system".into(), split_mb: 1990, checksums: true, thumbnails: true, auto_update: true, remember_position: true, autoplay_next: true, speed: 1.0, seen: String::new(), skipped: String::new(), checked: 0 }
     }
 }
 
