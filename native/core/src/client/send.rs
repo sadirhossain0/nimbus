@@ -29,6 +29,9 @@ pub struct Upload {
     pub replace: Option<String>,
     #[serde(rename = "partMB")]
     pub part_mb: Option<u64>,
+    /// Without these it's done as always: a small picture is made, and a checksum kept.
+    pub thumbnail: Option<bool>,
+    pub checksum: Option<bool>,
 }
 
 /// A file an app found by itself: `folder` is inside the one it goes to, "" for one that was picked alone.
@@ -129,7 +132,9 @@ fn extras(u: &Upload, name: &str, file: &std::fs::File, size: u64) -> Extras {
     if mime == "image/jpeg" {
         e.taken = picture::taken(&mut f);
     }
-    if e.thumb.is_none() && size < PHOTO_MOST && meta::category_of(name, &mime) == Category::Photo {
+    if u.thumbnail == Some(false) {
+        e.thumb = None;
+    } else if e.thumb.is_none() && size < PHOTO_MOST && meta::category_of(name, &mime) == Category::Photo {
         if let Some(s) = picture::small(&mut f) {
             (e.thumb, e.picture) = (Some(s.jpeg), Some(s.size));
         }
@@ -209,7 +214,7 @@ impl Client {
                     add(n, v);
                 }
             }
-            if k == parts - 1 {
+            if k == parts - 1 && u.checksum != Some(false) {
                 add("h", json!(hex(&hash.clone().finalize())));
             }
             if k == 0 {

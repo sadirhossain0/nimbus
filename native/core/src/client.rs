@@ -221,7 +221,12 @@ impl Client {
 
     pub async fn qr(&self) -> Res<Value> {
         match self.tg.qr().await? {
-            Qr::Show { link, expires } => Ok(json!({ "step": "qr", "link": link, "expires": expires })),
+            Qr::Show { link, expires } => {
+                // Rows of dots, "1" is a dark one. The screen leaves a light edge of four dots around it.
+                let code = qrcodegen::QrCode::encode_text(&link, qrcodegen::QrCodeEcc::Medium).map_err(|_| other("The code couldn't be drawn."))?;
+                let dots: Vec<String> = (0..code.size()).map(|y| (0..code.size()).map(|x| if code.get_module(x, y) { '1' } else { '0' }).collect()).collect();
+                Ok(json!({ "step": "qr", "link": link, "expires": expires, "dots": dots }))
+            }
             Qr::Then(s) => self.step(s),
         }
     }
@@ -278,6 +283,22 @@ impl Client {
     /// Whether there's a list to show already.
     pub fn known(&self) -> bool {
         self.known.load(Relaxed)
+    }
+
+    /// How much room pictures and opened files take. They're fetched again when needed.
+    pub fn kept(&self, clear: bool) -> Value {
+        fn size(at: &Path) -> u64 {
+            std::fs::read_dir(at).into_iter().flatten().flatten().map(|e| match e.metadata() {
+                Ok(m) if m.is_dir() => size(&e.path()),
+                Ok(m) => m.len(),
+                Err(_) => 0,
+            }).sum()
+        }
+        let all = [PICTURES, OPENED].map(|f| self.cache.join(f));
+        if clear {
+            all.iter().for_each(|f| drop(std::fs::remove_dir_all(f)));
+        }
+        json!({ "bytes": all.iter().map(|f| size(f)).sum::<u64>() })
     }
 
     // ---- the library --------------------------------------------------------------------------

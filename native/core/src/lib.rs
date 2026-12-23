@@ -1,4 +1,5 @@
 //! The engine all native Nimbus apps share. See ../README.md.
+pub mod about;
 pub mod client;
 pub mod config;
 #[cfg(feature = "demo")]

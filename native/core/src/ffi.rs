@@ -2,6 +2,7 @@
 //! Swift and C# need no generated code, and a new call needs no change in the bridge.
 //!
 //! Answers are {"ok": …} or {"error": "…", "code": "…", "signedOut": false}. See include/nimbus_core.h.
+use crate::about;
 use crate::search::Picked;
 use crate::client::{Upload, Client, Naming, Ops, Sort, View};
 use crate::telegram::{Api, Error};
@@ -23,6 +24,15 @@ enum Call {
     /// Whether the saved sign-in can be used. Never returns the key.
     CheckSession { session: String },
 
+    /// How the person likes the app. The first time with `at`, a file of the app's own to keep them in; `set` changes some of them.
+    Settings { at: Option<PathBuf>, #[serde(default)] set: serde_json::Map<String, Value> },
+    /// The version, what's new in it, and where to ask for newer ones. `opened` once, when the app has just started.
+    About { #[serde(default)] opened: bool },
+    /// GitHub's answer to that question, which the app fetches the system's way.
+    Releases { answer: String },
+    /// "Report a problem": a link to a filled-in GitHub issue. `system`: like "Android 16".
+    Report { #[serde(default)] note: String, system: String, #[serde(default)] language: String },
+
     // One signed-in app. These wait for their answer: call them away from the thread that draws.
     /// `saved` is what an earlier answer gave to keep. `cache` is a folder of the app's own, emptied on sign-out.
     /// `known` in the answer: there's a file list from last time to show while refreshing. `api` is only for builds without a built-in one.
@@ -38,6 +48,8 @@ enum Call {
     /// view: folder, all, recent, favorites, photos, videos, music, documents, trash. sort: newest, oldest, name, largest.
     List { #[serde(default)] view: View, #[serde(default)] folder: String, #[serde(default)] query: String, #[serde(default)] filters: Picked, #[serde(default)] sort: Sort },
     Overview,
+    /// How much room pictures and opened files take on this device.
+    Kept { #[serde(default)] clear: bool },
     Folders,
     Thumb { key: String },
     Download { key: String, to: PathBuf, op: Option<String> },
@@ -84,6 +96,12 @@ struct ApiKey {
     hash: String,
 }
 
+impl From<String> for Fail {
+    fn from(t: String) -> Self {
+        t.as_str().into()
+    }
+}
+
 /// What went wrong: a sentence for people, a code for "Copy details", and whether to show sign-in again.
 struct Fail {
     text: String,
@@ -124,6 +142,7 @@ fn start(app: App, device: String, saved: Option<String>, cache: PathBuf, api: O
         {
             let c = crate::demo::client(app, saved.is_some_and(|s| !s.is_empty()), &cache);
             let answer = json!({ "signedIn": c.signed_in(), "known": c.known() });
+            about::keep_troubles(&cache, c.signed_in());
             set_client(Some(c));
             return Ok(answer);
         }
@@ -133,6 +152,7 @@ fn start(app: App, device: String, saved: Option<String>, cache: PathBuf, api: O
     let (id, hash) = api.ok_or("This build has no Telegram API key.")?;
     let c = wait(async { Client::start(app, Api { id, hash, device }, saved.as_deref(), &cache) })?;
     let answer = json!({ "signedIn": c.signed_in(), "known": c.known() });
+    about::keep_troubles(&cache, c.signed_in());
     set_client(Some(c));
     Ok(answer)
 }
@@ -144,6 +164,10 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::BuildCaption { app, name, meta } => json!(meta::build_caption(app, &name, &meta)),
         Call::Assemble { items } => json!(meta::assemble(&items)),
         Call::CheckSession { session } => json!({ "server": session::import(&session)?.home_dc }),
+        Call::Settings { at, set } => about::set(at, set)?,
+        Call::About { opened } => about::about(opened),
+        Call::Releases { answer } => about::releases(&answer)?,
+        Call::Report { note, system, language } => about::report(&note, &system, &language),
         Call::Start { app, device, saved, cache, api, demo } => start(app, device, saved, cache, api, demo)?,
         Call::SendCode { phone } => wait(client()?.send_code(&phone))?,
         Call::Code { code } => wait(client()?.code(&code))?,
@@ -154,16 +178,24 @@ fn run(c: Call) -> Result<Value, Fail> {
             let r = wait(client()?.sign_out());
             // Without a connection the person is still signed out here; Telegram lists it under Devices.
             set_client(None);
+            about::forget_troubles();
             r?
         }
         Call::Refresh { op } => wait(client()?.refresh(&OPS.begin(op).op))?,
         Call::List { view, folder, query, filters, sort } => client()?.list(view, &folder, &query, filters.filters(), sort),
         Call::Overview => client()?.overview(),
+        Call::Kept { clear } => client()?.kept(clear),
         Call::Folders => client()?.folders(),
         Call::Thumb { key } => wait(client()?.thumbnail(&key))?,
         Call::Download { key, to, op } => wait(client()?.download(&key, &to, &OPS.begin(op).op))?,
         Call::Open { key, op } => wait(client()?.open(&key, &OPS.begin(op).op))?,
-        Call::Upload { file, op } => wait(client()?.upload(file, &OPS.begin(op).op))?,
+        Call::Upload { mut file, op } => {
+            let s = about::settings();
+            file.part_mb.get_or_insert(s.split_mb);
+            file.thumbnail.get_or_insert(s.thumbnails);
+            file.checksum.get_or_insert(s.checksums);
+             wait(client()?.upload(file, &OPS.begin(op).op))?
+        }
         Call::Plan { paths, files, folder } => client()?.plan(&paths, files, &folder)?,
         Call::Unfinished => client()?.unfinished(),
         Call::DropUnfinished { name, folder, changed } => { wait(client()?.drop_unfinished(&name, &folder, changed))? }
@@ -192,12 +224,17 @@ pub fn call(request: &str) -> String {
     // The request can hold private text, so the error doesn't quote it.
     let answer = match serde_json::from_str::<Call>(request) {
         // A bug here must not take the whole app down, and unwinding into another language isn't allowed.
-        Ok(c) => std::panic::catch_unwind(|| run(c)).unwrap_or_else(|_| Err("Something went wrong inside Nimbus.".into())),
+        Ok(c) => std::panic::catch_unwind(|| run(c)).unwrap_or_else(|_| Err(Fail { text: "Something went wrong inside Nimbus.".into(), code: "PANIC".into(), signed_out: false })),
         Err(e) => Err(format!("Unknown or malformed call (column {}).", e.column()).as_str().into()),
     };
     match answer {
         Ok(v) => json!({ "ok": v }),
-        Err(e) => json!({ "error": e.text, "code": e.code, "signedOut": e.signed_out }),
+        Err(e) => {
+            #[derive(Deserialize)]
+            struct Name { call: String }
+            about::trouble(&e.text, &e.code, &serde_json::from_str::<Name>(request).map_or("".into(), |n| n.call));
+            json!({ "error": e.text, "code": e.code, "signedOut": e.signed_out })
+        }
     }
     .to_string()
 }

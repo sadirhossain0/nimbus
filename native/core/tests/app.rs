@@ -22,9 +22,27 @@ fn from_sign_in_to_upload() {
     assert_eq!(ask(json!({ "call": "list" }))["error"], "The app hasn't started yet.");
     assert_eq!(ok(json!({ "call": "start", "app": "nimbus", "device": "Test", "saved": null, "cache": cache, "demo": true })), json!({ "signedIn": false, "known": false }));
 
+    // How the person likes it: kept in a file, and back after a restart.
+    let at = dir.join("likes/settings.json");
+    assert_eq!(ask(json!({ "call": "settings", "set": { "theme": "dark" } }))["code"], "APP");
+    assert_eq!(ok(json!({ "call": "settings", "at": at }))["theme"], "system");
+    assert_eq!(ok(json!({ "call": "settings", "set": { "theme": "dark", "splitMB": 100 } }))["splitMB"], 100);
+    assert!(ask(json!({ "call": "settings", "set": { "splitMB": "x" } })).get("error").is_some());
+    assert_eq!(ok(json!({ "call": "settings", "at": at }))["theme"], "dark");
+    // What's new shows after an update, once, and not the first time.
+    assert_eq!(ok(json!({ "call": "about", "opened": true }))["updated"], false);
+    ok(json!({ "call": "settings", "set": { "seen": "0.9.0" } }));
+    let about = ok(json!({ "call": "about", "opened": true }));
+    assert!(about["updated"] == true && about["due"] == true && !about["notes"].as_array().unwrap().is_empty());
+    assert_eq!(ok(json!({ "call": "about", "opened": true }))["updated"], false);
+    assert_eq!(ok(json!({ "call": "releases", "answer": "[]" })), json!({ "newer": false }));
+    assert_eq!(ok(json!({ "call": "about" }))["due"], false);
+    assert!(ok(json!({ "call": "report", "note": "It's slow", "system": "Test 1", "language": "en" }))["text"].as_str().unwrap().contains("It's slow"));
+
     // Sign in.
     assert_eq!(ask(json!({ "call": "sendCode", "phone": "12" }))["code"], "PHONE_NUMBER_INVALID");
-    assert!(ok(json!({ "call": "qr" }))["link"].as_str().unwrap().starts_with("tg://login?token="));
+    let qr = ok(json!({ "call": "qr" }));
+    assert!(qr["link"].as_str().unwrap().starts_with("tg://login?token=") && qr["dots"][0].as_str().unwrap().starts_with("11111110"));
     assert_eq!(ok(json!({ "call": "sendCode", "phone": "+1 (555) 0100" })), json!({ "step": "code" }));
     let wrong = ask(json!({ "call": "code", "code": "1" }));
     assert_eq!((wrong["error"].as_str(), wrong["signedOut"].as_bool()), (Some("That code isn't right. Check it and try again."), Some(false)));
@@ -57,6 +75,7 @@ fn from_sign_in_to_upload() {
     let open = json!({ "call": "open", "key": top["files"][0]["key"] });
     let path = ok(open.clone())["path"].as_str().unwrap().to_string();
     assert!(path.ends_with("Welcome.txt"));
+    assert!(ok(json!({ "call": "kept" }))["bytes"].as_u64().unwrap() > 0);
     let first = std::fs::metadata(&path).unwrap().modified().unwrap();
     assert_eq!(ok(open)["path"], path.as_str());
     assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), first, "fetched again");
