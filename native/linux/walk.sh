@@ -81,10 +81,18 @@ elif [ $HALF = 8 ]; then
 # Scanning: a photo of a page is straightened, a corner moved, looked at in black and white, and two pages become one PDF.
 convert -size 900x1200 xc:'#4b3a2e' -fill '#dedacf' -draw 'polygon 180,144 738,240 684,1080 108,960' -fill '#333' -draw 'polygon 250,300 480,340 476,362 246,322' \
   -draw 'polygon 240,420 640,488 638,500 238,432' -draw 'polygon 234,480 620,546 618,558 232,492' -draw 'polygon 228,540 630,608 628,620 226,552' "$HOME_DIR/page.jpg"
-pages() { at "Choose photos"; xdotool type --delay 60 "$HOME_DIR/page.jpg"; sleep 1; key shift+End; key Delete; key Return; at "Check the edges"; sleep 1; }
-xdotool mousemove 943 28 click 1; sleep 0.6; key Down Down Return; at "Scan a document"; shot 100-scan; key Tab; xdotool mousemove 540 525 click 1; pages; shot 101-edges
+# GTK completes the path while it's typed, and on a busy machine can leave a piece of it out: then it says so, and it's chosen again.
+pages() {
+  for N in 1 2 3; do
+    xdotool mousemove 540 $1 click 1; at "Choose photos"; xdotool type "/"; sleep 1; key ctrl+a; xdotool type --delay 60 "$HOME_DIR/page.jpg"; sleep 1; key shift+End; key Delete; key Return
+    for _ in $(seq 20); do xdotool search --onlyvisible --name "^Check the edges" >/dev/null 2>&1 && { sleep 1; return; }; sleep 0.25; done
+    key Escape
+  done
+  at "Check the edges"
+}
+xdotool mousemove 943 28 click 1; sleep 0.6; key Down Down Return; at "Scan a document"; shot 100-scan; key Tab; pages 525; shot 101-edges
 key Tab; key Left Left Left; shot 102-corner; key Return; at "Scan a document"; sleep 0.6; shot 103-page
-xdotool mousemove 540 690 click 1; pages; xdotool mousemove 555 690 click 1; sleep 0.4; xdotool mousemove 926 28 click 1; at "Scan a document"; sleep 0.6; shot 104-two
+pages 690; xdotool mousemove 555 690 click 1; sleep 0.4; xdotool mousemove 926 28 click 1; at "Scan a document"; sleep 0.6; shot 104-two
 xdotool mousemove 926 28 click 1; at "Home"; sleep 1; shot 105-saved; xdotool type "s"; sleep 1; xdotool type --delay 60 "can 20"; sleep 1; key Return; sleep 1.5; shot 106-pdf
 [ "$(cat "$XDG_CACHE_HOME"/app.nimbus.cloud.Preview/open/*/Scan*.pdf | grep -ac "/Type /Page ")" = 2 ] || { shot failed; echo "The scan isn't a PDF of two pages"; exit 1; }
 elif [ $HALF = 9 ]; then

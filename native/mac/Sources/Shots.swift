@@ -197,6 +197,8 @@ enum Shots {
         await shot("14-trash")
         await model.restore(model.pickedFiles)
         need(model.entries.isEmpty && model.trouble == nil, "they aren't restored")
+        // The demo knows who's in a photo by its name: they get their own ones back.
+        for p in photos { _ = try? await Engine.ask("rename", ["key": p.key, "name": p.name]) }
         await shot("15-trash-empty")
         // Playing. The time is the player's own: a picture alone wouldn't show that it runs.
         let (videos, songs) = (Place(view: "videos"), Place(view: "music"))

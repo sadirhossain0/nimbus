@@ -2,6 +2,7 @@
 //! people.ts, textSearch.ts). Nothing here knows about files or Telegram.
 pub mod eyes;
 pub mod faces;
+mod narrow;
 pub mod pdf;
 pub mod words;
 
@@ -18,6 +19,15 @@ type Out = Result<Vec<Tensor<f32>>, String>;
 
 fn load(at: &Path) -> Result<Model, String> {
     Model::load_file(at).map_err(|e| e.to_string())
+}
+/// One with weights of 8 bits. Processors other than Intel's and AMD's have room for them as they are.
+fn load_small(at: &Path) -> Result<Model, String> {
+    if !cfg!(target_arch = "x86_64") {
+        return load(at);
+    }
+    let mut b = std::fs::read(at).map_err(|e| e.to_string())?;
+    narrow::narrow(&mut b).filter(|n| *n > 0).ok_or("The model isn't written as expected")?;
+    Model::load(b).map_err(|e| e.to_string())
 }
 fn options() -> Option<RunOptions> {
     Some(RunOptions::default().with_thread_pool(Some(HALF.clone())))
