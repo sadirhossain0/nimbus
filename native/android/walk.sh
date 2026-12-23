@@ -49,8 +49,16 @@ adb shell input keyevent BACK; tap "Search"; adb shell input text Rainy; tap "Ra
 tap 'Rainy evening"'; sleep 1; shot 6l-now-playing; adb shell input keyevent BACK; sleep 1; tap "Stop"
 tap "Close search"; tap "Home"; tap "Search"; adb shell input text welcome; see "Welcome.txt"; shot 7-search
 tap "More for Welcome.txt"; see "Save a copy"; shot 8-menu
-tap "Open"; sleep 3
-adb shell run-as "$ID" sh -c "'cat cache/open/*/Welcome.txt'" | grep -q "demo account" || fail "Welcome.txt wasn't opened"
+tap "Open"; see "This is a demo"; shot 8b-text; adb shell input keyevent BACK; sleep 1
+# Reading: a PDF, what's in a ZIP, and a new ZIP with a password.
+find_file() { tap "Close search"; tap "Search"; adb shell input text "$1"; }
+find_file Garden; tap "Garden plan.pdf"; see "Page 1"; sleep 2; shot 8c-pdf; adb shell input keyevent BACK; sleep 1
+find_file Project; tap "Project files.zip"; see "5 files"; shot 8d-archive; tap "Drawings"; see "2 files"; tap "Sizes.csv"; sleep 2; shot 8e-inside
+adb shell input keyevent BACK; see "2 files"; adb shell input keyevent BACK; see "5 files"; tap "Put all in Nimbus"; see "Put here"; shot 8f-put; tap "Cancel"; adb shell input keyevent BACK; sleep 1
+find_file Garden; tap "More for Garden plan.pdf"; tap "Make a ZIP"; see "Password, if you want one"; shot 8g-zip
+tap "Password, if you want one"; adb shell input text blue; sleep 1; tap "Put in Nimbus"; sleep 3; tap "Garden plan.zip"; see "1 file, with a password"; tap "Garden plan.pdf"
+see "This archive needs a password"; tap 'Password"'; adb shell input text red; sleep 1; tap 'Open"'; see "That password isn"; shot 8h-wrong
+tap 'Password"'; adb shell input text blue; sleep 1; tap 'Open"'; see "Page 1"; sleep 2; shot 8i-unlocked
 # The first page once more, in the dark.
 adb shell cmd uimode night yes; adb shell am force-stop "$ID"
 adb shell am start -W -n "$ID/app.nimbus.preview.MainActivity" --ez demo true

@@ -32,6 +32,8 @@ data class Item(
     val favorite: Boolean, val thumb: Boolean, val seconds: Int, val complete: Boolean, val tags: List<String>, val note: String?,
     /** How far the photo was turned here: 0, 90, 180 or 270. */
     val turn: Int = 0,
+    /** What it opens with in this app; null: another app. */
+    val opens: String? = null,
 )
 data class Listing(val folders: List<Folder> = emptyList(), val files: List<Item> = emptyList())
 data class Overview(val files: Int = 0, val bytes: Long = 0, val folders: List<Folder> = emptyList(), val recent: List<Item> = emptyList(), val trash: Int = 0, val tags: List<String> = emptyList(), val exts: List<String> = emptyList())
@@ -63,7 +65,7 @@ class Transfer(val op: String, title: String) {
 
 enum class After { Open, Share }
 
-class Model(private val app: Application) : AndroidViewModel(app) {
+class Model(internal val app: Application) : AndroidViewModel(app) {
     var step by mutableStateOf(Step.Loading); private set
     var busy by mutableStateOf(false); private set
     var hint by mutableStateOf<String?>(null); private set
@@ -98,6 +100,9 @@ class Model(private val app: Application) : AndroidViewModel(app) {
 
     val films = Films(app, viewModelScope, ::guarded)
     val music = Music(app, viewModelScope, ::guarded)
+    val reader = Reader(this)
+    internal fun later(work: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) { viewModelScope.launch(block = work) }
+    internal fun reload() = show()
     override fun onCleared() { films.close(); music.stop() }
     fun subtitles(app: Application, from: Uri) { viewModelScope.launch { guarded { films.use(withContext(Dispatchers.IO) { readable { copied(app, from) } }) } } }
 
@@ -159,7 +164,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
     private fun save(a: JSONObject) { if (!demo) keep.signIn = a.getString("saved") }
 
     /** Shows what went wrong instead of throwing. */
-    private suspend fun guarded(work: suspend () -> Unit): Boolean = try {
+    internal suspend fun guarded(work: suspend () -> Unit): Boolean = try {
         work()
         true
     } catch (e: Engine.Problem) {
@@ -171,7 +176,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
     private suspend fun signedOut() {
         if (!demo) keep.signIn = null
         Pictures.forget()
-        films.close(); music.stop()
+        films.close(); music.stop(); reader.close()
         before.clear()
         place = Place("home"); listing = Listing(); listed = null; overview = Overview(); query = null; picks = Picks(); understood = emptyList(); unfinished = emptyList(); details = null; viewing = null; editing = null; memories = "" to emptyList(); asking = null; chosen = emptyMap(); newer = null; pages.clear()
         loaded = false; offline = false; account = ""
@@ -373,7 +378,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
 
     // ---- moving files ----------------------------------------------------------------------
 
-    private fun transfer(title: String, work: suspend (Transfer) -> Unit) {
+    internal fun transfer(title: String, work: suspend (Transfer) -> Unit) {
         val t = Transfer("job${++ops}", title)
         transfers.add(t)
         viewModelScope.launch {
@@ -400,9 +405,11 @@ class Model(private val app: Application) : AndroidViewModel(app) {
             f.kind == "photo" -> look(f, onScreen())
             f.kind == "video" -> { music.deck?.player?.pause(); films.open(f, onScreen()) }
             f.kind == "audio" -> music.open(f, onScreen())
-            else -> hand(f, After.Open)
+            else -> read(f)
         }
     }
+    /** In this app if it can, also an earlier version. */
+    fun read(f: Item) { if (!reader.open(f)) hand(f, After.Open) }
     /** A photo in the viewer, with the others from there to go on to. */
     fun look(f: Item, all: List<Item>) {
         val photos = all.filter { it.kind == "photo" && it.complete }.ifEmpty { listOf(f) }
@@ -621,9 +628,23 @@ class Model(private val app: Application) : AndroidViewModel(app) {
     } catch (e: Engine.Problem) { null }
     fun renameMany(files: List<Item>, how: Map<String, Any>) = change("Renaming", "Renamed ${count(files.size)}", "renameMany", "keys" to keys(files), "how" to JSONObject(how), "go" to true)
 
+    /** [to]: a place on the phone that was picked; null: next to the files. */
+    fun pack(files: List<Item>, name: String, password: String, to: Uri?) {
+        val made = File(app.cacheDir, "pack ${++ops}.zip").takeIf { to != null }
+        change("Making $name", if (to == null) "$name made" else null, "pack", "keys" to keys(files), "name" to name, "password" to password,
+            "to" to made?.path, "folder" to if (to != null) null else if (place.view == "folder") place.folder else files[0].folder) {
+            if (made != null && to != null) {
+                viewModelScope.launch {
+                    guarded { withContext(Dispatchers.IO) { readable { (app.contentResolver.openOutputStream(to) ?: throw IOException()).use { o -> made.inputStream().use { it.copyTo(o) } } } }; said = Said("$name saved") }
+                    withContext(Dispatchers.IO) { made.delete() }
+                }
+            }
+        }
+    }
+
     suspend fun folders(): List<String> = try { (Engine.ask("folders") as JSONArray).words() } catch (e: Engine.Problem) { emptyList() }
 
-    private fun <T> readable(work: () -> T): T = try { work() } catch (e: Exception) {
+    internal fun <T> readable(work: () -> T): T = try { work() } catch (e: Exception) {
         throw Engine.Problem(app.getString(R.string.cant_read), "READ_${e.javaClass.simpleName}", false)
     }
 }
@@ -632,7 +653,7 @@ private fun folder(a: JSONObject) = Folder(a.getString("path"), a.getString("nam
 private fun item(a: JSONObject) = Item(
     a.getString("key"), a.getString("name"), a.getString("folder"), a.getLong("size"), a.getLong("date"), a.getString("mime"), a.getString("category"),
     a.getBoolean("favorite"), a.getBoolean("hasThumb"), if (a.isNull("seconds")) 0 else a.getInt("seconds"), a.getBoolean("complete"),
-    a.getJSONArray("tags").words(), if (a.isNull("note")) null else a.getString("note"), a.optInt("turn"),
+    a.getJSONArray("tags").words(), if (a.isNull("note")) null else a.getString("note"), a.optInt("turn"), if (a.isNull("opens")) null else a.getString("opens"),
 )
 internal fun <T> JSONArray.map(f: (JSONObject) -> T): List<T> = (0 until length()).map { f(getJSONObject(it)) }
 internal fun JSONArray.words(): List<String> = (0 until length()).map { getString(it) }

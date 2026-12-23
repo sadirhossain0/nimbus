@@ -60,7 +60,8 @@ Ticked: in all four.
 - [ ] Places on a map
 - [x] Video and music player that streams, with speed, subtitles and picking up where you stopped
 - [ ] Videos a system can't play by itself (converted, as the current desktop app does); play keys and what's playing outside the window on Windows and Linux; a small window for videos there
-- [ ] PDF, text and archive viewing; scanner
+- [x] PDF, text and archive viewing; unpacking and making ZIPs, with a password too; checking that a file is intact
+- [ ] Scanner
 
 **Safe keeping**
 - [ ] Vault with recovery key; app lock
@@ -82,3 +83,9 @@ Linux needs GStreamer with its "good" plugins and libav for playing. On Android,
 - The Telegram API ID and hash come from repository secrets, as now.
 - Android TV and the TV app work fully with a remote.
 - Everything in the list above.
+
+## Reading PDFs and archives
+
+PDFs are drawn by the system on Android (`PdfRenderer`), Mac (PDFKit) and Windows (`Windows.Data.Pdf`), and by [hayro](https://github.com/LaurenzV/hayro) on Linux. Android can't open PDFs with a password itself, so those go to another app.
+
+RAR archives are read with the UnRAR source by Alexander Roshal. Its licence allows using it for free to read RAR archives, but not to recreate the RAR compression, and it doesn't fit together with the GPL. So don't add GPL libraries (like Poppler) to these apps.

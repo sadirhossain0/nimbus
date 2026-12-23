@@ -96,7 +96,7 @@ fun Files(m: Model, tiny: Boolean = false) {
         Scaffold(
             Modifier.weight(1f),
             topBar = { if (m.chosen.isNotEmpty()) ChosenBar(m) else Bar(m) { filtering = true } },
-            snackbarHost = { if (m.viewing == null) SnackbarHost(snack) },
+            snackbarHost = { if (m.viewing == null && m.reader.levels.isEmpty()) SnackbarHost(snack) },
             floatingActionButton = {
                 if (m.loaded && m.query == null && m.chosen.isEmpty() && m.place.view in listOf("home", "folder"))
                     ExtendedFloatingActionButton({ Text("New") }, { Icon(Icons.Default.Add, "New") }, { adding = true })
@@ -153,6 +153,7 @@ fun Files(m: Model, tiny: Boolean = false) {
     }
     m.viewing?.let { (photos, first) -> Viewer(m, photos, first, snack, more = { sheet = it }) }
     m.editing?.let { Editor(it, m) }
+    if (m.reader.levels.isNotEmpty()) ReadPage(m, snack) { sheet = it }
     if (m.music.whole) NowPlaying(m)
     if (m.films.deck != null) FilmPage(m, tiny) { sheet = it }
     // Also over a photo or a film.
@@ -263,6 +264,7 @@ private fun ChosenBar(m: Model) {
                 DropdownMenu(menu, { menu = false }) {
                     if (m.place.view != "trash") {
                         Entry("Copy to…") { m.asking = Asking.Put(files, true) }
+                        Entry("Make a ZIP…") { m.asking = Asking.Zip(files) }
                         Entry("Rename…") { m.asking = files.singleOrNull()?.let { Asking.Rename(it) } ?: Asking.RenameMany(files) }
                         Entry(if (files.size == 1) "Tags and note…" else "Add tags…") { m.asking = Asking.Tags(files) }
                     }
@@ -521,9 +523,9 @@ private fun ItemSheet(f: Item, m: Model, close: () -> Unit, save: () -> Unit) = 
             Do("Details", rememberVectorPainter(Icons.Default.Info)) { m.details(f) }
             return@Column
         }
-        val over = m.viewing != null || m.films.deck != null
+        val over = m.viewing != null || m.films.deck != null || m.reader.levels.isNotEmpty()
         if (!over) Do("Open", painterResource(R.drawable.ic_file)) { m.open(f) }
-        if (over || f.kind in listOf("photo", "video", "audio")) Do("Open in another app", painterResource(R.drawable.ic_file)) { m.films.deck?.player?.pause(); m.hand(f, After.Open) }
+        if (over || f.opens != null) Do("Open in another app", painterResource(R.drawable.ic_file)) { m.films.deck?.player?.pause(); m.hand(f, After.Open) }
         Do("Details", rememberVectorPainter(Icons.Default.Info)) { m.details(f) }
         if (f.complete) {
             Do("Share", rememberVectorPainter(Icons.Default.Share)) { m.hand(f, After.Share) }
@@ -533,9 +535,10 @@ private fun ItemSheet(f: Item, m: Model, close: () -> Unit, save: () -> Unit) = 
         Do("Rename", rememberVectorPainter(Icons.Default.Edit)) { m.asking = Asking.Rename(f) }
         Do("Move to…", painterResource(R.drawable.ic_move)) { m.asking = Asking.Put(one, false) }
         if (f.complete) Do("Copy to…", painterResource(R.drawable.ic_copy)) { m.asking = Asking.Put(one, true) }
+        if (f.complete) Do("Make a ZIP", painterResource(R.drawable.ic_file)) { m.asking = Asking.Zip(one) }
         Do("Tags and note", painterResource(R.drawable.ic_tag)) { m.asking = Asking.Tags(one) }
-        if (m.place != Place("folder", f.folder)) Do("Show in its folder", painterResource(R.drawable.ic_folder)) { m.viewing = null; m.films.close(); m.go(Place("folder", f.folder)) }
-        Do("Move to trash", rememberVectorPainter(Icons.Default.Delete)) { m.films.close(); m.trash(one) }
+        if (m.place != Place("folder", f.folder)) Do("Show in its folder", painterResource(R.drawable.ic_folder)) { m.viewing = null; m.films.close(); m.reader.close(); m.go(Place("folder", f.folder)) }
+        Do("Move to trash", rememberVectorPainter(Icons.Default.Delete)) { m.films.close(); m.reader.close(); m.trash(one) }
     }
 }
 

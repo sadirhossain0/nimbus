@@ -34,6 +34,10 @@ sealed interface Asking {
     data class Rename(val f: Item) : Asking
     data class RenameMany(val files: List<Item>) : Asking
     data class Tags(val files: List<Item>) : Asking
+    data class Zip(val files: List<Item>) : Asking
+    /** Files from an archive, for a folder in Nimbus. No paths: all of them. */
+    data class Unpack(val f: Item, val paths: org.json.JSONArray?) : Asking
+    data class Password(val wrong: Boolean, val answer: (String?) -> Unit) : Asking
     data class Put(val files: List<Item>, val copy: Boolean) : Asking
     data class DeleteVersion(val v: Version) : Asking
     /** Names that are taken: the answer is whether to replace them. */
@@ -63,7 +67,10 @@ fun Ask(a: Asking, m: Model) {
         is Asking.Unfinished -> UnfinishedDialog(m, close)
         is Asking.Tags -> TagsDialog(a.files, m, close)
         is Asking.RenameMany -> RenameManyDialog(a.files, m, close)
-        is Asking.Put -> PutDialog(a, m, close)
+        is Asking.Put -> PutDialog((if (a.copy) "Copy " else "Move ") + (if (a.files.size == 1) "“${a.files[0].name}”" else count(a.files.size)) + " to…", if (a.copy) "Copy here" else "Move here", a.files.map { it.folder }.distinct().singleOrNull(), a.copy, m, close) { m.put(a.files, it, a.copy) }
+        is Asking.Unpack -> PutDialog("Put in…", "Put here", null, true, m, close) { m.reader.toNimbus(a.f, a.paths, it) }
+        is Asking.Zip -> ZipDialog(a.files, m, close)
+        is Asking.Password -> PasswordDialog(a, close)
     }
 }
 
@@ -186,23 +193,22 @@ private fun RenameManyDialog(files: List<Item>, m: Model, close: () -> Unit) {
     )
 }
 
-/** Every folder, each a little further in than the one it's in. */
+/** Every folder, each a little further in than the one it's in. New ones go in [from] at first, which can only be picked with [also]. */
 @Composable
-private fun PutDialog(a: Asking.Put, m: Model, close: () -> Unit) {
+private fun PutDialog(title: String, yes: String, from: String?, also: Boolean, m: Model, close: () -> Unit, act: (String) -> Unit) {
     val all by produceState<List<String>?>(null) { value = m.folders() }
     var chosen by remember { mutableStateOf<String?>(null) }
-    val from = a.files.map { it.folder }.distinct().singleOrNull()
     AlertDialog(
-        close, title = { Text((if (a.copy) "Copy " else "Move ") + (if (a.files.size == 1) "“${a.files[0].name}”" else count(a.files.size)) + " to…", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        close, title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
                 item {
-                    Row(Modifier.fillMaxWidth().clickable { m.asking = Asking.NewFolder(chosen ?: from ?: "/") { m.asking = null; m.put(a.files, it, a.copy) } }.padding(vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clickable { m.asking = Asking.NewFolder(chosen ?: from ?: "/") { m.asking = null; act(it) } }.padding(vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                         Icon(painterResource(R.drawable.ic_new_folder), null); Text("New folder")
                     }
                 }
                 items(all.orEmpty()) { p ->
-                    val here = !a.copy && p == from
+                    val here = !also && p == from
                     Row(
                         Modifier.fillMaxWidth().selectable(p == chosen, enabled = !here) { chosen = p }.padding(start = (p.count { it == '/' }.takeIf { p != "/" } ?: 0).times(16).dp, top = 4.dp, bottom = 4.dp),
                         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
@@ -213,7 +219,7 @@ private fun PutDialog(a: Asking.Put, m: Model, close: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton({ close(); m.put(a.files, chosen!!, a.copy) }, enabled = chosen != null) { Text(if (a.copy) "Copy here" else "Move here") } },
+        confirmButton = { TextButton({ close(); act(chosen!!) }, enabled = chosen != null) { Text(yes) } },
         dismissButton = { TextButton(close) { Text("Cancel") } },
     )
 }

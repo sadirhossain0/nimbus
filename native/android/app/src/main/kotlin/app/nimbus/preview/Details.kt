@@ -49,6 +49,7 @@ fun DetailsSheet(d: Details, m: Model, close: () -> Unit, save: (Item) -> Unit) 
         Row("Tags", f.tags.joinToString(" ") { "#$it" })
         Row("Note", f.note)
         if (d.parts > 1) Row("Stored as", "${d.parts} parts" + if (d.missing > 0) ", ${d.missing} missing" else "")
+        if (f.complete) CheckRow(f)
         if (d.versions.isNotEmpty()) {
             Text("Earlier versions", Modifier.padding(top = 20.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
             Text("Kept when a file is replaced by one with the same name. The ten newest stay.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -65,7 +66,7 @@ fun DetailsSheet(d: Details, m: Model, close: () -> Unit, save: (Item) -> Unit) 
                 Box {
                     IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More for this version") }
                     DropdownMenu(menu, { menu = false }) {
-                        Do("Open") { m.hand(old, After.Open) }
+                        Do("Open") { m.read(old) }
                         Do("Save a copy") { save(old) }
                         Do("Make it the current one") { m.makeCurrent(v) }
                         Do("Delete for good") { m.asking = Asking.DeleteVersion(v) }
