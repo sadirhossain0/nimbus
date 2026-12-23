@@ -31,6 +31,16 @@ pub struct Upload {
     pub part_mb: Option<u64>,
 }
 
+/// A file an app found by itself: `folder` is inside the one it goes to, "" for one that was picked alone.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Found {
+    pub path: PathBuf,
+    pub name: String,
+    #[serde(default)]
+    pub folder: String,
+    pub size: Option<u64>,
+}
+
 /// An upload that hasn't finished.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -375,11 +385,16 @@ impl Client {
 
     /// The files in what someone picked or dropped, with those in its folders, and where each goes.
     /// `existing` is a file with that name that's there already.
-    pub fn plan(&self, paths: &[PathBuf], folder: &str) -> Res<Value> {
+    pub fn plan(&self, paths: &[PathBuf], files: Vec<Found>, folder: &str) -> Res<Value> {
         let mut found = vec![];
         for p in paths {
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             gather(p, &name, &meta::norm_path(folder), 0, &mut found)?;
+        }
+        for f in files {
+            if f.folder.is_empty() || (!litter(&f.name) && f.size != Some(0)) {
+                found.push((f.path, f.name, meta::norm_path(&format!("{folder}/{}", f.folder)), f.size.unwrap_or(0)));
+            }
         }
         let lib = lock(&self.library);
         let there: HashMap<(&str, String), &str> = lib.files.iter().filter(|f| f.trashed.is_none()).map(|f| ((f.folder.as_str(), f.name.to_lowercase()), f.key.as_str())).collect();

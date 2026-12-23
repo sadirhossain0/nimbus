@@ -35,6 +35,10 @@ sealed interface Asking {
     data class RenameMany(val files: List<Item>) : Asking
     data class Tags(val files: List<Item>) : Asking
     data class Put(val files: List<Item>, val copy: Boolean) : Asking
+    data class DeleteVersion(val v: Version) : Asking
+    /** Names that are taken: the answer is whether to replace them. */
+    data class Taken(val title: String, val answer: (Boolean) -> Unit) : Asking
+    data object Unfinished : Asking
     data class DeleteForever(val files: List<Item>?) : Asking
 }
 
@@ -50,6 +54,13 @@ fun Ask(a: Asking, m: Model) {
             if (a.files == null) "Empty the trash?" else if (a.files.size == 1) "Delete “${a.files[0].name}” for good?" else "Delete ${count(a.files.size)} for good?",
             "They're deleted from Telegram. This can't be undone.".let { if (a.files?.size == 1) it.replace("They're", "It's") else it }, if (a.files == null) "Empty trash" else "Delete for good", close,
         ) { m.deleteForever(a.files) }
+        is Asking.DeleteVersion -> Sure("Delete this version?", "It's deleted from Telegram. This can't be undone.", "Delete for good", close) { m.deleteVersion(a.v) }
+        is Asking.Taken -> AlertDialog(
+            close, title = { Text(a.title) }, text = { Text("Replacing keeps the ones that are here as earlier versions.") },
+            confirmButton = { TextButton({ close(); a.answer(true) }) { Text("Replace") } },
+            dismissButton = { TextButton(close) { Text("Cancel") }; TextButton({ close(); a.answer(false) }) { Text("Keep both") } },
+        )
+        is Asking.Unfinished -> UnfinishedDialog(m, close)
         is Asking.Tags -> TagsDialog(a.files, m, close)
         is Asking.RenameMany -> RenameManyDialog(a.files, m, close)
         is Asking.Put -> PutDialog(a, m, close)
@@ -61,6 +72,25 @@ private fun Sure(title: String, text: String, yes: String, close: () -> Unit, ac
     close, title = { Text(title) }, text = { Text(text) },
     confirmButton = { TextButton({ close(); act() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(yes) } },
     dismissButton = { TextButton(close) { Text("Cancel") } },
+)
+
+@Composable
+private fun UnfinishedDialog(m: Model, close: () -> Unit) = AlertDialog(
+    close, title = { Text("Unfinished uploads") }, confirmButton = { TextButton(close) { Text("Close") } },
+    text = {
+        LazyColumn(Modifier.heightIn(max = 360.dp)) {
+            items(m.unfinished) { u ->
+                Column(Modifier.padding(vertical = 8.dp)) {
+                    Text(u.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                    Text(if (u.there) "${size(u.done)} of ${size(u.size)} sent" else "The file changed, or can't be read any more", style = MaterialTheme.typography.bodySmall)
+                    Row {
+                        if (u.there) TextButton({ close(); m.goOn(u) }) { Text("Go on") }
+                        TextButton({ if (m.unfinished.size == 1) close(); m.forget(u) }) { Text("Forget it") }
+                    }
+                }
+            }
+        }
+    },
 )
 
 /** One name. The ending of a file's name isn't selected, so typing keeps it. */

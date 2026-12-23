@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.net.Uri
 import android.os.Build
-import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,7 +29,7 @@ data class Item(
     val favorite: Boolean, val thumb: Boolean, val seconds: Int, val complete: Boolean, val tags: List<String>, val note: String?,
 )
 data class Listing(val folders: List<Folder> = emptyList(), val files: List<Item> = emptyList())
-data class Overview(val files: Int = 0, val bytes: Long = 0, val folders: List<Folder> = emptyList(), val recent: List<Item> = emptyList(), val trash: Int = 0, val tags: List<String> = emptyList())
+data class Overview(val files: Int = 0, val bytes: Long = 0, val folders: List<Folder> = emptyList(), val recent: List<Item> = emptyList(), val trash: Int = 0, val tags: List<String> = emptyList(), val exts: List<String> = emptyList())
 data class Trouble(val text: String, val details: String)
 /** A short word about something that worked, and how to take it back. */
 data class Said(val text: String, val undo: (() -> Unit)? = null)
@@ -41,6 +40,12 @@ data class Place(val view: String, val folder: String = "/") {
         "home" -> "Nimbus"; "folder" -> if (folder == "/") "Files" else folder.substringAfterLast('/')
         else -> view.replaceFirstChar { it.uppercase() }
     }
+}
+
+data class Shown(val place: Place, val words: String, val picks: Picks) {
+    /** The first page, with nothing being looked for. */
+    val start get() = place.view == "home" && words.isEmpty() && !picks.any
+    val looking get() = words.isNotEmpty() || picks.any
 }
 
 /** One upload or download. */
@@ -68,9 +73,14 @@ class Model(private val app: Application) : AndroidViewModel(app) {
     val canGoBack get() = before.isNotEmpty() || chosen.isNotEmpty()
     var overview by mutableStateOf(Overview()); private set
     var listing by mutableStateOf(Listing()); private set
-    /** What's on screen now: the place, and what was searched for. It follows `place` once the answer is there. */
-    var listed by mutableStateOf<Pair<Place, String>?>(null); private set
+    /** What's on screen now. It follows `place` once the answer is there. */
+    var listed by mutableStateOf<Shown?>(null); private set
     var query by mutableStateOf<String?>(null); private set
+    var picks by mutableStateOf(Picks()); private set
+    /** What the engine understood in the words that were typed, and the words without it. */
+    var understood by mutableStateOf<List<Pair<String, String>>>(emptyList()); private set
+    var unfinished by mutableStateOf<List<Unfinished>>(emptyList()); private set
+    var details by mutableStateOf<Details?>(null)
     var account by mutableStateOf(""); private set
     var loaded by mutableStateOf(false); private set
     var refreshing by mutableStateOf(false); private set
@@ -86,6 +96,9 @@ class Model(private val app: Application) : AndroidViewModel(app) {
     var sort by mutableStateOf(likes.getString("sort", null) ?: "newest"); private set
 
     private val keep = Keep(app)
+    private val outside = Outside(app)
+    /** How many uploads run now. */
+    private var sending = 0
     private var started = false
     private var demo = false
     private var showing: Job? = null
@@ -127,7 +140,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
         if (!demo) keep.signIn = null
         Pictures.forget()
         before.clear()
-        place = Place("home"); listing = Listing(); listed = null; overview = Overview(); query = null; viewing = null; asking = null; chosen = emptyMap()
+        place = Place("home"); listing = Listing(); listed = null; overview = Overview(); query = null; picks = Picks(); understood = emptyList(); unfinished = emptyList(); details = null; viewing = null; asking = null; chosen = emptyMap()
         loaded = false; offline = false; account = ""
         step = Step.Phone
         // Starting without a sign-in also empties what's kept of the last one.
@@ -189,6 +202,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
                     show()
                 }
                 shared.takeIf { it.isNotEmpty() }?.let { shared = emptyList(); upload(it) }
+                lookForUnfinished()
             } catch (e: Engine.Problem) {
                 if (e.code == "OFFLINE" && loaded) offline = true else guarded { throw e }
             }
@@ -203,7 +217,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
         if (to == place) return
         before.add(place)
         place = to
-        query = null
+        query = null; picks = Picks()
         show()
     }
     /** A tab at the bottom: a fresh start there, with Back leading to the first page. */
@@ -212,36 +226,40 @@ class Model(private val app: Application) : AndroidViewModel(app) {
         before.clear()
         if (to.view != "home") before.add(Place("home"))
         place = to
-        query = null
+        query = null; picks = Picks()
         show()
     }
     fun back() {
         if (chosen.isNotEmpty()) { chosen = emptyMap(); return }
-        if (query != null) { query = null; show(); return }
+        if (query != null) { query = null; picks = Picks(); show(); return }
         place = before.removeLastOrNull() ?: return
         show()
     }
     fun search(words: String) { query = words; show(wait = 120) }
+    fun pick(p: Picks) { picks = p; show() }
     fun look(grid: Boolean) { this.grid = grid; likes.edit().putBoolean("grid", grid).apply() }
     fun sortBy(by: String) { sort = by; likes.edit().putString("sort", by).apply(); show() }
 
     private fun show(wait: Long = 0) {
         showing?.cancel()
         if (!loaded) return
-        val (at, words) = place to query.orEmpty().trim()
+        val next = Shown(place, query.orEmpty().trim(), picks)
+        val (at, words, picks) = next
         showing = viewModelScope.launch {
             delay(wait)
             guarded {
-                if (at.view == "home" && words.isEmpty()) {
+                if (next.start) {
+                    understood = emptyList()
                     val a = Engine.ask("overview") as JSONObject
-                    overview = Overview(a.getInt("files"), a.getLong("bytes"), a.getJSONArray("folders").map(::folder), a.getJSONArray("recent").map(::item), a.getJSONObject("counts").getInt("trash"), a.getJSONArray("tags").words())
+                    overview = Overview(a.getInt("files"), a.getLong("bytes"), a.getJSONArray("folders").map(::folder), a.getJSONArray("recent").map(::item), a.getJSONObject("counts").getInt("trash"), a.getJSONArray("tags").words(), a.getJSONArray("exts").words())
                 } else {
                     val view = if (at.view == "home") "all" else at.view
                     // Photos are always in order of time, like in every gallery.
-                    val a = Engine.ask("list", "view" to view, "folder" to at.folder, "query" to words, "sort" to if (view == "photos") "newest" else sort) as JSONObject
+                    val a = Engine.ask("list", "view" to view, "folder" to at.folder, "query" to words, "filters" to picks.request(), "sort" to if (view == "photos") "newest" else sort) as JSONObject
                     listing = withContext(Dispatchers.Default) { Listing(a.getJSONArray("folders").map(::folder), a.getJSONArray("files").map(::item)) }
+                    understood = a.getJSONArray("understood").map { it.getString("label") to it.getString("rest") }
                 }
-                listed = at to words
+                listed = next
                 if (chosen.isNotEmpty()) chosen = onScreen().filter { it.key in chosen }.associateBy { it.key }
                 viewing = viewing?.let { (photos, first) -> onScreen().associateBy { it.key }.let { new -> photos.map { new[it.key] ?: it } to first } }
             }
@@ -302,31 +320,106 @@ class Model(private val app: Application) : AndroidViewModel(app) {
 
     fun upload(uris: List<Uri>) {
         if (uris.isEmpty()) return
+        // Outside a folder they go to the top one.
         val to = place.folder
-        transfer(app.getString(R.string.uploading, "")) { t ->
-            for ((i, uri) in uris.withIndex()) {
-                val name = withContext(Dispatchers.IO) { nameOf(uri) }
-                t.part = null
-                t.title = app.getString(R.string.uploading, name) + if (uris.size > 1) " (${i + 1} of ${uris.size})" else ""
-                // The engine reads files, not Android's links to them, so it gets a copy for the moment.
-                val copy = File.createTempFile("upload", null, app.cacheDir)
-                try {
-                    withContext(Dispatchers.IO) {
-                        readable { (app.contentResolver.openInputStream(uri) ?: throw IOException()).use { from -> copy.outputStream().use { from.copyTo(it) } } }
-                    }
-                    Engine.ask("upload", "path" to copy.path, "name" to name, "folder" to to, "op" to t.op)
-                } finally {
-                    copy.delete()
+        viewModelScope.launch {
+            guarded {
+                val found = withContext(Dispatchers.IO) { readable { outside.found(uris) } }
+                val plan = (Engine.ask("plan", "files" to found, "folder" to to) as JSONArray).map { it }
+                val taken = plan.filter { !it.isNull("existing") }
+                if (plan.isEmpty()) { said = Said("There are no files in it"); return@guarded }
+                if (taken.isEmpty()) send(plan) else asking = Asking.Taken(if (taken.size == 1) "“${taken[0].getString("name")}” is already here" else "${count(taken.size)} are already here") { replace ->
+                    if (!replace) plan.forEach { it.remove("existing") }
+                    send(plan)
                 }
-                show()
             }
-            said = Said("Uploaded ${count(uris.size)}")
         }
     }
 
+    private fun send(plan: List<JSONObject>) {
+        sending++
+        unfinished = emptyList()
+        transfer(app.getString(R.string.uploading, "")) { t ->
+            try {
+                for ((i, p) in plan.withIndex()) {
+                    val name = p.getString("name")
+                    t.part = null
+                    t.title = app.getString(R.string.uploading, name) + if (plan.size > 1) " (${i + 1} of ${plan.size})" else ""
+                    one(p, t.op)
+                    show()
+                }
+                said = Said("Uploaded ${count(plan.size)}")
+            } catch (e: Engine.Problem) {
+                if (e.code == "CANCELLED") said = Said("Upload stopped")
+                throw e
+            } finally {
+                sending--
+                lookForUnfinished()
+            }
+        }
+    }
+
+    private suspend fun one(p: JSONObject, op: String) {
+        val uri = Uri.parse(p.getString("path"))
+        var copy: File? = null
+        val (thumb, video) = withContext(Dispatchers.IO) { outside.film(uri) }
+        try {
+            val fd = withContext(Dispatchers.IO) {
+                readable { outside.open(uri) ?: run { File.createTempFile("upload", null, app.cacheDir).also { copy = it }.let { outside.copy(uri, it) }; null } }
+            }
+            Engine.ask(
+                "upload", "path" to (copy?.path ?: uri.toString()), "fd" to fd, "name" to p.getString("name"), "folder" to p.getString("folder"),
+                "replace" to if (p.isNull("existing")) null else p.getString("existing"), "thumb" to thumb?.path, "video" to video, "op" to op,
+            )
+        } finally {
+            copy?.delete()
+            thumb?.delete()
+        }
+    }
+
+    fun paste() {
+        val all = outside.copied()
+        if (all.isEmpty()) said = Said("There's no file or picture to paste") else upload(all)
+    }
+
+    // ---- what stopped ----------------------------------------------------------------------
+
+    /** Not while something uploads: that one isn't finished either. */
+    private fun lookForUnfinished() {
+        viewModelScope.launch {
+            val all = (runCatching { Engine.ask("unfinished") }.getOrNull() as? JSONArray ?: return@launch).map { it }
+            val found = withContext(Dispatchers.IO) { all.map { Unfinished(it, outside.there(it.getString("path"), it.getLong("size"))) } }
+            if (sending > 0) return@launch
+            unfinished = found
+            if (found.isEmpty()) withContext(Dispatchers.IO) { outside.letGo() }
+        }
+    }
+    fun goOn(u: Unfinished) = send(listOf(u.fields))
+    fun forget(u: Unfinished) {
+        viewModelScope.launch {
+            guarded { Engine.ask("dropUnfinished", "name" to u.name, "folder" to u.fields.getString("folder"), "changed" to u.fields.getLong("changed")) }
+            lookForUnfinished()
+        }
+    }
+
+    // ---- details ---------------------------------------------------------------------------
+
+    fun details(f: Item) {
+        viewModelScope.launch {
+            guarded {
+                val a = Engine.ask("details", "key" to f.key) as JSONObject
+                fun n(k: String) = if (a.isNull(k)) null else a.getLong(k)
+                details = Details(item(a), n("uploaded"), n("taken"), n("trashed"), n("width")?.toInt() ?: 0, n("height")?.toInt() ?: 0, n("parts")?.toInt() ?: 1, n("missing")?.toInt() ?: 0,
+                    a.optJSONArray("versions")?.map { Version(it.getString("key"), it.getLong("size"), it.getLong("replaced")) }.orEmpty())
+            }
+        }
+    }
+    fun makeCurrent(v: Version) = change("Restoring", "The earlier version is the current one again", "restoreVersion", "key" to v.key)
+    fun deleteVersion(v: Version) = change("Deleting", "Version deleted", "deleteVersion", "key" to v.key)
+
     // ---- changes ---------------------------------------------------------------------------
 
-    private fun onScreen() = if (listed?.let { it.first.view == "home" && it.second.isEmpty() } == true) overview.recent else listing.files
+    private fun onScreen() = if (listed?.start == true) overview.recent else listing.files
 
     fun choose(f: Item) { chosen = if (f.key in chosen) chosen - f.key else chosen + (f.key to f) }
     fun chooseAll() { chosen = onScreen().associateBy { it.key } }
@@ -387,10 +480,6 @@ class Model(private val app: Application) : AndroidViewModel(app) {
     fun renameMany(files: List<Item>, how: Map<String, Any>) = change("Renaming", "Renamed ${count(files.size)}", "renameMany", "keys" to keys(files), "how" to JSONObject(how), "go" to true)
 
     suspend fun folders(): List<String> = try { (Engine.ask("folders") as JSONArray).words() } catch (e: Engine.Problem) { emptyList() }
-
-    private fun nameOf(uri: Uri) = runCatching {
-        app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
-    }.getOrNull() ?: "file"
 
     private fun readable(work: () -> Unit) = try { work() } catch (e: Exception) {
         throw Engine.Problem(app.getString(R.string.cant_read), "READ_${e.javaClass.simpleName}", false)

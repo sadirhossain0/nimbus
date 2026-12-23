@@ -22,7 +22,7 @@ mod edit;
 pub use edit::{norm_tag, patched, Naming};
 use edit::Change;
 mod send;
-pub use send::Upload;
+pub use send::{Found, Upload};
 
 /// Pieces on their way at the same time.
 const AT_ONCE: usize = 4;

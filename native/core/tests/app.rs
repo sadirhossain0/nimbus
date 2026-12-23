@@ -255,6 +255,10 @@ fn from_sign_in_to_upload() {
     let v1 = up(json!({ "path": text("one"), "name": "V.txt" }));
     ok(json!({ "call": "favorite", "keys": [v1], "on": true }));
     assert_eq!(ok(json!({ "call": "plan", "paths": [dir.join("v.txt")], "folder": "/Sent" }))[0]["existing"], v1);
+    // Files an app found itself, as on Android.
+    let found = json!([{ "path": "content://a/1", "name": "V.txt", "size": 3 }, { "path": "content://a/2", "name": "new.txt", "folder": "In/Here", "size": null }, { "path": "content://a/3", "name": "empty", "folder": "In", "size": 0 }]);
+    let plan = ok(json!({ "call": "plan", "files": found, "folder": "/Sent" }));
+    assert_eq!((plan.as_array().unwrap().len(), &plan[0]["existing"], &plan[0]["path"], &plan[1]["folder"]), (2, &v1, &json!("content://a/1"), &json!("/Sent/In/Here")));
     assert_eq!(up(json!({ "path": text("one"), "name": "V.txt", "replace": v1 })), v1, "the same file isn't stored again");
     let v2 = up(json!({ "path": text("two!"), "name": "V.txt", "replace": v1 }));
     let l = ok(json!({ "call": "list", "folder": "/Sent", "query": "v.txt" }));

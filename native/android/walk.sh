@@ -51,4 +51,17 @@ tap "Move to trash"; see "Undo"; adb exec-out screencap -p > "$OUT/13-in-trash.p
 hold "IMG_2047.jpg"; tap "More"; shot 15-more; tap "Rename"; sleep 1; adb shell input text Harbour; shot 16-rename; adb shell input keyevent ENTER; see "Harbour.jpg"; shot 17-renamed
 hold "Harbour.jpg"; tap "Move"; see "Documents"; shot 18-move; tap "Documents"; tap "Move here"; sleep 2; shot 19-moved
 [ -z "$(where "Harbour.jpg")" ] || fail "Harbour.jpg didn't move"
+# Looking for something: what's typed is understood, and filters do the same by hand.
+tap "Search"; adb shell input text "photos%sover%s5kb"; see "Over 5 KB"; sleep 1; shot 20-understood
+tap "Filters"; tap "This week"; shot 21-filters; adb shell input keyevent BACK; see "Don't look for this"; shot 22-filtered
+tap "Close search"; tap "More for IMG_2046.jpg"; tap "Details"; see "Uploaded"; shot 23-details; adb shell input keyevent BACK; sleep 1
+# A photo from another app, twice: the second time its name is taken.
+adb push "$OUT/3-home.png" /sdcard/Download/Mine.png >/dev/null
+adb shell content call --uri content://media --method scan_file --arg /sdcard/Download/Mine.png >/dev/null 2>&1 || true
+ROW=; for _ in $(seq 20); do ROW=$(adb shell "content query --uri content://media/external/images/media --projection _id --where \"_display_name='Mine.png'\"" | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | head -1); [ -n "$ROW" ] && break; sleep 1; done
+[ -n "$ROW" ] || fail "the phone didn't find Mine.png"
+MINE="content://media/external/images/media/$ROW"
+send() { adb shell am start -n "$ID/app.nimbus.preview.MainActivity" -a android.intent.action.SEND -d "$MINE" -t image/png --eu android.intent.extra.STREAM "$MINE" --grant-read-uri-permission >/dev/null; }
+send; see "Mine.png"; shot 24-shared; send; see "Replace"; shot 25-taken; tap "Replace"; sleep 3
+tap "More for Mine.png"; tap "Details"; see "Dimensions"; adb shell input swipe 150 500 150 150 400; see "Earlier versions"; shot 26-versions
 echo "All screens done"

@@ -68,9 +68,12 @@ fun Files(m: Model) {
     } }
     BackHandler(m.query != null || m.canGoBack) { m.back() }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { m.upload(it) }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { m.upload(listOfNotNull(it)) }
+    var filtering by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<Item?>(null) }
     var saving by remember { mutableStateOf<Item?>(null) }
     val save = rememberLauncherForActivityResult(SaveAs()) { to -> saving?.let { f -> to?.let { m.saveCopy(f, it) } }; saving = null }
+    val keepCopy = { f: Item -> saving = f; save.launch(f.name to f.mime) }
     val haptic = LocalHapticFeedback.current
     var about by remember { mutableStateOf<Folder?>(null) }
     var adding by remember { mutableStateOf(false) }
@@ -91,7 +94,7 @@ fun Files(m: Model) {
         }
         Scaffold(
             Modifier.weight(1f),
-            topBar = { if (m.chosen.isNotEmpty()) ChosenBar(m) else Bar(m) },
+            topBar = { if (m.chosen.isNotEmpty()) ChosenBar(m) else Bar(m) { filtering = true } },
             snackbarHost = { SnackbarHost(snack) },
             floatingActionButton = {
                 if (m.loaded && m.query == null && m.chosen.isEmpty() && m.place.view in listOf("home", "folder"))
@@ -115,15 +118,28 @@ fun Files(m: Model) {
                         }
                     }
                 }
+                AnimatedVisibility(m.unfinished.isNotEmpty()) {
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (m.unfinished.size == 1) "An upload didn't finish." else "${m.unfinished.size} uploads didn't finish.", Modifier.weight(1f).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
+                            TextButton({ m.asking = Asking.Unfinished }) { Text("Show") }
+                        }
+                    }
+                }
+                Chips(m)
                 PullToRefreshBox(m.refreshing && m.loaded, m::refresh, Modifier.fillMaxSize()) { Body(m, touch) }
             }
         }
     }
-    sheet?.let { f -> ItemSheet(f, m, { sheet = null }) { saving = f; save.launch(f.name to f.mime) } }
+    sheet?.let { f -> ItemSheet(f, m, { sheet = null }) { keepCopy(f) } }
+    m.details?.let { DetailsSheet(it, m, { m.details = null }, keepCopy) }
+    if (filtering) FilterSheet(m) { filtering = false }
     about?.let { d -> FolderSheet(d, m) { about = null } }
     if (adding) ModalBottomSheet({ adding = false }) {
         Column(Modifier.navigationBarsPadding()) {
             Choice("Upload files", painterResource(R.drawable.ic_file)) { adding = false; pick.launch(arrayOf("*/*")) }
+            Choice("Upload a folder", painterResource(R.drawable.ic_folder)) { adding = false; pickFolder.launch(null) }
+            Choice("Paste", painterResource(R.drawable.ic_paste)) { adding = false; m.paste() }
             Choice("New folder", painterResource(R.drawable.ic_new_folder)) { adding = false; m.asking = Asking.NewFolder(m.place.folder) }
         }
     }
@@ -140,7 +156,7 @@ private class SaveAs : androidx.activity.result.contract.ActivityResultContract<
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Bar(m: Model) {
+private fun Bar(m: Model, filter: () -> Unit) {
     val query = m.query
     if (query != null) {
         val focus = remember { FocusRequester() }
@@ -156,6 +172,7 @@ private fun Bar(m: Model) {
                 )
             },
             navigationIcon = { IconButton(m::back) { Icon(Icons.AutoMirrored.Default.ArrowBack, "Close search") } },
+            actions = { IconButton(filter) { Icon(painterResource(R.drawable.ic_filter), "Filters", tint = if (m.picks.any) MaterialTheme.colorScheme.primary else LocalContentColor.current) } },
         )
         return
     }
@@ -268,17 +285,17 @@ private fun Body(m: Model, touch: Touch) {
     when {
         !m.loaded && !m.refreshing -> Message(painterResource(R.drawable.ic_file), "Your files couldn't be loaded", null) { Button(m::refresh) { Text("Try again") } }
         shown == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-        else -> places.SaveableStateProvider("${shown.first.view} ${shown.first.folder} ${shown.second}") {
+        else -> places.SaveableStateProvider("${shown.place.view} ${shown.place.folder} ${shown.words} ${shown.picks}") {
             val (place, words) = shown
-            val none = if (place.view == "home" && words.isEmpty()) m.overview.files == 0 && m.overview.folders.isEmpty() else m.listing.files.isEmpty() && m.listing.folders.isEmpty()
+            val none = if (shown.start) m.overview.files == 0 && m.overview.folders.isEmpty() else m.listing.files.isEmpty() && m.listing.folders.isEmpty()
             when {
-                none && words.isNotEmpty() -> Message(rememberVectorPainter(Icons.Default.Search), "Nothing found", "No file here is called “$words”.")
-                none && place.view in listOf("home", "folder") -> Message(painterResource(R.drawable.ic_folder), if (place.view == "home") "No files yet" else "This folder is empty", "Press Upload to add files.")
+                none && shown.looking -> Message(rememberVectorPainter(Icons.Default.Search), "Nothing found", if (shown.picks.any || m.understood.isNotEmpty()) "No file here is like that." else "No file here is called “$words”.")
+                none && place.view in listOf("home", "folder") -> Message(painterResource(R.drawable.ic_folder), if (place.view == "home") "No files yet" else "This folder is empty", "Press New to add files.")
                 none && place.view == "trash" -> Message(rememberVectorPainter(Icons.Default.Delete), "The trash is empty", null)
                 none -> Message(painterResource(R.drawable.ic_file), "No ${place.title.lowercase()} yet", null)
-                place.view == "home" && words.isEmpty() -> Home(m.overview, touch)
-                place.view == "photos" && words.isEmpty() -> Photos(m.listing.files, touch)
-                else -> Listed(m.listing, m.grid && words.isEmpty(), place.view != "folder" || words.isNotEmpty(), touch)
+                shown.start -> Home(m.overview, touch)
+                place.view == "photos" && !shown.looking -> Photos(m.listing.files, touch)
+                else -> Listed(m.listing, m.grid && !shown.looking, place.view != "folder" || shown.looking, touch)
             }
         }
     }
@@ -400,7 +417,7 @@ private fun Tile(f: Item, touch: Touch) = Column(Modifier.clip(RoundedCornerShap
 
 /** The file's picture, or an icon for its kind. */
 @Composable
-private fun Picture(f: Item, modifier: Modifier, small: Boolean = false) = Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh), Alignment.Center) {
+fun Picture(f: Item, modifier: Modifier, small: Boolean = false) = Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh), Alignment.Center) {
     val picture by smallPicture(f)
     val icon = when (f.kind) { "photo" -> R.drawable.ic_photo; "video" -> R.drawable.ic_video; "audio" -> R.drawable.ic_audio; "document" -> R.drawable.ic_document; else -> R.drawable.ic_file }
     if (picture == null) Icon(painterResource(icon), null, Modifier.size(if (small) 24.dp else 36.dp), MaterialTheme.colorScheme.onSurfaceVariant)
@@ -451,9 +468,11 @@ private fun ItemSheet(f: Item, m: Model, close: () -> Unit, save: () -> Unit) = 
         if (m.place.view == "trash" && m.viewing == null) {
             Do("Restore", painterResource(R.drawable.ic_restore)) { m.restore(one) }
             Do("Delete for good", rememberVectorPainter(Icons.Default.Delete)) { m.asking = Asking.DeleteForever(one) }
+            Do("Details", rememberVectorPainter(Icons.Default.Info)) { m.details(f) }
             return@Column
         }
         if (m.viewing == null) Do("Open", painterResource(R.drawable.ic_file)) { m.open(f) }
+        Do("Details", rememberVectorPainter(Icons.Default.Info)) { m.details(f) }
         if (f.complete) {
             Do("Share", rememberVectorPainter(Icons.Default.Share)) { m.hand(f, After.Share) }
             Do("Save a copy", painterResource(R.drawable.ic_save), save)
@@ -471,6 +490,6 @@ private fun ItemSheet(f: Item, m: Model, close: () -> Unit, save: () -> Unit) = 
 // ---- words -------------------------------------------------------------------------------------
 
 private fun tint(d: Folder) = Color(android.graphics.Color.parseColor(d.colour))
-@Composable private fun size(bytes: Long): String = Formatter.formatShortFileSize(LocalContext.current, bytes)
+@Composable fun size(bytes: Long): String = Formatter.formatShortFileSize(LocalContext.current, bytes)
 @Composable private fun about(f: Item) =
     (if (f.favorite) "★ " else "") + size(f.size) + " · " + DateUtils.formatDateTime(LocalContext.current, f.date, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_ABBREV_MONTH)

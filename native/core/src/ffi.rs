@@ -45,7 +45,8 @@ enum Call {
     Open { key: String, op: Option<String> },
     Upload { #[serde(flatten)] file: Upload, op: Option<String> },
     /// The files in what was picked or dropped, also in folders, and the folder each goes to.
-    Plan { paths: Vec<PathBuf>, folder: String },
+    /// `files`: ones the app found itself, where it has no paths to give (Android).
+    Plan { #[serde(default)] paths: Vec<PathBuf>, #[serde(default)] files: Vec<crate::client::Found>, folder: String },
     /// Uploads that stopped half-way. `upload` with the same file goes on.
     Unfinished,
     DropUnfinished { name: String, folder: String, changed: i64 },
@@ -163,7 +164,7 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Download { key, to, op } => wait(client()?.download(&key, &to, &OPS.begin(op).op))?,
         Call::Open { key, op } => wait(client()?.open(&key, &OPS.begin(op).op))?,
         Call::Upload { file, op } => wait(client()?.upload(file, &OPS.begin(op).op))?,
-        Call::Plan { paths, folder } => client()?.plan(&paths, &folder)?,
+        Call::Plan { paths, files, folder } => client()?.plan(&paths, files, &folder)?,
         Call::Unfinished => client()?.unfinished(),
         Call::DropUnfinished { name, folder, changed } => { wait(client()?.drop_unfinished(&name, &folder, changed))? }
         Call::Details { key } => client()?.details(&key)?,
