@@ -57,6 +57,11 @@ impl Atlas {
         self.leave();
         self.pins.remove_all();
         self.fitted.set(false);
+        // The map keeps what was looked at, in a folder of its own.
+        let kept = std::fs::read_dir(glib::user_cache_dir().join("shumate")).into_iter().flatten().flatten();
+        for d in kept.filter(|d| d.file_name().to_string_lossy().starts_with("https___tiles_openfreemap_org")) {
+            let _ = std::fs::remove_dir_all(d.path());
+        }
     }
     fn view(&self) -> shumate::Viewport {
         self.map.viewport().expect("a map without a view")

@@ -68,7 +68,7 @@ struct Files: View {
         if model.film { return "" }
         if model.reading { return model.reader.about }
         if !model.viewing.isEmpty { return model.viewing.count > 1 ? "\(model.at + 1) of \(model.viewing.count)" : "" }
-        guard let s = model.shown, s.place == model.place, !s.start else { return "" }
+        guard let s = model.shown, s.place == model.place, !s.start, !s.map else { return "" }
         let folders = model.entries.filter { if case .folder = $0 { return true } else { return false } }.count
         let files = model.entries.count - folders
         return folders == 0 ? count(files) : "\(folders == 1 ? "1 folder" : "\(folders) folders"), \(count(files))"
@@ -198,7 +198,9 @@ private struct Content: View {
             Message(symbol: "wifi.slash", title: "Your files couldn't be loaded") { Button("Try Again") { Task { await model.refresh() } } }
         } else if let s = model.shown {
             let home = s.start
-            if home ? model.overview.files == 0 && model.overview.folders.isEmpty : model.entries.isEmpty {
+            if s.map {
+                PlacesPage(atlas: model.atlas, shown: s)
+            } else if home ? model.overview.files == 0 && model.overview.folders.isEmpty : model.entries.isEmpty {
                 empty(s)
             } else if home {
                 Home(model: model)
@@ -227,7 +229,7 @@ private struct Content: View {
     }
 }
 
-private struct Message<More: View>: View {
+struct Message<More: View>: View {
     let symbol: String, title: String
     var text: String?
     @ViewBuilder var more: () -> More

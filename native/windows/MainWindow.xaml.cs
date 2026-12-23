@@ -516,7 +516,8 @@ public partial class MainWindow : Window
             Place places = new("places");
             FilesPage.Go(places);
             var map = FilesPage.Map;
-            await Ready(() => map.Failed || map is { Drawn: true, Found: 6 }, "the map");
+            for (var i = 0; i < 600 && !map.Failed && map is not { Drawn: true, Found: 6 }; i++) await Task.Delay(50);
+            Need(map.Failed || map is { Drawn: true, Found: 6 }, $"never got to the map: drawn {map.Drawn}, {map.Found} photos");
             Need(!map.Failed, "the map isn't shown");
             await Task.Delay(1500);
             async Task Picture(string name) { using var f = File.Create(Path.Combine(to, name + ".png")); await map.Picture(f); }

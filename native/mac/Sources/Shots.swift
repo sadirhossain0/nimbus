@@ -26,6 +26,14 @@ enum Shots {
             need((try? image.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(name + ".png"))) != nil, "couldn't save \(name)")
         }
 
+        /// The map draws itself, so only a picture of the whole screen has it.
+        func screen(_ name: String) async {
+            await shot(name + "-around")
+            let p = Process()
+            (p.executableURL, p.arguments) = (URL(fileURLWithPath: "/usr/sbin/screencapture"), ["-x", folder.appendingPathComponent(name + ".png").path])
+            try? p.run()
+            p.waitUntilExit()
+        }
         func say(_ text: String) { FileHandle.standardError.write(Data((text + "\n").utf8)) }
         say("Started")
         need(model.step == .phone, "sign-in isn't shown")
@@ -257,6 +265,23 @@ enum Shots {
         model.back()
         await look(.unpack(named("Mine.zip"), nil), "30-put")
         read.close()
+        // Photos on a map. Two of them only say it themselves.
+        let places = Place(view: "places")
+        model.go(places)
+        await at(places)
+        let map = model.atlas
+        for _ in 0..<400 where map.count != 6 || map.finding != nil || map.pins.count != 3 { try? await Task.sleep(nanoseconds: 50_000_000) }
+        need(map.count == 6 && map.pins.count == 3 && model.trouble == nil, "the map has \(map.pins.count) pins for \(map.count) photos")
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        await screen("31-map")
+        if let p = map.pins.first(where: { $0.count == 2 }) { await map.press(p) }
+        for _ in 0..<200 where map.pins.count < 4 { try? await Task.sleep(nanoseconds: 50_000_000) }
+        need(map.pins.contains { $0.count == 1 }, "the map didn't go closer")
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        await screen("32-map-closer")
+        if let p = map.pins.first(where: { $0.count == 1 }) { await map.press(p) }
+        need(model.photo != nil, "the photo on the map didn't open")
+        model.back()
         // Settings, and the windows about versions and problems.
         model.set("accent", "green")
         model.openSettings()

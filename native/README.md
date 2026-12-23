@@ -57,7 +57,7 @@ Ticked: in all four.
 
 **Looking and playing**
 - [x] Photo viewer with rotate and edit; slideshow; memories
-- [ ] Places on a map
+- [x] Places on a map
 - [x] Video and music player that streams, with speed, subtitles and picking up where you stopped
 - [ ] Videos a system can't play by itself (converted, as the current desktop app does); play keys and what's playing outside the window on Windows and Linux; a small window for videos there
 - [x] PDF, text and archive viewing; unpacking and making ZIPs, with a password too; checking that a file is intact
@@ -75,7 +75,7 @@ Ticked: in all four.
 - [ ] Shared spaces, album links, upload links, sending to chats, saving from chats, downloader bot
 - [ ] Activity, storage insights and freeing space; missing parts and files stored twice
 
-Linux needs GStreamer with its "good" plugins and libav for playing. On Android, Mac and Windows it's what the system or the app itself brings.
+Linux needs GStreamer with its "good" plugins and libav for playing, and libshumate for the map. On Android, Mac and Windows it's what the system or the app itself brings.
 
 ## Before a native app may replace a current one
 - Sign-in, vault, settings, saved library, watch progress and downloads carry over on update.
@@ -83,6 +83,12 @@ Linux needs GStreamer with its "good" plugins and libav for playing. On Android,
 - The Telegram API ID and hash come from repository secrets, as now.
 - Android TV and the TV app work fully with a remote.
 - Everything in the list above.
+
+## The map
+
+The engine finds where photos were taken and groups them for a zoom level (`core/src/client/place.rs`); each app draws them on its system's own map. That's MapKit on Mac, libshumate on Linux and [MapLibre Native](https://github.com/maplibre/maplibre-native) on Android. WPF has no map, so Windows shows `windows/map/` in WebView2, with a copy of [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) 4.7.1 (its licence is next to it).
+
+Except on Mac, the map comes from [OpenFreeMap](https://openfreemap.org), which needs no key. "© OpenMapTiles © OpenStreetMap contributors" has to stay on it. Photos and their places are never sent anywhere. What was looked at isn't kept on Android and Windows, and goes away on sign-out on Linux.
 
 ## Reading PDFs and archives
 

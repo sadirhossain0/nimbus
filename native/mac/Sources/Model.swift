@@ -71,7 +71,7 @@ enum Entry: Identifiable, Hashable {
 struct Place: Hashable {
     var view: String
     var folder = "/"
-    static let views = ["home", "recent", "favorites", "all", "photos", "videos", "music", "documents", "trash"].map { Place(view: $0) }
+    static let views = ["home", "recent", "favorites", "all", "photos", "videos", "places", "music", "documents", "trash"].map { Place(view: $0) }
     var title: String {
         switch view {
         case "folder": return folder == "/" ? "My Files" : (folder as NSString).lastPathComponent
@@ -87,6 +87,7 @@ struct Place: Hashable {
         case "all": return "tray.full"
         case "photos": return "photo"
         case "videos": return "film"
+        case "places": return "mappin.and.ellipse"
         case "music": return "music.note"
         case "documents": return "doc.text"
         case "trash": return "trash"
@@ -100,6 +101,7 @@ struct Shown: Hashable {
     var picks = Picks()
     /// The first page, with nothing being looked for.
     var start: Bool { place.view == "home" && words.isEmpty && !picks.any }
+    var map: Bool { place.view == "places" && words.isEmpty && !picks.any }
 }
 
 struct Overview {
@@ -171,6 +173,7 @@ final class Model: ObservableObject {
     /// Whether a PDF, a text or an archive is open. The rest about it is in `reader`.
     @Published var reading = false
     private(set) lazy var reader = Reader(self)
+    private(set) lazy var atlas = Atlas(self)
     private(set) lazy var films = Films(self)
     private(set) lazy var music = Music(self)
     /// The photo being edited.
@@ -298,6 +301,7 @@ final class Model: ObservableObject {
         (viewing, editing, memories) = ([], nil, [])
         films.close()
         music.stop()
+        atlas.forget()
         (asking, sure, said, newer) = (nil, nil, nil, nil)
         account = ""
         loaded = false
@@ -362,6 +366,7 @@ final class Model: ObservableObject {
         if film { films.close() }
         if reading { reader.close() }
         viewing = []
+        atlas.leave()
         place = to
         chosen = []
         query = ""
@@ -401,8 +406,9 @@ final class Model: ObservableObject {
             let o = try await Engine.object("overview")
             var list: [Entry] = []
             var understood: [Understood] = []
-            if !next.start {
-                let a = try await Engine.object("list", ["view": at.view == "home" ? "all" : at.view, "folder": at.folder, "query": words, "filters": picks.request, "sort": self.sort])
+            // The map asks for its own.
+            if !next.start && !next.map {
+                let a = try await Engine.object("list", ["view": at.view == "home" ? "all" : at.view == "places" ? "photos" : at.view, "folder": at.folder, "query": words, "filters": picks.request, "sort": self.sort])
                 understood = (a["understood"] as? [[String: Any]] ?? []).map { Understood(label: $0["label"] as? String ?? "", left: $0["rest"] as? String ?? "") }
                 list = (a["folders"] as? [[String: Any]] ?? []).map { .folder(Folder($0)) } + (a["files"] as? [[String: Any]] ?? []).map { .file(Item($0)) }
             }
