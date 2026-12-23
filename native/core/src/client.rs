@@ -19,6 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 mod backup;
+mod camera;
 mod edit;
 pub use edit::{norm_tag, patched, Naming};
 use edit::Change;
@@ -33,6 +34,7 @@ mod scan;
 pub use scan::Page;
 mod send;
 mod vault;
+pub use camera::{CameraSet, Shot};
 pub use send::{Found, Upload};
 
 /// Pieces on their way at the same time.
@@ -159,6 +161,7 @@ pub struct Client {
     vault: Mutex<Option<vault::Open>>,
     offline: Mutex<offline::Offline>,
     backups: Mutex<backup::Backups>,
+    camera: Mutex<camera::Camera>,
     mirror: Mutex<library_copy::Mirror>,
     /// Whose account it is, the way the current app writes that.
     whose: Mutex<Option<String>>,
@@ -195,6 +198,7 @@ impl Client {
         // Never next to those of the real account.
         *lock(&c.offline) = offline::Offline::at(cache.join("offline"));
         *lock(&c.backups) = backup::Backups::at(cache.join("backup"));
+        *lock(&c.camera) = camera::Camera::at(&cache.join("backup"));
         *lock(&c.mirror) = library_copy::Mirror::at(cache.join("library-copy.json"));
         *lock(&c.channel) = Some(channel);
         c.signed_in.store(signed_in, Relaxed);
@@ -213,7 +217,7 @@ impl Client {
         let home = crate::about::home().unwrap_or_else(|| cache.into());
         let (offline, backups) = (Mutex::new(offline::Offline::at(home.join("offline"))), Mutex::new(backup::Backups::at(home.join("backup"))));
         let mirror = Mutex::new(library_copy::Mirror::at(home.join("library-copy.json")));
-        Client { mirror, whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        Client { mirror, camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -326,6 +330,7 @@ impl Client {
         self.scan_close();
         self.vault_lock();
         self.forget_offline();
+        self.forget_camera();
         self.forget_backups();
         self.library_copy_stop();
         *lock(&self.whose) = None;

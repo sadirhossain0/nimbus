@@ -11,52 +11,73 @@ const SETTLE: Duration = Duration::from_secs(4);
 const TOGETHER: usize = 3;
 const DEEP: usize = 40;
 const MOST: usize = 200_000;
-const RUNS: usize = 12;
+pub(super) const RUNS: usize = 12;
 const DAY: i64 = 86_400_000;
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Run {
-    at: i64,
-    up: usize,
-    failed: usize,
+pub(super) struct Run {
+    pub(super) at: i64,
+    pub(super) up: usize,
+    pub(super) failed: usize,
     /// What went wrong, or why it waits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
+    pub(super) error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    hold: Option<String>,
+    pub(super) hold: Option<String>,
 }
 #[derive(Clone, Serialize, Deserialize)]
-struct Backup {
-    id: String,
-    dir: PathBuf,
+pub(super) struct Backup {
+    pub(super) id: String,
+    pub(super) dir: PathBuf,
     /// Where it goes in Nimbus.
-    folder: String,
+    pub(super) folder: String,
     #[serde(default)]
-    paused: bool,
-    added: i64,
+    pub(super) paused: bool,
+    pub(super) added: i64,
     #[serde(default)]
-    finished: Option<i64>,
+    pub(super) finished: Option<i64>,
     #[serde(default)]
-    runs: Vec<Run>,
+    pub(super) runs: Vec<Run>,
+}
+impl Run {
+    pub(super) fn started(at: i64) -> Run {
+        Run { at, up: 0, failed: 0, error: None, hold: None }
+    }
+    pub(super) fn fine(&self) -> bool {
+        self.error.is_none() && self.hold.is_none() && self.failed == 0
+    }
+}
+impl Backup {
+    pub(super) fn new(id: String, dir: PathBuf, folder: String) -> Backup {
+        Backup { id, dir, folder, paused: false, added: edit::now(), finished: None, runs: vec![] }
+    }
+    /// Only what did something, or a new problem, is worth a line.
+    pub(super) fn note(&mut self, run: Run, most: usize) {
+        let nothing = run.up == 0 && run.failed == 0;
+        if !(nothing && (run.error.is_none() || self.runs.first().is_some_and(|r| r.error == run.error))) {
+            self.runs.insert(0, run);
+            self.runs.truncate(most);
+        }
+    }
 }
 #[derive(Default)]
-struct Now {
-    scanning: bool,
+pub(super) struct Now {
+    pub(super) scanning: bool,
     /// Files still to go, and how many there are in the folder.
-    left: usize,
-    total: usize,
+    pub(super) left: usize,
+    pub(super) total: usize,
     /// Bytes of files that are done, and of all in this round.
-    done: u64,
-    bytes: u64,
-    going: Vec<Arc<Op>>,
-    running: bool,
-    stop: bool,
-    problem: Option<String>,
-    hold: Option<String>,
-    skipped: Skipped,
+    pub(super) done: u64,
+    pub(super) bytes: u64,
+    pub(super) going: Vec<Arc<Op>>,
+    pub(super) running: bool,
+    pub(super) stop: bool,
+    pub(super) problem: Option<String>,
+    pub(super) hold: Option<String>,
+    pub(super) skipped: Skipped,
 }
 #[derive(Clone, Default)]
-struct Skipped {
+pub(super) struct Skipped {
     unreadable: usize,
     deep: usize,
     over: bool,
@@ -183,7 +204,10 @@ impl Client {
         if let Some(x) = b.list.iter().find(|x| x.dir == dir) {
             return Ok(json!({ "id": x.id, "folder": x.folder }));
         }
-        let new = Backup { id: hex(&crate::telegram::random::<5>()), folder: folder.map_or_else(|| format!("/Backups/{}", last_of(&dir)), meta::norm_path), dir, paused: false, added: edit::now(), finished: None, runs: vec![] };
+        let new = {
+            let to = folder.map_or_else(|| format!("/Backups/{}", last_of(&dir)), meta::norm_path);
+            Backup::new(hex(&crate::telegram::random::<5>()), dir, to)
+        };
         let answer = json!({ "id": new.id, "folder": new.folder });
         let id = new.id.clone();
         b.list.push(new);
@@ -328,7 +352,7 @@ impl Client {
             (x.dir, x.folder, b.done_at(id))
         };
         let at = edit::now();
-        let mut run = Run { at, up: 0, failed: 0, error: None, hold: None };
+        let mut run = Run::started(at);
         let mut done: Done = std::fs::read(&done_at).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let looked = {
             let dir = dir.clone();
@@ -372,16 +396,10 @@ impl Client {
         if stopped && run.error.is_none() {
             run.hold = Some("Stopped before it finished".into());
         }
-        let fine = run.error.is_none() && run.hold.is_none() && run.failed == 0;
-        if fine {
+        if run.fine() {
             x.finished = Some(at);
         }
-        // Only what did something, or a new problem, is worth a line.
-        let nothing = run.up == 0 && run.failed == 0;
-        if !(nothing && (run.error.is_none() || x.runs.first().is_some_and(|r| r.error == run.error))) {
-            x.runs.insert(0, run);
-            x.runs.truncate(RUNS);
-        }
+        x.note(run, RUNS);
         let _ = b.write();
     }
 
@@ -523,13 +541,13 @@ pub(super) fn ago(t: i64, now: i64) -> String {
         _ => format!("{} ago", many(((hours + 12) / 24) as usize, "day")),
     }
 }
-struct Verdict {
-    level: &'static str,
-    title: String,
-    detail: String,
-    fix: Option<&'static str>,
+pub(super) struct Verdict {
+    pub(super) level: &'static str,
+    pub(super) title: String,
+    pub(super) detail: String,
+    pub(super) fix: Option<&'static str>,
 }
-fn verdict(b: &Backup, n: &Now, now: i64) -> Verdict {
+pub(super) fn verdict(b: &Backup, n: &Now, now: i64) -> Verdict {
     let finished = b.finished.map_or("Hasn't finished yet.".into(), |t| format!("Last finished {}.", ago(t, now)));
     let age = now - b.finished.unwrap_or(b.added);
     let say = |level, title: String, detail: String, fix| Verdict { level, title, detail, fix };
@@ -548,7 +566,7 @@ fn verdict(b: &Backup, n: &Now, now: i64) -> Verdict {
     }
     if age > 3 * DAY {
         let why = n.hold.as_ref().map_or(String::new(), |h| format!(" {h}, with {left} to upload."));
-        return say("stopped", "Backup has stopped".into(), format!("{finished}{why}"), Some("Backup runs while Nimbus is open on this computer. Open it now and then, or leave it running."));
+        return say("stopped", "Backup has stopped".into(), format!("{finished}{why}"), Some(if cfg!(target_os = "android") { "Open Nimbus now and then, and let it run in the background." } else { "Backup runs while Nimbus is open on this computer. Open it now and then, or leave it running." }));
     }
     if let Some(h) = &n.hold {
         return say(if age > DAY { "behind" } else { "waiting" }, h.clone(), format!("{left} to upload. {finished}"), None);

@@ -71,6 +71,18 @@ enum Call {
     BackupRemove { id: String },
     /// Without `id`, all of them.
     BackupNow { id: Option<String> },
+    /// Camera backup on a phone: what's chosen, and how it's going, like one of `backups`.
+    Camera,
+    CameraSet { #[serde(flatten)] set: crate::client::CameraSet },
+    /// How many of these would be backed up.
+    CameraCount { items: Vec<crate::client::Shot> },
+    /// Starts a round with everything on the phone. `todo` has what to hand over with `cameraStore`, as an open file, until one answers
+    /// `go: false`; `cameraEnd` ends it. Null: it's off, or `refresh` has to come first.
+    CameraPlan { items: Vec<crate::client::Shot> },
+    CameraStore { id: i64, #[serde(flatten)] file: Upload, op: Option<String> },
+    CameraEnd { hold: Option<String>, error: Option<String> },
+    /// What's safely in Nimbus and can go from the phone. `refresh` first.
+    CameraFree { items: Vec<crate::client::Shot>, #[serde(rename = "keepAfter")] keep_after: Option<i64> },
     /// A copy of the whole library in a folder on this computer, kept up to date while the app runs. Null: there's none.
     LibraryCopy,
     /// For a folder someone picked: where the copy would go, its `files` and `bytes`, the `free` room, and `again` when there is one already. `go` starts it.
@@ -315,6 +327,16 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::BackupSet { id, folder, paused } => client()?.backup_set(&id, folder.as_deref(), paused)?,
         Call::BackupRemove { id } => client()?.backup_remove(&id)?,
         Call::BackupNow { id } => client()?.backup_now(id.as_deref()),
+        Call::Camera => client()?.camera(),
+        Call::CameraSet { set } => client()?.camera_set(set)?,
+        Call::CameraCount { items } => client()?.camera_count(&items),
+        Call::CameraPlan { items } => client()?.camera_plan(items),
+        Call::CameraStore { id, mut file, op } => {
+            as_chosen(&mut file);
+            wait(client()?.camera_store(id, file, &OPS.begin(op).op))?
+        }
+        Call::CameraEnd { hold, error } => client()?.camera_end(hold, error),
+        Call::CameraFree { items, keep_after } => client()?.camera_free(&items, keep_after),
         Call::LibraryCopy => client()?.library_copy(),
         Call::LibraryCopyTo { path, go } => client()?.library_copy_to(&path, go)?,
         Call::LibraryCopyPause { on } => client()?.library_copy_pause(on)?,
