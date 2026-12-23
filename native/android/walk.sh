@@ -56,7 +56,11 @@ tap "Keep offline"; see "“Welcome.txt” opens without"; tap "More for Welcome
 tap "Open"; see "This is a demo"; shot 8b-text; adb shell input keyevent BACK; sleep 1
 # Reading: a PDF, what's in a ZIP, and a new ZIP with a password.
 # One of the round buttons at the top of Home, which has to be pulled into view.
-chip() { for C in "$1" "Places" "Private vault" "Documents"; do P=$(where "$C"); [ -n "$P" ] && break; done; [ -n "$P" ] || see "Places"; ROW=${P#* }; for _ in 1 2 3 4 5; do [ -n "$(where "$1")" ] && break; adb shell input swipe 290 $ROW 90 $ROW 500; sleep 1; done; tap "$1"; }
+# The row stays where it was left, so it's looked through one way and then the other.
+chip() {
+  for C in "$1" "Places" "Private vault" "Documents" "Trash" "Storage" "Shared spaces"; do P=$(where "$C"); [ -n "$P" ] && break; done; [ -n "$P" ] || see "Places"; ROW=${P#* }
+  for X in "290 90" "290 90" "290 90" "290 90" "290 90" "90 290" "90 290" "90 290" "90 290" "90 290" "90 290" "90 290"; do [ -n "$(where "$1")" ] && break; adb shell input swipe ${X% *} $ROW ${X#* } $ROW 500; sleep 1; done; tap "$1"
+}
 find_file() { tap "Close search"; tap "Search"; adb shell input text "$1"; }
 find_file Garden; tap "Garden plan.pdf"; see "Page 1"; sleep 2; shot 8c-pdf; adb shell input keyevent BACK; sleep 1
 find_file Project; tap "Project files.zip"; see "5 files"; shot 8d-archive; tap "Drawings"; see "2 files"; tap "Sizes.csv"; sleep 2; shot 8e-inside
@@ -124,8 +128,8 @@ tap "Search"; adb shell input text Tickets; tap "More for Tickets.pdf"; see "Ren
 chip "Storage"; see "Connected to Telegram"; see "1 extra copy"; shot 49j-storage; adb shell input swipe 150 500 150 100 400; shot 49k-kinds; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; shot 49l-largest
 for _ in 1 2 3 4 5; do adb shell input swipe 150 150 150 550 200; done; sleep 1; tap "1 extra copy"; tap "Choose extra copies"; shot 49m-twice; tap "Move to trash"; sleep 2; [ -z "$(where "Move to trash")" ] || tap "Move to trash"; see "Nothing is stored twice"; shot 49n-none; tap "Home"
 # Telegram chats: a group with topics copied as a whole, two files from another, and one sent.
-chip "Telegram chats"; see "Film club"; shot 49o-chats; tap "Street recordings"; see "130 items"; sleep 1; shot 49p-topics
-tap "All topics"; tap "Trains"; see "35 items"; shot 49q-one-topic; tap "Trains"; tap "All topics"; see "130 items"
+chip "Telegram chats"; see "Film club"; shot 49o-chats; tap "Street recordings"; see "Street 055"; sleep 1; shot 49p-topics
+tap "All topics"; tap "Trains"; see "Train 35"; shot 49q-one-topic; tap "Trains"; tap "All topics"; see "Street 055"
 tap "Copy all to Nimbus"; see "Each topic in its own folder"; shot 49r-copy-all; tap 'Copy"'; sleep 2; shot 49s-copying; see "Close"; sleep 1; shot 49t-copied; tap "Close"
 adb shell input keyevent BACK; tap "Film club"; see "Watch list.txt"; hold "Watch list.txt"; shot 49u-chosen; tap "Copy to Nimbus"; see "My files"; tap "My files"; tap "Copy here"; see "“Watch list.txt” copied"; shot 49v-taken
 tap "Movie night poster.jpg"; see "Share"; sleep 1; shot 49w-photo; adb shell input keyevent BACK; tap "Back"; tap "Back"
