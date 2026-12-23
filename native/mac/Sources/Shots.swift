@@ -14,10 +14,12 @@ enum Shots {
                 exit(1)
             }
         }
-        func shot(_ name: String) async {
+        func isSettings(_ w: NSWindow) -> Bool { w.isVisible && w.identifier?.rawValue.contains("Settings") == true }
+        func shot(_ name: String, settings: Bool = false) async {
             try? await Task.sleep(nanoseconds: 900_000_000)
-            let window = NSApp.windows.first { $0.isVisible && $0.contentView != nil && $0.sheetParent == nil }
-            guard let view = (window?.attachedSheet ?? window)?.contentView?.superview, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return need(false, "no window for \(name)") }
+            let window = settings ? NSApp.windows.first { isSettings($0) } : NSApp.windows.first { !isSettings($0) && $0.isVisible && $0.contentView != nil && $0.sheetParent == nil && !$0.className.contains("Popover") }
+            let popover = NSApp.windows.first { $0.isVisible && $0.className.contains("Popover") }
+            guard let view = (window?.attachedSheet ?? popover ?? window)?.contentView?.superview, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return need(false, "no window for \(name)") }
             view.cacheDisplay(in: view.bounds, to: image)
             say(name)
             need((try? image.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(name + ".png"))) != nil, "couldn't save \(name)")
@@ -27,6 +29,11 @@ enum Shots {
         say("Started")
         need(model.step == .phone, "sign-in isn't shown")
         await shot("1-sign-in")
+        model.useQR()
+        for _ in 0..<40 where model.dots.isEmpty { try? await Task.sleep(nanoseconds: 50_000_000) }
+        need(!model.dots.isEmpty && model.trouble == nil, "there's no code to scan")
+        await shot("1b-qr")
+        model.usePhone()
         await model.submit("+1 555 0100")
         need(model.step == .code, "no code step")
         await model.submit("9")
@@ -35,9 +42,10 @@ enum Shots {
         await shot("2-code")
         await model.submit("12345")
         /// Waits for a place to be on screen.
-        func at(_ place: Place, _ words: String = "") async {
-            for _ in 0..<100 where model.shown != Shown(place: place, words: words) { try? await Task.sleep(nanoseconds: 50_000_000) }
-            need(model.shown == Shown(place: place, words: words) && model.trouble == nil, "never got to \(place.title) \(words)")
+        func at(_ place: Place, _ words: String = "", _ picks: Picks = Picks()) async {
+            let to = Shown(place: place, words: words, picks: picks)
+            for _ in 0..<100 where model.shown != to { try? await Task.sleep(nanoseconds: 50_000_000) }
+            need(model.shown == to && model.trouble == nil, "never got to \(place.title) \(words)")
         }
         let (home, camera, documents) = (Place(view: "home"), Place(view: "folder", folder: "/Camera"), Place(view: "folder", folder: "/Documents"))
         await at(home)
@@ -81,6 +89,39 @@ enum Shots {
             try? await Task.sleep(nanoseconds: 500_000_000)
         }
         func one(_ name: String) -> Entry? { model.entries.first { $0.name == name } }
+        // The same name again: the question, then the earlier version among the details.
+        try? "hello again".write(to: mine, atomically: true, encoding: .utf8)
+        let again = Task { await model.upload([mine]) }
+        await shot("7b-taken")
+        if let w = NSApp.windows.first(where: { $0.attachedSheet != nil }), let sheet = w.attachedSheet { w.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
+        need(await again.value && model.entries.count == were + 1 && model.trouble == nil, "replacing didn't work")
+        if case .file(let f)? = one("Upload test.txt") {
+            await model.details(f)
+            guard case .details(let d)? = model.asking, d.versions.count == 1 else { return need(false, "the earlier version isn't there") }
+            await shot("7c-details")
+            model.asking = nil
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        let deep = folder.appendingPathComponent("Plans/Deep", isDirectory: true)
+        try? FileManager.default.createDirectory(at: deep, withIntermediateDirectories: true)
+        try? "one".write(to: deep.appendingPathComponent("one.txt"), atomically: true, encoding: .utf8)
+        await model.upload([folder.appendingPathComponent("Plans")])
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent("Plans"))
+        need(one("Plans") != nil && model.trouble == nil, "the folder isn't uploaded")
+        let picks = Picks(kind: 4)
+        model.filtering = true
+        model.picks = picks
+        await at(documents, "", picks)
+        await shot("7d-filters")
+        model.filtering = false
+        await shot("7e-filtered")
+        model.back()
+        model.query = "documents over 1kb"
+        await at(documents, "documents over 1kb")
+        need(model.understood.count == 2, "the words aren't understood")
+        await shot("7f-understood")
+        model.back()
+        await at(documents)
         await look(.newFolder("/Documents"), "8-new-folder")
         await model.newFolder("Receipts", in: "/Documents")
         need(one("Receipts") != nil && model.trouble == nil, "the folder isn't there")
@@ -112,6 +153,23 @@ enum Shots {
         await model.restore(model.pickedFiles)
         need(model.entries.isEmpty && model.trouble == nil, "they aren't restored")
         await shot("15-trash-empty")
+        // Settings, and the windows about versions and problems.
+        model.set("accent", "green")
+        model.openSettings()
+        for tab in ["general", "uploads", "account"] {
+            model.tab = tab
+            await shot("16-settings-\(tab)", settings: true)
+        }
+        NSApp.windows.first { isSettings($0) }?.close()
+        need(model.newer != nil && model.trouble == nil, "the newer version isn't shown")
+        await model.whatsNew()
+        await shot("17-whats-new")
+        model.asking = nil
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        await look(.newer, "18-newer")
+        await look(.report, "19-report")
+        model.set("accent", "system")
+        need(model.trouble == nil, "a window failed")
         await model.signOut()
         need(model.step == .phone, "still signed in")
         print("All screens done")

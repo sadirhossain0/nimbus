@@ -50,6 +50,10 @@ impl Entry {
             note: f["note"].as_str().map(Into::into), seconds: f["seconds"].as_u64(), kind: text(f, "category"), colour: String::new(),
         })
     }
+    /// One of its earlier versions, to open or save.
+    pub fn version(&self, key: &str) -> Shared {
+        Rc::new(Entry { id: key.into(), is_folder: false, name: self.name.clone(), folder: self.folder.clone(), size: String::new(), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, seconds: None, kind: self.kind.clone(), colour: String::new() })
+    }
     pub fn boxed(self: Rc<Self>) -> glib::BoxedAnyObject {
         glib::BoxedAnyObject::new(self)
     }
@@ -88,6 +92,12 @@ pub fn style() {
         .kind-photo { color: #2bb3c9; } .kind-video { color: #9a6bf2; } .kind-audio { color: #e45fa5; } .kind-document { color: #4b8df8; } .kind-archive { color: #f08a3c; }
         .folder-card { padding: 14px; } .small-pill { padding: 2px 10px; font-weight: normal; font-size: .9em; }
         .side-count { opacity: .55; font-size: .9em; }
+        .colour { min-width: 26px; min-height: 26px; padding: 3px; border-radius: 99px; } .colour > radio, .colour > check { min-width: 24px; min-height: 24px; margin: 0; padding: 0; border: none; box-shadow: none; border-radius: 99px; color: white; -gtk-icon-size: 14px; }
+        .colour:checked { box-shadow: 0 0 0 2px alpha(currentColor, .7); }
+        .colour-system > radio, .colour-system > check { background: linear-gradient(135deg, #ffffff 50%, #303030 50%); color: transparent; }
+        .colour-blue > radio, .colour-blue > check { background: #2e6bd6; } .colour-green > radio, .colour-green > check { background: #147a59; } .colour-purple > radio, .colour-purple > check { background: #6f4ee0; }
+        .colour-orange > radio, .colour-orange > check { background: #b9561a; } .colour-pink > radio, .colour-pink > check { background: #c13a70; }
+        .code { background: white; border-radius: 16px; }
         .drop-here { box-shadow: inset 0 0 0 3px @accent_bg_color; }",
     );
     for c in ["4b8df8", "f2b538", "ef5b6b", "34c17b", "9a6bf2", "f08a3c", "2bb3c9", "e45fa5"] {
@@ -127,7 +137,7 @@ pub struct Preview {
     small: bool,
 }
 impl Preview {
-    fn new(width: i32, height: i32, icon: i32) -> Preview {
+    pub fn new(width: i32, height: i32, icon: i32) -> Preview {
         let icon = gtk::Image::builder().pixel_size(icon).build();
         let picture = gtk::Picture::builder().content_fit(gtk::ContentFit::Cover).can_shrink(true).visible(false).build();
         let badge = gtk::Label::builder().css_classes(["badge"]).halign(gtk::Align::End).valign(gtk::Align::End).margin_end(8).margin_bottom(8).visible(false).build();
@@ -138,7 +148,7 @@ impl Preview {
         Preview { all, icon, picture, badge, now: Rc::default(), small: width < 100 }
     }
 
-    fn set(&self, e: &Shared) {
+    pub fn set(&self, e: &Shared) {
         *self.now.borrow_mut() = e.id.clone();
         self.icon.set_icon_name(Some(e.icon()));
         restyle(&self.icon, &e.style());

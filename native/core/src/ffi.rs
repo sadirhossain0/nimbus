@@ -2,7 +2,9 @@
 //! Swift and C# need no generated code, and a new call needs no change in the bridge.
 //!
 //! Answers are {"ok": …} or {"error": "…", "code": "…", "signedOut": false}. See include/nimbus_core.h.
-use crate::client::{Client, Naming, Ops, Sort, View};
+use crate::about;
+use crate::search::Picked;
+use crate::client::{Upload, Client, Naming, Ops, Sort, View};
 use crate::telegram::{Api, Error};
 use crate::{config::App, meta, session};
 use serde::Deserialize;
@@ -22,6 +24,15 @@ enum Call {
     /// Whether the saved sign-in can be used. Never returns the key.
     CheckSession { session: String },
 
+    /// How the person likes the app. The first time with `at`, a file of the app's own to keep them in; `set` changes some of them.
+    Settings { at: Option<PathBuf>, #[serde(default)] set: serde_json::Map<String, Value> },
+    /// The version, what's new in it, and where to ask for newer ones. `opened` once, when the app has just started.
+    About { #[serde(default)] opened: bool },
+    /// GitHub's answer to that question, which the app fetches the system's way.
+    Releases { answer: String },
+    /// "Report a problem": a link to a filled-in GitHub issue. `system`: like "Android 16".
+    Report { #[serde(default)] note: String, system: String, #[serde(default)] language: String },
+
     // One signed-in app. These wait for their answer: call them away from the thread that draws.
     /// `saved` is what an earlier answer gave to keep. `cache` is a folder of the app's own, emptied on sign-out.
     /// `known` in the answer: there's a file list from last time to show while refreshing. `api` is only for builds without a built-in one.
@@ -33,15 +44,28 @@ enum Call {
     Ready,
     SignOut,
     Refresh { op: Option<String> },
+    /// `understood` in the answer: what of the query was taken as a filter, each with the text that's left without it.
     /// view: folder, all, recent, favorites, photos, videos, music, documents, trash. sort: newest, oldest, name, largest.
-    List { #[serde(default)] view: View, #[serde(default)] folder: String, #[serde(default)] query: String, #[serde(default)] sort: Sort },
+    List { #[serde(default)] view: View, #[serde(default)] folder: String, #[serde(default)] query: String, #[serde(default)] filters: Picked, #[serde(default)] sort: Sort },
     Overview,
+    /// How much room pictures and opened files take on this device.
+    Kept { #[serde(default)] clear: bool },
     Folders,
     Thumb { key: String },
     Download { key: String, to: PathBuf, op: Option<String> },
     /// For opening: goes into the app's folder under its own name, and is there at once the next time.
     Open { key: String, op: Option<String> },
-    Upload { path: PathBuf, name: String, folder: String, op: Option<String> },
+    Upload { #[serde(flatten)] file: Upload, op: Option<String> },
+    /// The files in what was picked or dropped, also in folders, and the folder each goes to.
+    /// `files`: ones the app found itself, where it has no paths to give (Android).
+    Plan { #[serde(default)] paths: Vec<PathBuf>, #[serde(default)] files: Vec<crate::client::Found>, folder: String },
+    /// Uploads that stopped half-way. `upload` with the same file goes on.
+    Unfinished,
+    DropUnfinished { name: String, folder: String, changed: i64 },
+    Details { key: String },
+    /// Earlier versions: `open` and `download` take their keys too.
+    RestoreVersion { key: String },
+    DeleteVersion { key: String },
 
     // Changes to stored files. `keys` are files; progress counts files. After an error the list can still have
     // changed: what was done before it stays done.
@@ -70,6 +94,12 @@ enum Call {
 struct ApiKey {
     id: i32,
     hash: String,
+}
+
+impl From<String> for Fail {
+    fn from(t: String) -> Self {
+        t.as_str().into()
+    }
 }
 
 /// What went wrong: a sentence for people, a code for "Copy details", and whether to show sign-in again.
@@ -112,6 +142,7 @@ fn start(app: App, device: String, saved: Option<String>, cache: PathBuf, api: O
         {
             let c = crate::demo::client(app, saved.is_some_and(|s| !s.is_empty()), &cache);
             let answer = json!({ "signedIn": c.signed_in(), "known": c.known() });
+            about::keep_troubles(&cache, c.signed_in());
             set_client(Some(c));
             return Ok(answer);
         }
@@ -121,6 +152,7 @@ fn start(app: App, device: String, saved: Option<String>, cache: PathBuf, api: O
     let (id, hash) = api.ok_or("This build has no Telegram API key.")?;
     let c = wait(async { Client::start(app, Api { id, hash, device }, saved.as_deref(), &cache) })?;
     let answer = json!({ "signedIn": c.signed_in(), "known": c.known() });
+    about::keep_troubles(&cache, c.signed_in());
     set_client(Some(c));
     Ok(answer)
 }
@@ -132,6 +164,10 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::BuildCaption { app, name, meta } => json!(meta::build_caption(app, &name, &meta)),
         Call::Assemble { items } => json!(meta::assemble(&items)),
         Call::CheckSession { session } => json!({ "server": session::import(&session)?.home_dc }),
+        Call::Settings { at, set } => about::set(at, set)?,
+        Call::About { opened } => about::about(opened),
+        Call::Releases { answer } => about::releases(&answer)?,
+        Call::Report { note, system, language } => about::report(&note, &system, &language),
         Call::Start { app, device, saved, cache, api, demo } => start(app, device, saved, cache, api, demo)?,
         Call::SendCode { phone } => wait(client()?.send_code(&phone))?,
         Call::Code { code } => wait(client()?.code(&code))?,
@@ -142,16 +178,30 @@ fn run(c: Call) -> Result<Value, Fail> {
             let r = wait(client()?.sign_out());
             // Without a connection the person is still signed out here; Telegram lists it under Devices.
             set_client(None);
+            about::forget_troubles();
             r?
         }
         Call::Refresh { op } => wait(client()?.refresh(&OPS.begin(op).op))?,
-        Call::List { view, folder, query, sort } => client()?.list(view, &folder, &query, sort),
+        Call::List { view, folder, query, filters, sort } => client()?.list(view, &folder, &query, filters.filters(), sort),
         Call::Overview => client()?.overview(),
+        Call::Kept { clear } => client()?.kept(clear),
         Call::Folders => client()?.folders(),
         Call::Thumb { key } => wait(client()?.thumbnail(&key))?,
         Call::Download { key, to, op } => wait(client()?.download(&key, &to, &OPS.begin(op).op))?,
         Call::Open { key, op } => wait(client()?.open(&key, &OPS.begin(op).op))?,
-        Call::Upload { path, name, folder, op } => wait(client()?.upload(&path, &name, &folder, &OPS.begin(op).op))?,
+        Call::Upload { mut file, op } => {
+            let s = about::settings();
+            file.part_mb.get_or_insert(s.split_mb);
+            file.thumbnail.get_or_insert(s.thumbnails);
+            file.checksum.get_or_insert(s.checksums);
+             wait(client()?.upload(file, &OPS.begin(op).op))?
+        }
+        Call::Plan { paths, files, folder } => client()?.plan(&paths, files, &folder)?,
+        Call::Unfinished => client()?.unfinished(),
+        Call::DropUnfinished { name, folder, changed } => { wait(client()?.drop_unfinished(&name, &folder, changed))? }
+        Call::Details { key } => client()?.details(&key)?,
+        Call::RestoreVersion { key } => wait(client()?.restore_version(&key))?,
+        Call::DeleteVersion { key } => wait(client()?.delete_version(&key))?,
         Call::NewFolder { folder, name } => wait(client()?.new_folder(&folder, &name))?,
         Call::RenameFolder { path, name, op } => wait(client()?.rename_folder(&path, &name, &OPS.begin(op).op))?,
         Call::DeleteFolder { path, op } => wait(client()?.delete_folder(&path, &OPS.begin(op).op))?,
@@ -169,17 +219,32 @@ fn run(c: Call) -> Result<Value, Fail> {
     })
 }
 
+/// What didn't fit in a request, without anything that was in it: a missing field's name, or what kind was expected.
+fn misfit(e: &serde_json::Error) -> String {
+    let e = e.to_string();
+    let about = if e.starts_with("missing field") { e.split(" at line").next() } else { e.rfind("expected ").map(|at| e[at..].split(" at line").next().unwrap_or_default()) };
+    match about {
+        Some(a) => format!("Unknown or malformed call ({a})."),
+        None => "Unknown or malformed call.".into(),
+    }
+}
+
 /// Answers one call; also what the Linux app, which is Rust itself, can use.
 pub fn call(request: &str) -> String {
     // The request can hold private text, so the error doesn't quote it.
     let answer = match serde_json::from_str::<Call>(request) {
         // A bug here must not take the whole app down, and unwinding into another language isn't allowed.
-        Ok(c) => std::panic::catch_unwind(|| run(c)).unwrap_or_else(|_| Err("Something went wrong inside Nimbus.".into())),
-        Err(e) => Err(format!("Unknown or malformed call (column {}).", e.column()).as_str().into()),
+        Ok(c) => std::panic::catch_unwind(|| run(c)).unwrap_or_else(|_| Err(Fail { text: "Something went wrong inside Nimbus.".into(), code: "PANIC".into(), signed_out: false })),
+        Err(e) => Err(misfit(&e).as_str().into()),
     };
     match answer {
         Ok(v) => json!({ "ok": v }),
-        Err(e) => json!({ "error": e.text, "code": e.code, "signedOut": e.signed_out }),
+        Err(e) => {
+            #[derive(Deserialize)]
+            struct Name { call: String }
+            about::trouble(&e.text, &e.code, &serde_json::from_str::<Name>(request).map_or("".into(), |n| n.call));
+            json!({ "error": e.text, "code": e.code, "signedOut": e.signed_out })
+        }
     }
     .to_string()
 }

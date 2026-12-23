@@ -50,9 +50,10 @@ Ticked: in all four.
 - [x] Upload several files, open, save a copy, progress and cancel
 - [x] New folder, rename, move, copy, trash with undo, restore, empty the trash
 - [x] Favorites, tags and notes; choosing many files at once; renaming many
-- [ ] Upload folders and pasted pictures, files over Telegram's limit in parts, picking up after an interruption
-- [ ] Small pictures for files these apps upload; filters; what's in a file (details); earlier versions
-- [ ] Sign in with a QR code; appearance and other settings; new-version check; what's new; report a problem
+- [x] Upload folders and pasted pictures, files over Telegram's limit in parts, picking up after an interruption
+- [x] Small pictures for files these apps upload; filters; what's in a file (details); earlier versions
+- [x] Sign in with a QR code; appearance and other settings; new-version check; what's new; report a problem
+- [ ] More settings: files kept in Saved Messages, several uploads at once, how the first page looks; new versions that install themselves
 
 **Looking and playing**
 - [ ] Photo viewer with rotate and edit (Android has viewing); slideshow; memories; places on a map
@@ -69,7 +70,7 @@ Ticked: in all four.
 
 **With others**
 - [ ] Shared spaces, album links, upload links, sending to chats, saving from chats, downloader bot
-- [ ] Activity, storage insights and freeing space
+- [ ] Activity, storage insights and freeing space; missing parts and files stored twice
 
 ## Before a native app may replace a current one
 - Sign-in, vault, settings, saved library, watch progress and downloads carry over on update.

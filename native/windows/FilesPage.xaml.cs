@@ -26,6 +26,8 @@ public partial class FilesPage : UserControl
     private readonly ObservableCollection<Job> jobs = [];
     private readonly Likes likes = Likes.Read();
     private bool loaded, refreshing, listingSide;
+    /// <summary>Whether what's on screen now was picked with filters.</summary>
+    private bool filtered;
     /// <summary>Which listing was asked for last: a slow earlier answer must not replace a later one.</summary>
     private int turn, ops, saying, across = 4;
     private string side = "";
@@ -52,6 +54,8 @@ public partial class FilesPage : UserControl
     }
 
     private string Words => SearchBox.Text.Trim();
+    /// <summary>On the first page, with nothing being looked for.</summary>
+    private bool AtStart => place.View == "home" && Words == "" && !picks.Any;
 
     // ---- loading ---------------------------------------------------------------------------------
 
@@ -61,6 +65,7 @@ public partial class FilesPage : UserControl
         loaded = known;
         Update();
         if (known) await List(true);
+        Opened();
         await Refresh();
     }
 
@@ -71,6 +76,8 @@ public partial class FilesPage : UserControl
         place = new("home");
         before.Clear();
         SearchBox.Text = "";
+        picks = new();
+        Left.Visibility = Chips.Visibility = Visibility.Collapsed;
         (loaded, Shown, Entries, side) = (false, null, [], "");
         Pick([]);
         TrashNote.Visibility = Visibility.Collapsed;
@@ -106,17 +113,19 @@ public partial class FilesPage : UserControl
         });
         refreshing = false;
         Update();
+        if (loaded) await LookForUnfinished();
     }
 
     private void Update()
     {
         PageTitle.Text = place.Title;
-        Back.Visibility = before.Count > 0 || Words != "" ? Visibility.Visible : Visibility.Collapsed;
-        Upload.IsEnabled = SearchBox.IsEnabled = loaded;
+        Back.Visibility = before.Count > 0 || Words != "" || picks.Any ? Visibility.Visible : Visibility.Collapsed;
+        UploadMore.IsEnabled = FilterButton.IsEnabled = Upload.IsEnabled = SearchBox.IsEnabled = loaded;
         Busy.Visibility = refreshing ? Visibility.Visible : Visibility.Hidden;
         SearchHint.Visibility = SearchBox.Text == "" ? Visibility.Visible : Visibility.Collapsed;
-        LookButton.Visibility = Sort.Visibility = place.View == "home" && Words == "" ? Visibility.Collapsed : Visibility.Visible;
-        Upload.Visibility = FolderButton.Visibility = place.View is "home" or "folder" ? Visibility.Visible : Visibility.Collapsed;
+        LookButton.Visibility = Sort.Visibility = AtStart ? Visibility.Collapsed : Visibility.Visible;
+        FilterButton.SetResourceReference(ForegroundProperty, picks.Any ? "AccentTextFillColorPrimaryBrush" : "TextFillColorPrimaryBrush");
+        Upload.Visibility = UploadMore.Visibility = FolderButton.Visibility = place.View is "home" or "folder" ? Visibility.Visible : Visibility.Collapsed;
         FolderButton.IsEnabled = loaded;
         LookButton.Content = likes.Grid ? "\uE8FD" : "\uE80A";
         LookButton.ToolTip = likes.Grid ? "Show as a list (Ctrl+2)" : "Show as tiles (Ctrl+1)";
@@ -143,7 +152,12 @@ public partial class FilesPage : UserControl
 
     public async void GoBack()
     {
-        if (Words != "") SearchBox.Text = "";
+        if (Words != "" || picks.Any)
+        {
+            picks = new();
+            if (Words != "") SearchBox.Text = "";
+            else { Update(); await List(true); }
+        }
         else if (before.TryPop(out var p)) await Move(p);
     }
 
@@ -154,6 +168,7 @@ public partial class FilesPage : UserControl
         SearchBox.TextChanged -= OnSearch;
         SearchBox.Text = "";
         SearchBox.TextChanged += OnSearch;
+        picks = new();
         Update();
         await List(true);
     }
@@ -173,21 +188,23 @@ public partial class FilesPage : UserControl
     {
         if (!loaded) return;
         var mine = ++turn;
-        var (at, words) = (place, Words);
+        var (at, words, filters) = (place, Words, picks);
         await Main.Guarded(async () =>
         {
             var over = (await Engine.Ask("overview"))!;
-            var home = at.View == "home" && words == "";
-            var list = home ? over : (await Engine.Ask("list", new { view = at.View == "home" ? "all" : at.View, folder = at.Folder, query = words, sort = likes.Sort }))!;
+            var home = at.View == "home" && words == "" && !filters.Any;
+            var list = home ? over : (await Engine.Ask("list", new { view = at.View == "home" ? "all" : at.View, folder = at.Folder, query = words, filters = filters.Request(), sort = likes.Sort }))!;
             var entries = await Task.Run(() => list["folders"]!.AsArray().Select(f => (Entry)FolderEntry.From(f!)).Concat(list[home ? "recent" : "files"]!.AsArray().Select(f => FileEntry.From(f!))).ToList());
             if (mine != turn) return;
             ShowSide(over);
-            (Entries, Shown) = (entries, (at, words));
+            (Entries, Shown, filtered) = (entries, (at, words), filters.Any);
+            ShowChips(list["understood"]);
+            exts = [.. over["exts"]?.AsArray().Select(t => (string)t!) ?? []];
             known = [.. over["tags"]?.AsArray().Select(t => (string)t!) ?? []];
             Pick(top || home ? [] : Chosen.Ids.Intersect(entries.Select(e => e.Id)).ToList());
             TrashNote.Visibility = at.View == "trash" && entries.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             if (entries.Count > 0) Note.Visibility = Visibility.Collapsed;
-            else if (words != "") Say("\uE721", "Nothing found", $"No file here is called “{words}”.");
+            else if (words != "" || filters.Any) Say("\uE721", "Nothing found", filters.Any || list["understood"]?.AsArray().Count > 0 ? "No file here is like that." : $"No file here is called “{words}”.");
             else if (at.View is "home" or "folder") Say("\uE8B7", home ? "No files yet" : "This folder is empty", "Drop files here, or press Upload.");
             else if (at.View == "trash") Say("\uE74D", "The trash is empty", "");
             else Say(Views.First(v => v.View == at.View).Icon, $"No {at.Title.ToLower()} yet", "");
@@ -200,7 +217,7 @@ public partial class FilesPage : UserControl
     {
         if (Shown is not var (at, words)) return;
         var rows = new List<object>();
-        var home = at.View == "home" && words == "";
+        var home = !Listing;
         void Bands(IEnumerable<Entry> all) => rows.AddRange(all.Chunk(across).Select(b => new Band(b, across)));
         if (home || likes.Grid)
         {
@@ -210,7 +227,7 @@ public partial class FilesPage : UserControl
             if (home && files.Count > 0) rows.Add(new Heading("Recent"));
             Bands(files);
         }
-        else rows.AddRange(Entries.Select(e => e is FolderEntry f ? (object)new FolderLine(f) : new FileLine((FileEntry)e, at.View != "folder" || words != "")));
+        else rows.AddRange(Entries.Select(e => e is FolderEntry f ? (object)new FolderLine(f) : new FileLine((FileEntry)e, at.View != "folder" || words != "" || filtered)));
         var scroll = Rows.Template.FindName("Scroll", Rows) as ScrollViewer;
         var was = top ? 0 : scroll?.VerticalOffset ?? 0;
         Rows.ItemsSource = rows;
@@ -311,25 +328,6 @@ public partial class FilesPage : UserControl
         });
     }
 
-    public async Task Send(string[] paths)
-    {
-        // Outside a folder they go to the top one. Folders can't be uploaded here yet.
-        var (to, files) = (place.Folder, paths.Where(File.Exists).ToArray());
-        if (files.Length == 0 || !loaded) return;
-        await Run("Uploading", async job =>
-        {
-            for (var i = 0; i < files.Length; i++)
-            {
-                var name = Path.GetFileName(files[i]);
-                job.Title = files.Length > 1 ? $"Uploading {name} ({i + 1} of {files.Length})" : $"Uploading {name}";
-                job.Part = 0;
-                await Engine.Ask("upload", new { path = files[i], name, folder = to, op = job.Op });
-                await List(false);
-            }
-            Toast($"Uploaded {Nimbus.Words.Count(files.Length)}");
-        });
-    }
-
     private async void Toast(string words, (string, object)? back = null)
     {
         undo = back;
@@ -387,6 +385,12 @@ public partial class FilesPage : UserControl
             Add(key < 0 ? words : words[..key], icon, act);
             if (key >= 0) ((MenuItem)menu.Items[^1]!).InputGestureText = words[(key + 2)..^1];
         }
+        if (all is [FileEntry about])
+        {
+            menu.Items.Add(new Separator());
+            Add("Details", "\uE946", async () => await ShowDetails(about));
+            ((MenuItem)menu.Items[^1]!).InputGestureText = "Alt+Enter";
+        }
         menu.IsOpen = true;
         e.Handled = true;
     }
@@ -401,7 +405,8 @@ public partial class FilesPage : UserControl
         b.ContextMenu!.PlacementTarget = b;
         b.ContextMenu.IsOpen = true;
     }
-    private async void OnSignOut(object sender, RoutedEventArgs e)
+    private async void OnSignOut(object sender, RoutedEventArgs e) => await ConfirmSignOut();
+    private async Task ConfirmSignOut()
     {
         if (MessageBox.Show(Main, "Sign out of this computer?\n\nYour files stay in Telegram.", "Nimbus", MessageBoxButton.OKCancel) == MessageBoxResult.OK) await Main.SignOut();
     }
@@ -409,12 +414,6 @@ public partial class FilesPage : UserControl
     {
         if (((Button)sender).DataContext is Job j) await Main.Guarded(() => Engine.Ask("cancel", new { op = j.Op }));
     }
-    private async void OnUpload(object sender, RoutedEventArgs e)
-    {
-        var d = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Title = "Upload files" };
-        if (d.ShowDialog(Main) == true) await Send(d.FileNames);
-    }
-
     private async void OnSearch(object sender, TextChangedEventArgs e)
     {
         Update();
@@ -424,7 +423,7 @@ public partial class FilesPage : UserControl
     }
     private void OnSearchKey(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) SearchBox.Text = "";
+        if (e.Key == Key.Escape) { if (Words != "" || picks.Any) GoBack(); }
         else if (e.Key is Key.Down or Key.Enter) Rows.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
         else return;
         e.Handled = true;
@@ -447,6 +446,11 @@ public partial class FilesPage : UserControl
             case (ModifierKeys.None, Key.F2) when !InTrash && Picked.Count > 0: Later(() => Rename(Picked)); break;
             case (ModifierKeys.None, Key.Delete) when Picked.Count > 0 && Keyboard.FocusedElement is not TextBox: Later(() => InTrash ? DeleteForever(FilesOf(Picked)) : Trash(Picked)); break;
             case (ModifierKeys.Control, Key.O): if (loaded && Upload.IsVisible) OnUpload(this, e); break;
+            case (ModifierKeys.Control | ModifierKeys.Shift, Key.O): if (loaded && Upload.IsVisible) OnUploadFolder(this, e); break;
+            case (ModifierKeys.Control, Key.V) when Keyboard.FocusedElement is not TextBox: Later(Paste); break;
+            case (ModifierKeys.Control | ModifierKeys.Shift, Key.F): if (loaded) Later(PickFilters); break;
+            case (ModifierKeys.Control, Key.OemComma): Later(ShowSettings); break;
+            case (ModifierKeys.Alt, Key.Enter) when Picked is [FileEntry one]: Later(() => ShowDetails(one)); break;
             case (ModifierKeys.Control, Key.D1): Look(true); break;
             case (ModifierKeys.Control, Key.D2): Look(false); break;
             case (ModifierKeys.Alt, Key.Left): GoBack(); break;
@@ -458,20 +462,6 @@ public partial class FilesPage : UserControl
             default: return;
         }
         e.Handled = true;
-    }
-
-    private void OnDragOver(object sender, DragEventArgs e)
-    {
-        var can = loaded && e.Data.GetDataPresent(DataFormats.FileDrop);
-        e.Effects = can ? DragDropEffects.Copy : DragDropEffects.None;
-        DropHere.Visibility = can ? Visibility.Visible : Visibility.Collapsed;
-        e.Handled = true;
-    }
-    private void OnDragLeave(object sender, DragEventArgs e) => DropHere.Visibility = Visibility.Collapsed;
-    private async void OnDrop(object sender, DragEventArgs e)
-    {
-        DropHere.Visibility = Visibility.Collapsed;
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] files) await Send(files);
     }
 }
 

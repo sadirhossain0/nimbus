@@ -106,12 +106,12 @@ async fn stores_and_reads_a_file_on_telegram() {
     std::fs::create_dir_all(&dir).unwrap();
     let bytes: Vec<u8> = (0..1_300_000u32).map(|i| (i * 7 % 251) as u8).collect();
     std::fs::write(dir.join("in"), &bytes).unwrap();
-    let key = c.upload(&dir.join("in"), "ünï 😀.bin", "/Trips/日本", &Op::default()).await.unwrap()["key"].as_str().unwrap().to_string();
+    let key = c.upload(nimbus_core::client::Upload { path: dir.join("in"), name: "ünï 😀.bin".into(), folder: "/Trips/日本".into(), ..Default::default() }, &Op::default()).await.unwrap()["key"].as_str().unwrap().to_string();
     println!("uploaded");
 
     // From Telegram, not from memory.
     c.refresh(&Op::default()).await.unwrap();
-    let folder = c.list(View::Folder, "/Trips/日本", "", Sort::Newest);
+    let folder = c.list(View::Folder, "/Trips/日本", "", Default::default(), Sort::Newest);
     let file = folder["files"].as_array().unwrap().iter().find(|f| f["key"] == key.as_str()).expect("the upload isn't in the list");
     assert_eq!((file["name"].as_str(), file["size"].as_u64()), (Some("ünï 😀.bin"), Some(1_300_000)));
     c.download(&key, &dir.join("out"), &Op::default()).await.unwrap();
@@ -123,10 +123,10 @@ async fn stores_and_reads_a_file_on_telegram() {
     let meta = serde_json::json!({ "v": 1, "p": "/Moved" }).as_object().cloned().unwrap();
     c.telegram().update_meta("main", id, "ünï 😀.bin", &meta).await.unwrap();
     c.refresh(&Op::default()).await.unwrap();
-    assert!(c.list(View::Folder, "/Moved", "", Sort::Newest)["files"].as_array().unwrap().iter().any(|f| f["key"] == key.as_str()));
+    assert!(c.list(View::Folder, "/Moved", "", Default::default(), Sort::Newest)["files"].as_array().unwrap().iter().any(|f| f["key"] == key.as_str()));
     c.telegram().remove("main", &[id]).await.unwrap();
     c.refresh(&Op::default()).await.unwrap();
-    assert!(!c.list(View::Folder, "/Moved", "", Sort::Newest)["files"].as_array().unwrap().iter().any(|f| f["key"] == key.as_str()));
+    assert!(!c.list(View::Folder, "/Moved", "", Default::default(), Sort::Newest)["files"].as_array().unwrap().iter().any(|f| f["key"] == key.as_str()));
     println!("renamed and deleted");
     let _ = c.sign_out().await;
     std::fs::remove_dir_all(&dir).unwrap();

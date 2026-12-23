@@ -1,0 +1,214 @@
+//! Uploading: files, whole folders, what's pasted, and going on with what stopped.
+use super::*;
+use std::path::{Path, PathBuf};
+
+fn cancelled(p: &Problem) -> bool {
+    p.code == "CANCELLED"
+}
+
+impl Ui {
+    pub(super) fn connect_sending(self: &Rc<Self>) {
+        self.action("upload-folder", |ui| if ui.showing_files() && ui.files.loaded.get() { ui.pick(true) });
+        self.action("paste", |ui| ui.paste());
+        let ui = Rc::downgrade(self);
+        self.files.left.connect_button_clicked(move |_| if let Some(ui) = ui.upgrade() { ui.show_unfinished() });
+    }
+
+    pub(super) fn pick(self: &Rc<Self>, folders: bool) {
+        let ui = self.clone();
+        glib::spawn_future_local(async move {
+            let d = gtk::FileDialog::builder().title(if folders { "Upload a folder" } else { "Upload files" }).accept_label("Upload").build();
+            let r = if folders { d.select_multiple_folders_future(Some(&ui.window)).await } else { d.open_multiple_future(Some(&ui.window)).await };
+            // An error here means the person closed the window without choosing.
+            if let Ok(files) = r {
+                ui.send(files.iter::<gio::File>().flatten().filter_map(|f| f.path()).collect());
+            }
+        });
+    }
+
+    /// Files copied in the file manager, or a picture copied anywhere.
+    pub(super) fn paste(self: &Rc<Self>) {
+        if !self.showing_files() || !self.files.loaded.get() || self.files.in_trash() {
+            return;
+        }
+        let ui = self.clone();
+        glib::spawn_future_local(async move {
+            let clipboard = ui.window.clipboard();
+            if clipboard.formats().contains_type(gdk::FileList::static_type()) {
+                if let Ok(files) = clipboard.read_value_future(gdk::FileList::static_type(), glib::Priority::DEFAULT).await.map(|v| v.get::<gdk::FileList>()) {
+                    return ui.send(files.map(|f| f.files().iter().filter_map(|f| f.path()).collect()).unwrap_or_default());
+                }
+            }
+            let Ok(Some(picture)) = clipboard.read_texture_future().await else { return ui.files.toast("There's no file or picture to paste") };
+            let name = glib::DateTime::now_local().and_then(|d| d.format("Pasted %Y-%m-%d %H.%M.%S.png")).unwrap_or("Pasted.png".into());
+            let at = crate::engine::cache().join("pasted").join(name.as_str());
+            let _ = std::fs::create_dir_all(at.parent().unwrap_or(&at));
+            if picture.save_to_png(&at).is_err() {
+                return ui.trouble(Problem::new("The picture couldn't be written to this computer.", "PASTE"));
+            }
+            ui.send_all(vec![at.clone()], Some(at)).await;
+        });
+    }
+
+    pub(super) fn send(self: &Rc<Self>, files: Vec<PathBuf>) {
+        if !files.is_empty() {
+            let ui = self.clone();
+            glib::spawn_future_local(async move { ui.send_all(files, None).await });
+        }
+    }
+
+    /// Finds the files, asks about names that are taken, and uploads one after the other.
+    async fn send_all(self: &Rc<Self>, paths: Vec<PathBuf>, only_for_this: Option<PathBuf>) {
+        // Outside a folder they go to the top one.
+        let folder = self.files.place.borrow().folder.clone();
+        let mut plan = match ask(json!({ "call": "plan", "paths": paths, "folder": folder })).await {
+            Ok(p) => p.as_array().cloned().unwrap_or_default(),
+            Err(p) => return self.trouble(p),
+        };
+        if plan.is_empty() {
+            return self.files.toast("There are no files in it");
+        }
+        let taken: Vec<&Value> = plan.iter().filter(|p| p["existing"].is_string()).collect();
+        if !taken.is_empty() {
+            let title = if let [one] = taken[..] { format!("“{}” is already here", text(one, "name")) } else { format!("{} are already here", count(taken.len() as u64)) };
+            let d = adw::AlertDialog::builder().heading(title).body("Replacing keeps the ones that are here as earlier versions.").close_response("no").default_response("replace").build();
+            d.add_responses(&[("no", "Cancel"), ("both", "Keep both"), ("replace", "Replace")]);
+            d.set_response_appearance("replace", adw::ResponseAppearance::Suggested);
+            match d.choose_future(&self.window).await.as_str() {
+                "replace" => {}
+                "both" => plan.iter_mut().for_each(|p| p["existing"] = Value::Null),
+                _ => return,
+            }
+        }
+        let done = self.upload_these(plan).await;
+        if let Some(p) = only_for_this.filter(|_| done) {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+
+    /// Whether all of it is stored.
+    async fn upload_these(self: &Rc<Self>, plan: Vec<Value>) -> bool {
+        let f = &self.files;
+        f.sending.set(f.sending.get() + 1);
+        f.left.set_revealed(false);
+        let (many, mut sent) = (plan.len(), 0);
+        let job = Job::new(f, "Uploading");
+        for (i, p) in plan.iter().enumerate() {
+            let name = text(p, "name");
+            job.say(&if many > 1 { format!("Uploading {name} ({} of {many})", i + 1) } else { format!("Uploading {name}") });
+            let path = PathBuf::from(text(p, "path"));
+            let film = if gio::content_type_guess(Some(&path), &[]).0.starts_with("video/") { self.film(&path).await } else { None };
+            let (thumb, video) = film.unzip();
+            let thumb = thumb.flatten();
+            let r = ask(json!({ "call": "upload", "path": path, "name": name, "folder": p["folder"], "replace": p["existing"], "thumb": thumb, "video": video, "op": job.op })).await;
+            if let Some(t) = thumb {
+                let _ = std::fs::remove_file(t);
+            }
+            if let Err(p) = r {
+                if cancelled(&p) { f.toast("Upload stopped") } else { self.trouble(p) }
+                break;
+            }
+            sent += 1;
+            self.show(false);
+        }
+        job.done(f);
+        f.sending.set(f.sending.get() - 1);
+        if sent > 0 {
+            f.toast(&format!("Uploaded {}", count(sent as u64)));
+        }
+        self.look_for_unfinished();
+        sent == many
+    }
+
+    /// A picture of a film, its size and its length, if this computer can play it.
+    async fn film(&self, path: &Path) -> Option<(Option<PathBuf>, (i32, i32, f64))> {
+        let m = gtk::MediaFile::for_filename(path);
+        m.set_muted(true);
+        // Reading starts when it's shown somewhere, or played.
+        m.play();
+        let wait = |ready: fn(&gtk::MediaFile) -> bool| {
+            let m = m.clone();
+            async move {
+                for _ in 0..80 {
+                    if m.error().is_some() {
+                        return false;
+                    }
+                    if ready(&m) {
+                        return true;
+                    }
+                    glib::timeout_future(Duration::from_millis(50)).await;
+                }
+                false
+            }
+        };
+        if !wait(|m| m.is_prepared() && m.intrinsic_width() > 0).await {
+            return None;
+        }
+        let seconds = m.duration() as f64 / 1e6;
+        // Films often start black.
+        if m.is_seekable() && seconds > 2.0 {
+            m.seek((m.duration() / 10).min(5_000_000));
+            wait(|m| !m.is_seeking()).await;
+        }
+        m.pause();
+        let (w, h) = (m.intrinsic_width(), m.intrinsic_height());
+        let scale = (320.0 / f64::from(w.max(h))).min(1.0);
+        let s = gtk::Snapshot::new();
+        m.snapshot(&s, f64::from(w) * scale, f64::from(h) * scale);
+        let to = crate::engine::cache().join(format!("film-{}.png", glib::uuid_string_random()));
+        let small = s.to_node().zip(self.window.renderer()).is_some_and(|(n, r)| r.render_texture(n, None).save_to_png(&to).is_ok()).then_some(to);
+        Some((small, (w, h, seconds)))
+    }
+
+    // ---- what stopped --------------------------------------------------------------------------
+
+    /// Says so on top of the files. Not while something uploads: that one isn't finished either.
+    pub(super) fn look_for_unfinished(self: &Rc<Self>) {
+        let ui = self.clone();
+        glib::spawn_future_local(async move {
+            let n = simple("unfinished").await.ok().and_then(|a| a.as_array().map(Vec::len)).unwrap_or(0);
+            let f = &ui.files;
+            f.left.set_title(&if n == 1 { "An upload didn't finish.".into() } else { format!("{n} uploads didn't finish.") });
+            f.left.set_revealed(n > 0 && f.sending.get() == 0);
+        });
+    }
+
+    fn show_unfinished(self: &Rc<Self>) {
+        let ui = self.clone();
+        glib::spawn_future_local(async move {
+            let all = simple("unfinished").await.ok().and_then(|a| a.as_array().cloned()).unwrap_or_default();
+            let group = adw::PreferencesGroup::builder().margin_start(18).margin_end(18).margin_top(6).margin_bottom(18).valign(gtk::Align::Start).build();
+            let view = adw::ToolbarView::builder().content(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).child(&group).build()).build();
+            view.add_top_bar(&adw::HeaderBar::new());
+            let d = adw::Dialog::builder().title("Unfinished uploads").content_width(460).child(&view).build();
+            for u in all {
+                let there = u["there"] == true;
+                let about = if there { format!("{} of {} sent", size(&u["done"]), size(&u["size"])) } else { "The file changed, or isn't where it was".into() };
+                let r = adw::ActionRow::builder().title(glib::markup_escape_text(&text(&u, "name"))).subtitle(about).build();
+                let button = |icon: &str, tip: &str, act: Box<dyn Fn(&Rc<Ui>, Value)>| {
+                    let b = gtk::Button::builder().icon_name(icon).tooltip_text(tip).valign(gtk::Align::Center).css_classes(["flat"]).build();
+                    let (ui, d, u) = (Rc::downgrade(&ui), d.downgrade(), u.clone());
+                    b.connect_clicked(move |_| if let Some(ui) = ui.upgrade() {
+                        if let Some(d) = d.upgrade() { d.close(); }
+                        act(&ui, u.clone());
+                    });
+                    r.add_suffix(&b);
+                };
+                if there {
+                    button("media-playback-start-symbolic", "Go on", Box::new(|ui, u| { let ui = ui.clone(); glib::spawn_future_local(async move { ui.upload_these(vec![u]).await }); }));
+                }
+                button("user-trash-symbolic", "Forget it", Box::new(|ui, u| {
+                    let ui = ui.clone();
+                    glib::spawn_future_local(async move {
+                        if let Err(p) = ask(json!({ "call": "dropUnfinished", "name": u["name"], "folder": u["folder"], "changed": u["changed"] })).await {
+                            ui.trouble(p);
+                        }
+                        ui.look_for_unfinished();
+                    });
+                }));
+                group.add(&r);
+            }
+            d.present(Some(&ui.window));
+        });
+    }
+}

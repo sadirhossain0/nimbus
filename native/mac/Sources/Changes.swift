@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A window that asks something before files are changed.
 enum Asking: Identifiable {
-    case newFolder(String), renameFolder(Folder), rename(Item), renameMany([Item]), tags([Item]), put([Item], copy: Bool)
+    case newFolder(String), renameFolder(Folder), rename(Item), renameMany([Item]), tags([Item]), put([Item], copy: Bool), details(Details), unfinished, whatsNew(String, [Note]), newer, report
     var id: String {
         switch self {
         case .newFolder(let inside): return "new " + inside
@@ -12,18 +12,24 @@ enum Asking: Identifiable {
         case .renameMany: return "many"
         case .tags: return "tags"
         case .put(_, let copy): return copy ? "copy" : "move"
+        case .details(let d): return "details " + d.file.key
+        case .unfinished: return "unfinished"
+        case .whatsNew: return "what's new"
+        case .newer: return "newer"
+        case .report: return "report"
         }
     }
 }
 
 /// Something that takes files away and asks first.
 enum Sure {
-    case folder(Folder), forever([Item]), empty
+    case folder(Folder), forever([Item]), empty, version(String)
     var title: String {
         switch self {
         case .folder(let f): return "Delete “\(f.name)”?"
         case .forever(let files): return "Delete \(of(files)) for good?"
         case .empty: return "Empty the Trash?"
+        case .version: return "Delete this version?"
         }
     }
     var text: String {
@@ -33,7 +39,7 @@ enum Sure {
     var yes: String {
         switch self {
         case .folder: return "Delete"
-        case .forever: return "Delete for Good"
+        case .forever, .version: return "Delete for Good"
         case .empty: return "Empty Trash"
         }
     }
@@ -53,7 +59,7 @@ extension Model {
     var inTrash: Bool { place.view == "trash" }
     var canAdd: Bool { loaded && ["home", "folder"].contains(place.view) }
     /// Whether there are tiles or lines to choose from.
-    var listing: Bool { step == .files && shown != nil && !(shown?.place.view == "home" && shown?.words == "") }
+    var listing: Bool { step == .files && shown?.start == false }
     var picked: [Entry] { listing ? entries.filter { chosen.contains($0.id) } : [] }
     var pickedFiles: [Item] { Self.files(picked) }
     static func files(_ all: [Entry]) -> [Item] {
@@ -77,7 +83,7 @@ extension Model {
     // MARK: Changes
 
     /// Asks the engine for a change, and shows what's there after it: also after a problem half-way.
-    private func change(_ title: String, _ call: String, _ fields: [String: Any], _ done: @escaping ([String: Any]) -> Said? = { _ in nil }) async {
+    func change(_ title: String, _ call: String, _ fields: [String: Any], _ done: @escaping ([String: Any]) -> Said? = { _ in nil }) async {
         await job(title) { op in
             let a = try await Engine.ask(call, fields.merging(["op": op]) { $1 })
             if let s = done(a as? [String: Any] ?? [:]) { self.say(s) }
@@ -122,6 +128,7 @@ extension Model {
             }
         case .forever(let files): await change("Deleting", "deleteForever", ["keys": files.map(\.key)]) { _ in Said(words: "Deleted for good") }
         case .empty: await change("Deleting", "deleteForever", [:]) { _ in Said(words: "Deleted for good") }
+        case .version(let key): await change("Deleting", "deleteVersion", ["key": key]) { _ in Said(words: "Version deleted") }
         }
     }
 
@@ -182,6 +189,9 @@ struct Acts: View {
             if all.count == 1 || files.count == all.count {
                 Button { model.rename(all) } label: { Label("Rename…", systemImage: "pencil") }.help("Rename")
             }
+            if all.count == 1, let f = files.first {
+                Button { Task { await model.details(f) } } label: { Label("Get Info", systemImage: "info.circle") }.help("Get Info (⌘I)")
+            }
             Button { Task { await model.trash(all) } } label: { Label("Move to Trash", systemImage: "trash") }.help("Move to Trash (⌘⌫)")
         }
     }
@@ -234,9 +244,20 @@ struct AskSheet: View {
             case .renameMany(let files): ManySheet(model: model, files: files, close: close)
             case .tags(let files): TagsSheet(model: model, files: files, close: close)
             case .put(let files, let copy): PutSheet(model: model, files: files, copy: copy, close: close)
+            case .details(let d): DetailsSheet(model: model, details: d, close: close)
+            case .unfinished: UnfinishedSheet(model: model, close: close)
+            case .whatsNew(let version, let notes): WhatsNewSheet(version: version, notes: notes, close: close)
+            case .newer: NewerSheet(model: model, close: close)
+            case .report: ReportSheet(model: model, close: close)
             }
         }
-        .padding(20).frame(width: 400)
+        .padding(20).frame(width: wide ? 480 : 400).tint(model.wear.colour)
+    }
+    private var wide: Bool {
+        switch asking {
+        case .whatsNew, .newer, .report: return true
+        default: return false
+        }
     }
     private func close() { model.asking = nil }
 }

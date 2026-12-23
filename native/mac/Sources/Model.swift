@@ -15,7 +15,8 @@ struct Folder: Identifiable, Hashable {
 }
 
 struct Item: Identifiable, Hashable {
-    let key: String, name: String, folder: String, kind: String, size: Int64, date: Date, seconds: Int, favorite: Bool, hasThumb: Bool, complete: Bool, tags: [String], note: String
+    private(set) var key: String, complete: Bool
+    let name: String, folder: String, kind: String, size: Int64, date: Date, seconds: Int, favorite: Bool, hasThumb: Bool, tags: [String], note: String
     var id: String { key }
     init(_ a: [String: Any]) {
         key = a["key"] as? String ?? ""
@@ -30,6 +31,12 @@ struct Item: Identifiable, Hashable {
         complete = a["complete"] as? Bool ?? true
         tags = a["tags"] as? [String] ?? []
         note = a["note"] as? String ?? ""
+    }
+    /// An earlier version of this file, to open or save.
+    func version(_ key: String) -> Item {
+        var f = self
+        (f.key, f.complete) = (key, true)
+        return f
     }
 }
 
@@ -78,10 +85,15 @@ struct Place: Hashable {
     }
 }
 
-struct Shown: Hashable { let place: Place, words: String }
+struct Shown: Hashable {
+    let place: Place, words: String
+    var picks = Picks()
+    /// The first page, with nothing being looked for.
+    var start: Bool { place.view == "home" && words.isEmpty && !picks.any }
+}
 
 struct Overview {
-    var files = 0, bytes: Int64 = 0, counts: [String: Int] = [:], folders: [Folder] = [], recent: [Item] = [], tags: [String] = []
+    var files = 0, bytes: Int64 = 0, counts: [String: Int] = [:], folders: [Folder] = [], recent: [Item] = [], tags: [String] = [], exts: [String] = []
 }
 
 enum Look: String { case grid, list }
@@ -102,10 +114,17 @@ struct Job: Identifiable {
 
 @MainActor
 final class Model: ObservableObject {
-    enum Step { case loading, phone, code, password, files }
+    enum Step { case loading, phone, qr, code, password, files }
 
     @Published var step = Step.loading
     @Published var hint: String?
+    /// The code to scan: rows of 0 and 1.
+    @Published var dots: [String] = []
+    var scanning: Task<Void, Never>?
+    @Published var wear: Wear
+    /// Which part of the settings is open.
+    @Published var tab = "general"
+    @Published var newer: Newer?
     @Published var busy = false
     @Published var trouble: Trouble?
     @Published private(set) var place = Place(view: "home")
@@ -115,6 +134,13 @@ final class Model: ObservableObject {
     @Published private(set) var overview = Overview()
     @Published private(set) var entries: [Entry] = []
     @Published var query = "" { didSet { if query != oldValue { showSoon(after: 0.12) } } }
+    @Published var picks = Picks() { didSet { if picks != oldValue { showSoon() } } }
+    @Published private(set) var understood: [Understood] = []
+    /// Whether the filter window is open.
+    @Published var filtering = false
+    @Published var unfinished: [Unfinished] = []
+    /// How many uploads run now.
+    var sending = 0
     @Published var chosen: Set<Entry.ID> = []
     /// Where choosing a row of files with Shift starts.
     var anchor: Entry.ID?
@@ -137,13 +163,16 @@ final class Model: ObservableObject {
     private var ops = 0
     private var showing: Task<Void, Never>?
 
-    init(demo: Bool) { self.demo = demo }
+    init(demo: Bool) {
+        self.demo = demo
+        wear = Wear(Engine.now("settings", ["at": Self.settingsFile]))
+    }
 
     static var cache: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("app.nimbus.cloud.preview", isDirectory: true)
     }
     var ready: Bool { step == .files }
-    var canGoBack: Bool { ready && (!query.isEmpty || !before.isEmpty) }
+    var canGoBack: Bool { ready && (!query.isEmpty || picks.any || !before.isEmpty) }
 
     // MARK: Start and problems
 
@@ -165,7 +194,7 @@ final class Model: ObservableObject {
 
     /// Shows what went wrong instead of throwing.
     @discardableResult
-    private func guarded(_ work: () async throws -> Void) async -> Bool {
+    func guarded(_ work: () async throws -> Void) async -> Bool {
         do {
             try await work()
             return true
@@ -194,19 +223,22 @@ final class Model: ObservableObject {
         guard !busy else { return }
         busy = true
         await guarded {
-            let a = try await Engine.object(call, fields)
-            switch a["step"] as? String {
-            case "code": self.step = .code
-            case "password":
-                self.hint = a["hint"] as? String
-                self.step = .password
-            default:
-                self.save(a["saved"])
-                self.busy = false
-                self.enter(known: false)
-            }
+            self.next(try await Engine.object(call, fields))
         }
         busy = false
+    }
+
+    func next(_ a: [String: Any]) {
+        switch a["step"] as? String {
+        case "code": step = .code
+        case "password":
+            hint = a["hint"] as? String
+            step = .password
+        default:
+            save(a["saved"])
+            busy = false
+            enter(known: false)
+        }
     }
 
     func submit(_ value: String) async {
@@ -234,8 +266,9 @@ final class Model: ObservableObject {
         overview = Overview()
         entries = []
         query = ""
+        (picks, understood, filtering, unfinished) = (Picks(), [], false, [])
         chosen = []
-        (asking, sure, said) = (nil, nil, nil)
+        (asking, sure, said, newer) = (nil, nil, nil, nil)
         account = ""
         loaded = false
         offline = false
@@ -250,6 +283,7 @@ final class Model: ObservableObject {
         loaded = known
         step = .files
         if known { showSoon() }
+        Task { await opened() }
         Task { await refresh() }
     }
 
@@ -267,6 +301,7 @@ final class Model: ObservableObject {
                 loaded = true
                 await show()
             }
+            await lookForUnfinished()
         } catch let p as Engine.Problem where p.code == "OFFLINE" && loaded {
             offline = true
         } catch {
@@ -282,7 +317,7 @@ final class Model: ObservableObject {
         move(to)
     }
     func back() {
-        if !query.isEmpty { query = ""; return }
+        if !query.isEmpty || picks.any { (query, picks) = ("", Picks()); return }
         if let p = before.popLast() { move(p) }
     }
     func up() {
@@ -294,6 +329,7 @@ final class Model: ObservableObject {
         place = to
         chosen = []
         query = ""
+        picks = Picks()
         showSoon()
     }
 
@@ -322,23 +358,27 @@ final class Model: ObservableObject {
     }
 
     func show() async {
-        let (at, words) = (place, query.trimmingCharacters(in: .whitespaces))
+        let (at, words, picks) = (place, query.trimmingCharacters(in: .whitespaces), self.picks)
+        let next = Shown(place: at, words: words, picks: picks)
         await guarded {
             // The side list counts files, so it needs this wherever the person is.
             let o = try await Engine.object("overview")
             var list: [Entry] = []
-            if at.view != "home" || !words.isEmpty {
-                let a = try await Engine.object("list", ["view": at.view == "home" ? "all" : at.view, "folder": at.folder, "query": words, "sort": self.sort])
+            var understood: [Understood] = []
+            if !next.start {
+                let a = try await Engine.object("list", ["view": at.view == "home" ? "all" : at.view, "folder": at.folder, "query": words, "filters": picks.request, "sort": self.sort])
+                understood = (a["understood"] as? [[String: Any]] ?? []).map { Understood(label: $0["label"] as? String ?? "", left: $0["rest"] as? String ?? "") }
                 list = (a["folders"] as? [[String: Any]] ?? []).map { .folder(Folder($0)) } + (a["files"] as? [[String: Any]] ?? []).map { .file(Item($0)) }
             }
             // A slow earlier answer must not replace a later one.
-            guard at == self.place, words == self.query.trimmingCharacters(in: .whitespaces) else { return }
+            guard at == self.place, words == self.query.trimmingCharacters(in: .whitespaces), picks == self.picks else { return }
             self.overview = Overview(
                 files: o["files"] as? Int ?? 0, bytes: (o["bytes"] as? NSNumber)?.int64Value ?? 0, counts: o["counts"] as? [String: Int] ?? [:],
-                folders: (o["folders"] as? [[String: Any]] ?? []).map { Folder($0) }, recent: (o["recent"] as? [[String: Any]] ?? []).map { Item($0) }, tags: o["tags"] as? [String] ?? [])
+                folders: (o["folders"] as? [[String: Any]] ?? []).map { Folder($0) }, recent: (o["recent"] as? [[String: Any]] ?? []).map { Item($0) }, tags: o["tags"] as? [String] ?? [], exts: o["exts"] as? [String] ?? [])
+            self.understood = understood
             self.entries = list
             if !self.chosen.isEmpty { self.chosen.formIntersection(list.map(\.id)) }
-            self.shown = Shown(place: at, words: words)
+            self.shown = next
         }
     }
 
@@ -360,6 +400,11 @@ final class Model: ObservableObject {
         await guarded { try await work(op) }
         watch.cancel()
         jobs.removeAll { $0.id == op }
+    }
+
+    func retitle(_ op: String, _ title: String) {
+        guard let i = jobs.firstIndex(where: { $0.id == op }) else { return }
+        (jobs[i].title, jobs[i].part) = (title, nil)
     }
 
     func cancel(_ op: String) { Task { _ = try? await Engine.ask("cancel", ["op": op]) } }
@@ -402,32 +447,5 @@ final class Model: ObservableObject {
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         guard panel.runModal() == .OK, let to = panel.url else { return }
         Task { await job("Saving \(f.name)") { op in try await Engine.ask("download", ["key": f.key, "to": to.path, "op": op]) } }
-    }
-
-    func upload(_ urls: [URL]) async {
-        // Outside a folder they go to the top one.
-        let to = place.folder
-        guard loaded, !urls.isEmpty else { return }
-        await job("Uploading") { op in
-            for (i, url) in urls.enumerated() {
-                let name = url.lastPathComponent
-                if let at = self.jobs.firstIndex(where: { $0.id == op }) {
-                    self.jobs[at].title = urls.count > 1 ? "Uploading \(name) (\(i + 1) of \(urls.count))" : "Uploading \(name)"
-                    self.jobs[at].part = nil
-                }
-                try await Engine.ask("upload", ["path": url.path, "name": name, "folder": to, "op": op])
-                await self.show()
-            }
-        }
-    }
-
-    func pick() {
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        panel.prompt = "Upload"
-        guard panel.runModal() == .OK else { return }
-        let urls = panel.urls
-        Task { await upload(urls) }
     }
 }

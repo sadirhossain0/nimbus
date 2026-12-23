@@ -30,9 +30,25 @@ public static class Engine
         // Its own thread: a call waits for Telegram, and the shared ones aren't meant for waiting.
         var answer = await Task.Factory.StartNew(() =>
         {
-            var p = nimbus_call(text);
-            try { return Marshal.PtrToStringUTF8(p)!; } finally { nimbus_free(p); }
+            return Call(text);
         }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        return Read(answer);
+    }
+    /// <summary>Only for what doesn't wait for anything, before there's a window.</summary>
+    public static JsonNode? Now(string call, object fields)
+    {
+        var request = JsonSerializer.SerializeToNode(fields)!.AsObject();
+        request["call"] = call;
+        return Read(Call(request.ToJsonString()));
+    }
+
+    private static string Call(string text)
+    {
+        var p = nimbus_call(text);
+        try { return Marshal.PtrToStringUTF8(p)!; } finally { nimbus_free(p); }
+    }
+    private static JsonNode? Read(string answer)
+    {
         var a = JsonNode.Parse(answer)!;
         if (a["error"] is JsonNode e) throw new Problem((string)e!, (string?)a["code"] ?? "", (bool?)a["signedOut"] ?? false);
         return a["ok"];

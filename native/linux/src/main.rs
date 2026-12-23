@@ -1,4 +1,5 @@
 //! Nimbus for Linux. Everything that isn't a screen is in ../core.
+mod about;
 mod engine;
 mod files;
 mod items;
@@ -12,9 +13,10 @@ fn main() -> glib::ExitCode {
     let app = adw::Application::builder().application_id(engine::ID).build();
     app.connect_startup(|app| {
         items::style();
+        about::begin();
         for (action, keys) in [
-            ("win.search", &["<Ctrl>f"][..]), ("win.upload", &["<Ctrl>o"]), ("win.new-folder", &["<Ctrl><Shift>n"]), ("win.refresh", &["F5", "<Ctrl>r"]), ("win.back", &["<Alt>Left"]), ("win.up", &["<Alt>Up"]), ("win.grid(true)", &["<Ctrl>1"]),
-            ("win.grid(false)", &["<Ctrl>2"]), ("win.keys", &["<Ctrl>question"]), ("window.close", &["<Ctrl>w", "<Ctrl>q"]),
+            ("win.search", &["<Ctrl>f"][..]), ("win.upload", &["<Ctrl>o"]), ("win.upload-folder", &["<Ctrl><Shift>o"]), ("win.filters", &["<Ctrl><Shift>f"]), ("win.details", &["<Alt>Return"]), ("win.new-folder", &["<Ctrl><Shift>n"]), ("win.refresh", &["F5", "<Ctrl>r"]), ("win.back", &["<Alt>Left"]), ("win.up", &["<Alt>Up"]), ("win.grid(true)", &["<Ctrl>1"]),
+            ("win.grid(false)", &["<Ctrl>2"]), ("win.keys", &["<Ctrl>question"]), ("win.settings", &["<Ctrl>comma"]), ("window.close", &["<Ctrl>w", "<Ctrl>q"]),
         ] {
             app.set_accels_for_action(action, keys);
         }

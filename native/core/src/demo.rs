@@ -16,8 +16,10 @@ struct Stored {
     name: String,
     mime: String,
     bytes: Vec<u8>,
-    picture: Option<&'static [u8]>,
+    picture: Option<std::borrow::Cow<'static, [u8]>>,
     seconds: Option<f64>,
+    /// A photo's width and height.
+    size: Option<(i32, i32)>,
 }
 
 #[derive(Default)]
@@ -65,7 +67,10 @@ impl Server {
             if let Some(duration) = s.seconds {
                 attributes.push(types::DocumentAttributeVideo { round_message: false, supports_streaming: true, nosound: false, duration, w: 640, h: 480, preload_prefix_size: None, video_start_ts: None, video_codec: None }.into());
             }
-            let small = s.picture.map(|p| vec![types::PhotoSize { r#type: "m".into(), w: 320, h: 240, size: p.len() as i32 }.into()]);
+            if let Some((w, h)) = s.size {
+                attributes.push(types::DocumentAttributeImageSize { w, h }.into());
+            }
+            let small = s.picture.as_ref().map(|p| vec![types::PhotoSize { r#type: "m".into(), w: 320, h: 240, size: p.len() as i32 }.into()]);
             let document = types::Document {
                 id: id.into(), access_hash: 1, file_reference: vec![1], date: 0, mime_type: s.mime.clone(), size: s.bytes.len() as i64, thumbs: small, video_thumbs: None, dc_id: 2,
                 attributes,
@@ -118,7 +123,7 @@ impl Server {
                 let r: f::upload::GetFile = read(b)?;
                 let enums::InputFileLocation::InputDocumentFileLocation(l) = r.location else { return Err(no(400, "LOCATION_INVALID")) };
                 let m = &*self.at(l.id as i32)?;
-                let all = if l.thumb_size.is_empty() { &m.bytes[..] } else { m.picture.unwrap_or_default() };
+                let all = if l.thumb_size.is_empty() { &m.bytes[..] } else { m.picture.as_deref().unwrap_or_default() };
                 let from = (r.offset as usize).min(all.len());
                 let bytes = all[from..(from + r.limit as usize).min(all.len())].to_vec();
                 answer::<f::upload::GetFile>(types::upload::File { r#type: enums::storage::FileType::FileUnknown, mtime: 0, bytes }.into())
@@ -141,11 +146,17 @@ impl Server {
                     enums::InputFile::Big(x) => (x.id, x.parts, x.name),
                     enums::InputFile::StoryDocument(_) => return Err(no(400, "MEDIA_INVALID")),
                 };
+                let picture = d.thumb.and_then(|t| if let enums::InputFile::File(t) = t { self.parts.remove(&(t.id, 0)) } else { None }).map(Into::into);
+                let seconds = d.attributes.iter().find_map(|a| if let enums::DocumentAttribute::Video(v) = a { Some(v.duration) } else { None });
+                let size = d.attributes.iter().find_map(|a| if let enums::DocumentAttribute::ImageSize(i) = a { Some((i.w, i.h)) } else { None });
+                if let Some(i) = (0..parts).find(|i| !self.parts.contains_key(&(id, *i))) {
+                    return Err(Error::MissingPart(i as u32));
+                }
                 let mut bytes = vec![];
                 for i in 0..parts {
                     bytes.extend(self.parts.remove(&(id, i)).ok_or(Error::MissingPart(i as u32))?);
                 }
-                answer::<f::messages::SendMedia>(self.just_stored(Stored { caption: r.message, name, mime: d.mime_type, bytes, ..Default::default() }))
+                answer::<f::messages::SendMedia>(self.just_stored(Stored { caption: r.message, name, mime: d.mime_type, bytes, picture, seconds, size, ..Default::default() }))
             }
             f::messages::SendMessage::CONSTRUCTOR_ID => {
                 let r: f::messages::SendMessage = read(b)?;
@@ -217,8 +228,8 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
         }
         Stored { caption: crate::meta::build_caption(app, name, &meta), name: name.into(), mime: crate::meta::guess_mime(name, ""), bytes, ..Default::default() }
     };
-    let photo = |folder: &str, name: &str, n: usize, fav: bool| Stored { picture: Some(PICTURES[n % 8].1), ..file(folder, name, PICTURES[n % 8].0.to_vec(), fav) };
-    let video = |folder: &str, name: &str, n: usize, seconds: f64| Stored { seconds: Some(seconds), ..Stored { picture: Some(PICTURES[n].1), ..file(folder, name, vec![0; 9_437_184], false) } };
+    let photo = |folder: &str, name: &str, n: usize, fav: bool| Stored { picture: Some(PICTURES[n % 8].1.into()), ..file(folder, name, PICTURES[n % 8].0.to_vec(), fav) };
+    let video = |folder: &str, name: &str, n: usize, seconds: f64| Stored { seconds: Some(seconds), ..Stored { picture: Some(PICTURES[n].1.into()), ..file(folder, name, vec![0; 9_437_184], false) } };
     let note = |s: &str| s.as_bytes().to_vec();
     let many = std::env::var("NIMBUS_DEMO_FILES").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
     let mut messages: Vec<Stored> = (0..many).map(|i| photo("/Camera", &format!("IMG_{:05}.jpg", i + 1), i, false)).collect();

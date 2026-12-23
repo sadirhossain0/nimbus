@@ -4,24 +4,37 @@
 # Needs xvfb, xdotool, imagemagick and dbus. The window's title says where it is.
 set -euo pipefail; ALL=()
 if [ -z "${WALKING:-}" ]; then
-  for LOOK in light dark; do LOOK=$LOOK WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 2; done
+  # Three parts, each with a computer of its own, so it's done sooner.
+  for LOOK in light dark; do for HALF in 1 2 3; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; done; done
   for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
   exit ${BAD:-0}
 fi
 mkdir -p "$2"; OUT="$(cd "$2" && pwd)"; HOME_DIR=$(mktemp -d)
 export GSK_RENDERER=cairo XDG_CACHE_HOME="$HOME_DIR/cache" XDG_CONFIG_HOME="$HOME_DIR/config" ADW_DEBUG_COLOR_SCHEME="prefer-$LOOK"
-"$1" --demo > "$OUT/log-$LOOK.txt" 2>&1 & APP=$!
+mkdir -p "$HOME_DIR/config/app.nimbus.cloud.Preview"
+# The third part is someone who just updated, and there's a newer version already.
+[ $HALF = 3 ] && LIKES='{"seen":"0.9.0"}' || LIKES='{"autoUpdate":false}'
+echo "$LIKES" > "$HOME_DIR/config/app.nimbus.cloud.Preview/settings.json"
+"$1" --demo > "$OUT/log-$LOOK-$HALF.txt" 2>&1 & APP=$!
 trap 'kill $APP 2>/dev/null || true; rm -rf "$HOME_DIR"' EXIT
 shot() { sleep 1.3; import -window root "$OUT/$LOOK-$1.png"; }
-at() { for _ in $(seq 40); do xdotool search --onlyvisible --name "^$1" >/dev/null 2>&1 && return; kill -0 $APP; sleep 0.25; done; shot failed; echo "FAILED: never got to \"$1\""; exit 1; }
+at() { for _ in $(seq 40); do xdotool search --onlyvisible --name "^$1" >/dev/null 2>&1 && return; kill -0 $APP; sleep 0.25; done; shot failed-$HALF; echo "FAILED: never got to \"$1\""; exit 1; }
 key() { xdotool key "$@"; sleep 0.8; }
 at "Nimbus Preview"; W=$(xdotool search --onlyvisible --name "^Nimbus Preview" | head -1)
 xdotool windowmove "$W" 0 0 windowsize "$W" 1080 720; sleep 1; xdotool windowfocus "$W"
-shot 1-sign-in
+if [ $HALF = 1 ]; then shot 1-sign-in; fi
+if [ $HALF = 3 ]; then key Tab Tab Return; shot 27-qr; key Return; fi
 xdotool type "+1 555 0100"; key Return; sleep 0.6
-xdotool type "9"; key Return; shot 2-wrong-code
-key Return; key ctrl+a; xdotool type "12345"; key Return
-at "Home"; shot 3-home
+if [ $HALF = 1 ]; then xdotool type "9"; key Return; shot 2-wrong-code; key Return; key ctrl+a; fi
+xdotool type "12345"; key Return
+at "Home"
+if [ $HALF = 3 ]; then
+shot 28-updated; key Escape; shot 29-newer-banner
+key ctrl+comma; shot 30-settings; xdotool mousemove 655 349 click 1; sleep 0.5; shot 31-green; key Escape
+key ctrl+comma; for _ in 1 2 3 4 5 6 7 8 9 10; do xdotool click --repeat 8 5; done; xdotool mousemove 540 400 click --repeat 30 5; shot 32-settings-below; key Escape
+key F10; shot 33-menu; key Down Down Down Return; xdotool type "It was slow"; shot 34-report; key Escape
+elif [ $HALF = 1 ]; then
+shot 3-home
 # The first folder card, and back again.
 xdotool mousemove 360 130 click 1; at "Camera"; shot 4-photos
 key ctrl+2; shot 5-list
@@ -31,11 +44,15 @@ xdotool type "welcome"; shot 6-search; key Return; sleep 1.5
 grep -q "demo account" "$XDG_CACHE_HOME"/app.nimbus.cloud.Preview/open/*/Welcome.txt || { shot failed; echo "Welcome.txt wasn't opened"; exit 1; }
 # Upload one with the file window, find it, and open it.
 echo "sent from the window" > "$HOME_DIR/Upload test.txt"
-key Escape; key alt+Left; at "Home"; key ctrl+o; at "Upload files"; xdotool type --delay 60 "$HOME_DIR/Upload test.txt"; sleep 1
-# GTK completes the name while it's typed, and can leave a piece behind it.
-key shift+End; key Delete; key Return; at "Home"; sleep 1; shot 7-uploaded
-xdotool type "upload test"; key Return; sleep 1.5
-grep -q "sent from" "$XDG_CACHE_HOME"/app.nimbus.cloud.Preview/open/*/"Upload test.txt" || { shot failed; echo "The upload isn't there"; exit 1; }
+# GTK completes the name while it's typed, and can leave a piece behind it: then the window is asked again.
+SENT="$XDG_CACHE_HOME/app.nimbus.cloud.Preview/open"
+for N in 1 2 3; do
+  key Escape; key alt+Left; at "Home"; key ctrl+o; at "Upload files"; xdotool type --delay 60 "$HOME_DIR/Upload test.txt"; sleep 1
+  key shift+End; key Delete; key Return; at "Home"; sleep 1; shot 7-uploaded
+  xdotool type "upload test"; key Return; sleep 1.5
+  grep -qs "sent from" "$SENT"/*/"Upload test.txt" && break
+  [ $N = 3 ] && { shot failed; echo "The upload isn't there"; exit 1; }
+done
 # Change things: a folder, a new name, choosing two, tags, moving, the trash and back.
 key Escape; key alt+Left; at "Home"; key ctrl+shift+n; xdotool type "Receipts"; shot 8-new-folder; key Return; sleep 0.6; shot 9-folder-made
 xdotool mousemove 360 130 click 1; at "Camera"; key ctrl+1
@@ -48,8 +65,24 @@ xdotool mousemove 80 409 click 1; at "Trash"; shot 15-trash
 key ctrl+a; shot 16-trash-chosen
 # The left button of the bar puts them back.
 xdotool mousemove 972 696 click 1; sleep 1.5; shot 17-restored
-xdotool mousemove 80 480 click 1; at "Camera"; xdotool mousemove 530 180 click 1; sleep 0.5; xdotool click 3; sleep 0.8; key Down Down Down Return; xdotool type "sea "; shot 18-tags; key Escape
-xdotool click 3; sleep 0.8; key Down Down Down Down Return; shot 19-move; key Escape
+xdotool mousemove 80 480 click 1; at "Camera"; xdotool mousemove 530 180 click 1; sleep 0.5; xdotool click 3; sleep 0.8; key Down Down Down Down Return; xdotool type "sea "; shot 18-tags; key Escape
+xdotool click 3; sleep 0.8; key Down Down Down Down Down Return; shot 19-move; key Escape
+else
+# Filters: the chips say what's looked for, typed or picked. Then the details of a file.
+sleep 1
+key ctrl+f; xdotool type "photos over 5kb"; shot 20-understood; key ctrl+a; key Delete
+key ctrl+shift+f; shot 21-filters; key Tab; key Return; key Down Down Return; shot 22-filtered; key Escape
+xdotool mousemove 80 80 click 1; at "Home"; sleep 1.2; xdotool mousemove 360 130 click 1; at "Camera"
+xdotool mousemove 330 180 click 1; sleep 0.4; key alt+Return; shot 23-details; key Escape
+# A whole folder. The second time the names are taken: replacing keeps the older ones.
+mkdir -p "$HOME_DIR/Plans/Deep"; echo one > "$HOME_DIR/Plans/first.txt"; echo two > "$HOME_DIR/Plans/Deep/second.txt"
+for N in 1 2; do
+  key ctrl+shift+o; at "Upload a folder"; xdotool type --delay 60 "$HOME_DIR/Plans"; sleep 1; key shift+End; key Delete; key Return; at "Camera"; sleep 1.2
+  [ $N = 1 ] && echo "one more" > "$HOME_DIR/Plans/first.txt" || { shot 24-taken; key Return; sleep 1.5; }
+done
+shot 25-folder-sent
+xdotool type "first.txt"; sleep 1; key Return; sleep 1; key Escape; shot 26-first
+fi
 kill -0 $APP
-if grep -E "CRITICAL|panicked" "$OUT/log-$LOOK.txt"; then exit 1; fi
-echo "All screens done ($LOOK)"
+if grep -E "CRITICAL|panicked" "$OUT/log-$LOOK-$HALF.txt"; then exit 1; fi
+echo "All screens done ($LOOK, half $HALF)"

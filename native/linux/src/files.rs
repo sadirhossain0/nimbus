@@ -6,11 +6,13 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
 mod changes;
+mod details;
+mod finding;
+mod sending;
 
 /// Name for the engine ("home" is only here), words for people, icon, and its number in the overview.
 const PLACES: [(&str, &str, &str, &str); 9] = [
@@ -59,8 +61,18 @@ pub struct Files {
     search: gtk::ToggleButton,
     search_bar: gtk::SearchBar,
     search_box: gtk::SearchEntry,
+    /// What was picked in the filter window, and chips for it and for what was understood of the words.
+    picks: RefCell<finding::Picks>,
+    filter: gtk::Button,
+    chips: gtk::Box,
+    chips_at: gtk::Revealer,
     look: gtk::Button,
-    upload: gtk::Button,
+    upload: adw::SplitButton,
+    /// Uploads that stopped half-way.
+    /// There is a newer version.
+    pub newer: adw::Banner,
+    left: adw::Banner,
+    sending: Cell<u32>,
     new_folder: gtk::Button,
     trash_note: adw::Banner,
     chosen_at: gtk::Revealer,
@@ -118,6 +130,8 @@ impl Files {
         let menu = gio::Menu::new();
         menu.append(Some("Refresh"), Some("win.refresh"));
         menu.append(Some("Keyboard shortcuts"), Some("win.keys"));
+        menu.append(Some("Settings"), Some("win.settings"));
+        menu.append(Some("Report a problem"), Some("win.report"));
         menu.append(Some("Sign out"), Some("win.sign-out"));
         let more = gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text("Menu").menu_model(&menu).primary(true).build();
         let side_bar = adw::HeaderBar::builder().title_widget(&account).build();
@@ -137,7 +151,11 @@ impl Files {
             sorts.append(Some(words), Some(&format!("win.sort::{id}")));
         }
         let sort = gtk::MenuButton::builder().icon_name("view-sort-descending-symbolic").tooltip_text("Sort").menu_model(&sorts).build();
-        let upload = gtk::Button::builder().child(&adw::ButtonContent::builder().icon_name("document-send-symbolic").label("Upload").build()).tooltip_text("Upload files to this folder (Ctrl+O)").css_classes(["suggested-action"]).build();
+        let ways = gio::Menu::new();
+        ways.append(Some("Upload files…"), Some("win.upload"));
+        ways.append(Some("Upload a folder…"), Some("win.upload-folder"));
+        ways.append(Some("Paste"), Some("win.paste"));
+        let upload = adw::SplitButton::builder().child(&adw::ButtonContent::builder().icon_name("document-send-symbolic").label("Upload").build()).tooltip_text("Upload files to this folder (Ctrl+O)").dropdown_tooltip("More ways to upload").menu_model(&ways).css_classes(["suggested-action"]).build();
         let new_folder = icon_button("folder-new-symbolic", "New folder (Ctrl+Shift+N)");
         new_folder.set_action_name(Some("win.new-folder"));
         let bar = adw::HeaderBar::builder().title_widget(&title).build();
@@ -149,7 +167,13 @@ impl Files {
         bar.pack_end(&look);
         bar.pack_end(&search);
         let search_box = gtk::SearchEntry::builder().placeholder_text("Search names and tags").hexpand(true).build();
-        let search_bar = gtk::SearchBar::builder().child(&adw::Clamp::builder().maximum_size(480).child(&search_box).build()).build();
+        let filter = gtk::Button::builder().label("Filters").tooltip_text("Kind, day, size, tags (Ctrl+Shift+F)").action_name("win.filters").build();
+        let looking = gtk::Box::builder().spacing(6).build();
+        looking.append(&search_box);
+        looking.append(&filter);
+        let chips = gtk::Box::builder().spacing(6).margin_start(12).margin_end(12).margin_bottom(6).halign(gtk::Align::Center).build();
+        let chips_at = gtk::Revealer::builder().child(&chips).build();
+        let search_bar = gtk::SearchBar::builder().child(&adw::Clamp::builder().maximum_size(560).child(&looking).build()).build();
         search_bar.connect_entry(&search_box);
         search.bind_property("active", &search_bar, "search-mode-enabled").bidirectional().sync_create().build();
         let offline = adw::Banner::builder().title("You're offline. Showing your files as they were last time.").button_label("Try again").build();
@@ -187,7 +211,12 @@ impl Files {
         let main = adw::ToolbarView::builder().content(&content).build();
         main.add_top_bar(&bar);
         main.add_top_bar(&search_bar);
+        main.add_top_bar(&chips_at);
         main.add_top_bar(&offline);
+        let left = adw::Banner::builder().button_label("Show").build();
+        main.add_top_bar(&left);
+        let newer = adw::Banner::builder().button_label("What's new").build();
+        main.add_top_bar(&newer);
         let chosen_words = gtk::Label::builder().margin_start(8).css_classes(["heading"]).ellipsize(gtk::pango::EllipsizeMode::End).build();
         let chosen_acts = gtk::Box::builder().spacing(2).build();
         let chosen_bar = gtk::ActionBar::new();
@@ -202,7 +231,7 @@ impl Files {
         split.bind_property("collapsed", &show_side, "visible").sync_create().build();
         split.bind_property("show-sidebar", &show_side, "active").bidirectional().sync_create().build();
         Files {
-            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&split)); t }, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, look, upload, new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
+            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&split)); t }, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
             home, store, grid, lines, grid_at, lines_at, places, jobs, jobs_at, drop_area: main.upcast(), place: RefCell::new(Place::view("home")), before: RefCell::default(), likes: Likes::read(), shown: RefCell::default(), loaded: Cell::new(false),
             refreshing: Cell::new(false), turn: Cell::new(0), next_job: Cell::new(0), enter: Cell::new(false), menu,
         }
@@ -224,6 +253,7 @@ impl Files {
         self.search.set_active(false);
         self.loaded.set(false);
         self.offline.set_revealed(false);
+        self.left.set_revealed(false);
         self.account.set_subtitle("");
         self.total.set_label("");
         self.side.remove_all();
@@ -231,6 +261,9 @@ impl Files {
         self.shown.take();
     }
 
+    pub fn whose(&self) -> String {
+        Some(self.account.subtitle().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Telegram account".into())
+    }
     fn as_grid(&self) -> bool {
         self.likes.get("look").as_deref() != Some("list")
     }
@@ -248,14 +281,18 @@ impl Ui {
         let f = &self.files;
         self.on(&f.back, |ui| ui.back());
         self.on(&f.again, |ui| ui.refresh());
-        self.on(&f.upload, |ui| ui.pick());
+        let ui = Rc::downgrade(self);
+        f.upload.connect_clicked(move |_| if let Some(ui) = ui.upgrade() { ui.pick(false) });
         self.on(&f.look, |ui| ui.set_look(!ui.files.as_grid()));
         self.action("search", |ui| if ui.showing_files() { ui.files.search.set_active(!ui.files.search.is_active()) });
-        self.action("upload", |ui| if ui.files.upload.is_sensitive() && ui.showing_files() { ui.pick() });
+        self.action("upload", |ui| if ui.files.upload.is_sensitive() && ui.showing_files() { ui.pick(false) });
         self.action("refresh", |ui| if ui.showing_files() { ui.refresh() });
         self.action("back", |ui| ui.back());
         self.action("up", |ui| ui.up());
         self.connect_changes();
+        self.connect_sending();
+        self.connect_finding();
+        self.connect_details();
         self.action("keys", |ui| ui.keys());
 
         let grid = gio::SimpleAction::new("grid", Some(glib::VariantTy::BOOLEAN));
@@ -312,7 +349,7 @@ impl Ui {
         drop.connect_drop(move |_, value, _, _| {
             let (Some(ui), Ok(files)) = (ui.upgrade(), value.get::<gdk::FileList>()) else { return false };
             ui.files.drop_area.remove_css_class("drop-here");
-            ui.files.loaded.get() && { ui.send(files.files()); true }
+            ui.files.loaded.get() && { ui.send(files.files().iter().filter_map(|f| f.path()).collect()); true }
         });
         f.drop_area.add_controller(drop);
     }
@@ -356,6 +393,7 @@ impl Ui {
                 Ok(a) => {
                     f.offline.set_revealed(false);
                     f.upload.set_sensitive(true);
+                    ui.look_for_unfinished();
                     if !f.loaded.replace(true) || a["changed"] == true {
                         ui.show(false);
                     }
@@ -430,7 +468,8 @@ impl Ui {
         f.turn.set(turn);
         let place = f.place.borrow().clone();
         let words = if f.search.is_active() { f.search_box.text().trim().to_string() } else { String::new() };
-        let home = place.view == "home" && words.is_empty();
+        let picks = if f.search.is_active() { f.picks.borrow().clone() } else { Default::default() };
+        let home = place.view == "home" && words.is_empty() && !picks.any();
         let grid = f.as_grid();
         f.look.set_visible(!home);
         let folder = matches!(place.view.as_str(), "home" | "folder");
@@ -440,7 +479,7 @@ impl Ui {
         f.look.set_icon_name(if grid { "view-list-symbolic" } else { "view-grid-symbolic" });
         f.look.set_tooltip_text(Some(if grid { "Show as a list" } else { "Show as tiles" }));
         let view = if place.view == "home" { "all" } else { &place.view };
-        let request = json!({ "call": "list", "view": view, "folder": place.folder, "query": words, "sort": f.sort() });
+        let request = json!({ "call": "list", "view": view, "folder": place.folder, "query": words, "filters": picks.request(), "sort": f.sort() });
         let ui = self.clone();
         glib::spawn_future_local(async move {
             let r = async {
@@ -457,13 +496,14 @@ impl Ui {
                 Err(p) => return ui.trouble(p),
             };
             ui.show_side(&over);
+            ui.show_chips(&picks, &list["understood"]);
             if home {
                 return ui.show_home(&over);
             }
             let none = vec![];
             let of = |k: &str| list[k].as_array().unwrap_or(&none).clone();
             let all: Vec<_> = of("folders").iter().map(Entry::folder).chain(of("files").iter().map(Entry::file)).map(Entry::boxed).collect();
-            f.places.set(place.view != "folder" || !words.is_empty());
+            f.places.set(place.view != "folder" || !words.is_empty() || picks.any());
             let chosen = if top { vec![] } else { f.chosen() };
             f.store.splice(0, f.store.n_items(), &all);
             f.choose_again(&chosen);
@@ -471,6 +511,8 @@ impl Ui {
             if all.is_empty() {
                 let (icon, title, about) = if !words.is_empty() {
                     ("system-search-symbolic", "Nothing found".to_string(), format!("No file here is called “{words}”."))
+                } else if picks.any() {
+                    ("system-search-symbolic", "Nothing found".into(), "No file here fits the filters.".into())
                 } else if place.view == "folder" {
                     ("folder-symbolic", "This folder is empty".into(), "Drop files here, or press Upload.".into())
                 } else if place.view == "trash" {
@@ -638,6 +680,8 @@ impl Ui {
                     let to = f.folder.clone();
                     add("folder", "Show in its folder", Box::new(move |ui| ui.go(Place::folder(&to))));
                 }
+                let x = f.clone();
+                add("details", "Details", Box::new(move |ui| ui.show_details(&x.id)));
             }
             next_part();
             if !files.is_empty() {
@@ -712,47 +756,8 @@ impl Ui {
         });
     }
 
-    // ---- uploading -----------------------------------------------------------------------------
-
-    fn pick(self: &Rc<Self>) {
-        let ui = self.clone();
-        glib::spawn_future_local(async move {
-            if let Ok(files) = gtk::FileDialog::builder().title("Upload files").accept_label("Upload").build().open_multiple_future(Some(&ui.window)).await {
-                ui.send(files.iter::<gio::File>().flatten().collect());
-            }
-        });
-    }
-
-    fn send(self: &Rc<Self>, files: Vec<gio::File>) {
-        let files: Vec<PathBuf> = files.iter().filter_map(|f| f.path()).collect();
-        if files.is_empty() {
-            return;
-        }
-        // Outside a folder they go to the top one.
-        let folder = self.files.place.borrow().folder.clone();
-        let (ui, many) = (self.clone(), files.len());
-        let job = Job::new(&self.files, "Uploading");
-        glib::spawn_future_local(async move {
-            let mut sent = 0;
-            for (i, path) in files.into_iter().enumerate() {
-                let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                job.say(&if many > 1 { format!("Uploading {name} ({} of {many})", i + 1) } else { format!("Uploading {name}") });
-                if let Err(p) = ask(json!({ "call": "upload", "path": path, "name": name, "folder": folder, "op": job.op })).await {
-                    ui.trouble(p);
-                    break;
-                }
-                sent += 1;
-                ui.show(false);
-            }
-            job.done(&ui.files);
-            if sent > 0 {
-                ui.files.toast(&format!("Uploaded {}", count(sent)));
-            }
-        });
-    }
-
-    fn keys(self: &Rc<Self>) {
-        let all = [("Search", "<Ctrl>f"), ("Upload", "<Ctrl>o"), ("New folder", "<Ctrl><Shift>n"), ("Rename", "F2"), ("Move to trash", "Delete"), ("Choose all", "<Ctrl>a"), ("Refresh", "F5"), ("Back", "<Alt>Left"), ("Up to the folder around", "<Alt>Up"), ("Tiles", "<Ctrl>1"), ("List", "<Ctrl>2"), ("Close", "<Ctrl>w")];
+    pub fn keys(self: &Rc<Self>) {
+        let all = [("Search", "<Ctrl>f"), ("Filters", "<Ctrl><Shift>f"), ("Upload", "<Ctrl>o"), ("Paste files or a picture", "<Ctrl>v"), ("New folder", "<Ctrl><Shift>n"), ("Details", "<Alt>Return"), ("Rename", "F2"), ("Move to trash", "Delete"), ("Choose all", "<Ctrl>a"), ("Settings", "<Ctrl>comma"), ("Refresh", "F5"), ("Back", "<Alt>Left"), ("Up to the folder around", "<Alt>Up"), ("Tiles", "<Ctrl>1"), ("List", "<Ctrl>2"), ("Close", "<Ctrl>w")];
         let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).valign(gtk::Align::Start).margin_start(18).margin_end(18).margin_top(6).margin_bottom(18).build();
         for (words, key) in all {
             let r = adw::ActionRow::builder().title(words).build();

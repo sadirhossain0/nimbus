@@ -22,24 +22,31 @@ public sealed class Asking : Window
 {
     public Button Yes { get; }
 
-    public Asking(Window owner, string title, string about, string yes, UIElement? body = null, UIElement? extra = null)
+    public Asking(Window owner, string title, string about, string yes, UIElement? body = null, UIElement? extra = null, string? no = "Cancel", double wide = 380)
     {
         (Title, Owner, SizeToContent, ResizeMode, WindowStartupLocation, ShowInTaskbar) = (title, owner, SizeToContent.WidthAndHeight, ResizeMode.NoResize, WindowStartupLocation.CenterOwner, false);
         Yes = new Button { Content = yes, MinWidth = 90, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
         Yes.SetResourceReference(StyleProperty, "AccentButtonStyle");
-        Yes.Click += (_, _) => { if (System.Windows.Interop.ComponentDispatcher.IsThreadModal) DialogResult = true; };
-        var all = new StackPanel { Margin = new Thickness(24), Width = 380 };
+        Yes.Click += (_, _) => Finish();
+        // Without a second button, Escape presses this one.
+        Yes.IsCancel = no == null;
+        var all = new StackPanel { Margin = new Thickness(24), Width = wide };
         all.Children.Add(new TextBlock { Text = title, FontSize = 20, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) });
         if (about != "") all.Children.Add(new TextBlock { Text = about, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) });
         if (body != null) all.Children.Add(body);
         var buttons = new DockPanel { Margin = new Thickness(0, 16, 0, 0), LastChildFill = false };
-        var both = new StackPanel { Orientation = Orientation.Horizontal, Children = { Yes, new Button { Content = "Cancel", MinWidth = 90, IsCancel = true } } };
+        var both = new StackPanel { Orientation = Orientation.Horizontal, Children = { Yes } };
+        if (no != null) both.Children.Add(new Button { Content = no, MinWidth = 90, IsCancel = true });
+        else Yes.Margin = new Thickness(0);
         DockPanel.SetDock(both, Dock.Right);
         buttons.Children.Add(both);
         if (extra != null) buttons.Children.Add(extra);
         all.Children.Add(buttons);
         Content = all;
     }
+
+    /// <summary>As if the button with the action was pressed.</summary>
+    public void Finish() { if (System.Windows.Interop.ComponentDispatcher.IsThreadModal) DialogResult = true; }
 
     public static TextBlock Label(string words) => new() { Text = words, Margin = new Thickness(0, 8, 0, 6) };
     /// <summary>A field with its name above it, for screen readers too.</summary>
@@ -63,7 +70,7 @@ public partial class FilesPage
     private string? anchor;
     private (string Call, object Fields)? undo;
 
-    private bool Listing => Shown is not { Place.View: "home", Words: "" };
+    private bool Listing => filtered || Shown is not { Place.View: "home", Words: "" };
     private bool InTrash => place.View == "trash";
     private List<Entry> Picked => Listing ? [.. Entries.Where(e => Chosen.Ids.Contains(e.Id))] : [];
     private static List<FileEntry> FilesOf(IEnumerable<Entry> all) => [.. all.OfType<FileEntry>()];
