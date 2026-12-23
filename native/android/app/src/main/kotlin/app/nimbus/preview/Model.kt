@@ -481,7 +481,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
 
     suspend fun folders(): List<String> = try { (Engine.ask("folders") as JSONArray).words() } catch (e: Engine.Problem) { emptyList() }
 
-    private fun readable(work: () -> Unit) = try { work() } catch (e: Exception) {
+    private fun <T> readable(work: () -> T): T = try { work() } catch (e: Exception) {
         throw Engine.Problem(app.getString(R.string.cant_read), "READ_${e.javaClass.simpleName}", false)
     }
 }

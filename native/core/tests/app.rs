@@ -37,6 +37,11 @@ fn from_sign_in_to_upload() {
     assert_eq!(ok(json!({ "call": "checkSession", "session": saved["session"] })), json!({ "server": 2 }));
     assert_eq!(saved["channel"]["title"], "Nimbus Cloud");
 
+    // A mistake in an app is told without what was in the request.
+    let told = |v: Value| serde_json::from_str::<Value>(&call(&v.to_string())).unwrap()["error"].clone();
+    assert_eq!(told(json!({ "call": "plan", "files": "my secret", "folder": "/" })), "Unknown or malformed call (expected a sequence).");
+    assert_eq!(told(json!({ "call": "thumb", "x": "my secret" })), "Unknown or malformed call (missing field `key`).");
+
     // Look around.
     assert_eq!(ok(json!({ "call": "refresh" })), json!({ "files": 22, "changed": true }));
     assert_eq!(ok(json!({ "call": "refresh" }))["changed"], false);

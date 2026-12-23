@@ -187,13 +187,23 @@ fn run(c: Call) -> Result<Value, Fail> {
     })
 }
 
+/// What didn't fit in a request, without anything that was in it: a missing field's name, or what kind was expected.
+fn misfit(e: &serde_json::Error) -> String {
+    let e = e.to_string();
+    let about = if e.starts_with("missing field") { e.split(" at line").next() } else { e.rfind("expected ").map(|at| e[at..].split(" at line").next().unwrap_or_default()) };
+    match about {
+        Some(a) => format!("Unknown or malformed call ({a})."),
+        None => "Unknown or malformed call.".into(),
+    }
+}
+
 /// Answers one call; also what the Linux app, which is Rust itself, can use.
 pub fn call(request: &str) -> String {
     // The request can hold private text, so the error doesn't quote it.
     let answer = match serde_json::from_str::<Call>(request) {
         // A bug here must not take the whole app down, and unwinding into another language isn't allowed.
         Ok(c) => std::panic::catch_unwind(|| run(c)).unwrap_or_else(|_| Err("Something went wrong inside Nimbus.".into())),
-        Err(e) => Err(format!("Unknown or malformed call (column {}).", e.column()).as_str().into()),
+        Err(e) => Err(misfit(&e).as_str().into()),
     };
     match answer {
         Ok(v) => json!({ "ok": v }),
