@@ -8,11 +8,13 @@ enum Shots {
     static func takeIfAsked(_ model: Model) async {
         guard model.demo, let path = ProcessInfo.processInfo.environment["NIMBUS_SHOTS"] else { return }
         let folder = URL(fileURLWithPath: path, isDirectory: true)
+        // Goes on after a problem, so that one run shows them all.
+        var missed = 0
         func need(_ ok: Bool, _ what: String) {
-            if !ok {
-                FileHandle.standardError.write(Data("FAILED: \(what). \(model.trouble?.text ?? "")\n".utf8))
-                exit(1)
-            }
+            if ok { return }
+            FileHandle.standardError.write(Data("FAILED: \(what). \(model.trouble?.text ?? "")\n".utf8))
+            missed += 1
+            if missed == 8 { exit(1) }
         }
         func isSettings(_ w: NSWindow) -> Bool { w.isVisible && w.identifier?.rawValue.contains("Settings") == true }
         func shot(_ name: String, settings: Bool = false) async {
@@ -436,7 +438,7 @@ enum Shots {
             try? await Task.sleep(nanoseconds: 100_000_000)
             news = (try? await Engine.object("backups"))?["news"] as? [String: Any]
         }
-        need(news?["n"] as? Int == 2, "nothing was sent with the link")
+        need(news?["words"] as? String == "2 files from Sam Lee arrived in Lisbon photos", "nothing was sent with the link")
         try? await Task.sleep(nanoseconds: 500_000_000)
         model.asking = .uploadLink(trips)
         await shot("49x-upload-link")
@@ -646,6 +648,6 @@ enum Shots {
         await model.signOut()
         need(model.step == .phone, "still signed in")
         print("All screens done")
-        exit(0)
+        exit(missed == 0 ? 0 : 1)
     }
 }
