@@ -37,6 +37,7 @@ pub use scan::Page;
 mod second;
 mod send;
 mod smart;
+mod storage;
 pub use smart::Kind;
 mod takeout;
 pub use takeout::Export;
@@ -112,6 +113,8 @@ pub enum View {
     Offline,
     /// The private vault's, while it's open.
     Vault,
+    /// Parts of them are gone from Telegram.
+    Missing,
     /// Photos someone's in: the folder is that person's id.
     Person,
 }
@@ -126,6 +129,7 @@ impl View {
         match self {
             View::Trash => true,
             View::Folder | View::All | View::Recent | View::Offline | View::Vault => true,
+            View::Missing => !f.missing.is_empty(),
             View::Favorites => f.fav,
             View::Photos | View::Person => f.category == Category::Photo,
             View::Videos => f.category == Category::Video,
@@ -201,6 +205,8 @@ pub struct Client {
     changes: AtomicU64,
     /// The list has come from Telegram since the app started.
     fresh: AtomicBool,
+    /// When that was.
+    checked: AtomicU64,
 }
 
 impl Client {
@@ -256,7 +262,7 @@ impl Client {
         let (offline, backups) = (Mutex::new(offline::Offline::at(home.join("offline"))), Mutex::new(backup::Backups::at(home.join("backup"))));
         let mirror = Mutex::new(library_copy::Mirror::at(home.join("library-copy.json")));
         let second = Mutex::new(second::Second::at(home.join("second-copy.json")));
-        Client { smart: Mutex::new(smart::Smart::at(home.join("smart"))), grouping: Mutex::default(), takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        Client { smart: Mutex::new(smart::Smart::at(home.join("smart"))), grouping: Mutex::default(), takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), checked: AtomicU64::new(0), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -414,6 +420,7 @@ impl Client {
         }
         self.tidy_offline();
         self.fresh.store(true, Relaxed);
+        self.checked.store(edit::now().max(0) as u64, Relaxed);
         Ok(json!({ "files": lock(&self.library).files.iter().filter(|f| f.trashed.is_none()).count(), "changed": changed }))
     }
 

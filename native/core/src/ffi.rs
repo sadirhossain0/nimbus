@@ -50,6 +50,12 @@ enum Call {
     /// view: folder, all, recent, favorites, photos, videos, music, documents, trash. sort: newest, oldest, name, largest.
     List { #[serde(default)] view: View, #[serde(default)] folder: String, #[serde(default)] query: String, #[serde(default)] filters: Picked, #[serde(default)] sort: Sort },
     Overview,
+    /// What takes the room, what could go, and how the library is doing. Where a title has "{}", `bytes` goes.
+    Storage,
+    /// Files stored more than once: groups, each with the one to keep first.
+    Duplicates,
+    /// Every earlier version of every file goes.
+    DeleteVersions { op: Option<String> },
     /// How much room pictures and opened files take on this device.
     Kept { #[serde(default)] clear: bool },
     Folders,
@@ -368,6 +374,9 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Refresh { op } => wait(client()?.refresh(&OPS.begin(op).op))?,
         Call::List { view, folder, query, filters, sort } => client()?.list(view, &folder, &query, filters.filters(), sort),
         Call::Overview => client()?.overview(),
+        Call::Storage => client()?.storage(),
+        Call::Duplicates => client()?.duplicates(),
+        Call::DeleteVersions { op } => wait(client()?.delete_versions(&OPS.begin(op).op))?,
         Call::Kept { clear } => client()?.kept(clear),
         Call::Folders => client()?.folders(),
         Call::Thumb { key } => wait(client()?.thumbnail(&key))?,
