@@ -85,7 +85,7 @@ tap "Close search"; tap "More for IMG_2046.jpg"; tap "Details"; see "Uploaded"; 
 # Scanning: two pages, checked one after the other, become one PDF.
 tap "Home"; tap "New"; tap "Scan a document"; see "Take a photo"; shot 40-scan
 tap "Choose photos"; see "Check the edges"; sleep 1; shot 41-edges; tap "Black & white"; tap "Turn"; sleep 2; see "Check the edges"; tap "Done"; see "Change page 1"; sleep 1
-tap "Choose photos"; see "Check the edges"; sleep 1; tap "Done"; see "Change page 2"; sleep 1; shot 42-pages; tap "Save"; see "The scan is saved"; shot 43-scanned; sleep 4
+tap "Choose photos"; see "Check the edges"; sleep 1; tap "Done"; see "Change page 2"; sleep 1; shot 42-pages; tap "Save"; see "The scan is saved"; shot 43-scanned; sleep 4; tap "Camera"
 # A photo from another app, twice: the second time its name is taken.
 adb push "$OUT/3-home.png" /sdcard/Download/Mine.png >/dev/null
 adb shell content call --uri content://media --method scan_file --arg /sdcard/Download/Mine.png >/dev/null 2>&1 || true
