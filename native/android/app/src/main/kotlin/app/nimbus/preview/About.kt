@@ -98,6 +98,9 @@ sealed interface Page {
     data object Camera : Page
     data object Carry : Page
     data object Smart : Page
+    data object Links : Page
+    data class Upload(val d: Folder) : Page
+    data class Album(val folder: String, val name: String) : Page
     data object Report : Page
     data object Newer : Page
     class WhatsNew(val version: String, val notes: List<Note>) : Page
@@ -112,6 +115,9 @@ fun Pages(m: Model, page: Page) {
         Page.Camera -> CameraPage(m)
         Page.Carry -> CarryPage(m)
         Page.Smart -> SmartPage(m)
+        Page.Links -> LinksPage(m)
+        is Page.Upload -> UploadLinkPage(m, page.d)
+        is Page.Album -> AlbumPage(m, page.folder, page.name)
         Page.Report -> Report(m)
         Page.Newer -> m.newer?.let { NewerPage(m, it) }
         is Page.WhatsNew -> PageFrame("What's new in Nimbus ${page.version}", m) { Notes(page.notes) }
@@ -205,6 +211,9 @@ private fun Settings(m: Model) = PageFrame("Settings", m, side = false) {
     LaunchedEffect(Unit) { CameraBackup.look(m.app) }
     Line("Camera backup", when { camera?.on != true -> "Off"; else -> camera.title }, { m.pages.add(Page.Camera) })
     Line("Copies and import", "A second Telegram account, Google Photos, and these settings", { m.pages.add(Page.Carry) })
+
+    Heading("Sharing")
+    Line("Links and bots", "Upload links, album links, and your downloader bot", { m.pages.add(Page.Links) })
 
     Heading("Search")
     Line("Search inside files", "Photos by what they show, people, and words in photos and PDFs", { m.pages.add(Page.Smart) })

@@ -125,9 +125,16 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         // Photos that were just backed up appear in the lists.
         viewModelScope.launch {
             var (seen, times) = 0L to 0
+            var news = 0L
             while (true) {
                 delay(3000)
                 if (step == Step.Files && loaded) metered(this@Model).let { if (it != costly) { costly = it; runCatching { Engine.ask("smartNetwork", "metered" to it) } } }
+                // Files people sent through an upload link.
+                if (step == Step.Files && loaded) runCatching { (Engine.ask("backups") as JSONObject).getJSONObject("news") }.getOrNull()?.let {
+                    val n = it.getLong("n")
+                    if (n != news && n > 0) { said = Said(it.getString("words")); show() }
+                    news = n
+                }
                 CameraBackup.tick(app, ++times % 20 == 0); val n = CameraBackup.now?.stored ?: 0; if (n != seen) { seen = n; if (step == Step.Files && loaded) show() }
             }
         }
@@ -210,6 +217,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     }
 
     val carry = Carry(this)
+    val links = Links(this)
     /** The settings changed some other way. */
     suspend fun wearAgain() { wear = Wear(Engine.ask("settings") as JSONObject) }
     /** Another library (a copy on this account), or back to the account's own: like signing in again. */
@@ -224,7 +232,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     /** Nothing of the last library stays on screen. */
     private fun clearScreen() {
         Pictures.forget()
-        films.close(); music.stop(); reader.close(); atlas.forget(); scanner.forget(); chats.forget()
+        films.close(); music.stop(); reader.close(); atlas.forget(); scanner.forget(); chats.forget(); links.forget()
         person = null; inside = null; costly = null
         before.clear()
         place = Place("home"); listing = Listing(); listed = null; overview = Overview(); query = null; picks = Picks(); understood = emptyList(); unfinished = emptyList(); details = null; viewing = null; editing = null; memories = "" to emptyList(); asking = null; chosen = emptyMap(); newer = null; pages.clear()

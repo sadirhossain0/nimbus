@@ -98,7 +98,7 @@ fun Ask(a: Asking, m: Model) {
 }
 
 @Composable
-private fun Sure(title: String, text: String, yes: String, close: () -> Unit, act: () -> Unit) = AlertDialog(
+internal fun Sure(title: String, text: String, yes: String, close: () -> Unit, act: () -> Unit) = AlertDialog(
     close, title = { Text(title) }, text = { Text(text) },
     confirmButton = { TextButton({ close(); act() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(yes) } },
     dismissButton = { TextButton(close) { Text("Cancel") } },

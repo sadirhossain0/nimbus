@@ -249,6 +249,8 @@ private fun Bar(m: Model, filter: () -> Unit) {
                     if (m.place.view == "folder" && m.place.folder != "/") {
                         val d = Folder(m.place.folder, m.place.title, 0, 0, "#000000")
                         DropdownMenuItem({ Text("Rename folder") }, { menu = false; m.asking = Asking.RenameFolder(d) })
+                        DropdownMenuItem({ Text("Upload link") }, { menu = false; m.pages.add(Page.Upload(d)) })
+                        DropdownMenuItem({ Text("Album link") }, { menu = false; m.pages.add(Page.Album(d.path, d.name)) })
                         DropdownMenuItem({ Text("Delete folder") }, { menu = false; m.asking = Asking.DeleteFolder(d) })
                     }
                     if (m.place.view == "trash") DropdownMenuItem({ Text("Empty trash") }, { menu = false; m.asking = Asking.DeleteForever(null) }, enabled = m.listing.files.isNotEmpty())
@@ -555,6 +557,8 @@ private fun FolderSheet(d: Folder, m: Model, close: () -> Unit) = ModalBottomShe
         HorizontalDivider()
         Choice("Open", painterResource(R.drawable.ic_folder)) { close(); m.go(Place("folder", d.path)) }
         Choice("Rename", rememberVectorPainter(Icons.Default.Edit)) { close(); m.asking = Asking.RenameFolder(d) }
+        Choice("Upload link", painterResource(R.drawable.ic_link)) { close(); m.pages.add(Page.Upload(d)) }
+        Choice("Album link", painterResource(R.drawable.ic_photo)) { close(); m.pages.add(Page.Album(d.path, d.name)) }
         Choice("Delete", rememberVectorPainter(Icons.Default.Delete)) { close(); m.asking = Asking.DeleteFolder(d) }
     }
 }
