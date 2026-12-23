@@ -59,6 +59,8 @@ struct Server {
     docs: i64,
     /// How many there were at first: later ones are newer, and the dates of these don't move.
     first: i32,
+    /// When the last of those was stored; 0: always the same moment.
+    today: i32,
     parts: HashMap<(i64, i32), Vec<u8>>,
     /// Photos made ready to be sent, and the names of the album channels.
     photos: HashMap<i64, Stored>,
@@ -237,13 +239,18 @@ impl Server {
             }.into()
         });
         let from: Option<enums::Peer> = (s.by != 0).then(|| types::PeerUser { user_id: s.by }.into());
-        let date = if self.group(at).is_some() { if id > 12 { 1_798_000_000 + id * 60 } else { 1_797_600_000 + id * 30_000 } } else if self.talks.contains_key(&at) { 1_797_000_000 + id * 4_000 } else if id > self.first { 1_798_000_000 + (id - self.first) * 60 } else { 1_798_000_000 - (self.first - id) * 40_000 };
+        let date = if self.group(at).is_some() { if id > 12 { 1_798_000_000 + id * 60 } else { 1_797_600_000 + id * 30_000 } } else if self.talks.contains_key(&at) { 1_797_000_000 + id * 4_000 } else if id > self.first { self.newest() + (id - self.first) * 60 } else { self.newest() - (self.first - id) * 40_000 };
         built(&[
             types::Message::CONSTRUCTOR_ID.to_bytes(), (i32::from(media.is_some()) << 9 | i32::from(answers.is_some()) << 3 | i32::from(s.by != 0) << 8 | i32::from(s.by == ME) << 1).to_bytes(), 0i32.to_bytes(), id.to_bytes(),
             from.map(|p| p.to_bytes()).unwrap_or_default(), peer.to_bytes(),
             answers.map(|a| a.to_bytes()).unwrap_or_default(), date.to_bytes(), text(&s.caption),
             media.map(|m| m.to_bytes()).unwrap_or_default(),
         ])
+    }
+
+    /// When the newest file there from the start was stored.
+    fn newest(&self) -> i32 {
+        if self.today == 0 { 1_798_000_000 } else { self.today }
     }
 
     /// A page of what fits, newest first.
@@ -755,7 +762,7 @@ pub fn made(app: App, signed_in: bool, cache: &std::path::Path, files: Vec<Made>
         picture: m.picture.map(Into::into), seconds: m.video.map(|v| v.2), size: m.video.map(|v| (v.0, v.1)), doc: i as i64 + 1, ..Default::default()
     }).collect();
     let talks = [ME, 102, 103, 104, 105, 106, 107, 108].map(|t| (t, vec![])).into();
-    opened(app, signed_in, cache, Server { talks, first: messages.len() as i32, docs: messages.len() as i64, messages, ..Default::default() })
+    opened(app, signed_in, cache, Server { talks, first: messages.len() as i32, docs: messages.len() as i64, messages, today: chrono::Utc::now().timestamp() as i32 - 3600, ..Default::default() })
 }
 fn opened(app: App, signed_in: bool, cache: &std::path::Path, server: Server) -> Client {
     let server = Arc::new(Mutex::new(server));

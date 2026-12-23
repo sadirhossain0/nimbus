@@ -244,18 +244,18 @@ fn as_an_app_asks() {
     let error = |v: Value| ask(v)["error"].as_str().unwrap_or_default().to_string();
     assert_eq!(ok(json!({ "call": "settings" }))["pin"], false);
     assert!(error(json!({ "call": "pinSet", "new": "12a4" })).contains("4 to 8 digits"));
-    ok(json!({ "call": "pinSet", "new": "2580" }));
+    ok(json!({ "call": "pinSet", "new": "25803691" }));
     assert_eq!(ok(json!({ "call": "settings", "set": { "lockOnOpen": true, "pin": null } }))["pin"], true);
-    assert!(!std::fs::read_to_string(&likes).unwrap().contains("2580"));
+    assert!(!std::fs::read_to_string(&likes).unwrap().contains("25803691"));
     assert_eq!(error(json!({ "call": "pinSet", "new": "1111" })), "That PIN isn't right.");
-    ok(json!({ "call": "pinCheck", "pin": "2580" }));
+    ok(json!({ "call": "pinCheck", "pin": "25803691" }));
     for _ in 0..5 {
         assert_eq!(error(json!({ "call": "pinCheck", "pin": "0000" })), "That PIN isn't right.");
     }
-    assert!(error(json!({ "call": "pinCheck", "pin": "2580" })).starts_with("Too many wrong tries. Try again in"));
+    assert!(error(json!({ "call": "pinCheck", "pin": "25803691" })).starts_with("Too many wrong tries. Try again in"));
     // Also after a restart.
     ok(json!({ "call": "settings", "at": likes }));
-    assert!(error(json!({ "call": "pinCheck", "pin": "2580" })).starts_with("Too many"));
+    assert!(error(json!({ "call": "pinCheck", "pin": "25803691" })).starts_with("Too many"));
     ok(json!({ "call": "signOut" }));
     let s = ok(json!({ "call": "settings" }));
     assert_eq!((s["pin"].as_bool(), s["lockOnOpen"].as_bool()), (Some(false), Some(false)));
