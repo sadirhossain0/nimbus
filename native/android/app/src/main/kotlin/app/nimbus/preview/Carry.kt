@@ -271,7 +271,6 @@ private fun SecondSignIn(c: Carry, step: Carry.Step) {
     // Not saved: the system would write a password to disk.
     var value by remember(step) { mutableStateOf("") }
     val focus = remember(step) { FocusRequester() }
-    if (step != Carry.Step.Intro && step != Carry.Step.Qr) LaunchedEffect(step) { focus.requestFocus() }
     val go = { if (step == Carry.Step.Intro) c.show(Carry.Step.Phone) else c.submit(value) }
     AlertDialog(
         { }, title = { Text(if (step == Carry.Step.Intro) "Copy on another account" else "Sign in with your other account") },
@@ -293,6 +292,8 @@ private fun SecondSignIn(c: Carry, step: Carry.Step) {
                 keyboardOptions = KeyboardOptions(keyboardType = when (step) { Carry.Step.Phone -> KeyboardType.Phone; Carry.Step.Code -> KeyboardType.Number; else -> KeyboardType.Password }, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { go() }),
             )
+            // In here, so the field is there by then. While it waits it takes no keys.
+            if (step != Carry.Step.Intro && step != Carry.Step.Qr) LaunchedEffect(step, c.waiting) { if (!c.waiting) focus.requestFocus() }
             c.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (step == Carry.Step.Phone) TextButton({ c.show(Carry.Step.Qr) }) { Text("Use a QR code") }
             else if (step != Carry.Step.Intro) TextButton({ c.show(Carry.Step.Phone) }) { Text(if (step == Carry.Step.Qr) "Use a phone number" else "Use another number") }

@@ -126,7 +126,6 @@ fun RecoveryDialog(code: String, close: () -> Unit) {
 fun SecretDialog(a: Asking.Secret, close: () -> Unit) {
     val all = remember(a) { mutableStateListOf(*Array(a.fields.size) { "" }) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(a) { focus.requestFocus() }
     val fine = a.fits(all)
     val go = { if (fine) { close(); a.act(all.toList()) } }
     AlertDialog(
@@ -134,6 +133,7 @@ fun SecretDialog(a: Asking.Secret, close: () -> Unit) {
         text = {
             // This window's own: outside it, the page behind would answer.
             val move = LocalFocusManager.current
+            LaunchedEffect(a) { focus.requestFocus() }
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 Text(a.about)
                 a.fields.forEachIndexed { i, name ->
