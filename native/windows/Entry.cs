@@ -109,7 +109,8 @@ public sealed class Thumb : Grid
     public FileEntry? File { get => (FileEntry?)GetValue(FileProperty); set => SetValue(FileProperty, value); }
     public double Radius { get; set; } = 6;
     /// <summary>In a line: a small sign, and no length on videos.</summary>
-    public bool Small { get; set; }
+    public bool Small { get => small; set { small = value; Load(); } }
+    private bool small;
 
     private readonly Border back = new(), picture = new();
     private readonly TextBlock sign = new() { FontFamily = new("Segoe Fluent Icons, Segoe MDL2 Assets"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.6 };
