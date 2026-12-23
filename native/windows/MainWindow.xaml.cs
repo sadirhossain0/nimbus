@@ -404,6 +404,13 @@ public partial class MainWindow : Window
                 for (var i = 0; i < 100 && !what(); i++) await Task.Delay(50);
                 Need(what() && last == null, $"never got to {name}");
             }
+            // Windows' player takes its time when it's used for the first time.
+            async Task Playing(Func<Deck?> deck, Func<bool> what, string name)
+            {
+                for (var i = 0; i < 600 && !what(); i++) await Task.Delay(50);
+                if (!what()) await Shot("failed");
+                Need(what() && last == null, $"never got to {name}: {(deck() is { } d ? $"ready {d.Ready}, on {d.On}, filling {d.Filling}, at {d.At} of {d.Long}" : "no player")}");
+            }
             var viewer = FilesPage.Photo;
             await FilesPage.Open(photos[0]);
             await Ready(() => viewer.IsVisible && viewer.IsReady, "the photo");
@@ -480,25 +487,25 @@ public partial class MainWindow : Window
             await At(videos);
             await FilesPage.Open(Files()[0]);
             var film = FilesPage.Films;
-            await Ready(() => film.Trouble != "" || film.Deck is { Ready: true, At: > 1.5 }, "the video");
+            await Playing(() => film.Deck, () => film.Trouble != "" || film.Deck is { Ready: true, At: > 1.5 }, "the video");
             await Shot("25-video");
             Need(film.Trouble == "", $"the video doesn't play: {film.Trouble}");
             film.Press(Key.Right); film.Press(Key.Right);
-            await Ready(() => film.Deck!.At > 20.5, "the place further on");
+            await Playing(() => film.Deck, () => film.Deck!.At > 20.5, "the place further on");
             film.Press(Key.Space);
             await Task.Delay(400);
             await Shot("26-further");
             Need(film.Said == "Birds in the distance", $"the subtitles say \"{film.Said}\"");
             film.Close();
             await FilesPage.Open(Files()[0]);
-            await Ready(() => film.Deck is { Ready: true, At: > 20 }, "the video where it was stopped");
+            await Playing(() => film.Deck, () => film.Deck is { Ready: true, At: > 20 }, "the video where it was stopped");
             await Shot("27-goes-on");
             film.Close();
             FilesPage.Go(music);
             await At(music);
             await FilesPage.Open(Files().First(f => f.Name == "Rainy evening.mp3"));
             var songs = FilesPage.Music;
-            await Ready(() => songs.Trouble || songs.Deck is { Ready: true, At: > 1 }, "the song");
+            await Playing(() => songs.Deck, () => songs.Trouble || songs.Deck is { Ready: true, At: > 1 }, "the song");
             songs.ShowPanel(true);
             await Shot("28-music");
             // The computers this is tested on often have no sound at all.
