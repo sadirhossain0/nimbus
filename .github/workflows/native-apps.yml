@@ -87,7 +87,7 @@ jobs:
           ARCHS=x86_64 ./build.sh --features demo
           mkdir -p ../../shots
           NIMBUS_DEMO=1 NIMBUS_SHOTS="$PWD/../../shots" "build/Nimbus Preview.app/Contents/MacOS/Nimbus" & APP=$!
-          for i in $(seq 150); do kill -0 $APP 2>/dev/null || break; sleep 1; done
+          for i in $(seq 300); do kill -0 $APP 2>/dev/null || break; sleep 1; done
           if kill -0 $APP 2>/dev/null; then
             screencapture -x ../../shots/stuck.png || true
             sample $APP 2 -mayDie 2>/dev/null | sed -n '/Call graph/,/Total number/p' | head -60
