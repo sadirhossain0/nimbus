@@ -252,7 +252,10 @@ impl Client {
     }
     /// One stored piece, opened.
     pub(super) async fn bit(&self, b: &Bit) -> Res<Vec<u8>> {
-        let bytes = self.tg.read_chunk(&b.src, b.id, b.index).await?;
+        let bytes = match self.copied(b) {
+            Some(here) => here,
+            None => self.tg.read_chunk(&b.src, b.id, b.index).await.map_err(|e| if matches!(e, Error::Offline) { Error::NotHere } else { e })?,
+        };
         if bytes.len() != b.stored {
             return Err(other("Telegram sent an incomplete piece of this file. Try again."));
         }

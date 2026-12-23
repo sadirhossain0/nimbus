@@ -455,7 +455,7 @@ impl Client {
     /// Everything there is to know about a file, with its earlier versions.
     pub fn details(&self, key: &str) -> Res<Value> {
         let f = self.file(key)?;
-        let mut v = shown(&f);
+        let mut v = self.shown(&f);
         let m = f.media.as_ref();
         let size = |k: &str| m.and_then(|m| m[k].as_i64()).filter(|n| *n > 0);
         let turned = matches!(f.rot, Some(90 | 270));

@@ -58,6 +58,11 @@ enum Call {
     /// For opening: goes into the app's folder under its own name, and is there at once the next time.
     Open { key: String, op: Option<String> },
     Upload { #[serde(flatten)] file: Upload, op: Option<String> },
+    /// Copies on this device, for opening and playing without internet; progress counts bytes. Files say `offline`, `list` has a view and
+    /// a filter for them, and `overview` how many there are and the room they take.
+    KeepOffline { keys: Vec<String>, op: Option<String> },
+    /// Without `keys`, all of them.
+    DropOffline { keys: Option<Vec<String>> },
     /// The files in what was picked or dropped, also in folders, and the folder each goes to.
     /// `files`: ones the app found itself, where it has no paths to give (Android).
     Plan { #[serde(default)] paths: Vec<PathBuf>, #[serde(default)] files: Vec<crate::client::Found>, folder: String, #[serde(default)] vault: bool },
@@ -284,6 +289,8 @@ fn run(c: Call) -> Result<Value, Fail> {
             as_chosen(&mut file);
             wait(client()?.upload(file, &OPS.begin(op).op))?
         }
+        Call::KeepOffline { keys, op } => wait(client()?.keep_offline(&keys, &OPS.begin(op).op))?,
+        Call::DropOffline { keys } => client()?.drop_offline(keys.as_deref())?,
         Call::Plan { paths, files, folder, vault } => client()?.plan(&paths, files, &folder, vault)?,
         Call::Unfinished => client()?.unfinished(),
         Call::DropUnfinished { name, folder, changed } => { wait(client()?.drop_unfinished(&name, &folder, changed))? }

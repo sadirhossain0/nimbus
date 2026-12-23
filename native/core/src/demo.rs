@@ -32,6 +32,9 @@ struct Server {
 
 struct Demo(Mutex<Server>);
 
+/// Takes the connection away, for tests.
+pub static AWAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn no(code: i32, name: &str) -> Error {
     Error::Telegram { code, name: name.into(), value: None }
 }
@@ -198,6 +201,9 @@ impl Wire for Demo {
         Box::pin(async move {
             // About as slow as a good connection, so progress can be seen.
             tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+            if AWAY.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(Error::Offline);
+            }
             let id = u32::from_le_bytes(r[..4].try_into().map_err(|_| no(400, "INPUT_REQUEST_INVALID"))?);
             self.0.lock().unwrap_or_else(PoisonError::into_inner).answer(id, &r[4..])
         })

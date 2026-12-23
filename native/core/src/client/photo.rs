@@ -29,7 +29,7 @@ impl Client {
         let private = self.vault_files();
         let lib = lock(&self.library);
         let all: HashMap<&str, &CloudFile> = lib.files.iter().chain(&private).filter(|f| f.trashed.is_none()).map(|f| (f.key.as_str(), f)).collect();
-        keys.iter().filter_map(|k| all.get(k.as_str())).map(|f| shown(f)).collect()
+        keys.iter().filter_map(|k| all.get(k.as_str())).map(|f| self.shown(f)).collect()
     }
 
     /// The small picture, turned like its photo.
@@ -140,7 +140,7 @@ impl Client {
                 found.push((ago, t.timestamp_millis(), vec![]));
             }
             if let Some(l) = found.last_mut() {
-                l.2.push(shown(f));
+                l.2.push(self.shown(f));
             }
         }
         json!({

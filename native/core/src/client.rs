@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 mod edit;
 pub use edit::{norm_tag, patched, Naming};
 use edit::Change;
+mod offline;
 mod photo;
 mod place;
 mod play;
@@ -83,6 +84,8 @@ pub enum View {
     Documents,
     /// Newest in the trash first, whatever the order asked for.
     Trash,
+    /// Kept on this device.
+    Offline,
     /// The private vault's, while it's open.
     Vault,
 }
@@ -96,7 +99,7 @@ impl View {
         }
         match self {
             View::Trash => true,
-            View::Folder | View::All | View::Recent | View::Vault => true,
+            View::Folder | View::All | View::Recent | View::Offline | View::Vault => true,
             View::Favorites => f.fav,
             View::Photos => f.category == Category::Photo,
             View::Videos => f.category == Category::Video,
@@ -152,6 +155,7 @@ pub struct Client {
     turning: tokio::sync::Mutex<()>,
     streams: Mutex<play::Streams>,
     vault: Mutex<Option<vault::Open>>,
+    offline: Mutex<offline::Offline>,
 }
 
 impl Client {
@@ -178,6 +182,8 @@ impl Client {
     pub fn demo(app: App, tg: Telegram, channel: Channel, signed_in: bool, cache: &Path) -> Client {
         let _ = tg.use_channel(Some(&channel));
         let c = Self::over(app, tg, cache);
+        // Never next to those of the real account.
+        *lock(&c.offline) = offline::Offline::at(cache.join("offline"));
         *lock(&c.channel) = Some(channel);
         c.signed_in.store(signed_in, Relaxed);
         if signed_in {
@@ -191,7 +197,9 @@ impl Client {
     pub fn over(app: App, tg: Telegram, cache: &Path) -> Client {
         // Left there when the app was stopped with the vault open.
         let _ = std::fs::remove_dir_all(cache.join(vault::OPENED));
-        Client { tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        // Not in the cache: systems empty that when they need room.
+        let offline = Mutex::new(offline::Offline::at(crate::about::home().unwrap_or_else(|| cache.into()).join("offline")));
+        Client { offline, tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -301,6 +309,7 @@ impl Client {
         self.forget_places();
         self.scan_close();
         self.vault_lock();
+        self.forget_offline();
         for f in [PICTURES, OPENED, EASEL] {
             let _ = std::fs::remove_dir_all(self.cache.join(f));
         }
@@ -344,6 +353,7 @@ impl Client {
             self.sort();
             self.keep_list();
         }
+        self.tidy_offline();
         Ok(json!({ "files": lock(&self.library).files.iter().filter(|f| f.trashed.is_none()).count(), "changed": changed }))
     }
 
@@ -376,6 +386,7 @@ impl Client {
             vec![]
         };
         let mut files: Vec<&CloudFile> = if view == View::Vault { &private } else { &lib.files }.iter().filter(|f| view.shows(f) && (!in_folder || if looking { under(&f.folder, &folder) } else { f.folder == folder }))
+            .filter(|f| !(filters.offline || view == View::Offline) || lock(&self.offline).has(&f.key))
             .filter(|f| filters.fits(f, when(f)) && search::has_words(f, &words)).collect();
         match sort {
             Sort::Newest => files.sort_by_key(|f| std::cmp::Reverse(when(f))),
@@ -393,7 +404,7 @@ impl Client {
         if view == View::Recent {
             files.truncate(200);
         }
-        json!({ "path": folder, "parent": (in_folder && folder != "/").then(|| meta::parent_path(&folder)), "folders": folders, "files": files.into_iter().map(shown).collect::<Vec<_>>(), "understood": typed.parts })
+        json!({ "path": folder, "parent": (in_folder && folder != "/").then(|| meta::parent_path(&folder)), "folders": folders, "files": files.into_iter().map(|f| self.shown(f)).collect::<Vec<_>>(), "understood": typed.parts })
     }
 
     /// For the first screen and the side list: how much there is of everything, the top folders, and what's new.
@@ -415,11 +426,21 @@ impl Client {
         exts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         let mut recent = files.clone();
         recent.sort_by_key(|f| std::cmp::Reverse(f.date));
+        let here = files.iter().filter(|f| lock(&self.offline).has(&f.key)).count();
         json!({
-            "files": files.len(), "bytes": files.iter().map(|f| f.size).sum::<i64>(), "vault": vault,
-            "counts": { "favorites": count(View::Favorites), "photos": count(View::Photos), "videos": count(View::Videos), "music": count(View::Music), "documents": count(View::Documents), "trash": trash }, "tags": tags, "exts": exts.into_iter().take(14).map(|e| e.0).collect::<Vec<_>>(),
+            "files": files.len(), "bytes": files.iter().map(|f| f.size).sum::<i64>(), "vault": vault, "offline": lock(&self.offline).about(),
+            "counts": { "favorites": count(View::Favorites), "photos": count(View::Photos), "videos": count(View::Videos), "music": count(View::Music), "documents": count(View::Documents), "offline": here, "trash": trash }, "tags": tags, "exts": exts.into_iter().take(14).map(|e| e.0).collect::<Vec<_>>(),
             "folders": described(&lib, lib.folders.iter().filter(|p| p.as_str() != "/" && meta::parent_path(p) == "/")),
-            "recent": recent.into_iter().take(12).map(shown).collect::<Vec<_>>(),
+            "recent": recent.into_iter().take(12).map(|f| self.shown(f)).collect::<Vec<_>>(),
+        })
+    }
+
+    /// A file as the apps get it.
+    fn shown(&self, f: &CloudFile) -> Value {
+        json!({
+            "key": f.key, "name": f.name, "size": f.size, "mime": f.mime, "category": f.category, "date": when(f), "folder": f.folder, "favorite": f.fav, "tags": f.tags, "note": f.note, "trashed": f.trashed,
+            "hasThumb": f.parts.first().is_some_and(|p| p.has_thumb), "seconds": f.media.as_ref().and_then(|m| m["dur"].as_i64()), "complete": f.missing.is_empty(), "turn": f.rot.unwrap_or(0),
+            "opens": read::opens(&f.name, f.category, f.size), "vault": vault::sealed(f), "offline": lock(&self.offline).has(&f.key),
         })
     }
 
@@ -563,14 +584,6 @@ fn under(path: &str, folder: &str) -> bool {
 /// A photo's place in time is when it was taken.
 fn when(f: &CloudFile) -> i64 {
     f.taken.filter(|t| *t > 0).unwrap_or(f.date)
-}
-
-fn shown(f: &CloudFile) -> Value {
-    json!({
-        "key": f.key, "name": f.name, "size": f.size, "mime": f.mime, "category": f.category, "date": when(f), "folder": f.folder, "favorite": f.fav, "tags": f.tags, "note": f.note, "trashed": f.trashed,
-        "hasThumb": f.parts.first().is_some_and(|p| p.has_thumb), "seconds": f.media.as_ref().and_then(|m| m["dur"].as_i64()), "complete": f.missing.is_empty(), "turn": f.rot.unwrap_or(0),
-        "opens": read::opens(&f.name, f.category, f.size), "vault": vault::sealed(f),
-    })
 }
 
 /// Folders as the apps show them: the same colour everywhere, picked by name.

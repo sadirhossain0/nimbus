@@ -71,7 +71,7 @@ impl Client {
             // Worth going closer to; else it opens the photos.
             let closer = c.len() > 1 && zoom < 16.0 && apart((b[0], b[1]), (b[2], b[3])) > 30.0;
             let keys: Vec<&str> = if closer { vec![] } else { c.iter().map(|x| x.0.key.as_str()).collect() };
-            json!({ "lat": c.iter().map(|x| x.1 .0).sum::<f64>() / n, "lon": c.iter().map(|x| x.1 .1).sum::<f64>() / n, "count": c.len(), "cover": shown(c[0].0), "bounds": if closer { json!(b) } else { Value::Null }, "keys": keys })
+            json!({ "lat": c.iter().map(|x| x.1 .0).sum::<f64>() / n, "lon": c.iter().map(|x| x.1 .1).sum::<f64>() / n, "count": c.len(), "cover": self.shown(c[0].0), "bounds": if closer { json!(b) } else { Value::Null }, "keys": keys })
         }).collect();
         json!({ "count": all.len(), "bounds": if all.is_empty() { Value::Null } else { json!(around(all.iter().map(|x| &x.1))) }, "pins": pins, "waiting": waiting.len(), "bytes": waiting.iter().map(|f| f.size.clamp(0, CHUNK as i64)).sum::<i64>() })
     }

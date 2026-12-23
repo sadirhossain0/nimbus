@@ -70,6 +70,11 @@ pub fn settings() -> Settings {
     lock(&KEPT).as_ref().map(|k| k.1.clone()).unwrap_or_default()
 }
 
+/// The app's own folder, which stays.
+pub(crate) fn home() -> Option<PathBuf> {
+    lock(&KEPT).as_ref().and_then(|k| Some(k.0.parent()?.to_path_buf()))
+}
+
 /// Changes what's in `set`, and answers with all of them, and the `accents` to pick from. `at` is needed once: a file of the app's own, that stays after sign-out.
 pub fn set(at: Option<PathBuf>, set: Map<String, Value>) -> Result<Value, String> {
     let mut kept = lock(&KEPT);
