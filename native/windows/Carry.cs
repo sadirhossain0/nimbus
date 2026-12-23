@@ -306,9 +306,10 @@ public partial class FilesPage
         await SwitchLibrary(own[list.SelectedIndex].Item1);
     }
     /// <summary>Another library, or back to the account's own: like signing in again.</summary>
-    private Task SwitchLibrary(string? id) => Main.Guarded(async () =>
+    private Task SwitchLibrary(string? id) => OtherLibrary("openCopy", new { id });
+    private Task OtherLibrary(string call, object how) => Main.Guarded(async () =>
     {
-        var a = (await Engine.Ask("openCopy", new { id }))!;
+        var a = (await Engine.Ask(call, how))!;
         Main.Save(a["saved"]);
         Reset();
         Enter(false);

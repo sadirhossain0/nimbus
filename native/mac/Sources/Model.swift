@@ -29,6 +29,8 @@ struct Item: Identifiable, Hashable {
     let offline: Bool
     /// Stored twice, and this isn't the one to keep.
     let copy: Bool
+    /// Why it's suggested on the first page.
+    let why: String
     /// How far the photo was turned here: 0, 90, 180 or 270.
     var turn: Int
     /// An earlier version of a file.
@@ -38,6 +40,7 @@ struct Item: Identifiable, Hashable {
     var picture: String { "\(key) \(turn)" }
     init(_ a: [String: Any]) {
         turn = a["turn"] as? Int ?? 0
+        why = a["why"] as? String ?? ""
         key = a["key"] as? String ?? ""
         name = a["name"] as? String ?? ""
         folder = a["folder"] as? String ?? "/"
@@ -142,7 +145,7 @@ struct Shown: Hashable {
 }
 
 struct Overview {
-    var files = 0, bytes: Int64 = 0, counts: [String: Int] = [:], folders: [Folder] = [], recent: [Item] = [], tags: [String] = [], exts: [String] = []
+    var files = 0, bytes: Int64 = 0, counts: [String: Int] = [:], folders: [Folder] = [], tags: [String] = [], exts: [String] = []
 }
 
 enum Look: String { case grid, list }
@@ -235,6 +238,8 @@ final class Model: ObservableObject {
     var turning = 0
     /// This day in earlier years.
     @Published private(set) var memories: [Memory] = []
+    /// The first page.
+    @Published private(set) var front = Front([:])
     @Published private(set) var day = ""
     /// Whose photos are on screen.
     @Published var person: Person?
@@ -361,9 +366,12 @@ final class Model: ObservableObject {
     }
 
     /// Another library (a copy on this account), or back to the account's own: like signing in again.
-    func openCopy(_ id: String?) async {
+    func openCopy(_ id: String?) async { await otherLibrary("openCopy", id.map { ["id": $0] } ?? [:]) }
+    /// Files go into Saved Messages from now on, or into the private channel again.
+    func keepIn(saved: Bool) async { await otherLibrary("keepIn", ["saved": saved]) }
+    private func otherLibrary(_ call: String, _ how: [String: Any]) async {
         await guarded {
-            let a = try await Engine.object("openCopy", id.map { ["id": $0] } ?? [:])
+            let a = try await Engine.object(call, how)
             self.save(a["saved"])
             self.clearScreen()
             self.enter(known: false)
@@ -534,14 +542,16 @@ final class Model: ObservableObject {
             if next.chats { try await self.chats.load() }
             if next.spaces { try await self.spaces.load() }
             if at.view == "chat" { list = try await self.chats.list(at.folder, words).map { .file($0) } }
-            let old = next.start ? try await Engine.object("memories") : [:]
+            let front = next.start ? Front(try await Engine.object("home")) : Front([:])
+            let old = front.parts.contains { $0.is == "memories" } ? try await Engine.object("memories") : [:]
             // A slow earlier answer must not replace a later one.
             guard at == self.place, words == self.query.trimmingCharacters(in: .whitespaces), picks == self.picks else { return }
             self.vault = vault
             self.overview = Overview(
                 files: o["files"] as? Int ?? 0, bytes: (o["bytes"] as? NSNumber)?.int64Value ?? 0, counts: o["counts"] as? [String: Int] ?? [:],
-                folders: (o["folders"] as? [[String: Any]] ?? []).map { Folder($0) }, recent: (o["recent"] as? [[String: Any]] ?? []).map { Item($0) }, tags: o["tags"] as? [String] ?? [], exts: o["exts"] as? [String] ?? [])
+                folders: (o["folders"] as? [[String: Any]] ?? []).map { Folder($0) }, tags: o["tags"] as? [String] ?? [], exts: o["exts"] as? [String] ?? [])
             if next.start {
+                self.front = front
                 self.memories = (old["years"] as? [[String: Any]] ?? []).compactMap { Memory($0) }
                 self.day = old["title"] as? String ?? ""
             }
@@ -613,9 +623,10 @@ final class Model: ObservableObject {
         case .file(let f):
             // In the trash nothing opens.
             if inTrash { return }
-            if f.kind == "photo", f.complete, !f.older { view(f, in: shown?.start == true ? overview.recent : Self.files(entries)); return }
-            if f.kind == "video", f.complete, !f.older { music.pause(); film = true; await films.open(f, in: shown?.start == true ? overview.recent : Self.files(entries)); return }
-            if f.kind == "audio", f.complete, !f.older { await music.open(f, in: shown?.start == true ? overview.recent : Self.files(entries)); return }
+            if f.complete, !f.older { Task { _ = try? await Engine.ask("opened", ["key": f.key]) } }
+            if f.kind == "photo", f.complete, !f.older { view(f, in: shown?.start == true ? front.files : Self.files(entries)); return }
+            if f.kind == "video", f.complete, !f.older { music.pause(); film = true; await films.open(f, in: shown?.start == true ? front.files : Self.files(entries)); return }
+            if f.kind == "audio", f.complete, !f.older { await music.open(f, in: shown?.start == true ? front.files : Self.files(entries)); return }
             if await reader.open(f) { return }
             await openOutside(f)
         }

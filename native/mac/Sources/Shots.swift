@@ -509,6 +509,15 @@ enum Shots {
         model.go(trip)
         await at(trip)
         need(model.entries.contains { $0.name == "Welcome.txt" }, "the file isn't in the space")
+        // The first page in its other looks.
+        model.go(home)
+        await at(home)
+        for look in ["dashboard", "types", "search", "drive"] {
+            model.set("layout", look)
+            _ = try? await Engine.ask("settings", ["set": ["layout": look]])
+            await model.show()
+            await shot("49zi-first-\(look)")
+        }
         // The private vault: set up, looked at, something deleted for good, locked, and opened again.
         /// Types into the window with password fields, and presses its button.
         func typed(_ words: [String], _ name: String? = nil) async {

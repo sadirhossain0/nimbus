@@ -303,10 +303,12 @@ public partial class FilesPage : UserControl
             var request = new { view = at.View switch { "home" or "storage" => "all", "places" or "people" => "photos", var v => v }, folder = at.Folder, query = words, filters = filters.Request(), sort = likes.Sort };
             var list = home ? over : at.View == "space" ? await SpaceFiles(request, at, mine) : await Engine.Ask("list", request);
             if (list == null) return;
-            var old = home ? await Engine.Ask("memories") : null;
-            var entries = await Task.Run(() => list["folders"]!.AsArray().Select(f => (Entry)FolderEntry.From(f!)).Concat(list[home ? "recent" : "files"]!.AsArray().Select(f => FileEntry.From(f!))).ToList());
+            var page = home ? (await Engine.Ask("home"))! : null;
+            var old = page?["parts"]!.AsArray().Any(p => (string)p!["is"]! == "memories") == true ? await Engine.Ask("memories") : null;
+            var entries = await Task.Run(() => page != null ? OnHome(page) : list["folders"]!.AsArray().Select(f => (Entry)FolderEntry.From(f!)).Concat(list["files"]!.AsArray().Select(f => FileEntry.From(f!))).ToList());
             if (mine != turn) return;
             ShowSide(over);
+            first = page;
             if (old != null)
             {
                 memories = new([.. old["years"]!.AsArray().Select(y => Memory.From(y!)).OfType<Memory>()]);
@@ -347,14 +349,11 @@ public partial class FilesPage : UserControl
         var rows = new List<object>();
         var home = !Listing;
         void Bands(IEnumerable<Entry> all) => rows.AddRange(all.Chunk(across).Select(b => new Band(b, across)));
-        if (home || likes.Grid)
+        if (home) LayHome(rows, Bands);
+        else if (likes.Grid)
         {
-            var (folders, files) = (Entries.OfType<FolderEntry>().ToList(), Entries.OfType<FileEntry>().ToList());
-            if (home && folders.Count > 0) rows.Add(new Heading("Folders"));
-            Bands(folders);
-            if (home && memories is { Items.Count: > 0 } m) { rows.Add(new Heading(remembered)); rows.Add(m); }
-            if (home && files.Count > 0) rows.Add(new Heading("Recent"));
-            Bands(files);
+            Bands(Entries.OfType<FolderEntry>());
+            Bands(Entries.OfType<FileEntry>());
         }
         else rows.AddRange(Entries.Select(e => e is FolderEntry f ? (object)new FolderLine(f) : new FileLine((FileEntry)e, at.View == "space" || at.View is not ("vault" or "chat") && (at.View != "folder" || words != "" || filtered))));
         var scroll = Rows.Template.FindName("Scroll", Rows) as ScrollViewer;
@@ -469,6 +468,7 @@ public partial class FilesPage : UserControl
         if (e is not FileEntry f) { Go(Place.In(e.Id)); return; }
         // In the trash nothing opens.
         if (InTrash) return;
+        if (f is { Complete: true, Older: false }) _ = Engine.Ask("opened", new { key = f.Id });
         if (f is { Kind: "photo", Complete: true, Older: false }) Photo.Open(f, Entries);
         else if (f is { Kind: "video", Complete: true, Older: false }) { Music.Pause(); Films.Open(f, Entries); }
         else if (f is { Kind: "audio", Complete: true, Older: false }) Music.Open(f, Entries);

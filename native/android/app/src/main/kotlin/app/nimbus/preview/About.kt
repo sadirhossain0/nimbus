@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.nimbus.core.Engine
 import java.text.DateFormat
 import java.util.Date
 import org.json.JSONArray
@@ -45,6 +46,7 @@ data class Wear(
     val theme: String = "system", val accent: String = "system", val accents: List<Accent> = emptyList(),
     val splitMB: Int = 1990, val checksums: Boolean = true, val thumbnails: Boolean = true, val autoUpdate: Boolean = true,
     val rememberPosition: Boolean = true, val autoplayNext: Boolean = true,
+    val uploads: Int = 2, val layout: String = "drive",
     val pin: Boolean = false, val lockOnOpen: Boolean = false, val protect: Boolean = false, val confirmDelete: Boolean = true, val biometric: Boolean = false,
 ) {
     data class Accent(val id: String, val name: String, val fill: Color, val light: Color, val dark: Color)
@@ -54,6 +56,7 @@ data class Wear(
         a.getJSONArray("accents").map { x -> Accent(x.getString("id"), x.getString("name"), colour(x, "fill"), colour(x, "light"), colour(x, "dark")) },
         a.getInt("splitMB"), a.getBoolean("checksums"), a.getBoolean("thumbnails"), a.getBoolean("autoUpdate"),
         a.getBoolean("rememberPosition"), a.getBoolean("autoplayNext"),
+        a.getInt("uploads"), a.getString("layout"),
         a.getBoolean("pin"), a.getBoolean("lockOnOpen"), a.getBoolean("protect"), a.getBoolean("confirmDelete"), a.getBoolean("biometric"),
     )
 
@@ -175,6 +178,11 @@ private val splits = listOf(100 to "100 MB", 500 to "500 MB", 1024 to "1 GB", 15
 private fun Settings(m: Model) = PageFrame("Settings", m, side = false) {
     var leaving by remember { mutableStateOf(false) }
     var splitting by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf("") }
+    // Files are kept in Saved Messages. Null: not known, or a copy of another library is open.
+    val saved by produceState<Boolean?>(null) {
+        value = runCatching { if ((Engine.ask("secondCopy") as JSONObject).getBoolean("open")) null else (Engine.ask("keptIn") as JSONObject).getBoolean("saved") }.getOrNull()
+    }
     LaunchedEffect(Unit) { m.countKept(false) }
     @Composable fun Heading(words: String) = Text(words, Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp), MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
     @Composable fun Line(title: String, about: String? = null, act: (() -> Unit)? = null, end: @Composable (() -> Unit)? = null) =
@@ -203,6 +211,8 @@ private fun Settings(m: Model) = PageFrame("Settings", m, side = false) {
         w.accents.forEach { Dot(it.id, it.name, it.fill) }
     }
 
+    Line("Home screen", Front.looks.find { it.id == w.layout }?.name, { picking = "layout" })
+
     Heading("Protection")
     Line("PIN, app lock and vault", if (w.pin) "A PIN is set" else "No PIN is set", { m.pages.add(Page.Protection) })
 
@@ -219,6 +229,8 @@ private fun Settings(m: Model) = PageFrame("Settings", m, side = false) {
     Line("Search inside files", "Photos by what they show, people, and words in photos and PDFs", { m.pages.add(Page.Smart) })
 
     Heading("Uploads")
+    saved?.let { Line("Files are kept in", if (it) "Saved Messages, mixed with your other saved messages" else "A private channel only you can see", { picking = "keep" }) }
+    Line("Upload at once", count(w.uploads), { picking = "uploads" })
     Line("Split files larger than", splits.find { it.first == w.splitMB }?.second ?: "${w.splitMB} MB", { splitting = true })
     Turn("Make small pictures", "For photos and videos", w.thumbnails, "thumbnails")
     Turn("Keep a checksum", "Shows later whether a file is still the same", w.checksums, "checksums")
@@ -238,6 +250,27 @@ private fun Settings(m: Model) = PageFrame("Settings", m, side = false) {
     Line("Report a problem", "You see everything before it's sent", { m.pages.add(Page.Report) })
 
     if (leaving) Leaving(m) { leaving = false }
+    if (picking == "keep") AlertDialog(
+        { picking = "" }, title = { Text("Switch storage?") },
+        text = { Text((if (saved == true) "New files will be stored in a private channel made for Nimbus. Your library shows the channel, and what Nimbus put in Saved Messages." else "New files will be stored in Saved Messages, and your library shows those instead of the private channel. What's in the channel stays there: switch back to see it.") + " Offline files and camera backup have to be set up again.") },
+        confirmButton = { TextButton({ picking = ""; m.keepIn(saved != true) }) { Text("Switch") } }, dismissButton = { TextButton({ picking = "" }) { Text("Cancel") } },
+    )
+    else if (picking != "") AlertDialog(
+        { picking = "" }, title = { Text(if (picking == "layout") "Home screen" else "Upload at once") }, confirmButton = { TextButton({ picking = "" }) { Text("Cancel") } },
+        text = {
+            @Composable fun One(on: Boolean, words: String, about: String?, act: () -> Unit) = Row(Modifier.fillMaxWidth().selectable(on, role = Role.RadioButton) { picking = ""; act() }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(on, null)
+                Column(Modifier.padding(start = 16.dp)) {
+                    Text(words, style = MaterialTheme.typography.bodyLarge)
+                    if (about != null) Text(about, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
+                if (picking == "layout") Front.looks.forEach { One(it.id == w.layout, it.name, it.about) { m.set("layout", it.id); m.pages.clear(); m.tab(Place("home")) } }
+                else (1..4).forEach { n -> One(n == w.uploads, count(n), null) { m.set("uploads", n) } }
+            }
+        },
+    )
     if (splitting) AlertDialog(
         { splitting = false }, title = { Text("Split files larger than") }, confirmButton = { TextButton({ splitting = false }) { Text("Cancel") } },
         text = {

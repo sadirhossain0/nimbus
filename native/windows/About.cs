@@ -62,6 +62,21 @@ public static class Theme
 /// <summary>Settings, what's new, newer versions and "Report a problem".</summary>
 public partial class FilesPage
 {
+    /// <summary>The first page's looks: the engine's name, ours, and what it's like.</summary>
+    private static readonly (string Id, string Words, string About)[] Looks =
+    [
+        ("drive", "Drive", "Folders, and the files you're likely to open next"), ("dashboard", "Dashboard", "Storage, backups and quick actions at a glance"),
+        ("types", "Browse by type", "Documents, photos, videos, PDFs and more, with counts"), ("search", "Search first", "A big search box, and where you left off"),
+    ];
+    private static int Look(JsonNode s) => Math.Max(0, Array.FindIndex(Looks, l => l.Id == (string?)s["layout"]));
+
+    /// <summary>Files go somewhere else in Telegram from now on.</summary>
+    public async Task KeepIn(bool saved)
+    {
+        var about = saved ? "New files will be stored in Saved Messages, and your library shows those instead of the private channel. What's in the channel stays there: switch back to see it." : "New files will be stored in a private channel made for Nimbus. Your library shows the channel, and what Nimbus put in Saved Messages.";
+        if (await Ask(new Asking(Main, "Switch storage?", about + " Offline files, backups and the drive on this computer have to be set up again.", "Switch", wide: 440))) await OtherLibrary("keepIn", new { saved });
+    }
+
     private static readonly (int MB, string Words)[] Splits = [(100, "100 MB"), (500, "500 MB"), (1024, "1 GB"), (1536, "1.5 GB"), (1990, "1.9 GB"), (3990, "3.9 GB (Telegram Premium)")];
     private static readonly (string Id, string Words)[] Themes = [("system", "Like Windows"), ("light", "Light"), ("dark", "Dark")];
     private static readonly (string Words, string Keys)[] Shortcuts =
@@ -242,10 +257,19 @@ public partial class FilesPage
         }
         Row("Colour", "The first is the one Windows uses", colours);
 
+        TextBlock? like = null;
+        like = Row("Home screen", Looks[Look(s)].About, Pick(Looks.Select(l => l.Words), Look(s), async i => { if (like != null) like.Text = Looks[i].About; await Set(new { layout = Looks[i].Id }); await List(true); }));
+
         Heading("Protection");
         Protection(s, Row, Leave, Tick);
 
         Heading("Uploads");
+        if ((bool?)(await Engine.Ask("secondCopy"))!["open"] != true)
+        {
+            var saved = (bool)(await Engine.Ask("keptIn"))!["saved"]!;
+            Row("Files are kept in", saved ? "Saved Messages, mixed with your other saved messages" : "A private channel only you can see", Leave("Switch…", () => KeepIn(!saved)));
+        }
+        Row("Upload at once", "More can be faster on a good connection", Pick(["1 file", "2 files", "3 files", "4 files"], Math.Clamp((int)s["uploads"]!, 1, 4) - 1, async i => await Set(new { uploads = i + 1 })));
         Row("Split files larger than", "Bigger files are stored in parts and joined when you open them", Pick(Splits.Select(x => x.Words), Math.Max(0, Array.FindIndex(Splits, x => x.MB == (int)s["splitMB"]!)), async i => await Set(new { splitMB = Splits[i].MB })));
         Row("Make small pictures", "For photos and videos", Tick("thumbnails", on => new { thumbnails = on }));
         Row("Keep a checksum", "Shows later whether a file is still the same", Tick("checksums", on => new { checksums = on }));

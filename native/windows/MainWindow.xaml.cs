@@ -842,6 +842,15 @@ public partial class MainWindow : Window
             await Engine.Ask("backupRemove", new { id = (string)(await Engine.Ask("backups"))!["list"]![0]!["id"]! });
             Directory.Delete(drive, true);
             Directory.Delete(papers, true);
+            // The first page in its other looks, and files kept in Saved Messages.
+            FilesPage.Go(home);
+            await At(home);
+            foreach (var look in new[] { "dashboard", "types", "search", "drive" })
+            {
+                await Engine.Ask("settings", new { set = new { layout = look } });
+                await FilesPage.Changed();
+                await Shot($"49-first-{look}");
+            }
             // The private vault: set up, a photo, locked, and opened again. Then a PIN.
             Place vault = new("vault");
             FilesPage.Go(vault);
@@ -885,6 +894,14 @@ public partial class MainWindow : Window
             await Shot("57-locked");
             await TryPin("2580");
             Need(FilesPage.IsVisible, "the PIN doesn't open it");
+            FilesPage.Go(home);
+            await At(home);
+            FilesPage.Answer = async w => { await Shot("58-keep-in", w); return true; };
+            await FilesPage.KeepIn(true);
+            await Ready(() => FilesPage.IsReady && FilesPage.Entries.Count == 0, "Saved Messages");
+            await FilesPage.KeepIn(false);
+            await Ready(() => FilesPage.IsReady && FilesPage.Entries.Count > 5, "the channel again");
+            Need(last == null, "switching where files are kept");
             await SignOut();
             Need(SignInPage.IsVisible, "still signed in");
         }

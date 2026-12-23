@@ -75,26 +75,42 @@ extension Model {
         var sent = 0
         let sizes = plan.compactMap { ($0["size"] as? NSNumber)?.int64Value }
         await job("Uploading") { op in
-            for (i, p) in plan.enumerated() {
-                if sizes.count == plan.count { self.batch(op, sizes[..<i].reduce(0, +), sizes.reduce(0, +)) }
-                let (path, name) = (p["path"] as? String ?? "", p["name"] as? String ?? "")
-                // The vault can be locked while it's still going: then its names aren't for everyone.
-                let hidden = p["vault"] as? Bool ?? false
-                let called = hidden ? "a private file" : name
-                self.retitle(op, plan.count > 1 ? "Uploading \(called) (\(sent + 1) of \(plan.count))" : "Uploading \(called)")
-                let film = await Film.look(URL(fileURLWithPath: path))
-                defer { if let t = film.picture { try? FileManager.default.removeItem(atPath: t) } }
-                var fields: [String: Any] = ["path": path, "name": name, "folder": p["folder"] ?? "/", "vault": hidden, "op": op]
-                fields["replace"] = p["existing"] as? String
-                fields["thumb"] = film.picture
-                fields["video"] = film.video
-                do { try await Engine.ask("upload", fields) } catch let x as Engine.Problem where x.code == "CANCELLED" {
-                    self.say(Said(words: "Upload stopped"))
-                    return
+            // As many at once as the settings say. To the person it's one job: the engine adds up what has the same name.
+            var (next, stored, wrong) = (0, Int64(0), nil as Error?)
+            let whole = sizes.count == plan.count ? sizes.reduce(0, +) : nil
+            if let whole { self.batch(op, 0, whole) }
+            @MainActor func work() async {
+                while wrong == nil, next < plan.count {
+                    let p = plan[next]
+                    next += 1
+                    let (path, name) = (p["path"] as? String ?? "", p["name"] as? String ?? "")
+                    // The vault can be locked while it's still going: then its names aren't for everyone.
+                    let hidden = p["vault"] as? Bool ?? false
+                    let called = hidden ? "a private file" : name
+                    self.retitle(op, plan.count > 1 ? "Uploading \(called) (\(next) of \(plan.count))" : "Uploading \(called)")
+                    let film = await Film.look(URL(fileURLWithPath: path))
+                    defer { if let t = film.picture { try? FileManager.default.removeItem(atPath: t) } }
+                    var fields: [String: Any] = ["path": path, "name": name, "folder": p["folder"] ?? "/", "vault": hidden, "op": op]
+                    fields["replace"] = p["existing"] as? String
+                    fields["thumb"] = film.picture
+                    fields["video"] = film.video
+                    do { try await Engine.ask("upload", fields) } catch {
+                        if wrong == nil { wrong = error }
+                        return
+                    }
+                    sent += 1
+                    stored += (p["size"] as? NSNumber)?.int64Value ?? 0
+                    if let whole { self.batch(op, stored, whole) }
+                    await self.show()
                 }
-                sent += 1
-                await self.show()
             }
+            let workers = (0..<min(max(self.wear.uploads, 1), 4, plan.count)).map { _ in Task { @MainActor in await work() } }
+            for w in workers { await w.value }
+            if let x = wrong as? Engine.Problem, x.code == "CANCELLED" {
+                self.say(Said(words: "Upload stopped"))
+                return
+            }
+            if let wrong { throw wrong }
             self.say(Said(words: "Uploaded \(count(sent))"))
         }
         sending -= 1
