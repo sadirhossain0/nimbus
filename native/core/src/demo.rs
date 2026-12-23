@@ -18,6 +18,8 @@ struct Stored {
     bytes: Vec<u8>,
     picture: Option<std::borrow::Cow<'static, [u8]>>,
     seconds: Option<f64>,
+    /// A photo's width and height.
+    size: Option<(i32, i32)>,
 }
 
 #[derive(Default)]
@@ -64,6 +66,9 @@ impl Server {
             let mut attributes = vec![types::DocumentAttributeFilename { file_name: s.name.clone() }.into()];
             if let Some(duration) = s.seconds {
                 attributes.push(types::DocumentAttributeVideo { round_message: false, supports_streaming: true, nosound: false, duration, w: 640, h: 480, preload_prefix_size: None, video_start_ts: None, video_codec: None }.into());
+            }
+            if let Some((w, h)) = s.size {
+                attributes.push(types::DocumentAttributeImageSize { w, h }.into());
             }
             let small = s.picture.as_ref().map(|p| vec![types::PhotoSize { r#type: "m".into(), w: 320, h: 240, size: p.len() as i32 }.into()]);
             let document = types::Document {
@@ -143,6 +148,7 @@ impl Server {
                 };
                 let picture = d.thumb.and_then(|t| if let enums::InputFile::File(t) = t { self.parts.remove(&(t.id, 0)) } else { None }).map(Into::into);
                 let seconds = d.attributes.iter().find_map(|a| if let enums::DocumentAttribute::Video(v) = a { Some(v.duration) } else { None });
+                let size = d.attributes.iter().find_map(|a| if let enums::DocumentAttribute::ImageSize(i) = a { Some((i.w, i.h)) } else { None });
                 if let Some(i) = (0..parts).find(|i| !self.parts.contains_key(&(id, *i))) {
                     return Err(Error::MissingPart(i as u32));
                 }
@@ -150,7 +156,7 @@ impl Server {
                 for i in 0..parts {
                     bytes.extend(self.parts.remove(&(id, i)).ok_or(Error::MissingPart(i as u32))?);
                 }
-                answer::<f::messages::SendMedia>(self.just_stored(Stored { caption: r.message, name, mime: d.mime_type, bytes, picture, seconds, ..Default::default() }))
+                answer::<f::messages::SendMedia>(self.just_stored(Stored { caption: r.message, name, mime: d.mime_type, bytes, picture, seconds, size, ..Default::default() }))
             }
             f::messages::SendMessage::CONSTRUCTOR_ID => {
                 let r: f::messages::SendMessage = read(b)?;
