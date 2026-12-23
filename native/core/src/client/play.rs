@@ -93,14 +93,19 @@ pub struct Cue {
     text: String,
 }
 
-/// The lines of an SRT or WebVTT file, in order, without their styling.
-pub fn cues(bytes: &[u8]) -> Vec<Cue> {
-    let text = match bytes {
+/// Text in the encodings people's files are in.
+pub(super) fn decoded(bytes: &[u8]) -> String {
+    match bytes {
         [0xff, 0xfe, rest @ ..] => String::from_utf16_lossy(&rest.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect::<Vec<_>>()),
         [0xfe, 0xff, rest @ ..] => String::from_utf16_lossy(&rest.chunks_exact(2).map(|b| u16::from_be_bytes([b[0], b[1]])).collect::<Vec<_>>()),
         // Older files aren't in Unicode; most of those are Western European.
         _ => std::str::from_utf8(bytes).map_or_else(|_| bytes.iter().map(|&b| b as char).collect(), str::to_string),
-    };
+    }
+}
+
+/// The lines of an SRT or WebVTT file, in order, without their styling.
+pub fn cues(bytes: &[u8]) -> Vec<Cue> {
+    let text = decoded(bytes);
     fn seconds(t: &str) -> Option<f64> {
         let t = t.trim().replace(',', ".");
         t.split(':').try_fold(0.0, |sum, n| n.parse::<f64>().ok().filter(|n| *n >= 0.0).map(|n| sum * 60.0 + n))
@@ -186,7 +191,7 @@ impl Client {
         if all.is_empty() { Err(other("There are no subtitles in this file.")) } else { Ok(json!(all)) }
     }
 
-    fn whole(&self, key: &str) -> Res<CloudFile> {
+    pub(super) fn whole(&self, key: &str) -> Res<CloudFile> {
         let f = self.file(key)?;
         if f.missing.is_empty() { Ok(f) } else { Err(other("Parts of this file are missing in Telegram, so it can't be opened.")) }
     }
@@ -258,7 +263,7 @@ impl Client {
     }
 
     /// One stored piece, from memory when it was just used.
-    async fn piece(&self, src: &str, id: i64, index: u64, size: usize) -> Res<Arc<Vec<u8>>> {
+    pub(super) async fn piece(&self, src: &str, id: i64, index: u64, size: usize) -> Res<Arc<Vec<u8>>> {
         let k = (src.to_string(), id, index);
         let kept = || {
             let mut s = lock(&self.streams);
@@ -296,7 +301,7 @@ impl Client {
 }
 
 /// The stored pieces that make up bytes `from..to`: message, piece, its size, and the bytes wanted from it.
-fn pieces(f: &CloudFile, from: u64, to: u64) -> Vec<(String, i64, u64, usize, std::ops::Range<usize>)> {
+pub(super) fn pieces(f: &CloudFile, from: u64, to: u64) -> Vec<(String, i64, u64, usize, std::ops::Range<usize>)> {
     const C: u64 = CHUNK as u64;
     let mut all = vec![];
     let mut start = 0;

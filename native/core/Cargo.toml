@@ -39,6 +39,8 @@ tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-threa
 unicode-normalization = "0.1"
 zeroize = "1"
 qrcodegen = "1.8"
+zip = { version = "9.10.1", default-features = false, features = ["deflate", "aes-crypto", "deflate64"] }
+unrar = "0.5.8"
 
 [dev-dependencies]
 num-bigint = "0.4"

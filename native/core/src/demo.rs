@@ -219,6 +219,20 @@ macro_rules! pictures {
 /// Each with its small version, the size Telegram makes them.
 const PICTURES: [(&[u8], &[u8]); 8] = pictures!("dawn" "lake" "desert" "forest" "dusk" "field" "snow" "night");
 
+/// Pages to look at.
+const PLAN: &[u8] = include_bytes!("../demo/plan.pdf");
+
+/// An archive with folders in it.
+fn archive() -> Vec<u8> {
+    use std::io::Write;
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
+    let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for (name, bytes) in [("Read me.txt", b"Everything for the shed.\nStart with the drawings.\n".as_slice()), ("Drawings/Plan.pdf", PLAN), ("Drawings/Sizes.csv", b"part,cm\nwall,240\ndoor,90\n"), ("Photos/Before.jpg", PICTURES[5].0), ("Photos/After.jpg", PICTURES[3].0)] {
+        z.start_file(name, o).and_then(|()| z.write_all(bytes).map_err(Into::into)).expect("the demo archive is broken");
+    }
+    z.finish().expect("the demo archive is broken").into_inner()
+}
+
 /// A quiet note going up and down, for 72 seconds.
 fn recording() -> Vec<u8> {
     const RATE: u32 = 44_100;
@@ -259,13 +273,13 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
     let many = std::env::var("NIMBUS_DEMO_FILES").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
     let mut messages: Vec<Stored> = (0..many).map(|i| photo("/Camera", &format!("IMG_{:05}.jpg", i + 1), i, false)).collect();
     messages.extend([
-        file("/Documents", "Rental agreement.pdf", vec![0; 184_320], true),
+        file("/Documents", "Rental agreement.pdf", PLAN.to_vec(), true),
         file("/Documents", "Budget 2026.csv", note("month,rent,food\nJan,900,310\nFeb,900,280\n"), false),
         file("/Documents/School", "Biology notes.txt", note("Cells: the smallest unit of life.\n"), false),
         file("/Work", "Presentation.pptx", vec![0; 2_411_724], false),
-        file("/Work", "Project files.zip", vec![0; 5_242_880], false),
+        file("/Work", "Project files.zip", archive(), false),
         file("/Trips/Lisbon", "Packing list.txt", note("Passport\nCharger\nSunscreen\n"), false),
-        file("/Trips/Lisbon", "Tickets.pdf", vec![0; 92_160], false),
+        file("/Trips/Lisbon", "Tickets.pdf", PLAN.to_vec(), false),
         file("/Music", "Rainy evening.mp3", include_bytes!("../demo/song.mp3").to_vec(), true),
         file("/Music", "Long way home.mp3", include_bytes!("../demo/song.mp3").to_vec(), false),
         old(photo("/Trips/Lisbon", "Harbour.jpg", 4, true), 1),
@@ -275,7 +289,7 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
         photo("/Camera", "IMG_2042.jpg", 6, false),
         photo("/Camera", "IMG_2043.jpg", 5, true),
         file("/", "Recording.wav", recording(), false),
-        file("/", "Garden plan.pdf", vec![0; 1_258_291], false),
+        file("/", "Garden plan.pdf", PLAN.to_vec(), false),
         file("/", "Welcome.txt", note("This is a demo account. Nothing here is in Telegram.\n"), false),
         photo("/Camera", "IMG_2044.jpg", 3, false),
         photo("/Camera", "IMG_2045.jpg", 2, false),

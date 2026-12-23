@@ -340,7 +340,7 @@ fn from_sign_in_to_upload() {
     // Filters, typed and picked.
     let l = ok(json!({ "call": "list", "view": "all", "query": "starred documents" }));
     assert_eq!((names(&l["files"]).contains(&"V.txt".to_string()), &l["understood"][0]["label"]), (true, &json!("Favorites")));
-    assert_eq!(files(json!({ "call": "list", "view": "all", "filters": { "exts": ["zip"], "minSize": 5_000_000 } })), ["Project files.zip"]);
+    assert_eq!(files(json!({ "call": "list", "view": "all", "filters": { "exts": ["zip"], "minSize": 10_000 } })), ["Project files.zip"]);
     assert_eq!(files(json!({ "call": "list", "filters": { "since": "2026-12-23", "exts": ["txt"] } })), ["V.txt"]);
     assert_eq!(files(json!({ "call": "list", "view": "all", "filters": { "until": "2001-01-01" } })), none());
     assert_eq!(ok(json!({ "call": "overview" }))["exts"][0], "jpg");

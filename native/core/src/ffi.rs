@@ -108,6 +108,19 @@ enum Call {
     Subtitles { key: Option<String>, path: Option<PathBuf>, op: Option<String> },
     /// Music: which one comes now, after next, back or ended. Null: it stops. Answers at once.
     Queue { #[serde(flatten)] queue: Queue },
+
+    // Reading. Files say what they open with here: `opens` is photo, video, audio, pdf, archive, text, or null for another app.
+    /// The `text` of a stored file or one on this device.
+    Text { key: Option<String>, path: Option<PathBuf>, op: Option<String> },
+    /// One folder of a ZIP or RAR: `folders`, `files`, the `count` in all of it. The codes ARCHIVE_PASSWORD and
+    /// ARCHIVE_PASSWORD_WRONG mean: ask for one, and call again with it.
+    Archive { key: String, #[serde(default)] folder: String, password: Option<String>, op: Option<String> },
+    /// Takes `paths` out, or everything: into a folder on this device (`to`), into one in Nimbus (`folder`), or one file for opening.
+    Unpack { key: String, password: Option<String>, paths: Option<Vec<String>>, to: Option<PathBuf>, folder: Option<String>, op: Option<String> },
+    /// Makes a ZIP of these files, stored in `folder` or saved as `to`.
+    Pack { keys: Vec<String>, name: String, password: Option<String>, to: Option<PathBuf>, folder: Option<String>, op: Option<String> },
+    /// Whether the file is still what was stored: `same` is true, false, or null when no checksum was kept.
+    Check { key: String, op: Option<String> },
     /// Null when nothing with this name is running.
     Progress { op: String },
     Cancel { op: String },
@@ -247,6 +260,11 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Stream { key } => wait(client()?.stream(&key))?,
         Call::Stopped { key, at, of } => client()?.stopped(&key, at, of)?,
         Call::Subtitles { key, path, op } => wait(client()?.subtitles(key.as_deref(), path.as_deref(), &OPS.begin(op).op))?,
+        Call::Text { key, path, op } => wait(client()?.text(key.as_deref(), path.as_deref(), &OPS.begin(op).op))?,
+        Call::Archive { key, folder, password, op } => wait(client()?.archive(&key, &folder, password, &OPS.begin(op).op))?,
+        Call::Unpack { key, password, paths, to, folder, op } => wait(client()?.unpack(&key, password, paths.as_deref(), to.as_deref(), folder.as_deref(), as_chosen, &OPS.begin(op).op))?,
+        Call::Pack { keys, name, password, to, folder, op } => wait(client()?.pack(&keys, &name, password.filter(|p| !p.is_empty()), to.as_deref(), folder.as_deref(), as_chosen, &OPS.begin(op).op))?,
+        Call::Check { key, op } => wait(client()?.check(&key, &OPS.begin(op).op))?,
         Call::Queue { queue } => json!(client::turn_to(&queue)),
         Call::Trash { keys, op } => wait(client()?.trash(&keys, &OPS.begin(op).op))?,
         Call::Restore { keys, folders, op } => wait(client()?.restore(&keys, &folders, &OPS.begin(op).op))?,

@@ -24,6 +24,7 @@ use edit::Change;
 mod photo;
 mod play;
 pub use play::{turn_to, Queue};
+mod read;
 mod send;
 pub use send::{Found, Upload};
 
@@ -136,6 +137,7 @@ pub struct Client {
     /// Files being fetched: asked for twice at once, the second waits and then finds it there.
     fetching: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     easel: photo::Easel,
+    archive: Mutex<read::Opened>,
     /// Each turn starts from where the one before ended.
     turning: tokio::sync::Mutex<()>,
     streams: Mutex<play::Streams>,
@@ -176,7 +178,7 @@ impl Client {
     }
 
     pub fn over(app: App, tg: Telegram, cache: &Path) -> Client {
-        Client { tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), turning: Default::default(), streams: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        Client { tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -548,6 +550,7 @@ fn shown(f: &CloudFile) -> Value {
     json!({
         "key": f.key, "name": f.name, "size": f.size, "mime": f.mime, "category": f.category, "date": when(f), "folder": f.folder, "favorite": f.fav, "tags": f.tags, "note": f.note, "trashed": f.trashed,
         "hasThumb": f.parts.first().is_some_and(|p| p.has_thumb), "seconds": f.media.as_ref().and_then(|m| m["dur"].as_i64()), "complete": f.missing.is_empty(), "turn": f.rot.unwrap_or(0),
+        "opens": read::opens(&f.name, f.category, f.size),
     })
 }
 

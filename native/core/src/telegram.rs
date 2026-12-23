@@ -69,6 +69,8 @@ impl std::fmt::Display for Error {
         f.write_str(match name {
             _ if self.signed_out() => "Your Telegram sign-in has ended. Sign in again.",
             "CANCELLED" => "Cancelled.",
+            "ARCHIVE_PASSWORD" => "This archive needs a password.",
+            "ARCHIVE_PASSWORD_WRONG" => "That password isn't right.",
             "PHONE_NUMBER_INVALID" => "That phone number isn't right. Include the country code, like +1.",
             "PHONE_NUMBER_BANNED" => "Telegram has blocked this phone number.",
             "PHONE_CODE_INVALID" | "PHONE_CODE_EMPTY" => "That code isn't right. Check it and try again.",
