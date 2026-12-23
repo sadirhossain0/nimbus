@@ -295,8 +295,9 @@ private fun SecondSignIn(c: Carry, step: Carry.Step) {
             // In here, so the field is there by then. While it waits it takes no keys.
             if (step != Carry.Step.Intro && step != Carry.Step.Qr) LaunchedEffect(step, c.waiting) { if (!c.waiting) focus.requestFocus() }
             c.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (step == Carry.Step.Phone) TextButton({ c.show(Carry.Step.Qr) }) { Text("Use a QR code") }
-            else if (step != Carry.Step.Intro) TextButton({ c.show(Carry.Step.Phone) }) { Text(if (step == Carry.Step.Qr) "Use a phone number" else "Use another number") }
+            // Off while it waits: the key that sent the code would press the button the focus went to.
+            if (step == Carry.Step.Phone) TextButton({ c.show(Carry.Step.Qr) }, enabled = !c.waiting) { Text("Use a QR code") }
+            else if (step != Carry.Step.Intro) TextButton({ c.show(Carry.Step.Phone) }, enabled = !c.waiting || step == Carry.Step.Qr) { Text(if (step == Carry.Step.Qr) "Use a phone number" else "Use another number") }
         } },
     )
 }
