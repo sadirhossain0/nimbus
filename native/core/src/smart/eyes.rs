@@ -1,5 +1,5 @@
 //! Photos and words as 512 numbers each (CLIP ViT-B/32). Close numbers mean "shows that".
-use super::{flat, load, options, seen, unit};
+use super::{flat, load_small, options, seen, unit};
 use image::{imageops::FilterType, DynamicImage};
 use rten::Model;
 use rten_tensor::NdTensor;
@@ -25,7 +25,7 @@ pub const MARGIN: f32 = 0.035;
 pub struct Eyes(Model);
 impl Eyes {
     pub fn at(model: &Path) -> Result<Eyes, String> {
-        load(model).map(Eyes)
+        load_small(model).map(Eyes)
     }
     pub fn look(&self, photo: &DynamicImage) -> Result<Vec<f32>, String> {
         let (w, h) = (photo.width().max(1), photo.height().max(1));
@@ -103,7 +103,7 @@ impl Pieces {
 }
 
 pub fn words(model: &Path, pieces: &Pieces, all: &[&str]) -> Result<Vec<Vec<f32>>, String> {
-    let m = load(model)?;
+    let m = load_small(model)?;
     let id = m.node_id("input_ids").map_err(|e| e.to_string())?;
     all.iter().map(|w| {
         let ids = pieces.of(&format!("a photo of {w}"));
