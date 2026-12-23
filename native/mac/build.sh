@@ -20,6 +20,11 @@ for s in 16 32 128 256 512; do
   [ $s = 512 ] || sips -z $((s*2)) $((s*2)) ../../public/icon-512.png --out "build/icon.iconset/icon_${s}x${s}@2x.png" >/dev/null
 done
 iconutil -c icns build/icon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
+# The converter for films a Mac can't play: a program of its own, beside the app's parts.
+node ../../desktop/fetch-engine.cjs mac-arm64 mac-x64
+lipo -create ../../desktop/engine/mac-{arm64,x64}/ffmpeg -output "$APP/Contents/Resources/ffmpeg"
+cp ../../desktop/engine/mac-x64/NOTICE.txt "$APP/Contents/Resources/ffmpeg-NOTICE.txt"
+codesign --force --sign - "$APP/Contents/Resources/ffmpeg"
 codesign --force --sign - "$APP"
 codesign --verify --strict "$APP"
 lipo -archs "$APP/Contents/MacOS/Nimbus"

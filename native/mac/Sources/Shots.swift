@@ -643,6 +643,33 @@ enum Shots {
         await look(.report, "19-report")
         model.set("accent", "system")
         need(model.trouble == nil, "a window failed")
+        // Films a Mac can't play by itself, made by the test: converted while they play, also after a jump and with the other sound.
+        if let odd = ProcessInfo.processInfo.environment["NIMBUS_ODD"] {
+            for (name, why, sounds) in [("Night train.mkv", "H.264 video with Dolby Digital sound in MKV form", 2), ("Old holiday.avi", "MPEG-4 (DivX/Xvid) video with MP3 sound in AVI form", 1)] {
+                await model.guarded { try await Engine.ask("upload", ["path": odd + "/" + name, "name": name, "folder": "/Films"]) }
+                await at(videos)
+                for case .file(let f) in model.entries where f.name == name { Task { await model.open(.file(f)) } }
+                await playing(model.films.deck, past: 1.5, name)
+                need(model.films.converted == why && model.films.sounds.count == sounds, "\(name) is \(model.films.converted ?? "not converted"), \(model.films.sounds)")
+                let film = model.films.deck
+                need(abs((film?.long ?? 0) - 40) < 0.5, "\(name) is \(film?.long ?? 0) long")
+                await shot("30-\(name.prefix(3))-converted")
+                film?.jump(31)
+                await playing(model.films.deck, past: 32, "\(name) further on")
+                need(model.films.deck === film && (film?.at ?? 0) < 36, "\(name) is at \(film?.at ?? -1) after the jump")
+                await shot("31-\(name.prefix(3))-further")
+                if sounds > 1 {
+                    film?.jump(10)
+                    await playing(film, past: 10.5, "\(name) back again")
+                    model.films.hear(1)
+                    for _ in 0..<200 where model.films.deck === film { try? await Task.sleep(nanoseconds: 20_000_000) }
+                    await playing(model.films.deck, past: 11, "\(name) with the other sound")
+                    need(model.films.deck !== film && (model.films.deck?.at ?? 99) < 20, "the other sound starts at \(model.films.deck?.at ?? -1)")
+                }
+                model.back()
+                need(!model.film, "\(name) is still there")
+            }
+        }
         await model.signOut()
         need(model.step == .phone, "still signed in")
         print("All screens done")

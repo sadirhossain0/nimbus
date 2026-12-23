@@ -86,6 +86,9 @@ jobs:
         run: |
           ARCHS=x86_64 ./build.sh --features demo
           mkdir -p ../../shots
+          # Films a Mac can't play by itself.
+          export NIMBUS_ODD="$RUNNER_TEMP/odd"
+          bash ../odd.sh "build/Nimbus Preview.app/Contents/Resources/ffmpeg" "$NIMBUS_ODD"
           NIMBUS_DEMO=1 NIMBUS_SHOTS="$PWD/../../shots" "build/Nimbus Preview.app/Contents/MacOS/Nimbus" & APP=$!
           for i in $(seq 300); do kill -0 $APP 2>/dev/null || break; sleep 1; done
           if kill -0 $APP 2>/dev/null; then
