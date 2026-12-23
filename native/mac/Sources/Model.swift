@@ -174,6 +174,9 @@ final class Model: ObservableObject {
     @Published var reading = false
     private(set) lazy var reader = Reader(self)
     private(set) lazy var atlas = Atlas(self)
+    /// Whether the scanner is open. The rest about it is in `scanner`.
+    @Published var scanning = false
+    private(set) lazy var scanner = Scanner(self)
     private(set) lazy var films = Films(self)
     private(set) lazy var music = Music(self)
     /// The photo being edited.
@@ -302,6 +305,7 @@ final class Model: ObservableObject {
         films.close()
         music.stop()
         atlas.forget()
+        scanner.forget()
         (asking, sure, said, newer) = (nil, nil, nil, nil)
         account = ""
         loaded = false

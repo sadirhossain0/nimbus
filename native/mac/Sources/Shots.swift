@@ -282,6 +282,24 @@ enum Shots {
         if let p = map.pins.first(where: { $0.count == 1 }) { await map.press(p) }
         need(model.photo != nil, "the photo on the map didn't open")
         model.back()
+        // Scanning: two pages, one of them turned and in black and white, become one PDF.
+        model.go(documents)
+        await at(documents)
+        let scan = model.scanner
+        scan.start("/Documents")
+        await shot("40-scan")
+        await scan.add([nil, nil])
+        need(scan.now != nil && model.trouble == nil, "there's no photo of a page")
+        await shot("41-edges")
+        await scan.keep()
+        scan.now?.look = "bw"
+        await scan.turnPage()
+        await scan.keep()
+        need(scan.pages.count == 2 && model.trouble == nil, "there are \(scan.pages.count) pages")
+        await shot("42-pages")
+        await scan.save()
+        need(!model.scanning && model.trouble == nil && model.entries.contains { $0.name.hasPrefix("Scan ") && $0.name.hasSuffix(".pdf") }, "the scan isn't stored")
+        await shot("43-scanned")
         // Settings, and the windows about versions and problems.
         model.set("accent", "green")
         model.openSettings()

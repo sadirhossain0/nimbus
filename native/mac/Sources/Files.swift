@@ -54,6 +54,7 @@ struct Files: View {
         }
         .onDisappear { if let k = keys { NSEvent.removeMonitor(k) } }
         .sheet(item: $model.editing) { EditSheet(model: model, file: $0) }
+        .sheet(isPresented: $model.scanning) { ScanSheet(model: model, scanner: model.scanner) }
         .sheet(item: $model.asking) { AskSheet(model: model, asking: $0) }
         .alert(model.sure?.title ?? "", isPresented: Binding(get: { model.sure != nil }, set: { if !$0 { model.sure = nil } }), presenting: model.sure) { s in
             Button(s.yes, role: .destructive) { Task { await model.go(ahead: s) } }
@@ -105,6 +106,7 @@ struct Files: View {
             Button("Empty Trash") { model.sure = .empty }.disabled(model.overview.counts["trash"] ?? 0 == 0).help("Delete everything here for good")
         } else {
             Button { model.asking = .newFolder(model.place.folder) } label: { Label("New Folder", systemImage: "folder.badge.plus") }.disabled(!model.canAdd).help("New folder")
+            Button { model.scanner.start(model.place.folder) } label: { Label("Scan", systemImage: "doc.viewfinder") }.disabled(!model.canAdd).help("Scan a document")
             Button { model.pick() } label: { Label("Upload", systemImage: "arrow.up.doc") }.disabled(!model.loaded).help("Upload files or folders to this folder")
         }
     }

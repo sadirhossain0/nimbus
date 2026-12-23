@@ -61,7 +61,7 @@ Ticked: in all four.
 - [x] Video and music player that streams, with speed, subtitles and picking up where you stopped
 - [ ] Videos a system can't play by itself (converted, as the current desktop app does); play keys and what's playing outside the window on Windows and Linux; a small window for videos there
 - [x] PDF, text and archive viewing; unpacking and making ZIPs, with a password too; checking that a file is intact
-- [ ] Scanner
+- [x] Scanner: photos of pages, edges found and straightened, one PDF
 
 **Safe keeping**
 - [ ] Vault with recovery key; app lock

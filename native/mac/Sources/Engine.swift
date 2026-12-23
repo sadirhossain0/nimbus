@@ -20,9 +20,10 @@ enum Engine {
         return try read(answer)
     }
     /// Only for what doesn't wait for anything, before there's a window.
-    static func now(_ name: String, _ fields: [String: Any]) -> [String: Any] {
-        guard let data = try? JSONSerialization.data(withJSONObject: fields.merging(["call": name]) { $1 }) else { return [:] }
-        return (try? read(send(String(decoding: data, as: UTF8.self)))) as? [String: Any] ?? [:]
+    static func now(_ name: String, _ fields: [String: Any]) -> [String: Any] { value(name, fields) as? [String: Any] ?? [:] }
+    static func value(_ name: String, _ fields: [String: Any]) -> Any? {
+        guard let data = try? JSONSerialization.data(withJSONObject: fields.merging(["call": name]) { $1 }) else { return nil }
+        return try? read(send(String(decoding: data, as: UTF8.self)))
     }
 
     private static func send(_ text: String) -> String {
