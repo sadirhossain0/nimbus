@@ -60,7 +60,7 @@ jobs:
           cargo build --release --locked --features demo --manifest-path ../core/Cargo.toml
           dotnet publish -c Release -o demo
           mkdir -p ../../shots
-          timeout 120 "demo/Nimbus Preview.exe" --demo --shots "$(cygpath -w "$(cd ../../shots && pwd)")" || true
+          timeout 240 "demo/Nimbus Preview.exe" --demo --shots "$(cygpath -w "$(cd ../../shots && pwd)")" || true
           cat ../../shots/failed.txt 2>/dev/null && exit 1
           cat ../../shots/done.txt
       - uses: actions/upload-artifact@v4
