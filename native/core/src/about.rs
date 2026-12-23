@@ -40,6 +40,8 @@ pub struct Settings {
     pub autoplay_next: bool,
     /// How fast videos play: 1 is normal.
     pub speed: f64,
+    /// On a computer: closing the window only hides it, and an icon by the clock brings it back.
+    pub keep_running: bool,
     /// Before files go to the trash.
     pub confirm_delete: bool,
     /// With a PIN: asked for when the app opens, and before files are deleted or renamed and before signing out.
@@ -55,7 +57,7 @@ pub struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { theme: "system".into(), accent: "system".into(), split_mb: 1990, checksums: true, thumbnails: true, auto_update: true, remember_position: true, autoplay_next: true, speed: 1.0, confirm_delete: true, lock_on_open: false, protect: false, biometric: false, pin: None, seen: String::new(), skipped: String::new(), checked: 0 }
+        Settings { theme: "system".into(), accent: "system".into(), split_mb: 1990, checksums: true, thumbnails: true, auto_update: true, remember_position: true, autoplay_next: true, speed: 1.0, keep_running: false, confirm_delete: true, lock_on_open: false, protect: false, biometric: false, pin: None, seen: String::new(), skipped: String::new(), checked: 0 }
     }
 }
 

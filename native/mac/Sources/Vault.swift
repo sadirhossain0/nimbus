@@ -280,7 +280,13 @@ struct LockPage: View {
             Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
         } message: { Text("Your files stay in Telegram.") }
     }
-    private func touch() { Task { if await Touch.ask("Open Nimbus") { model.unlocked() } } }
+    private func touch() {
+        Task {
+            guard await Touch.ask("Open Nimbus") else { return }
+            _ = try? await Engine.ask("unlocked")
+            model.unlocked()
+        }
+    }
     private func open() {
         let typed = pin
         guard typed.count >= 4 else { return }

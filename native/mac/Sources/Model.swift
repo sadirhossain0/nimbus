@@ -233,6 +233,12 @@ final class Model: ObservableObject {
 
     // MARK: Start and problems
 
+    /// Nothing plays on with the window gone.
+    func hush() {
+        if film { films.close() }
+        music.stop()
+    }
+
     func start() async {
         let saved = demo ? nil : await Task.detached { Keep.read() }.value
         // An unreadable saved sign-in shouldn't stop a new one.

@@ -8,7 +8,7 @@ namespace Nimbus;
 /// <summary>Everything there is to know about one file, and its earlier versions.</summary>
 public partial class FilesPage
 {
-    private static string? Moment(JsonNode? ms, string how = "f") => ms == null ? null : DateTimeOffset.FromUnixTimeMilliseconds((long)ms).LocalDateTime.ToString(how);
+    internal static string? Moment(JsonNode? ms, string how = "f") => ms == null ? null : DateTimeOffset.FromUnixTimeMilliseconds((long)ms).LocalDateTime.ToString(how);
 
     public async Task ShowDetails(FileEntry f)
     {

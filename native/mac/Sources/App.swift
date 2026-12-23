@@ -6,6 +6,17 @@ import SwiftUI
 final class Starting: NSObject, NSApplicationDelegate {
     static var appearance: NSAppearance?
     func applicationWillFinishLaunching(_ notification: Notification) { NSApp.appearance = Self.appearance }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Started by the Mac at login: only the icon in the menu bar.
+        let e = NSAppleEventManager.shared().currentAppleEvent
+        guard Desk.shared.keeps, e?.eventID == kAEOpenApplication, e?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem else { return }
+        DispatchQueue.main.async { DispatchQueue.main.async { Desk.shared.hide() } }
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !Desk.shared.keeps }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if Desk.shared.keeps, !hasVisibleWindows { Desk.shared.open(); return false }
+        return true
+    }
 }
 
 @main
@@ -16,6 +27,7 @@ struct NimbusApp: App {
     init() {
         let model = Model(demo: ProcessInfo.processInfo.environment["NIMBUS_DEMO"] != nil)
         Starting.appearance = model.wear.appearance
+        Desk.shared.begin(model)
         _model = StateObject(wrappedValue: model)
     }
 
@@ -24,6 +36,7 @@ struct NimbusApp: App {
             Main(model: model)
                 .frame(minWidth: 640, minHeight: 420)
                 .tint(model.wear.colour)
+                .background(Grip())
                 .task {
                     await model.start()
                     await Shots.takeIfAsked(model)

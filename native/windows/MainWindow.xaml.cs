@@ -32,8 +32,30 @@ public partial class MainWindow : Window
         FilesPage.Main = this;
         StateChanged += (_, _) => FilesPage.Away(WindowState == WindowState.Minimized);
         Microsoft.Win32.SystemEvents.SessionSwitch += (_, e) => Dispatcher.InvokeAsync(() => FilesPage.Away(e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock || WindowState == WindowState.Minimized));
-        Loaded += async (_, _) => { await Start(); await WalkIfAsked(); };
+        Desk = new(this);
+        Loaded += async (_, _) => { await Go(); };
+        IsVisibleChanged += (_, _) => { if (IsVisible) Dispatcher.InvokeAsync(Seen); };
     }
+
+    public Desk Desk { get; }
+    private bool going;
+    private async Task Go()
+    {
+        if (going) return;
+        going = true;
+        await Start();
+        await WalkIfAsked();
+    }
+    /// <summary>At login: everything runs, and the window comes when it's asked for.</summary>
+    public async void StartHidden()
+    {
+        new System.Windows.Interop.WindowInteropHelper(this).EnsureHandle();
+        await Go();
+    }
+    private Action? whenSeen;
+    /// <summary>At once, or as soon as there's a window to see it in.</summary>
+    public void WhenSeen(Action act) { if (IsVisible || Walking) act(); else whenSeen += act; }
+    private void Seen() => Interlocked.Exchange(ref whenSeen, null)?.Invoke();
 
     // ---- start and problems ---------------------------------------------------------------------
 
@@ -42,7 +64,7 @@ public partial class MainWindow : Window
         var saved = demo ? null : await Task.Run(Keep.Read);
         // An unreadable saved sign-in shouldn't stop a new one.
         if (!await Begin(saved) && saved != null) await Begin(null);
-        if (Loading.IsVisible) ShowStep(Step.Phone);
+        if (Loading.Visibility == Visibility.Visible) ShowStep(Step.Phone);
     }
 
     private Task<bool> Begin(string? saved) => Guarded(async () =>
@@ -68,6 +90,7 @@ public partial class MainWindow : Window
     {
         last = p;
         if (Walking) return;
+        if (!IsVisible) { WhenSeen(() => Tell(p)); return; }
         var ask = new Window
         {
             Title = "Nimbus", Owner = this, SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
@@ -624,6 +647,22 @@ public partial class MainWindow : Window
             Need(File.Exists(copied), "the backup or the copy isn't there");
             FilesPage.Answer = async w => { await Task.Delay(1500); await Shot("60-backup", w); return false; };
             await FilesPage.ShowBackup();
+            // The drive, as other apps see it.
+            var url = (string)(await Engine.Ask("driveSet", new { on = true }))!["url"]!;
+            using (var web = new System.Net.Http.HttpClient()) Need((await web.GetStringAsync(url + "Welcome.txt")).Contains("demo account"), "the drive doesn't answer");
+            FilesPage.Answer = async w => { await Task.Delay(500); await Shot("61-drive", w); return false; };
+            await FilesPage.ShowDrive();
+            Need(last == null, "the drive's window failed");
+            await Engine.Ask("driveSet", new { on = false });
+            // The icon by the clock: closing the window only hides it.
+            Desk.Keep(true);
+            Walking = false;
+            Close();
+            Need(!IsVisible, "the window didn't hide");
+            Desk.Open();
+            Walking = true;
+            Need(IsVisible && last == null, "the window didn't come back");
+            Desk.Keep(false);
             FilesPage.Answer = null;
             await Engine.Ask("libraryCopyStop");
             await Engine.Ask("backupRemove", new { id = (string)(await Engine.Ask("backups"))!["list"]![0]!["id"]! });

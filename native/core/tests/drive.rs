@@ -71,6 +71,8 @@ fn a_file_manager_looks_around() {
     ok(json!({ "call": "trash", "keys": [key] }));
     assert_eq!(get("GET", "/Welcome.txt", "").0, "404 Not Found");
 
+    assert!(ok(json!({ "call": "line" }))["words"].as_str().unwrap().ends_with("files on Telegram"));
+
     // Another address: the old one is closed. It comes back by itself the next time.
     let new = ok(json!({ "call": "driveSet", "on": true, "renew": true }))["url"].as_str().unwrap().to_string();
     assert_ne!(new, url);

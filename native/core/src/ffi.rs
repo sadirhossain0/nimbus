@@ -71,6 +71,8 @@ enum Call {
     BackupRemove { id: String },
     /// Without `id`, all of them.
     BackupNow { id: Option<String> },
+    /// One line on how the backups are doing: `words`, and `at` if a moment comes after them.
+    Line,
     /// Nimbus as a drive on this computer: whether it's `on`, its `url` while it runs, and an `error`. With `renew` it gets another address.
     Drive,
     DriveSet { on: bool, #[serde(default)] renew: bool },
@@ -332,6 +334,7 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::BackupSet { id, folder, paused } => client()?.backup_set(&id, folder.as_deref(), paused)?,
         Call::BackupRemove { id } => client()?.backup_remove(&id)?,
         Call::BackupNow { id } => client()?.backup_now(id.as_deref()),
+        Call::Line => client()?.line(),
         Call::Drive => client()?.drive(),
         Call::DriveSet { on, renew } => wait(client()?.drive_set(on, renew))?,
         Call::Camera => client()?.camera(),

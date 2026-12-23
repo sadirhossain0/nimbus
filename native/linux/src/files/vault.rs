@@ -80,15 +80,19 @@ impl Ui {
         d.word.connect_entry_activated(move |_| if let Some(ui) = ui.upgrade() { ui.open_vault() });
         // Out of sight for a minute, and it's locked.
         let (ui, turn) = (Rc::downgrade(self), Rc::new(Cell::new(0)));
-        self.window.connect_suspended_notify(move |w| {
+        let away = Rc::new(move |w: &adw::ApplicationWindow| {
             let mine = turn.get() + 1;
             turn.set(mine);
-            if !w.is_suspended() {
+            if !w.is_suspended() && w.is_visible() {
                 return;
             }
             let (ui, turn) = (ui.clone(), turn.clone());
             glib::timeout_add_local_once(Duration::from_secs(60), move || if let Some(ui) = ui.upgrade().filter(|ui| turn.get() == mine && ui.files.vault_open()) { ui.lock_vault() });
         });
+        let a = away.clone();
+        self.window.connect_suspended_notify(move |w| a(w));
+        // Closed, while the app goes on.
+        self.window.connect_visible_notify(move |w| away(w));
     }
 
     /// What's there while the vault isn't open.

@@ -72,9 +72,13 @@ public partial class FilesPage
     private JsonNode? newer;
 
     /// <summary>Once the files are on screen: the notes after an update, and a look for a newer version twice a day.</summary>
-    private async void Opened()
+    private void Opened()
     {
         FollowBackups();
+        Main.WhenSeen(News);
+    }
+    private async void News()
+    {
         try
         {
             var a = (await Engine.Ask("about", new { opened = true }))!;
@@ -252,6 +256,11 @@ public partial class FilesPage
 
         Heading("Backup");
         Row("Folder backup and a copy of your library", "Keep folders on this computer in Nimbus, and your files on another drive", Leave("Open", ShowBackup));
+
+        Row("Nimbus as a drive", "Your folders in File Explorer and other apps", Leave("Open", ShowDrive));
+
+        Heading("Running in the background");
+        Running(Row);
 
         Heading("This computer");
         TextBlock kept = null!;

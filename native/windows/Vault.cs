@@ -302,8 +302,12 @@ public partial class MainWindow
         gate.Say("");
         Show(LockPage);
         pin.Focus();
-        if (FilesPage.Setting("biometric") && !Walking) _ = Look();
-        async Task Look() { if (await Hello.Ask(this, "Open Nimbus") && LockPage.IsVisible) Enter(known); }
+        if (FilesPage.Setting("biometric") && !Walking) WhenSeen(async () =>
+        {
+            if (!LockPage.IsVisible || !await Hello.Ask(this, "Open Nimbus") || !LockPage.IsVisible) return;
+            await Guarded(() => Engine.Ask("unlocked"));
+            Enter(known);
+        });
     }
     private async Task TryPin(string value)
     {

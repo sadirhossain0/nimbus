@@ -39,7 +39,7 @@ fn button(icon: &str, words: &str) -> gtk::Button {
     b.update_property(&[gtk::accessible::Property::Label(words)]);
     b
 }
-fn when(ms: &Value) -> String {
+pub fn when(ms: &Value) -> String {
     ms.as_i64().and_then(|d| glib::DateTime::from_unix_local(d / 1000).ok()).and_then(|d| d.format("%e %b, %H:%M").ok()).unwrap_or_default().trim().into()
 }
 
