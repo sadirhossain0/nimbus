@@ -113,7 +113,7 @@ adb shell input keyevent BACK; sleep 1; tap "Home"; tap "Menu"; tap "Settings"; 
 tap "Dark"; tap "Green"; sleep 1; shot 28-settings-green
 adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; sleep 1; shot 29-settings-below
 tap "What's new"; shot 30-whats-new; adb shell input keyevent BACK
-tap "Report a problem"; see "What were you doing"; shot 31-report; adb shell input keyevent BACK
+down "Report a problem"; see "What were you doing"; shot 31-report; adb shell input keyevent BACK
 adb shell input keyevent BACK; see "Camera"; shot 32-home-green
 # The private vault: set up, looked through, something deleted for good, locked, and opened again.
 chip "Offline files"; see "No offline files"; shot 49-offline; tap "Home"
