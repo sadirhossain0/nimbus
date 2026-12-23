@@ -61,7 +61,7 @@ struct Files: View {
             Button("Cancel", role: .cancel) {}
         } message: { Text($0.text) }
         .confirmationDialog("Sign out of this Mac?", isPresented: $leaving) {
-            Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
+            Button("Sign Out", role: .destructive) { Task { if await model.allowed("Sign out") { await model.signOut() } } }
         } message: { Text("Your files stay in Telegram.") }
     }
 
@@ -85,6 +85,7 @@ struct Files: View {
     }
 
     @ViewBuilder private var fileTools: some View {
+        if model.place.view == "vault", model.vault == "open" { Button { Task { await model.lockVault() } } label: { Label("Lock Vault", systemImage: "lock") }.help("Lock the vault") }
         Button { model.filtering.toggle() } label: { Label("Filters", systemImage: model.picks.any ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") }
             .disabled(!model.loaded).help("Filters (⇧⌘F)")
             .popover(isPresented: $model.filtering, arrowEdge: .bottom) { FilterView(model: model) }
@@ -107,7 +108,7 @@ struct Files: View {
         } else {
             Button { model.asking = .newFolder(model.place.folder) } label: { Label("New Folder", systemImage: "folder.badge.plus") }.disabled(!model.canAdd).help("New folder")
             Button { model.scanner.start(model.place.folder) } label: { Label("Scan", systemImage: "doc.viewfinder") }.disabled(!model.canAdd).help("Scan a document")
-            Button { model.pick() } label: { Label("Upload", systemImage: "arrow.up.doc") }.disabled(!model.loaded).help("Upload files or folders to this folder")
+            Button { model.pick() } label: { Label("Upload", systemImage: "arrow.up.doc") }.disabled(!model.loaded || model.shut).help("Upload files or folders to this folder")
         }
     }
 }
@@ -202,6 +203,8 @@ private struct Content: View {
             let home = s.start
             if s.map {
                 PlacesPage(atlas: model.atlas, shown: s)
+            } else if s.place.view == "vault", model.vault != "open" {
+                VaultDoor(model: model)
             } else if home ? model.overview.files == 0 && model.overview.folders.isEmpty : model.entries.isEmpty {
                 empty(s)
             } else if home {
@@ -223,6 +226,8 @@ private struct Content: View {
             Message(symbol: "arrow.up.doc", title: s.place.view == "home" ? "No files yet" : "This folder is empty", text: "Drop files here, or press Upload.") {
                 Button("Upload…") { model.pick() }
             }
+        } else if s.place.view == "vault" {
+            Message(symbol: "lock", title: "Your vault is empty", text: "Files you add here are encrypted on this Mac before they're uploaded.") { Button("Upload…") { model.pick() } }
         } else if s.place.view == "trash" {
             Message(symbol: "trash", title: "The Trash is empty")
         } else {
@@ -451,8 +456,8 @@ struct Choices: View {
                 Button("Quick Look") { Task { await model.peek(f) } }
                 Divider()
                 Button("Save a Copy…") { model.saveCopy(f) }
-                Button("Share…") { Task { await model.share(f) } }
-                if model.place != Place(view: "folder", folder: f.folder) { Button("Show in Its Folder") { model.go(Place(view: "folder", folder: f.folder)) } }
+                if !f.vault { Button("Share…") { Task { await model.share(f) } } }
+                if !f.vault, model.place != Place(view: "folder", folder: f.folder) { Button("Show in Its Folder") { model.go(Place(view: "folder", folder: f.folder)) } }
             }
             Divider()
         }

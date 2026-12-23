@@ -353,7 +353,9 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     fun lockVault() {
         if (vault != "open") return
         vault = "locked"; vaultLeft = emptyList(); wrong = null
-        if (place.view == "vault") { listing = Listing(); chosen = emptyMap(); query = null; picks = Picks(); asking = null }
+        if (place.view == "vault") { listing = Listing(); chosen = emptyMap(); query = null; picks = Picks() }
+        // The recovery key is shown once: saving it somewhere can well take longer than a minute.
+        if (place.view == "vault" && asking !is Asking.Recovery) asking = null
         if (details?.file?.vault == true) details = null
         if (editing?.vault == true) editing = null
         if (viewing?.first?.any { it.vault } == true) viewing = null

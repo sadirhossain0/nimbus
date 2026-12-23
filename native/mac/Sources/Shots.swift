@@ -175,11 +175,20 @@ enum Shots {
         SlidesWindow.close()
         model.back()
         need(model.photo == nil && model.shown?.place == camera, "the photo is still there")
+        /// Presses the button of the question that's on screen.
+        func yes(_ what: String) async {
+            guard let s = model.sure else { return need(false, "\(what) doesn't ask") }
+            model.sure = nil
+            await model.go(ahead: s)
+            need(model.trouble == nil, "\(what) failed")
+        }
         let photos = Array(Model.files(model.entries).filter { $0.kind == "photo" }.prefix(3))
         await look(.renameMany(photos), "12-rename-many")
         await model.rename(photos, how: ["mode": "number", "text": "Holiday", "start": 1])
         need(model.entries.filter { $0.name.hasPrefix("Holiday") }.count == 3 && model.trouble == nil, "the three have no new names")
         await model.trash(photos.map { .file($0) })
+        await shot("12b-ask-trash")
+        await yes("moving to the trash")
         await shot("13-in-trash")
         let trash = Place(view: "trash")
         model.go(trash)
@@ -300,10 +309,59 @@ enum Shots {
         await scan.save()
         need(!model.scanning && model.trouble == nil && model.entries.contains { $0.name.hasPrefix("Scan ") && $0.name.hasSuffix(".pdf") }, "the scan isn't stored")
         await shot("43-scanned")
+        // The private vault: set up, looked at, something deleted for good, locked, and opened again.
+        /// Types into the window with password fields, and presses its button.
+        func typed(_ words: [String], _ name: String? = nil) async {
+            for _ in 0..<100 where Secret.now == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+            guard let s = Secret.now else { return need(false, "nothing asks for \(name ?? "a password")") }
+            s.fill(words)
+            if let name { await shot(name) }
+            s.done(true)
+            for _ in 0..<100 where Secret.now === s { try? await Task.sleep(nanoseconds: 50_000_000) }
+        }
+        let vault = Place(view: "vault")
+        model.go(vault)
+        await at(vault)
+        need(model.vault == "none", "there's a vault already: \(model.vault)")
+        await shot("50-vault-new")
+        let making = Task { await model.makeVault() }
+        await typed(["garden gate", "garden gate"], "51-vault-password")
+        await making.value
+        guard case .recovery? = model.asking else { return need(false, "there's no recovery key") }
+        await shot("52-recovery-key")
+        model.asking = nil
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        need(model.vault == "open" && model.entries.count == 5, "the vault has \(model.entries.count) files")
+        await shot("53-vault")
+        if let letter = model.entries.first(where: { $0.name == "Bank letter.pdf" }) { await model.trash([letter]) }
+        await shot("54-vault-delete")
+        await yes("deleting for good")
+        need(model.entries.count == 4, "the letter is still there")
+        await model.lockVault()
+        need(model.vault == "locked" && model.entries.isEmpty, "the vault isn't locked")
+        await model.openVault(["password": "wrong"])
+        need(model.wrong != nil && model.vault == "locked", "a wrong password opened the vault")
+        await shot("55-vault-wrong")
+        await model.openVault(["password": "garden gate"])
+        need(model.vault == "open" && model.entries.count == 4, "the vault didn't open")
+        // A PIN: 2580. Wrong once, then right.
+        let setting = Task { await model.changePin() }
+        await typed(["2580", "2580"], "56-choose-pin")
+        await setting.value
+        need(model.wear.pin, "there's no PIN")
+        let asked = Task { await model.allowed("Change protection", always: true) }
+        await typed(["1111"], "57-pin")
+        await typed(["2580"], "57b-pin-wrong")
+        need(await asked.value, "the right PIN wasn't taken")
+        model.step = .lock
+        await shot("58-locked")
+        need(await model.checkPin("2580") == nil, "the PIN doesn't open the app")
+        model.unlocked()
+        await ready("the files again") { model.ready }
         // Settings, and the windows about versions and problems.
         model.set("accent", "green")
         model.openSettings()
-        for tab in ["general", "uploads", "account"] {
+        for tab in ["general", "uploads", "protection", "account"] {
             model.tab = tab
             await shot("16-settings-\(tab)", settings: true)
         }

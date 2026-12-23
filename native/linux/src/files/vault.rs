@@ -194,6 +194,8 @@ impl Ui {
         let f = &self.files;
         if f.in_vault() {
             while let Some(d) = self.window.visible_dialog() {
+                // The recovery key is shown once: saving it somewhere can well take longer than a minute.
+                if !d.can_close() { break }
                 d.force_close();
             }
             f.search.set_active(false);

@@ -19,6 +19,8 @@ struct Item: Identifiable, Hashable {
     let name: String, folder: String, kind: String, size: Int64, date: Date, seconds: Int, favorite: Bool, hasThumb: Bool, tags: [String], note: String
     /// What it opens with in this app. Nothing: another app.
     let opens: String
+    /// In the private vault.
+    let vault: Bool
     /// How far the photo was turned here: 0, 90, 180 or 270.
     var turn: Int
     /// An earlier version of a file.
@@ -41,6 +43,7 @@ struct Item: Identifiable, Hashable {
         tags = a["tags"] as? [String] ?? []
         note = a["note"] as? String ?? ""
         opens = a["opens"] as? String ?? ""
+        vault = a["vault"] as? Bool ?? false
     }
     /// An earlier version of this file, to open or save.
     func version(_ key: String) -> Item {
@@ -71,11 +74,12 @@ enum Entry: Identifiable, Hashable {
 struct Place: Hashable {
     var view: String
     var folder = "/"
-    static let views = ["home", "recent", "favorites", "all", "photos", "videos", "places", "music", "documents", "trash"].map { Place(view: $0) }
+    static let views = ["home", "recent", "favorites", "all", "photos", "videos", "places", "music", "documents", "vault", "trash"].map { Place(view: $0) }
     var title: String {
         switch view {
         case "folder": return folder == "/" ? "My Files" : (folder as NSString).lastPathComponent
         case "all": return "All Files"
+        case "vault": return "Private Vault"
         default: return view.capitalized
         }
     }
@@ -90,6 +94,7 @@ struct Place: Hashable {
         case "places": return "mappin.and.ellipse"
         case "music": return "music.note"
         case "documents": return "doc.text"
+        case "vault": return "lock"
         case "trash": return "trash"
         default: return "folder"
         }
@@ -126,7 +131,7 @@ struct Job: Identifiable {
 
 @MainActor
 final class Model: ObservableObject {
-    enum Step { case loading, phone, qr, code, password, files }
+    enum Step { case loading, phone, qr, code, password, lock, files }
 
     @Published var step = Step.loading
     @Published var hint: String?
@@ -191,6 +196,18 @@ final class Model: ObservableObject {
         didSet { if sort != oldValue { UserDefaults.standard.set(sort, forKey: "sort"); showSoon() } }
     }
 
+    /// The private vault: none, locked or open.
+    @Published var vault = ""
+    @Published var unlocking = false
+    /// What to say under the vault's password.
+    @Published var wrong: String?
+    /// Uploads to the vault that stopped: how much is sent, and of how much.
+    @Published var vaultLeft: [(done: Int64, size: Int64)] = []
+    /// Since when nobody sees this app.
+    var left: Date?
+    var leaving: Task<Void, Never>?
+    private var known = false
+
     let demo: Bool
     private var toldKeychain = false
     private var ops = 0
@@ -221,7 +238,7 @@ final class Model: ObservableObject {
             var fields: [String: Any] = ["app": "nimbus", "device": SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac", "cache": Self.cache.path, "demo": self.demo]
             fields["saved"] = saved
             let a = try await Engine.object("start", fields)
-            if a["signedIn"] as? Bool == true { self.enter(known: a["known"] as? Bool ?? false) } else { self.step = .phone }
+            if a["signedIn"] as? Bool == true { self.openOrLock(known: a["known"] as? Bool ?? false) } else { self.step = .phone }
         }
     }
 
@@ -270,7 +287,7 @@ final class Model: ObservableObject {
         default:
             save(a["saved"])
             busy = false
-            enter(known: false)
+            openOrLock(known: false)
         }
     }
 
@@ -307,14 +324,23 @@ final class Model: ObservableObject {
         atlas.forget()
         scanner.forget()
         (asking, sure, said, newer) = (nil, nil, nil, nil)
+        (vault, vaultLeft, wrong) = ("", [], nil)
         account = ""
         loaded = false
         offline = false
         step = .phone
         _ = try? await Engine.ask("start", ["app": "nimbus", "device": "Mac", "cache": Self.cache.path, "demo": demo])
+        // The PIN went with the account.
+        if let a = try? await Engine.object("settings") { wear = Wear(a) }
     }
 
     // MARK: Files
+
+    private func openOrLock(known: Bool) {
+        self.known = known
+        if wear.pin && wear.lockOnOpen { step = .lock } else { enter(known: known) }
+    }
+    func unlocked() { if step == .lock { enter(known: known) } }
 
     /// With a list from last time it's on screen at once, and only changes if something did.
     private func enter(known: Bool) {
@@ -410,8 +436,9 @@ final class Model: ObservableObject {
             let o = try await Engine.object("overview")
             var list: [Entry] = []
             var understood: [Understood] = []
-            // The map asks for its own.
-            if !next.start && !next.map {
+            let vault = o["vault"] as? String ?? ""
+            // The map asks for its own, and a locked vault has nothing to show.
+            if !next.start && !next.map && (at.view != "vault" || vault == "open") {
                 let a = try await Engine.object("list", ["view": at.view == "home" ? "all" : at.view == "places" ? "photos" : at.view, "folder": at.folder, "query": words, "filters": picks.request, "sort": self.sort])
                 understood = (a["understood"] as? [[String: Any]] ?? []).map { Understood(label: $0["label"] as? String ?? "", left: $0["rest"] as? String ?? "") }
                 list = (a["folders"] as? [[String: Any]] ?? []).map { .folder(Folder($0)) } + (a["files"] as? [[String: Any]] ?? []).map { .file(Item($0)) }
@@ -419,6 +446,7 @@ final class Model: ObservableObject {
             let old = next.start ? try await Engine.object("memories") : [:]
             // A slow earlier answer must not replace a later one.
             guard at == self.place, words == self.query.trimmingCharacters(in: .whitespaces), picks == self.picks else { return }
+            self.vault = vault
             self.overview = Overview(
                 files: o["files"] as? Int ?? 0, bytes: (o["bytes"] as? NSNumber)?.int64Value ?? 0, counts: o["counts"] as? [String: Int] ?? [:],
                 folders: (o["folders"] as? [[String: Any]] ?? []).map { Folder($0) }, recent: (o["recent"] as? [[String: Any]] ?? []).map { Item($0) }, tags: o["tags"] as? [String] ?? [], exts: o["exts"] as? [String] ?? [])

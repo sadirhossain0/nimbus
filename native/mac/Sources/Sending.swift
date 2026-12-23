@@ -36,10 +36,15 @@ extension Model {
     @discardableResult
     func upload(_ urls: [URL]) async -> Bool {
         guard loaded, !inTrash, !urls.isEmpty else { return false }
+        let hidden = place.view == "vault"
+        if shut {
+            say(Said(words: "Unlock the vault first"))
+            return false
+        }
         var plan: [[String: Any]] = []
         // Outside a folder they go to the top one.
         let folder = place.folder
-        guard await guarded({ plan = try await Engine.ask("plan", ["paths": urls.map(\.path), "folder": folder]) as? [[String: Any]] ?? [] }) else { return false }
+        guard await guarded({ plan = try await Engine.ask("plan", ["paths": urls.map(\.path), "folder": folder, "vault": hidden]) as? [[String: Any]] ?? [] }) else { return false }
         if plan.isEmpty {
             say(Said(words: "There are no files in it"))
             return false
@@ -62,15 +67,18 @@ extension Model {
     @discardableResult
     func send(_ plan: [[String: Any]]) async -> Bool {
         sending += 1
-        unfinished = []
+        (unfinished, vaultLeft) = ([], [])
         var sent = 0
         await job("Uploading") { op in
             for p in plan {
                 let (path, name) = (p["path"] as? String ?? "", p["name"] as? String ?? "")
-                self.retitle(op, plan.count > 1 ? "Uploading \(name) (\(sent + 1) of \(plan.count))" : "Uploading \(name)")
+                // The vault can be locked while it's still going: then its names aren't for everyone.
+                let hidden = p["vault"] as? Bool ?? false
+                let called = hidden ? "a private file" : name
+                self.retitle(op, plan.count > 1 ? "Uploading \(called) (\(sent + 1) of \(plan.count))" : "Uploading \(called)")
                 let film = await Film.look(URL(fileURLWithPath: path))
                 defer { if let t = film.picture { try? FileManager.default.removeItem(atPath: t) } }
-                var fields: [String: Any] = ["path": path, "name": name, "folder": p["folder"] ?? "/", "op": op]
+                var fields: [String: Any] = ["path": path, "name": name, "folder": p["folder"] ?? "/", "vault": hidden, "op": op]
                 fields["replace"] = p["existing"] as? String
                 fields["thumb"] = film.picture
                 fields["video"] = film.video
@@ -115,7 +123,9 @@ extension Model {
     /// Not while something uploads: that one isn't finished either.
     func lookForUnfinished() async {
         guard let all = try? await Engine.ask("unfinished") as? [[String: Any]] else { return }
+        let v = try? await Engine.object("vault")
         unfinished = sending == 0 ? all.map { Unfinished(fields: $0) } : []
+        vaultLeft = sending == 0 && v?["state"] as? String == "open" ? (v?["unfinished"] as? [[String: Any]] ?? []).map { (($0["done"] as? NSNumber)?.int64Value ?? 0, ($0["size"] as? NSNumber)?.int64Value ?? 0) } : []
     }
     func forget(_ u: Unfinished) async {
         await guarded { try await Engine.ask("dropUnfinished", u.fields.filter { ["name", "folder", "changed"].contains($0.key) }) }
@@ -152,7 +162,7 @@ struct Film {
 struct LeftBar: View {
     @ObservedObject var model: Model
     var body: some View {
-        let n = model.unfinished.count
+        let n = model.unfinished.count + model.vaultLeft.count
         if n > 0 {
             HStack {
                 Image(systemName: "exclamationmark.arrow.circlepath")
@@ -174,6 +184,19 @@ struct UnfinishedSheet: View {
             Text("Unfinished Uploads").font(.headline)
             ScrollView {
                 VStack(spacing: 10) {
+                    ForEach(model.vaultLeft.indices, id: \.self) { i in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Private file")
+                                Text("\(size(model.vaultLeft[i].done)) of \(size(model.vaultLeft[i].size)) sent. Add the same file to the vault again to go on.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer()
+                            Button("Forget It") {
+                                if model.unfinished.isEmpty { close() }
+                                Task { await model.forgetPrivate() }
+                            }
+                        }
+                    }
                     ForEach(model.unfinished) { u in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
@@ -183,7 +206,7 @@ struct UnfinishedSheet: View {
                             Spacer()
                             if u.there { Button("Go On") { close(); Task { await model.send([u.fields]) } } }
                             Button("Forget It") {
-                                if model.unfinished.count == 1 { close() }
+                                if model.unfinished.count + model.vaultLeft.count == 1 { close() }
                                 Task { await model.forget(u) }
                             }
                         }

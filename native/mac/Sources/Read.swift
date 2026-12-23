@@ -251,7 +251,7 @@ struct ReadTools: View {
         if let f = reader.levels.last?.file {
             Button { Task { await model.openOutside(f) } } label: { Label("Open in Another App", systemImage: "arrow.up.forward.app") }.help("Open in another app")
             Button { model.saveCopy(f) } label: { Label("Save a Copy", systemImage: "square.and.arrow.down") }.help("Save a copy")
-            Button { Task { await model.share(f) } } label: { Label("Share", systemImage: "square.and.arrow.up") }.help("Share")
+            if !f.vault { Button { Task { await model.share(f) } } label: { Label("Share", systemImage: "square.and.arrow.up") }.help("Share") }
         }
     }
 }
@@ -318,7 +318,8 @@ private struct ArchiveView: View {
                 Spacer()
                 let n = reader.chosen.isEmpty ? "All" : "\(reader.chosen.count)"
                 Button("Save \(n) on This Mac…") { reader.take(toNimbus: false) }
-                Button("Put \(n) in Nimbus…") { reader.take(toNimbus: true) }.buttonStyle(.borderedProminent)
+                // Out of the vault nothing goes back unencrypted.
+                if reader.levels.last?.file?.vault != true { Button("Put \(n) in Nimbus…") { reader.take(toNimbus: true) }.buttonStyle(.borderedProminent) }
             }
             .disabled(archive.all.isEmpty).padding(12)
         }

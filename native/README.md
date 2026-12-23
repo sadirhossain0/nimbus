@@ -64,7 +64,7 @@ Ticked: in all four.
 - [x] Scanner: photos of pages, edges found and straightened, one PDF
 
 **Safe keeping**
-- [ ] Vault with recovery key; app lock
+- [x] Vault with recovery key; app lock
 - [ ] Files kept offline; camera and folder backup, and their health; folder mirror; Nimbus as a drive; tray; widget
 - [ ] A copy of the library; a copy on a second account; Google Photos import; settings backup
 

@@ -6,6 +6,7 @@ struct Wear {
     struct Accent: Identifiable { let id: String, name: String, fill: Color, light: Color, dark: Color }
     var theme = "system", accent = "system", accents: [Accent] = []
     var splitMB = 1990, checksums = true, thumbnails = true, autoUpdate = true, rememberPosition = true, autoplayNext = true
+    var pin = false, lockOnOpen = false, protect = false, confirmDelete = true, biometric = false
 
     init(_ a: [String: Any] = [:]) {
         theme = a["theme"] as? String ?? theme
@@ -20,6 +21,11 @@ struct Wear {
         autoUpdate = a["autoUpdate"] as? Bool ?? autoUpdate
         rememberPosition = a["rememberPosition"] as? Bool ?? rememberPosition
         autoplayNext = a["autoplayNext"] as? Bool ?? autoplayNext
+        pin = a["pin"] as? Bool ?? pin
+        lockOnOpen = a["lockOnOpen"] as? Bool ?? lockOnOpen
+        protect = a["protect"] as? Bool ?? protect
+        confirmDelete = a["confirmDelete"] as? Bool ?? confirmDelete
+        biometric = a["biometric"] as? Bool ?? biometric
     }
 
     var mine: Accent? { accents.first { $0.id == accent } }
@@ -324,6 +330,7 @@ struct SettingsView: View {
         TabView(selection: $model.tab) {
             general.tabItem { Label("General", systemImage: "gearshape") }.tag("general")
             uploads.tabItem { Label("Uploads", systemImage: "arrow.up.doc") }.tag("uploads")
+            Protection(model: model).tabItem { Label("Protection", systemImage: "lock") }.tag("protection")
             account.tabItem { Label("Account", systemImage: "person.crop.circle") }.tag("account")
         }
         .frame(width: 480, height: 340)
@@ -402,7 +409,7 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .confirmationDialog("Sign out of this Mac?", isPresented: $leaving) {
-            Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
+            Button("Sign Out", role: .destructive) { Task { if await model.allowed("Sign out") { await model.signOut() } } }
         } message: { Text("Your files stay in Telegram.") }
     }
 

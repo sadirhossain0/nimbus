@@ -273,7 +273,7 @@ struct FilmTools: View {
             Button("Choose a File…") { films.useOwn() }
         } label: { Label("Subtitles", systemImage: "captions.bubble") }.help("Subtitles")
         SpeedMenu(now: films.deck?.speed ?? 1) { films.fast($0) }
-        if let f = films.now {
+        if let f = films.now, !f.vault {
             Button { Task { await films.model.share(f) } } label: { Label("Share", systemImage: "square.and.arrow.up") }.help("Share")
         }
     }
