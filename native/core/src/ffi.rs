@@ -95,6 +95,22 @@ enum Call {
     LibraryCopyPause { on: bool },
     LibraryCopyNow,
     LibraryCopyStop,
+    /// A copy of the library on another of the person's Telegram accounts. `open`: this library is itself such a copy, on that account.
+    /// `copy`: null, or its `name`, `state`, `title` (how it's going) and `paused`.
+    SecondCopy,
+    /// Copies this account may carry on with (`posting`), and those it holds (`own`), each with `id` and `name`.
+    SecondFind,
+    SecondUse { id: String },
+    /// The other account signs in to hold a new copy: `phone`, then `code`, maybe `password`; with none of them by QR code. Answers with a
+    /// `step` like the app's own sign-in; after "done" the copy has started, and that account is signed out again.
+    SecondSignIn { phone: Option<String>, code: Option<String>, password: Option<String> },
+    SecondCancel,
+    SecondPause { on: bool },
+    /// Looks through everything that's there.
+    SecondNow,
+    SecondStop,
+    /// The library becomes the copy with this `id`, or without one this account's own again. Answers like `ready`; `refresh` comes next.
+    OpenCopy { id: Option<String> },
     /// The files in what was picked or dropped, also in folders, and the folder each goes to.
     /// `files`: ones the app found itself, where it has no paths to give (Android).
     Plan { #[serde(default)] paths: Vec<PathBuf>, #[serde(default)] files: Vec<crate::client::Found>, folder: String, #[serde(default)] vault: bool },
@@ -286,6 +302,13 @@ fn start(app: App, device: String, saved: Option<String>, cache: PathBuf, api: O
     Ok(answer)
 }
 
+fn ready() -> Result<Value, Fail> {
+    let c = client()?;
+    let r = wait(c.ready())?;
+    wait(async { c.keep_backing_up(as_chosen); c.keep_library_copy(); c.keep_second_copy(); c.drive_start().await; Ok::<_, Error>(()) })?;
+    Ok(r)
+}
+
 fn run(c: Call) -> Result<Value, Fail> {
     Ok(match c {
         Call::Version => json!(env!("CARGO_PKG_VERSION")),
@@ -302,11 +325,7 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Code { code } => wait(client()?.code(&code))?,
         Call::Password { password } => wait(client()?.password(&password))?,
         Call::Qr => wait(client()?.qr())?,
-        Call::Ready => {
-            let (c, r) = (client()?, wait(client()?.ready())?);
-            wait(async { c.keep_backing_up(as_chosen); c.keep_library_copy(); c.drive_start().await; Ok::<_, Error>(()) })?;
-            r
-        }
+        Call::Ready => ready()?,
         Call::SignOut => {
             let r = wait(client()?.sign_out());
             // Without a connection the person is still signed out here; Telegram lists it under Devices.
@@ -352,6 +371,18 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::LibraryCopyPause { on } => client()?.library_copy_pause(on)?,
         Call::LibraryCopyNow => client()?.library_copy_now(),
         Call::LibraryCopyStop => client()?.library_copy_stop(),
+        Call::SecondCopy => client()?.second_copy(),
+        Call::SecondFind => wait(client()?.second_find())?,
+        Call::SecondUse { id } => wait(client()?.second_use(&id))?,
+        Call::SecondSignIn { phone, code, password } => wait(client()?.second_sign_in(phone.as_deref(), code.as_deref(), password.as_deref()))?,
+        Call::SecondCancel => client()?.second_cancel(),
+        Call::SecondPause { on } => client()?.second_pause(on)?,
+        Call::SecondNow => client()?.second_now(),
+        Call::SecondStop => client()?.second_stop(),
+        Call::OpenCopy { id } => {
+            wait(client()?.open_copy(id.as_deref()))?;
+            ready()?
+        }
         Call::Plan { paths, files, folder, vault } => client()?.plan(&paths, files, &folder, vault)?,
         Call::Unfinished => client()?.unfinished(),
         Call::DropUnfinished { name, folder, changed } => { wait(client()?.drop_unfinished(&name, &folder, changed))? }
