@@ -6,4 +6,5 @@ mod jni_bridge;
 mod js;
 pub mod meta;
 pub mod session;
+pub mod telegram;
 pub mod vault;

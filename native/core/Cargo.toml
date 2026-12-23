@@ -19,15 +19,25 @@ aes-gcm = "0.10"
 base64 = "0.22"
 ctr = "0.9"
 getrandom = "0.2"
+grammers-crypto = "0.12"
+grammers-mtproto = "0.12"
+grammers-mtsender = "0.12"
 grammers-session = { version = "0.12", default-features = false }
+grammers-tl-types = "0.12"
 hkdf = "0.12"
 jni = { version = "0.21", default-features = false, optional = true }
 pbkdf2 = "0.12"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 unicode-normalization = "0.1"
 zeroize = "1"
+
+[dev-dependencies]
+num-bigint = "0.4"
+grammers-tl-types = { version = "0.12", features = ["deserializable-functions"] }
+tokio = { version = "1", features = ["macros", "test-util"] }
 
 # Pure-Rust crypto is very slow without optimization; the tests derive passwords 310,000 rounds.
 [profile.dev.package."*"]

@@ -5,7 +5,7 @@ in a release yet.** The apps people use are still the ones in `src/`, `desktop/`
 
 | Part | Language | State |
 | --- | --- | --- |
-| `core/` | Rust | file format, vault, taking over a saved sign-in |
+| `core/` | Rust | file format, vault, sign-in, and storing and reading files in Telegram; not yet callable from the apps |
 | Android and Android TV | Kotlin | not started |
 | Mac | Swift | not started |
 | Windows | C# | not started |

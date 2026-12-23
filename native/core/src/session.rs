@@ -1,4 +1,5 @@
-//! Takes over the Telegram sign-in the current apps saved, so moving to a native app doesn't sign anyone out.
+//! Takes over the Telegram sign-in the current apps saved, so moving to a native app doesn't sign anyone
+//! out. Native apps save it in the same form, so going back works too.
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use grammers_session::SessionData;
 
@@ -15,4 +16,15 @@ pub fn import(saved: &str) -> Result<SessionData, &'static str> {
     data.dc_options.get_mut(&dc).ok_or(BAD)?.auth_key = Some(key);
     data.home_dc = dc;
     Ok(data)
+}
+
+/// The same text as the current apps save. They connect through Telegram's web addresses.
+pub fn export(server: i32, key: &[u8; 256]) -> Option<String> {
+    let name = ["pluto", "venus", "aurora", "vesta", "flora"].get(usize::try_from(server).ok()?.checked_sub(1)?)?;
+    let addr = format!("{name}.web.telegram.org");
+    let mut b = vec![server as u8, 0, addr.len() as u8];
+    b.extend_from_slice(addr.as_bytes());
+    b.extend_from_slice(&443u16.to_be_bytes());
+    b.extend_from_slice(key);
+    Some(format!("1{}", B64.encode(b)))
 }

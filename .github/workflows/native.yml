@@ -19,7 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # An Intel Mac: GitHub often has no Apple-chip one free. That version is built below, but not run.
+        os: [ubuntu-latest, windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -27,12 +28,24 @@ jobs:
       - name: Engine tests
         working-directory: native/core
         run: cargo test --locked && cargo build --release --locked
+      - name: Reach Telegram itself, without an account
+        if: runner.os == 'Linux'
+        working-directory: native/core
+        run: cargo test --locked --test telegram -- --ignored
       - name: Call it from Swift
         if: runner.os == 'macOS'
         working-directory: native
         run: |
           swiftc smoke/swift/main.swift -import-objc-header core/include/nimbus_core.h core/target/release/libnimbus_core.a -o smoke-swift
           ./smoke-swift
+      - name: Build it for Apple-chip Macs
+        if: runner.os == 'macOS'
+        working-directory: native
+        run: |
+          rustup target add aarch64-apple-darwin
+          cargo build --release --locked --target aarch64-apple-darwin --manifest-path core/Cargo.toml
+          swiftc -target arm64-apple-macos12 smoke/swift/main.swift -import-objc-header core/include/nimbus_core.h core/target/aarch64-apple-darwin/release/libnimbus_core.a -o smoke-swift-arm
+          file smoke-swift-arm
       - name: Call it from C#
         if: runner.os == 'Windows'
         working-directory: native/smoke/csharp
