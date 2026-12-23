@@ -34,7 +34,7 @@ struct Page {
     mirror: RefCell<Option<Row>>,
 }
 
-fn button(icon: &str, words: &str) -> gtk::Button {
+pub fn button(icon: &str, words: &str) -> gtk::Button {
     let b = gtk::Button::builder().icon_name(icon).tooltip_text(words).valign(gtk::Align::Center).css_classes(["flat"]).build();
     b.update_property(&[gtk::accessible::Property::Label(words)]);
     b
@@ -261,12 +261,13 @@ impl Ui {
         let me = Rc::downgrade(&p);
         p.pick.connect_clicked(move |_| if let Some(me) = me.upgrade() { glib::spawn_future_local(async move { me.add_copy().await }); });
         p.draw();
+        let more = crate::carry::Carry::new(self, &page, d);
         d.add(&page);
         let open = Rc::new(Cell::new(true));
         let o = open.clone();
         d.connect_closed(move |_| o.set(false));
         glib::timeout_add_local(Duration::from_secs(1), move || {
-            if open.get() { p.draw(); }
+            if open.get() { p.draw(); more.draw(); }
             if open.get() { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
         });
     }

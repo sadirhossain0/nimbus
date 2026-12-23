@@ -466,6 +466,9 @@ impl Ui {
 
     // ---- going around --------------------------------------------------------------------------
 
+    pub fn open_folder(self: &Rc<Self>, folder: &str) {
+        self.go(Place::folder(folder));
+    }
     fn go(self: &Rc<Self>, to: Place) {
         let f = &self.files;
         let from = f.place.replace(to.clone());

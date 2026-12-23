@@ -104,6 +104,12 @@ xdotool mousemove 748 131 click 1; sleep 7; shot 121-backed-up
 xdotool mousemove 736 296 click 1; sleep 1.5; shot 122-copy-sure; key Return; sleep 6; shot 123-copied
 [ "$(cat "$HOME_DIR/Drive/Nimbus library/Backups/Papers/Letters/Sam.txt")" = "Dear Sam" ] || { shot failed; echo "The backup or the copy isn't there"; exit 1; }
 xdotool mousemove 400 230 click 1; shot 124-more
+xdotool mousemove 540 400 click --repeat 40 5; shot 125-carry
+# The settings as a file, pictures from Google Photos, and a copy on a second account.
+xdotool mousemove 540 574 click 1; sleep 0.6; ls "$HOME_DIR"/Drive/Nimbus-settings-*.json || { shot failed; echo "The settings aren't in a file"; exit 1; }
+xdotool mousemove 540 519 click 1; sleep 0.5; xdotool mousemove 540 400 click 1; sleep 1.5; shot 126-found
+xdotool mousemove 540 500 click 1; sleep 3; shot 127-imported
+xdotool mousemove 540 162 click 1; sleep 0.8; shot 128-second; key Return; xdotool type "+1 555 0177"; shot 129-second-phone; key Return; sleep 0.5; xdotool type "12345"; key Return; sleep 4; shot 130-second-on
 key Escape
 elif [ $HALF = 11 ]; then
 # Settings, Drive: what a file manager gets there. It goes on with the window closed, and a second start brings that back.
