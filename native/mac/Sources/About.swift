@@ -171,20 +171,24 @@ extension Model {
 struct Dots: View {
     let rows: [String]
     var body: some View {
-        Canvas { c, size in
-            guard !rows.isEmpty else { return }
-            // The empty edge around it is part of a code: without it, phones don't find it.
-            let one = (size.width / CGFloat(rows.count + 8)).rounded(.down)
-            let from = ((size.width - one * CGFloat(rows.count)) / 2).rounded(.down)
-            var all = Path()
-            for (y, row) in rows.enumerated() {
-                for (x, dot) in row.enumerated() where dot == "1" { all.addRect(CGRect(x: from + CGFloat(x) * one, y: from + CGFloat(y) * one, width: one, height: one)) }
-            }
-            c.fill(all, with: .color(.black), style: FillStyle(antialiased: false))
-        }
+        // A plain picture: SwiftUI's Canvas needs a graphics chip, which not every Mac this runs on has (virtual ones).
+        Image(nsImage: picture).interpolation(.none)
         .frame(width: 240, height: 240).background(.white, in: RoundedRectangle(cornerRadius: 12))
         .overlay { if rows.isEmpty { ProgressView().colorScheme(.light) } }
         .accessibilityElement().accessibilityLabel("QR code")
+    }
+    private var picture: NSImage {
+        NSImage(size: NSSize(width: 240, height: 240), flipped: true) { all in
+            guard !rows.isEmpty else { return true }
+            // The empty edge around it is part of a code: without it, phones don't find it.
+            let one = (all.width / CGFloat(rows.count + 8)).rounded(.down)
+            let from = ((all.width - one * CGFloat(rows.count)) / 2).rounded(.down)
+            NSColor.black.setFill()
+            for (y, row) in rows.enumerated() {
+                for (x, dot) in row.enumerated() where dot == "1" { NSRect(x: from + CGFloat(x) * one, y: from + CGFloat(y) * one, width: one, height: one).fill() }
+            }
+            return true
+        }
     }
 }
 
