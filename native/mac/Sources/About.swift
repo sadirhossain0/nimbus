@@ -155,8 +155,8 @@ extension Model {
     func useQR() {
         dots = []
         step = .qr
-        scanning?.cancel()
-        scanning = Task {
+        asksCode?.cancel()
+        asksCode = Task {
             let fine = await guarded {
                 // Each code works for half a minute. Asking again also says whether it was scanned.
                 while !Task.isCancelled, self.step == .qr {

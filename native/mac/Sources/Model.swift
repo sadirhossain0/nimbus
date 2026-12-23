@@ -137,7 +137,7 @@ final class Model: ObservableObject {
     @Published var hint: String?
     /// The code to scan: rows of 0 and 1.
     @Published var dots: [String] = []
-    var scanning: Task<Void, Never>?
+    var asksCode: Task<Void, Never>?
     @Published var wear: Wear
     /// Which part of the settings is open.
     @Published var tab = "general"
