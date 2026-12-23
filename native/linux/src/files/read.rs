@@ -386,6 +386,8 @@ impl Archive {
         let n = self.chosen.borrow().len();
         self.nimbus.set_label(&if n > 0 { format!("Put {n} in Nimbus…") } else { "Put all in Nimbus…".into() });
         self.here.set_label(&if n > 0 { format!("Save {n} on this computer…") } else { "Save all on this computer…".into() });
+        // Out of the vault nothing goes back unencrypted.
+        self.nimbus.set_visible(!self.file.vault);
         let any = n > 0 || !self.rows.borrow().is_empty();
         self.nimbus.set_sensitive(any);
         self.here.set_sensitive(any);

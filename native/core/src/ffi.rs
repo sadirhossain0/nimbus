@@ -60,7 +60,7 @@ enum Call {
     Upload { #[serde(flatten)] file: Upload, op: Option<String> },
     /// The files in what was picked or dropped, also in folders, and the folder each goes to.
     /// `files`: ones the app found itself, where it has no paths to give (Android).
-    Plan { #[serde(default)] paths: Vec<PathBuf>, #[serde(default)] files: Vec<crate::client::Found>, folder: String },
+    Plan { #[serde(default)] paths: Vec<PathBuf>, #[serde(default)] files: Vec<crate::client::Found>, folder: String, #[serde(default)] vault: bool },
     /// Uploads that stopped half-way. `upload` with the same file goes on.
     Unfinished,
     DropUnfinished { name: String, folder: String, changed: i64 },
@@ -143,6 +143,28 @@ enum Call {
     /// Throws the photos away.
     ScanClose,
 
+    // A PIN for the app itself. `settings` says whether there is one (`pin`), and what it's for: `lockOnOpen`, `protect`, `biometric`.
+    /// The error's text says what's wrong, also when there's a wait after too many tries.
+    PinCheck { pin: String },
+    /// `pin` is the one there is, if any. Without a `new` one it's taken away.
+    PinSet { pin: Option<String>, new: Option<String> },
+
+    // The private vault: encrypted on this device. Its files come from `list` with the view "vault" and say `vault`; `upload` puts
+    // files in with `vault` (and `plan`, for what was picked). They can be renamed, turned, tagged, favorites, opened and downloaded. The code
+    // VAULT_LOCKED means: ask for the password again.
+    /// `state` is none, locked or open; `files`, `bytes`, and `unfinished` uploads: adding the same file again goes on with one.
+    Vault,
+    /// Answers with the recovery `code`: it's shown once, and opens the vault when the password is forgotten.
+    VaultCreate { password: String },
+    /// With one of them. The code VAULT_WRONG means it isn't right. After the recovery `code`, ask for a new password.
+    VaultOpen { password: Option<String>, code: Option<String> },
+    /// Also closes everything that shows its files: do that first.
+    VaultLock,
+    VaultPassword { password: String },
+    /// From Telegram, for good: it has no trash.
+    VaultDelete { keys: Vec<String>, op: Option<String> },
+    VaultDropUnfinished,
+
     /// Null when nothing with this name is running.
     Progress { op: String },
     Cancel { op: String },
@@ -178,6 +200,8 @@ impl From<Error> for Fail {
 }
 
 static CLIENT: Mutex<Option<Arc<Client>>> = Mutex::new(None);
+#[cfg(feature = "demo")]
+static DEMO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static OPS: LazyLock<Ops> = LazyLock::new(Ops::default);
 static RUNTIME: LazyLock<Option<tokio::runtime::Runtime>> = LazyLock::new(|| tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().ok());
 
@@ -209,6 +233,7 @@ fn start(app: App, device: String, saved: Option<String>, cache: PathBuf, api: O
             let answer = json!({ "signedIn": c.signed_in(), "known": c.known() });
             about::keep_troubles(&cache, c.signed_in());
             set_client(Some(c));
+            DEMO.store(true, Relaxed);
             return Ok(answer);
         }
         #[cfg(not(feature = "demo"))]
@@ -244,6 +269,7 @@ fn run(c: Call) -> Result<Value, Fail> {
             // Without a connection the person is still signed out here; Telegram lists it under Devices.
             set_client(None);
             about::forget_troubles();
+            about::pin_forget();
             r?
         }
         Call::Refresh { op } => wait(client()?.refresh(&OPS.begin(op).op))?,
@@ -258,7 +284,7 @@ fn run(c: Call) -> Result<Value, Fail> {
             as_chosen(&mut file);
             wait(client()?.upload(file, &OPS.begin(op).op))?
         }
-        Call::Plan { paths, files, folder } => client()?.plan(&paths, files, &folder)?,
+        Call::Plan { paths, files, folder, vault } => client()?.plan(&paths, files, &folder, vault)?,
         Call::Unfinished => client()?.unfinished(),
         Call::DropUnfinished { name, folder, changed } => { wait(client()?.drop_unfinished(&name, &folder, changed))? }
         Call::Details { key } => client()?.details(&key)?,
@@ -299,6 +325,22 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::ScanPage { id, corners, look } => wait(client()?.scan_page(&id, corners, look))?,
         Call::ScanSave { pages, name, folder, op } => wait(client()?.scan_save(pages, &name, &folder, as_chosen, &OPS.begin(op).op))?,
         Call::ScanClose => { client()?.scan_close(); Value::Null }
+        Call::PinCheck { pin } => { about::pin_check(&pin)?; Value::Null }
+        Call::PinSet { pin, new } => { about::pin_set(pin.as_deref(), new.as_deref())?; Value::Null }
+        Call::Vault => client()?.vault(),
+        Call::VaultCreate { password } => {
+            let made = wait(client()?.vault_create(&password, &client::Op::default()))?;
+            #[cfg(feature = "demo")]
+            if DEMO.load(Relaxed) {
+                wait(crate::demo::fill_vault(&*client()?))?;
+            }
+            made
+        },
+        Call::VaultOpen { password, code } => wait(client()?.vault_open(password.as_deref(), code.as_deref()))?,
+        Call::VaultLock => { client()?.vault_lock(); Value::Null }
+        Call::VaultPassword { password } => wait(client()?.vault_password(&password))?,
+        Call::VaultDelete { keys, op } => wait(client()?.vault_delete(&keys, &OPS.begin(op).op))?,
+        Call::VaultDropUnfinished => wait(client()?.vault_drop_unfinished())?,
         Call::Progress { op } => OPS.get(&op).map_or(Value::Null, |o| json!({ "done": o.done.load(Relaxed), "total": o.total.load(Relaxed) })),
         Call::Cancel { op } => json!(OPS.get(&op).map(|o| o.cancelled.store(true, Relaxed)).is_some()),
     })

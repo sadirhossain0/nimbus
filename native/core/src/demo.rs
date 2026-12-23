@@ -332,3 +332,17 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
     let tg = Telegram::over(app, Api { id: 1, hash: String::new(), device: "Demo".into() }, wire);
     Client::demo(app, tg, Channel { id: CHANNEL.to_string(), hash: "1".into(), title: "Nimbus Cloud".into() }, signed_in, cache)
 }
+
+/// The made-up account's vault has something to look at, stored like anything else in it.
+pub async fn fill_vault(c: &Client) -> Result<(), Error> {
+    let room = std::env::temp_dir().join(format!("nimbus-demo-{}", std::process::id()));
+    let broken = |_| Error::Other("The demo account is broken.".into());
+    std::fs::create_dir_all(&room).map_err(broken)?;
+    for (name, bytes) in [("Bank letter.pdf", PLAN), ("Door codes.txt", b"Front door: ask Sam\nShed: the old one\n".as_slice()), ("Passport.jpg", PICTURES[5].0), ("Surprise.jpg", PICTURES[4].0), ("The ring.jpg", PICTURES[7].0)] {
+        let path = room.join(name);
+        std::fs::write(&path, bytes).map_err(broken)?;
+        c.upload(crate::client::Upload { path, name: name.into(), vault: true, ..Default::default() }, &Default::default()).await?;
+    }
+    let _ = std::fs::remove_dir_all(room);
+    Ok(())
+}

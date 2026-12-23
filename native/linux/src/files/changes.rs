@@ -126,15 +126,18 @@ impl Ui {
             if !files.is_empty() {
                 let on = files.iter().all(|f| f.favorite);
                 add(if on { "starred-symbolic" } else { "non-starred-symbolic" }, if on { "Remove from favorites" } else { "Add to favorites" }, "favorite");
+                if !files[0].vault {
                 add("go-jump-symbolic", "Move to…", "move");
                 add("edit-copy-symbolic", "Copy to…", "copy-to");
                 add("package-x-generic-symbolic", "Make a ZIP…", "zip");
+                }
                 add("user-bookmarks-symbolic", if files.len() == 1 { "Tags and note…" } else { "Add tags…" }, "tags");
             }
             if folders == 0 || all.len() == 1 {
                 add("document-edit-symbolic", "Rename (F2)", "rename");
             }
-            add("user-trash-symbolic", "Move to trash (Delete)", "trash");
+            let private = files.first().is_some_and(|f| f.vault);
+            add(if private { "edit-delete-symbolic" } else { "user-trash-symbolic" }, if private { "Delete for good (Delete)" } else { "Move to trash (Delete)" }, "trash");
         }
         if let ([_], 0) = (&files[..], folders) {
             add("help-about-symbolic", "Details (Alt+Enter)", "details");
@@ -191,11 +194,26 @@ impl Ui {
         for d in all.iter().filter(|e| e.is_folder) {
             self.ask_delete_folder(d);
         }
-        if !files.is_empty() {
-            let undo = json!({ "call": "restore", "keys": keys(&files) });
-            let words = format!("{} moved to the trash", of(&files));
-            self.change("Moving to the trash", json!({ "call": "trash", "keys": keys(&files) }), move |_, _| Some(Done { words, undo: Some(undo) }));
+        if files.first().is_some_and(|f| f.vault) {
+            return self.ask_delete_private(files);
         }
+        if files.is_empty() {
+            return;
+        }
+        let go = move |ui: &Rc<Ui>| {
+            let files = files.clone();
+            ui.guard(&format!("Delete {}", count(files.len() as u64)), move |ui| {
+                let undo = json!({ "call": "restore", "keys": keys(&files) });
+                let words = format!("{} moved to the trash", of(&files));
+                ui.change("Moving to the trash", json!({ "call": "trash", "keys": keys(&files) }), move |_, _| Some(Done { words, undo: Some(undo) }));
+            });
+        };
+        if !crate::lock::setting("confirmDelete") {
+            return go(self);
+        }
+        let n = all.iter().filter(|e| !e.is_folder).count() as u64;
+        let title = if let (1, Some(f)) = (n, all.iter().find(|e| !e.is_folder)) { format!("Move “{}” to the trash?", f.name) } else { format!("Move {} to the trash?", count(n)) };
+        self.sure(&title, "You can put it back from the trash.", "Move to trash", true, None, go).set_default_response(Some("yes"));
     }
 
     // ---- windows that ask ----------------------------------------------------------------------
@@ -239,7 +257,10 @@ impl Ui {
             [d] if d.is_folder => self.ask_rename_folder(d),
             [f] => {
                 let (id, stem) = (f.id.clone(), f.name.rfind('.').filter(|i| *i > 0).unwrap_or(f.name.len()));
-                self.ask_name("Rename", &f.name, stem, "Rename", move |ui, name| ui.change("Renaming", json!({ "call": "rename", "key": id, "name": name }), |_, _| None));
+                self.ask_name("Rename", &f.name, stem, "Rename", move |ui, name| {
+                    let request = json!({ "call": "rename", "key": id, "name": name });
+                    ui.guard("Rename file", move |ui| ui.change("Renaming", request, |_, _| None));
+                });
             }
             _ if all.iter().all(|e| !e.is_folder) => self.ask_rename_many(all),
             _ => {}
@@ -248,22 +269,22 @@ impl Ui {
     pub(super) fn ask_rename_folder(self: &Rc<Self>, d: &Shared) {
         let path = d.id.clone();
         self.ask_name("Rename folder", &d.name, d.name.len(), "Rename", move |ui, name| {
-            let from = path.clone();
-            ui.change("Renaming", json!({ "call": "renameFolder", "path": path, "name": name }), move |ui, a| {
+            let (from, request) = (path.clone(), json!({ "call": "renameFolder", "path": path, "name": name }));
+            ui.guard("Rename folder", move |ui| ui.change("Renaming", request, move |ui, a| {
                 let to = text(a, "path");
                 ui.moved(&from, Some(&to));
                 None
-            });
+            }));
         });
     }
     pub(super) fn ask_delete_folder(self: &Rc<Self>, d: &Shared) {
         let (path, name) = (d.id.clone(), d.name.clone());
         self.sure(&format!("Delete “{}”?", d.name), "Everything in it goes to the trash.", "Delete", true, None, move |ui| {
             let (from, words) = (path.clone(), format!("“{name}” moved to the trash"));
-            ui.change("Moving to the trash", json!({ "call": "deleteFolder", "path": path }), move |ui, a| {
+            ui.guard("Delete folder", move |ui| ui.change("Moving to the trash", json!({ "call": "deleteFolder", "path": from }), move |ui, a| {
                 ui.moved(&from, None);
                 Some(Done { words, undo: Some(json!({ "call": "restore", "keys": a["keys"], "folders": a["folders"] })) })
-            });
+            }));
         });
     }
     /// A folder has another name, or is gone: so do the places that were in it.
@@ -295,8 +316,8 @@ impl Ui {
         }
         let title = files.as_ref().map_or("Empty the trash?".into(), |f| format!("Delete {} for good?", of(f)));
         self.sure(&title, "This deletes from Telegram and can't be undone.", if files.is_none() { "Empty trash" } else { "Delete for good" }, true, None, move |ui| {
-            let keys = files.as_ref().map(|f| keys(f));
-            ui.change("Deleting", json!({ "call": "deleteForever", "keys": keys }), Self::said("Deleted for good".into()));
+            let request = json!({ "call": "deleteForever", "keys": files.as_ref().map(|f| keys(f)) });
+            ui.guard(if files.is_none() { "Empty trash" } else { "Delete forever" }, move |ui| ui.change("Deleting", request, Self::said("Deleted for good".into())));
         });
     }
 
@@ -437,7 +458,8 @@ impl Ui {
         let files = Rc::new(files);
         let (them, choice) = (files.clone(), how.clone());
         let d = self.sure(&format!("Rename {}", count(files.len() as u64)), "", "Rename", false, Some(all.upcast_ref()), move |ui| {
-            ui.change("Renaming", json!({ "call": "renameMany", "keys": keys(&them), "how": choice(), "go": true }), Self::said(format!("{} renamed", count(them.len() as u64))));
+            let (request, n) = (json!({ "call": "renameMany", "keys": keys(&them), "how": choice(), "go": true }), them.len() as u64);
+            ui.guard("Rename files", move |ui| ui.change("Renaming", request, Self::said(format!("{} renamed", count(n)))));
         });
         let turn = Rc::new(Cell::new(0));
         let update = {

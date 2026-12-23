@@ -7,7 +7,7 @@ use crate::js;
 use std::collections::HashSet;
 
 /// Telegram's limit for a caption is 1024 characters; the details get this much (CAPTION_META_MAX in src/core/meta.ts).
-const DETAILS_MAX: usize = 1000;
+pub(super) const DETAILS_MAX: usize = 1000;
 const MAX_TAGS: usize = 10;
 const MAX_NOTE: usize = 300;
 /// Messages asked for or deleted in one request.
@@ -17,7 +17,7 @@ const VERSIONS: usize = 10;
 
 /// Details to set, or with None to take out.
 type Patch<'a> = &'a [(&'a str, Option<Value>)];
-type Key = (String, i64);
+pub(super) type Key = (String, i64);
 
 pub(super) fn key_of(i: &RawItem) -> Key {
     (i.src.clone(), i.id)
@@ -219,11 +219,19 @@ impl Client {
                 let fresh = self.now(op, some.iter().flat_map(parts_of)).await?;
                 for f in some {
                     let patch = change(f);
+                    let vault = if vault::sealed(f) { Some(self.open_vault()?) } else { None };
                     for p in parts_of(f) {
                         if op.cancelled.load(Relaxed) {
                             return Err(cancelled());
                         }
                         let now = fresh.get(&key_of(p)).ok_or_else(gone)?;
+                        if let Some(v) = &vault {
+                            if let Some(m) = vault::resealed(v, f, now, &patch)? {
+                                self.patient(op, || self.tg.update_meta(&now.src, now.id, "", &m)).await?;
+                                changed.push(RawItem { meta: Some(m), ..now.clone() });
+                            }
+                            continue;
+                        }
                         let m = patched(f, now, &patch)?;
                         if now.meta.as_ref() != Some(&m) {
                             let name = shown_name(&m, now);
@@ -252,14 +260,14 @@ impl Client {
         if name.is_empty() {
             return Err(other("Type a name for the file."));
         }
-        let files = self.files(&[key.to_string()])?;
+        let files = self.any_files(&[key.to_string()])?;
         self.each(&files, &Op::default(), |_| vec![("n", Some(json!(name)))]).await?;
         self.renamed(&files[0], name);
         Ok(Value::Null)
     }
     /// Fetched before: it opens at once under its new name too.
     fn renamed(&self, f: &CloudFile, name: &str) {
-        let at = self.cache.join(OPENED).join(plain(&f.key));
+        let at = self.room(f);
         let _ = std::fs::rename(at.join(safe_name(&f.name)), at.join(safe_name(name)));
     }
 
@@ -301,13 +309,13 @@ impl Client {
     }
 
     pub async fn favorite(&self, keys: &[String], on: bool, op: &Op) -> Res<Value> {
-        let files: Vec<_> = self.files(keys)?.into_iter().filter(|f| f.fav != on).collect();
+        let files: Vec<_> = self.any_files(keys)?.into_iter().filter(|f| f.fav != on).collect();
         self.each(&files, op, |_| vec![("f", on.then(|| json!(1)))]).await.map(|()| Value::Null)
     }
 
     /// With a note: this is all of one file's tags and its note. Without: tags to add to each.
     pub async fn tag(&self, keys: &[String], tags: Vec<String>, note: Option<&str>, op: &Op) -> Res<Value> {
-        let files = self.files(keys)?;
+        let files = self.any_files(keys)?;
         let tags = clean_tags(tags);
         match note {
             Some(n) => {
@@ -429,7 +437,7 @@ impl Client {
         v.sort_by_key(|v| std::cmp::Reverse(v.old));
         v
     }
-    async fn remove_all(&self, files: &[CloudFile], op: &Op) -> Res<()> {
+    pub(super) async fn remove_all(&self, files: &[CloudFile], op: &Op) -> Res<()> {
         let _one = self.editing.lock().await;
         let keys: Vec<Key> = files.iter().flat_map(parts_of).map(key_of).collect();
         self.erase(&keys, op).await?;
@@ -441,7 +449,7 @@ impl Client {
     }
     fn unkeep(&self, f: &CloudFile) {
         let _ = std::fs::remove_file(self.cache.join(PICTURES).join(plain(&f.key)));
-        let _ = std::fs::remove_dir_all(self.cache.join(OPENED).join(plain(&f.key)));
+        let _ = std::fs::remove_dir_all(self.room(f));
     }
 
     /// Everything there is to know about a file, with its earlier versions.

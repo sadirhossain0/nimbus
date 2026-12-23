@@ -236,7 +236,7 @@ impl Viewer {
         all.insert_action_group("photo", Some(&acts));
         Viewer { all, acts, canvas, title, star, more, before, after, wait, sorry, list: RefCell::default(), at: Cell::new(0), job: RefCell::default(), turn: Cell::new(0), show: Cell::new(0), showing: Cell::new(false), since: Cell::new(std::time::Instant::now()), turns: Cell::new(0), desk: Desk::new() }
     }
-    fn now(&self) -> Option<Shared> {
+    pub(super) fn now(&self) -> Option<Shared> {
         self.list.borrow().get(self.at.get()).cloned()
     }
     /// Nothing of the last account stays.
@@ -426,6 +426,9 @@ impl Ui {
         self.window.set_title(Some(&e.name));
         v.star.set_icon_name(if e.favorite { "starred-symbolic" } else { "non-starred-symbolic" });
         v.star.set_tooltip_text(Some(if e.favorite { "Remove from favorites (S)" } else { "Add to favorites (S)" }));
+        for name in ["edit", "move"] {
+            if let Some(a) = v.acts.lookup_action(name).and_downcast::<gio::SimpleAction>() { a.set_enabled(!e.vault) }
+        }
         let quiet = v.showing.get();
         v.before.set_visible(n > 1 && !quiet);
         v.after.set_visible(n > 1 && !quiet);

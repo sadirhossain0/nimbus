@@ -12,7 +12,7 @@ pub struct Small {
 }
 
 /// None: a kind this can't read. Then the file has none, unless the app made one.
-pub fn small(file: &mut std::fs::File) -> Option<Small> {
+pub fn small(file: &mut (impl std::io::Read + std::io::Seek)) -> Option<Small> {
     let mut image = crate::retouch::read(file)?;
     let size = (image.width() as i32, image.height() as i32);
     if image.width().max(image.height()) > SMALL {

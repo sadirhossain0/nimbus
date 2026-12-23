@@ -18,7 +18,8 @@ enum Step {
 
 pub struct Ui {
     pub window: adw::ApplicationWindow,
-    pages: gtk::Stack,
+    pub pages: gtk::Stack,
+    pub gate: crate::lock::Gate,
     form: gtk::ListBox,
     form_page: adw::StatusPage,
     plain: adw::EntryRow,
@@ -84,11 +85,13 @@ impl Ui {
         let pages = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).build();
         pages.add_named(&spinner(), Some("loading"));
         pages.add_named(&sign_in, Some("sign-in"));
+        let gate = crate::lock::Gate::new();
+        pages.add_named(&gate.all, Some("locked"));
         pages.add_named(&files.all, Some("files"));
         let window = adw::ApplicationWindow::builder().application(app).title("Nimbus Preview").default_width(1080).default_height(720).width_request(360).height_request(300).content(&pages).build();
         files.fold_when_narrow(&window);
 
-        let ui = Rc::new(Ui { window, pages, form, form_page, plain, secret, next, other, step: Cell::new(Step::Phone), files, demo, newer: RefCell::default(), code, dots, scan: Cell::new(0), told_keyring: Cell::new(false) });
+        let ui = Rc::new(Ui { window, pages, gate, form, form_page, plain, secret, next, other, step: Cell::new(Step::Phone), files, demo, newer: RefCell::default(), code, dots, scan: Cell::new(0), told_keyring: Cell::new(false) });
         ui.on(&ui.next, |ui| ui.submit());
         ui.on(&ui.other, |ui| ui.show_step(if ui.step.get() == Step::Phone { Step::Qr } else { Step::Phone }, None));
         let weak = Rc::downgrade(&ui);
@@ -98,6 +101,7 @@ impl Ui {
         ui.action("sign-out", |ui| ui.confirm_sign_out());
         ui.connect_files();
         ui.connect_about();
+        ui.connect_lock();
         ui
     }
 
@@ -144,7 +148,7 @@ impl Ui {
                 r = ui.begin(None).await;
             }
             match r {
-                Ok((true, known)) => ui.enter(known),
+                Ok((true, known)) => ui.open_or_lock(known),
                 Ok(_) => ui.show_step(Step::Phone, None),
                 Err(p) => {
                     ui.show_step(Step::Phone, None);
@@ -161,7 +165,7 @@ impl Ui {
         Ok((a["signedIn"] == true, a["known"] == true))
     }
 
-    fn enter(self: &Rc<Self>, known: bool) {
+    pub fn enter(self: &Rc<Self>, known: bool) {
         self.pages.set_visible_child_name("files");
         self.open_library(known);
         self.opened();
@@ -300,6 +304,9 @@ impl Ui {
     }
 
     pub fn confirm_sign_out(self: &Rc<Self>) {
+        self.guard("Sign out", |ui| ui.sign_out_window());
+    }
+    pub fn sign_out_window(self: &Rc<Self>) {
         let d = adw::AlertDialog::new(Some("Sign out of this computer?"), Some("Your files stay in Telegram."));
         d.add_responses(&[("cancel", "Cancel"), ("out", "Sign out")]);
         d.set_response_appearance("out", adw::ResponseAppearance::Destructive);

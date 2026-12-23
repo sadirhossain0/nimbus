@@ -3,6 +3,7 @@ mod about;
 mod engine;
 mod files;
 mod items;
+mod lock;
 mod window;
 
 use adw::prelude::*;

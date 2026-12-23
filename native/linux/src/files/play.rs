@@ -255,7 +255,7 @@ impl Film {
         let now = std::time::Instant::now();
         Film { all, acts, title, picture, words, wait, sorry, sorry_words, play, before, after, place, at_words, long_words, fast, subs, loud, list: RefCell::default(), n: Cell::new(0), deck: RefCell::default(), lines: RefCell::default(), turn: Cell::new(0), used: Cell::new(now), kept: Cell::new(now), awake: Cell::new(0), note: RefCell::default() }
     }
-    fn now(&self) -> Option<Shared> {
+    pub(super) fn now(&self) -> Option<Shared> {
         self.list.borrow().get(self.n.get()).cloned()
     }
     fn deck(&self) -> Option<Rc<Deck>> {
@@ -754,7 +754,7 @@ impl Music {
         };
         Music { small_at, cover: small_cover, name, about, play, far, open, big, acts, list: RefCell::default(), n: Cell::new(0), deck: RefCell::default(), trouble: Cell::new(false), speed: Cell::new(1.0), repeat: Cell::new(0), turn: Cell::new(0), kept: Cell::new(std::time::Instant::now()), setting: Cell::new(false) }
     }
-    fn now(&self) -> Option<Shared> {
+    pub(super) fn now(&self) -> Option<Shared> {
         self.list.borrow().get(self.n.get()).cloned()
     }
     fn deck(&self) -> Option<Rc<Deck>> {

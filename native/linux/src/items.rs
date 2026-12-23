@@ -24,6 +24,8 @@ pub struct Entry {
     pub note: Option<String>,
     /// Degrees a photo is shown turned.
     pub turn: i64,
+    /// In the private vault.
+    pub vault: bool,
     /// An earlier version of a file.
     pub older: bool,
     seconds: Option<u64>,
@@ -44,7 +46,7 @@ pub fn size(n: &Value) -> String {
 impl Entry {
     pub fn folder(f: &Value) -> Shared {
         Rc::new(Entry {
-            id: text(f, "path"), is_folder: true, name: text(f, "name"), folder: String::new(), size: count(f["files"].as_u64().unwrap_or(0)), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, older: false,
+            id: text(f, "path"), is_folder: true, name: text(f, "name"), folder: String::new(), size: count(f["files"].as_u64().unwrap_or(0)), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, vault: false, older: false,
             seconds: None, kind: "folder".into(), opens: String::new(), colour: text(f, "colour"),
         })
     }
@@ -53,12 +55,12 @@ impl Entry {
         Rc::new(Entry {
             id: text(f, "key"), is_folder: false, name: text(f, "name"), folder: text(f, "folder"), size: size(&f["size"]), date: date.trim().into(), complete: f["complete"] == true, thumb: f["hasThumb"] == true,
             favorite: f["favorite"] == true, tags: f["tags"].as_array().map(|t| t.iter().filter_map(|t| t.as_str().map(Into::into)).collect()).unwrap_or_default(),
-            note: f["note"].as_str().map(Into::into), turn: f["turn"].as_i64().unwrap_or(0), older: false, seconds: f["seconds"].as_u64(), kind: text(f, "category"), opens: text(f, "opens"), colour: String::new(),
+            note: f["note"].as_str().map(Into::into), turn: f["turn"].as_i64().unwrap_or(0), vault: f["vault"] == true, older: false, seconds: f["seconds"].as_u64(), kind: text(f, "category"), opens: text(f, "opens"), colour: String::new(),
         })
     }
     /// One of its earlier versions, to open or save.
     pub fn version(&self, key: &str) -> Shared {
-        Rc::new(Entry { id: key.into(), is_folder: false, name: self.name.clone(), folder: self.folder.clone(), size: String::new(), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, older: true, seconds: None, kind: self.kind.clone(), opens: self.opens.clone(), colour: String::new() })
+        Rc::new(Entry { id: key.into(), is_folder: false, name: self.name.clone(), folder: self.folder.clone(), size: String::new(), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, vault: self.vault, older: true, seconds: None, kind: self.kind.clone(), opens: self.opens.clone(), colour: String::new() })
     }
     pub fn boxed(self: Rc<Self>) -> glib::BoxedAnyObject {
         glib::BoxedAnyObject::new(self)
@@ -124,6 +126,7 @@ pub fn style() {
         .film-page.quiet, .film-page.quiet * { cursor: none; } .film-tools scale trough { background: alpha(white, .3); } .film-tools scale highlight { background: white; }
         .subtitles { font-size: 1.5em; font-weight: 600; color: white; background: rgba(0,0,0,.6); border-radius: 8px; padding: 4px 12px; }
         .time { font-feature-settings: \"tnum\"; } .now-playing { min-height: 3px; } .now-playing progress, .now-playing trough { min-height: 3px; border-radius: 0; }
+        .recovery { padding: 14px; font-size: 1.1em; }
         .code { background: white; border-radius: 16px; }
         .pin { padding: 3px; min-width: 0; min-height: 0; border-radius: 15px; background: white; box-shadow: 0 2px 8px rgba(0,0,0,.35); } .pin:hover { background: @accent_color; }
         .pin-count { background: @accent_bg_color; color: @accent_fg_color; border-radius: 99px; padding: 1px 7px; font-size: .8em; font-weight: bold; margin: 2px; }

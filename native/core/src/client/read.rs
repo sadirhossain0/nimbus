@@ -49,6 +49,11 @@ struct Inside {
 /// The archive that was looked into last, so going around in it is instant.
 #[derive(Default)]
 pub struct Opened(Option<(String, Arc<Vec<Inside>>)>);
+impl Opened {
+    pub(super) fn of(&self) -> Option<&str> {
+        self.0.as_ref().map(|o| o.0.as_str())
+    }
+}
 
 fn password(name: &str) -> Error {
     Error::Telegram { code: 0, name: name.into(), value: None }
@@ -103,11 +108,14 @@ struct Far {
 impl Read for Far {
     fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
         let to = self.size.min(self.at + into.len() as u64);
-        let Some((src, id, index, size, part)) = (self.at < to).then(|| play::pieces(&self.file, self.at, to).into_iter().next()).flatten() else { return Ok(0) };
+        if self.at >= to {
+            return Ok(0);
+        }
         let client = self.client.upgrade().ok_or(std::io::ErrorKind::Interrupted).map_err(|_| std::io::Error::other(cancelled()))?;
-        let p = self.on.block_on(client.piece(&src, id, index, size)).map_err(std::io::Error::other)?;
-        let n = part.len();
-        into[..n].copy_from_slice(p.get(part).ok_or(std::io::ErrorKind::InvalidData)?);
+        let Some(bit) = client.bits(&self.file, self.at, to).map_err(std::io::Error::other)?.into_iter().next() else { return Ok(0) };
+        let p = self.on.block_on(client.piece(&bit)).map_err(std::io::Error::other)?;
+        let n = bit.wanted.len();
+        into[..n].copy_from_slice(p.get(bit.wanted).ok_or(std::io::ErrorKind::InvalidData)?);
         self.at += n as u64;
         Ok(n)
     }
@@ -241,7 +249,7 @@ impl Client {
     /// From this device when it was opened before, else from Telegram.
     fn source(self: &Arc<Self>, f: &CloudFile) -> Box<dyn Both> {
         let size = f.size.max(0) as u64;
-        let here = self.cache.join(OPENED).join(plain(&f.key)).join(safe_name(&f.name));
+        let here = self.room(f).join(safe_name(&f.name));
         match std::fs::File::open(here).ok().filter(|h| h.metadata().is_ok_and(|m| m.len() == size)) {
             Some(h) => Box::new(h),
             None => Box::new(Far { client: Arc::downgrade(self), on: tokio::runtime::Handle::current(), file: f.clone(), at: 0, size }),
@@ -260,6 +268,9 @@ impl Client {
             return Err(password("ARCHIVE_PASSWORD"));
         }
         let f = self.whole(key)?;
+        if folder.is_some() && vault::sealed(&f) {
+            return Err(other("Files in the vault can't be taken out of it into other folders."));
+        }
         let bytes: u64 = wanted.iter().map(|e| e.size).sum();
         // Most of it is needed: all at once is faster than piece by piece.
         if kind(&f.name) == Some(Kind::Rar) || bytes > (8 << 20) && bytes * 2 > f.size.max(0) as u64 {
@@ -268,7 +279,7 @@ impl Client {
         let up = folder.is_some();
         op.done.store(0, Relaxed);
         op.total.store(bytes * if up { 2 } else { 1 }, Relaxed);
-        let room = self.cache.join(OPENED).join(plain(key)).join(INSIDE).join(hex(&crate::telegram::random::<6>()));
+        let room = self.room(&f).join(INSIDE).join(hex(&crate::telegram::random::<6>()));
         let out: Vec<PathBuf> = match to {
             Some(to) => {
                 let mut names: Vec<PathBuf> = vec![];
@@ -294,7 +305,7 @@ impl Client {
             let _ = std::fs::remove_dir_all(&room);
             return Err(e);
         }
-        let Some(folder) = folder else { return Ok(json!({ "paths": out })) };
+        let Some(folder) = folder else { self.still_open(&f)?; return Ok(json!({ "paths": out })) };
         let stem = f.name.rsplit_once('.').map_or(f.name.as_str(), |n| n.0);
         let base = format!("{}/{stem}", folder.trim_end_matches('/'));
         let mut done = Ok(json!(wanted.len()));
@@ -339,7 +350,7 @@ impl Client {
                 Ok(())
             }))
         } else {
-            let at = self.cache.join(OPENED).join(plain(&f.key)).join(safe_name(&f.name));
+            let at = self.room(f).join(safe_name(&f.name));
             let (count, stop) = (count.clone(), stop.clone());
             tokio::spawn(off(move || {
                 let given = pass.is_some();
@@ -470,16 +481,11 @@ impl Client {
         op.total.store(size, Relaxed);
         let mut hash = Sha256::new();
         let mut coming = FuturesOrdered::new();
-        let mut todo = play::pieces(&f, 0, size).into_iter();
+        let mut todo = self.bits(&f, 0, size)?.into_iter();
         loop {
             while coming.len() < AT_ONCE {
-                let Some((src, id, index, len, _)) = todo.next() else { break };
-                coming.push_back(async move {
-                    match self.tg.read_chunk(&src, id, index).await? {
-                        b if b.len() == len => Ok(b),
-                        _ => Err(other("Telegram sent an incomplete piece of this file. Try again.")),
-                    }
-                });
+                let Some(b) = todo.next() else { break };
+                coming.push_back(async move { self.bit(&b).await });
             }
             let Some(b) = op.or_cancelled(async { coming.next().await.transpose() }).await? else { break };
             hash.update(&b);

@@ -2,6 +2,7 @@
 //! where it stopped. What was sent already is kept in this app's folder; the file itself is read again.
 use super::*;
 use crate::picture;
+use crate::vault::{FileKey, Vault, PIECE_OVERHEAD, PIECE_PLAIN};
 use edit::now;
 
 /// A file of up to 1.9 GB is one message. Premium accounts may have parts of twice that.
@@ -25,6 +26,8 @@ pub struct Upload {
     pub thumb: Option<PathBuf>,
     /// Width, height and length in seconds of a video.
     pub video: Option<(i32, i32, f64)>,
+    /// Into the private vault: encrypted here first. It has no folders, small pictures or earlier versions.
+    pub vault: bool,
     /// The key of the file this one replaces: that becomes an earlier version.
     pub replace: Option<String>,
     #[serde(rename = "partMB")]
@@ -65,6 +68,46 @@ pub(super) struct Unfinished {
     /// What it takes the place of, also when it goes on later.
     #[serde(default)]
     replace: Option<String>,
+    /// Only for the vault. This is written to the device, so then the path and the name above aren't the file's.
+    #[serde(default)]
+    sealed: Option<Sealed>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Sealed {
+    /// Tells it's this file, without saying which.
+    print: String,
+    /// Its own key, encrypted with the vault's. What's sent already was made with it.
+    key: String,
+    /// What it's called in Telegram.
+    name: String,
+}
+/// Sealing a file that's on its way.
+struct Sealer {
+    vault: Arc<Vault>,
+    key: FileKey,
+    wrapped: String,
+    name: String,
+}
+impl Sealer {
+    /// What its messages say: the key and how the parts fit together. The rest is encrypted.
+    fn details(&self, inner: &Meta, parts: Option<(&str, u64, u64)>, size: u64) -> Meta {
+        let mut m: Meta = [("v", json!(1)), ("p", json!("/")), ("vk", json!(self.wrapped)), ("e", json!(self.vault.seal_details(inner)))].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        if let Some((group, i, count)) = parts {
+            for (k, v) in [("g", json!(group)), ("i", json!(i)), ("c", json!(count))] {
+                m.insert(k.into(), v);
+            }
+        }
+        m.insert("t".into(), json!(size));
+        m
+    }
+}
+/// Bytes of the file in one piece as it's sent.
+fn step(sealer: Option<&Sealer>) -> u64 {
+    if sealer.is_some() { PIECE_PLAIN as u64 } else { CHUNK as u64 }
+}
+/// How big these bytes of a file are once stored.
+fn stored(len: u64, sealer: Option<&Sealer>) -> u64 {
+    if sealer.is_some() { len + len.div_ceil(PIECE_PLAIN as u64) * PIECE_OVERHEAD as u64 } else { len }
 }
 /// The part that's on its way.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -76,7 +119,7 @@ struct Pieces {
 }
 impl Unfinished {
     fn is(&self, o: &Unfinished) -> bool {
-        self.name == o.name && self.folder == o.folder && self.size == o.size && self.changed == o.changed
+        self.name == o.name && self.folder == o.folder && self.size == o.size && self.changed == o.changed && self.sealed.as_ref().map(|s| &s.print) == o.sealed.as_ref().map(|s| &s.print)
     }
     /// The key it will have, when it's one in parts.
     pub(super) fn key(&self) -> Option<String> {
@@ -103,6 +146,14 @@ fn piece(f: &mut std::fs::File, at: u64, len: u64) -> Res<Vec<u8>> {
 }
 fn changed_while() -> Error {
     other("This file changed while it was uploading. Try again.")
+}
+
+/// Piece `number` of a file of `size` bytes, as it's sent.
+fn seal(sealer: Option<&Sealer>, number: u64, size: u64, bytes: Vec<u8>) -> Res<Vec<u8>> {
+    match sealer {
+        Some(s) => s.key.seal_piece(number, size, &bytes).map_err(vault::wrong),
+        None => Ok(bytes),
+    }
 }
 
 impl Upload {
@@ -140,7 +191,7 @@ fn extras(u: &Upload, name: &str, file: &std::fs::File, size: u64) -> Extras {
     } else if mime == "image/jpeg" {
         e.taken = picture::taken(&mut f);
     }
-    if u.thumbnail == Some(false) {
+    if u.thumbnail == Some(false) || u.vault {
         e.thumb = None;
     } else if e.thumb.is_none() && size < PHOTO_MOST && meta::category_of(name, &mime) == Category::Photo {
         if let Some(s) = picture::small(&mut f) {
@@ -164,6 +215,10 @@ impl Client {
             return Err(other("This file is empty, and Telegram can't store empty files."));
         }
         op.total.store(size, Relaxed);
+        let sealer = u.vault.then(|| self.open_vault()).transpose()?;
+        if u.vault && u.replace.is_some() || u.replace.as_deref().is_some_and(|k| self.vault_file(k).is_some()) {
+            return Err(other("Files in the vault can't be replaced."));
+        }
         let old = match &u.replace {
             Some(k) => Some(self.file(k)?),
             None => None,
@@ -176,9 +231,28 @@ impl Client {
         }
 
         let part = u.part_mb.unwrap_or(PART_MB).clamp(1, PART_MB_MOST) * 1024 * 1024;
-        let fresh = Unfinished { path: u.path.clone(), name: name.clone(), folder: meta::norm_path(&u.folder), size, changed: changed_at(&info), part, group: None, stored: vec![], pieces: None, replace: None };
+        let mut fresh = Unfinished { path: u.path.clone(), name: name.clone(), folder: meta::norm_path(&u.folder), size, changed: changed_at(&info), part, group: None, stored: vec![], pieces: None, replace: None, sealed: None };
+        if let Some(v) = &sealer {
+            // Parts end where a piece does.
+            (fresh.path, fresh.name, fresh.folder, fresh.part) = (PathBuf::new(), "Vault file".into(), "/".into(), part / CHUNK as u64 * PIECE_PLAIN as u64);
+            let print = hex(&Sha256::digest(format!("{name}|{size}|{}", fresh.changed)));
+            fresh.sealed = Some(Sealed { print, key: v.new_file_key(), name: hex(&crate::telegram::random::<5>()) });
+        }
         let mut rec = lock(&self.unfinished).iter().find(|r| r.is(&fresh)).cloned().unwrap_or(fresh);
-        rec.path = u.path.clone();
+        if !u.vault {
+            rec.path = u.path.clone();
+        }
+        let sealer = match (sealer, &rec.sealed) {
+            (Some(vault), Some(s)) => Some(Sealer { key: vault.file_key(&s.key).map_err(vault::wrong)?, vault, wrapped: s.key.clone(), name: s.name.clone() }),
+            _ => None,
+        };
+        let sealer = sealer.as_ref();
+        if let Some(s) = sealer {
+            let most: Meta = [("n", json!(name)), ("m", json!(meta::guess_mime(&name, ""))), ("p", json!("/")), ("sz", json!(size)), ("h", json!("0".repeat(64))), ("ct", json!(now()))].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+            if vault::too_long(&s.details(&most, Some(("0123456789", 999, 999)), size)) {
+                return Err(other("This file's name is too long for the vault. Rename it shorter and try again."));
+            }
+        }
         rec.replace = old.as_ref().map(|o| o.key.clone()).or(rec.replace);
         let parts = size.div_ceil(rec.part);
         if parts > 1 && rec.group.is_none() {
@@ -196,7 +270,7 @@ impl Client {
             let at = k * rec.part;
             let len = (size - at).min(rec.part);
             // The app may have closed right after a part was stored, before that was written down.
-            let there = || lock(&self.items).iter().any(|i| i.size as u64 == len && i.meta.as_ref().is_some_and(|m| m.get("g").and_then(Value::as_str) == rec.group.as_deref() && m.get("i").and_then(Value::as_u64) == Some(k)));
+            let there = || lock(&self.items).iter().any(|i| i.size as u64 == stored(len, sealer) && i.meta.as_ref().is_some_and(|m| m.get("g").and_then(Value::as_str) == rec.group.as_deref() && m.get("i").and_then(Value::as_u64) == Some(k)));
             if parts > 1 && (rec.stored.contains(&k) || there()) {
                 op.or_cancelled(self.read_on(&mut file, at, len, &mut hash)).await?;
                 op.done.fetch_add(len, Relaxed);
@@ -205,7 +279,7 @@ impl Client {
                 }
                 continue;
             }
-            let sent = op.or_cancelled(self.send_part(&mut rec, k, (at, len), &mut file, &mut hash, op)).await;
+            let sent = op.or_cancelled(self.send_part(&mut rec, k, (at, len), &mut file, &mut hash, sealer, op)).await;
             self.remember(&rec, true);
             let going = sent?;
             // Changed while it was being read: what's in Telegram would be neither the old file nor the new one.
@@ -234,7 +308,18 @@ impl Client {
                 }
             }
             let single = parts == 1;
-            let s = Stored {
+            if let Some(s) = sealer {
+                let mut inner: Meta = [("n", json!(name)), ("m", json!(meta::guess_mime(&name, ""))), ("p", json!("/")), ("sz", json!(size))].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+                for x in ["h", "ct"] {
+                    if let Some(v) = m.get(x) {
+                        inner.insert(x.into(), v.clone());
+                    }
+                }
+                m = s.details(&inner, rec.group.as_deref().filter(|_| !single).map(|g| (g, k, parts)), size);
+            }
+            let s = if let Some(s) = sealer {
+                Stored { name: format!("{}{}.bin", s.name, if single { String::new() } else { format!(".{:03}", k + 1) }), mime: "application/octet-stream".into(), meta: m, ..Default::default() }
+            } else { Stored {
                 name: if single { name.clone() } else { format!("{name}.{:03}", k + 1) },
                 display_name: name.clone(),
                 mime: if single { meta::guess_mime(&name, "") } else { "application/octet-stream".into() },
@@ -242,9 +327,9 @@ impl Client {
                 thumb: first.thumb.clone().filter(|_| k == 0),
                 picture: first.picture.filter(|_| single),
                 video: first.video.filter(|_| single),
-            };
+            } };
             // Not cancelled from here: Telegram would have it without this app knowing.
-            let item = self.finish(&going, &s, &mut file, at).await?;
+            let item = self.finish(&going, &s, &mut file, (at, len), sealer).await?;
             key = Some(if single { format!("m:{}:{}", item.src, item.id) } else { format!("g:{}:{}", item.src, rec.group.as_deref().unwrap_or_default()) });
             self.put(vec![item], vec![]);
             rec.stored.push(k);
@@ -280,8 +365,9 @@ impl Client {
     }
 
     /// Sends the pieces of one part that Telegram doesn't have yet.
-    async fn send_part(&self, rec: &mut Unfinished, k: u64, (at, len): (u64, u64), file: &mut std::fs::File, hash: &mut Sha256, op: &Op) -> Res<crate::telegram::Upload> {
-        let mut up = Telegram::begin_upload(len);
+    async fn send_part(&self, rec: &mut Unfinished, k: u64, (at, len): (u64, u64), file: &mut std::fs::File, hash: &mut Sha256, sealer: Option<&Sealer>, op: &Op) -> Res<crate::telegram::Upload> {
+        let step = step(sealer);
+        let mut up = Telegram::begin_upload(stored(len, sealer));
         match rec.pieces.as_ref().filter(|p| p.part == k && now() - p.started < PIECES_KEPT) {
             Some(p) => up.id = p.id,
             None => rec.pieces = Some(Pieces { part: k, id: up.id, done: Default::default(), started: now() }),
@@ -290,14 +376,15 @@ impl Client {
         let (mut next, mut kept) = (0, std::time::Instant::now());
         while next < up.parts || !going.is_empty() {
             while next < up.parts && going.len() < AT_ONCE {
-                let from = next as u64 * CHUNK as u64;
-                let n = (len - from).min(CHUNK as u64);
+                let from = next as u64 * step;
+                let n = (len - from).min(step);
                 let bytes = piece(file, at + from, n)?;
                 hash.update(&bytes);
                 if rec.pieces.as_ref().is_some_and(|p| p.done.contains(&next)) {
                     op.done.fetch_add(n, Relaxed);
                     tokio::task::yield_now().await;
                 } else {
+                    let bytes = seal(sealer, (at + from) / step, rec.size, bytes)?;
                     let (tg, up, i) = (&self.tg, &up, next);
                     going.push_back(async move { tg.upload_part(up, i, &bytes).await.map(|()| (i, n)) });
                 }
@@ -321,8 +408,13 @@ impl Client {
     }
 
     /// Makes the pieces a message. Pieces Telegram lost meanwhile are sent again.
-    async fn finish(&self, up: &crate::telegram::Upload, s: &Stored, file: &mut std::fs::File, at: u64) -> Res<RawItem> {
-        let mut again = |i: i32| piece(file, at + i as u64 * CHUNK as u64, (up.size - i as u64 * CHUNK as u64).min(CHUNK as u64));
+    async fn finish(&self, up: &crate::telegram::Upload, s: &Stored, file: &mut std::fs::File, (at, len): (u64, u64), sealer: Option<&Sealer>) -> Res<RawItem> {
+        let step = step(sealer);
+        let size = file.metadata().map_err(|e| disk(&e))?.len();
+        let mut again = |i: i32| {
+            let from = i as u64 * step;
+            seal(sealer, (at + from) / step, size, piece(file, at + from, (len - from).min(step))?)
+        };
         let mut tries = 0;
         loop {
             match self.tg.finish_upload(up, s).await {
@@ -376,12 +468,15 @@ impl Client {
     /// Uploads that stopped half-way: `there` when the file still is where it was, so it can go on by itself.
     /// `changed` tells apart two files with one name.
     pub fn unfinished(&self) -> Value {
-        json!(lock(&self.unfinished).iter().filter(|r| r.sent() > 0).map(|r| {
+        json!(lock(&self.unfinished).iter().filter(|r| r.sent() > 0 && r.sealed.is_none()).map(|r| {
             let there = std::fs::metadata(&r.path).is_ok_and(|m| m.is_file() && m.len() == r.size && changed_at(&m) == r.changed);
             json!({ "path": r.path, "name": r.name, "folder": r.folder, "size": r.size, "done": r.sent().min(r.size), "there": there, "changed": r.changed })
         }).collect::<Vec<_>>())
     }
-    /// Doesn't go on with it: the parts that are stored are deleted too.
+    /// The vault's: the same file added once more goes on from there.
+    pub(super) fn vault_unfinished(&self) -> Value {
+        json!(lock(&self.unfinished).iter().filter(|r| r.sent() > 0 && r.sealed.is_some()).map(|r| json!({ "size": r.size, "done": r.sent().min(r.size) })).collect::<Vec<_>>())
+    }
     /// This file is about to go: nothing can go on with it.
     pub(super) async fn forget_path(&self, path: &Path) {
         let recs: Vec<Unfinished> = lock(&self.unfinished).iter().filter(|r| r.path == path).cloned().collect();
@@ -391,9 +486,16 @@ impl Client {
             }
         }
     }
+    /// Doesn't go on with it: the parts that are stored are deleted too.
     pub async fn drop_unfinished(&self, name: &str, folder: &str, changed: i64) -> Res<Value> {
         let folder = meta::norm_path(folder);
-        let recs: Vec<Unfinished> = lock(&self.unfinished).iter().filter(|r| r.name == name && r.folder == folder && r.changed == changed).cloned().collect();
+        self.drop_all(|r| r.sealed.is_none() && r.name == name && r.folder == folder && r.changed == changed).await
+    }
+    pub async fn vault_drop_unfinished(&self) -> Res<Value> {
+        self.drop_all(|r| r.sealed.is_some() && r.sent() > 0).await
+    }
+    async fn drop_all(&self, which: impl Fn(&Unfinished) -> bool) -> Res<Value> {
+        let recs: Vec<Unfinished> = lock(&self.unfinished).iter().filter(|r| which(r)).cloned().collect();
         for r in recs {
             if let Some(g) = &r.group {
                 let parts: Vec<_> = lock(&self.items).iter().filter(|i| i.src == "main" && i.meta.as_ref().and_then(|m| m.get("g")).and_then(Value::as_str) == Some(g)).map(edit::key_of).collect();
@@ -407,7 +509,7 @@ impl Client {
 
     /// The files in what someone picked or dropped, with those in its folders, and where each goes.
     /// `existing` is a file with that name that's there already.
-    pub fn plan(&self, paths: &[PathBuf], files: Vec<Found>, folder: &str) -> Res<Value> {
+    pub fn plan(&self, paths: &[PathBuf], files: Vec<Found>, folder: &str, vault: bool) -> Res<Value> {
         let mut found = vec![];
         for p in paths {
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -417,6 +519,9 @@ impl Client {
             if f.folder.is_empty() || (!litter(&f.name) && f.size != Some(0)) {
                 found.push((f.path, f.name, meta::norm_path(&format!("{folder}/{}", f.folder)), f.size.unwrap_or(0)));
             }
+        }
+        if vault {
+            return Ok(json!(found.iter().map(|(path, name, _, size)| json!({ "path": path, "name": name, "folder": "/", "size": size, "existing": null, "vault": true })).collect::<Vec<_>>()));
         }
         let lib = lock(&self.library);
         let there: HashMap<(&str, String), &str> = lib.files.iter().filter(|f| f.trashed.is_none()).map(|f| ((f.folder.as_str(), f.name.to_lowercase()), f.key.as_str())).collect();

@@ -172,7 +172,7 @@ impl Ui {
         });
     }
 
-    fn set_likes(self: &Rc<Self>, set: Value) {
+    pub fn set_likes(self: &Rc<Self>, set: Value) {
         match now(json!({ "call": "settings", "set": set })) {
             Ok(s) => wear(&s),
             Err(p) => self.trouble(p),
@@ -234,6 +234,8 @@ impl Ui {
         }
         colour.add_suffix(&dots);
         g.add(&colour);
+
+        self.protection(&group("Protection"), &s);
 
         let g = group("Uploads");
         let split = adw::ComboRow::builder().title("Split files larger than").subtitle("Bigger files are stored in parts and joined when you open them").model(&gtk::StringList::new(&SPLITS.map(|t| t.1)))

@@ -18,7 +18,7 @@ impl Client {
     /// Shown turned everywhere; the stored photo stays as it was taken.
     pub async fn turn(&self, keys: &[String], by: i64, op: &Op) -> Res<Value> {
         let _one = self.turning.lock().await;
-        let files: Vec<_> = self.files(keys)?.into_iter().filter(|f| f.category == Category::Photo).collect();
+        let files: Vec<_> = self.any_files(keys)?.into_iter().filter(|f| f.category == Category::Photo).collect();
         self.each(&files, op, |f| {
             let to = retouch::quarter(f.rot.unwrap_or(0) + by);
             vec![("ro", (to != 0).then(|| json!(to)))]
@@ -26,8 +26,9 @@ impl Client {
     }
 
     pub fn look(&self, keys: &[String]) -> Value {
+        let private = self.vault_files();
         let lib = lock(&self.library);
-        let all: HashMap<&str, &CloudFile> = lib.files.iter().filter(|f| f.trashed.is_none()).map(|f| (f.key.as_str(), f)).collect();
+        let all: HashMap<&str, &CloudFile> = lib.files.iter().chain(&private).filter(|f| f.trashed.is_none()).map(|f| (f.key.as_str(), f)).collect();
         keys.iter().filter_map(|k| all.get(k.as_str())).map(|f| shown(f)).collect()
     }
 
@@ -50,7 +51,13 @@ impl Client {
             let Ok(bytes) = drawn else { return Ok(json!(upright)) };
             std::fs::write(beside(&to), bytes).and_then(|()| std::fs::rename(beside(&to), &to)).map_err(|e| disk(&e))?;
         }
+        self.still_open(f)?;
         Ok(json!(to))
+    }
+
+    /// An edited one would be drawn on this device, and stored outside the vault.
+    fn not_private(&self, key: &str) -> Res<()> {
+        if self.vault_file(key).is_some() { Err(other("Photos in the vault can't be edited.")) } else { Ok(()) }
     }
 
     async fn photo_file(&self, key: &str, op: &Op) -> Res<PathBuf> {
@@ -60,6 +67,7 @@ impl Client {
 
     /// The whole photo with these changes, small and without the crop, and its shape.
     pub async fn preview(&self, key: &str, edit: Edit, op: &Op) -> Res<Value> {
+        self.not_private(key)?;
         let there = lock(&self.easel).as_ref().filter(|(k, _)| k == key).map(|(_, i)| i.clone());
         let image = match there {
             Some(i) => i,
@@ -88,6 +96,7 @@ impl Client {
 
     /// Stores the edited photo; the one before stays as an earlier version. Answers with the new `key`.
     pub async fn save_edit(&self, key: &str, edit: Edit, how: impl FnOnce(&mut Upload), op: &Op) -> Res<Value> {
+        self.not_private(key)?;
         let f = self.file(key)?;
         let from = self.photo_file(key, op).await?;
         let name = retouch::name_after(&f.name);

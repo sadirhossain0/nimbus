@@ -29,6 +29,7 @@ mod read;
 mod scan;
 pub use scan::Page;
 mod send;
+mod vault;
 pub use send::{Found, Upload};
 
 /// Pieces on their way at the same time.
@@ -82,15 +83,20 @@ pub enum View {
     Documents,
     /// Newest in the trash first, whatever the order asked for.
     Trash,
+    /// The private vault's, while it's open.
+    Vault,
 }
 impl View {
     fn shows(self, f: &CloudFile) -> bool {
+        if self == View::Vault {
+            return true;
+        }
         if f.trashed.is_some() != (self == View::Trash) {
             return false;
         }
         match self {
             View::Trash => true,
-            View::Folder | View::All | View::Recent => true,
+            View::Folder | View::All | View::Recent | View::Vault => true,
             View::Favorites => f.fav,
             View::Photos => f.category == Category::Photo,
             View::Videos => f.category == Category::Video,
@@ -145,6 +151,7 @@ pub struct Client {
     /// Each turn starts from where the one before ended.
     turning: tokio::sync::Mutex<()>,
     streams: Mutex<play::Streams>,
+    vault: Mutex<Option<vault::Open>>,
 }
 
 impl Client {
@@ -182,7 +189,9 @@ impl Client {
     }
 
     pub fn over(app: App, tg: Telegram, cache: &Path) -> Client {
-        Client { tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        // Left there when the app was stopped with the vault open.
+        let _ = std::fs::remove_dir_all(cache.join(vault::OPENED));
+        Client { tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -291,6 +300,7 @@ impl Client {
         self.forget_playing();
         self.forget_places();
         self.scan_close();
+        self.vault_lock();
         for f in [PICTURES, OPENED, EASEL] {
             let _ = std::fs::remove_dir_all(self.cache.join(f));
         }
@@ -343,6 +353,7 @@ impl Client {
         let going: std::collections::HashSet<String> = lock(&self.unfinished).iter().filter_map(send::Unfinished::key).collect();
         lib.files.retain(|f| !going.contains(&f.key));
         *lock(&self.library) = lib;
+        self.sort_vault();
     }
 
     /// One screen's folders and files, in order. With words to look for, everything under the folder that has them all.
@@ -353,6 +364,7 @@ impl Client {
         let (words, filters) = (typed.words, filters.and(typed.filters));
         let looking = !words.is_empty() || filters.any();
         let has = |name: &str| { let n = name.to_lowercase(); words.iter().all(|w| n.contains(w.as_str())) };
+        let private = if view == View::Vault { self.vault_files() } else { vec![] };
         let lib = lock(&self.library);
         let in_folder = view == View::Folder;
 
@@ -363,7 +375,7 @@ impl Client {
         } else {
             vec![]
         };
-        let mut files: Vec<&CloudFile> = lib.files.iter().filter(|f| view.shows(f) && (!in_folder || if looking { under(&f.folder, &folder) } else { f.folder == folder }))
+        let mut files: Vec<&CloudFile> = if view == View::Vault { &private } else { &lib.files }.iter().filter(|f| view.shows(f) && (!in_folder || if looking { under(&f.folder, &folder) } else { f.folder == folder }))
             .filter(|f| filters.fits(f, when(f)) && search::has_words(f, &words)).collect();
         match sort {
             Sort::Newest => files.sort_by_key(|f| std::cmp::Reverse(when(f))),
@@ -386,6 +398,7 @@ impl Client {
 
     /// For the first screen and the side list: how much there is of everything, the top folders, and what's new.
     pub fn overview(&self) -> Value {
+        let vault = self.vault()["state"].take();
         let lib = lock(&self.library);
         let files: Vec<&CloudFile> = lib.files.iter().filter(|f| f.trashed.is_none()).collect();
         let count = |v: View| files.iter().filter(|f| v.shows(f)).count();
@@ -403,7 +416,7 @@ impl Client {
         let mut recent = files.clone();
         recent.sort_by_key(|f| std::cmp::Reverse(f.date));
         json!({
-            "files": files.len(), "bytes": files.iter().map(|f| f.size).sum::<i64>(),
+            "files": files.len(), "bytes": files.iter().map(|f| f.size).sum::<i64>(), "vault": vault,
             "counts": { "favorites": count(View::Favorites), "photos": count(View::Photos), "videos": count(View::Videos), "music": count(View::Music), "documents": count(View::Documents), "trash": trash }, "tags": tags, "exts": exts.into_iter().take(14).map(|e| e.0).collect::<Vec<_>>(),
             "folders": described(&lib, lib.folders.iter().filter(|p| p.as_str() != "/" && meta::parent_path(p) == "/")),
             "recent": recent.into_iter().take(12).map(shown).collect::<Vec<_>>(),
@@ -416,14 +429,15 @@ impl Client {
     }
 
     fn file(&self, key: &str) -> Res<CloudFile> {
-        { let lib = lock(&self.library); lib.files.iter().chain(&lib.versions).find(|f| f.key == key).cloned() }.ok_or_else(|| other("This file no longer exists in Telegram."))
+        { let lib = lock(&self.library); lib.files.iter().chain(&lib.versions).find(|f| f.key == key).cloned() }.or_else(|| self.vault_file(key)).ok_or_else(|| other("This file no longer exists in Telegram."))
     }
 
     /// Where a file's small picture is on this device, fetched the first time. Null: it has none.
     pub async fn thumbnail(&self, key: &str) -> Res<Value> {
         let f = self.file(key)?;
         let Some(p) = f.parts.first().filter(|p| p.has_thumb) else { return Ok(Value::Null) };
-        let to = self.cache.join(PICTURES).join(plain(key));
+        let private = vault::sealed(&f);
+        let to = if private { self.cache.join(vault::OPENED) } else { self.cache.clone() }.join(PICTURES).join(plain(key));
         if to.exists() {
             return self.turned_small(&to, &f).await;
         }
@@ -433,6 +447,12 @@ impl Client {
             return self.turned_small(&to, &f).await;
         }
         let _turn = self.pictures.acquire().await;
+        if private {
+            return match self.vault_small(&f, &to).await? {
+                Some(()) => self.turned_small(&to, &f).await,
+                None => Ok(Value::Null),
+            };
+        }
         let bytes = self.tg.thumbnail(&p.src, p.id).await?;
         if bytes.is_empty() {
             return Ok(Value::Null);
@@ -462,7 +482,7 @@ impl Client {
     /// Fetches a file into this app's folder under its own name, to open it with. Kept for the next time.
     pub async fn open(&self, key: &str, op: &Op) -> Res<Value> {
         let f = self.file(key)?;
-        let folder = self.cache.join(OPENED).join(plain(key));
+        let folder = self.room(&f);
         let to = folder.join(safe_name(&f.name));
         let one = self.one(&to);
         let _one = op.or_cancelled(async { Ok(one.lock().await) }).await?;
@@ -471,7 +491,8 @@ impl Client {
             return Ok(json!({ "path": to }));
         }
         private_folder(&folder).map_err(|e| disk(&e))?;
-        self.download(key, &to, op).await
+        let r = self.download(key, &to, op).await?;
+        self.still_open(&f).map(|()| r)
     }
 
     fn one(&self, to: &Path) -> Arc<tokio::sync::Mutex<()>> {
@@ -483,25 +504,17 @@ impl Client {
     async fn fetch(&self, f: &CloudFile, to: &Path, op: &Op) -> Res<()> {
         let mut out = std::fs::File::create(to).map_err(|e| disk(&e))?;
         let mut hash = Sha256::new();
-        for p in &f.parts {
-            let mut left = p.size.max(0) as u64;
-            let pieces = left.div_ceil(CHUNK as u64);
-            let mut coming = FuturesOrdered::new();
-            let mut next = 0;
-            while next < pieces || !coming.is_empty() {
-                while next < pieces && coming.len() < AT_ONCE {
-                    coming.push_back(self.tg.read_chunk(&p.src, p.id, next));
-                    next += 1;
-                }
-                let Some(bytes) = coming.next().await.transpose()? else { break };
-                if bytes.len() as u64 != left.min(CHUNK as u64) {
-                    return Err(other("Telegram sent an incomplete piece of this file. Try again."));
-                }
-                left -= bytes.len() as u64;
-                hash.update(&bytes);
-                out.write_all(&bytes).map_err(|e| disk(&e))?;
-                op.done.fetch_add(bytes.len() as u64, Relaxed);
+        let mut coming = FuturesOrdered::new();
+        let mut todo = self.bits(f, 0, u64::MAX)?.into_iter();
+        loop {
+            while coming.len() < AT_ONCE {
+                let Some(b) = todo.next() else { break };
+                coming.push_back(async move { self.bit(&b).await });
             }
+            let Some(bytes) = coming.next().await.transpose()? else { break };
+            hash.update(&bytes);
+            out.write_all(&bytes).map_err(|e| disk(&e))?;
+            op.done.fetch_add(bytes.len() as u64, Relaxed);
         }
         out.sync_all().map_err(|e| disk(&e))?;
         match &f.hash {
@@ -556,7 +569,7 @@ fn shown(f: &CloudFile) -> Value {
     json!({
         "key": f.key, "name": f.name, "size": f.size, "mime": f.mime, "category": f.category, "date": when(f), "folder": f.folder, "favorite": f.fav, "tags": f.tags, "note": f.note, "trashed": f.trashed,
         "hasThumb": f.parts.first().is_some_and(|p| p.has_thumb), "seconds": f.media.as_ref().and_then(|m| m["dur"].as_i64()), "complete": f.missing.is_empty(), "turn": f.rot.unwrap_or(0),
-        "opens": read::opens(&f.name, f.category, f.size),
+        "opens": read::opens(&f.name, f.category, f.size), "vault": vault::sealed(f),
     })
 }
 

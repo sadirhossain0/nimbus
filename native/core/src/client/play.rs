@@ -167,7 +167,8 @@ impl Client {
         // Some players go by the end of the address.
         let end: String = f.name.rsplit_once('.').map(|n| n.1.chars().filter(char::is_ascii_alphanumeric).take(5).collect()).unwrap_or_default();
         let fits = |s: &CloudFile| stem(&s.name).starts_with(&stem(&f.name));
-        let mut subtitles: Vec<CloudFile> = lock(&self.library).files.iter().filter(|s| s.trashed.is_none() && s.folder == f.folder && [".srt", ".vtt"].iter().any(|e| s.name.to_lowercase().ends_with(e))).cloned().collect();
+        let near = if vault::sealed(&f) { self.vault_files() } else { lock(&self.library).files.iter().filter(|s| s.folder == f.folder).cloned().collect() };
+        let mut subtitles: Vec<CloudFile> = near.into_iter().filter(|s| s.trashed.is_none() && s.folder == f.folder && [".srt", ".vtt"].iter().any(|e| s.name.to_lowercase().ends_with(e))).collect();
         subtitles.sort_by_key(|s| !fits(s));
         let from = self.stops().get(key).map(|s| s.at).filter(|_| f.category == Category::Audio || crate::about::settings().remember_position);
         Ok(json!({ "url": format!("http://127.0.0.1:{port}/{secret}/file.{end}"), "from": from, "subtitles": subtitles.iter().map(|s| json!({ "key": s.key, "name": s.name, "fits": fits(s) })).collect::<Vec<_>>() }))
@@ -262,9 +263,9 @@ impl Client {
         Ok(port)
     }
 
-    /// One stored piece, from memory when it was just used.
-    pub(super) async fn piece(&self, src: &str, id: i64, index: u64, size: usize) -> Res<Arc<Vec<u8>>> {
-        let k = (src.to_string(), id, index);
+    /// One stored piece, opened, from memory when it was just used.
+    pub(super) async fn piece(&self, b: &vault::Bit) -> Res<Arc<Vec<u8>>> {
+        let k = (b.src.clone(), b.id, b.index);
         let kept = || {
             let mut s = lock(&self.streams);
             let at = s.pieces.iter().position(|p| p.0 == k)?;
@@ -275,22 +276,25 @@ impl Client {
         if let Some(p) = kept() {
             return Ok(p);
         }
-        let one = self.one(Path::new(&format!("{src}:{id}:{index}")));
+        let one = self.one(Path::new(&format!("{}:{}:{}", b.src, b.id, b.index)));
         let _one = one.lock().await;
         if let Some(p) = kept() {
             return Ok(p);
         }
         let mut wait = 1;
         let bytes = loop {
-            match self.tg.read_chunk(src, id, index).await {
-                Ok(b) if b.len() == size => break Arc::new(b),
-                Err(e) if e.signed_out() => return Err(e),
-                r if wait > 4 => return Err(r.err().unwrap_or_else(|| other("Telegram sent an incomplete piece of this file. Try again."))),
+            match self.bit(b).await {
+                Ok(b) => break Arc::new(b),
+                Err(e) if e.signed_out() || e.is("VAULT_DAMAGED") || wait > 4 => return Err(e),
                 // A short break in the connection shouldn't end a film.
                 _ => tokio::time::sleep(std::time::Duration::from_secs(wait)).await,
             }
             wait *= 2;
         };
+        // Locked meanwhile: it isn't kept.
+        if b.seal.is_some() && self.open_vault().is_err() {
+            return Ok(bytes);
+        }
         let mut s = lock(&self.streams);
         s.pieces.push_back((k, bytes.clone()));
         while s.pieces.len() > PIECES {
@@ -298,26 +302,19 @@ impl Client {
         }
         Ok(bytes)
     }
-}
 
-/// The stored pieces that make up bytes `from..to`: message, piece, its size, and the bytes wanted from it.
-pub(super) fn pieces(f: &CloudFile, from: u64, to: u64) -> Vec<(String, i64, u64, usize, std::ops::Range<usize>)> {
-    const C: u64 = CHUNK as u64;
-    let mut all = vec![];
-    let mut start = 0;
-    for p in &f.parts {
-        let size = p.size.max(0) as u64;
-        let (a, b) = (from.max(start), to.min(start + size));
-        if a < b {
-            for i in (a - start) / C..=(b - start - 1) / C {
-                let at = start + i * C;
-                let len = C.min(size - i * C);
-                all.push((p.src.clone(), p.id, i, len as usize, (a.max(at) - at) as usize..(b.min(at + len) - at) as usize));
-            }
+    /// Nothing of these files stays in memory, and their addresses stop working.
+    pub(super) fn forget_shown(&self, keys: &[String]) {
+        {
+            let mut s = lock(&self.streams);
+            s.open.retain(|_, k| !keys.contains(k));
+            s.pieces.clear();
         }
-        start += size;
+        let mut a = lock(&self.archive);
+        if a.of().is_some_and(|k| keys.iter().any(|x| x == k)) {
+            *a = Default::default();
+        }
     }
-    all
 }
 
 /// "bytes=0-99", "bytes=100-" or "bytes=-100". Outside: that isn't in the file. Inside: it asks for all of it.
@@ -372,6 +369,10 @@ async fn reply(me: &std::sync::Weak<Client>, s: &mut TcpStream, head: &str) -> O
         return s.write_all(format!("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{size}\r\nContent-Length: 0\r\n\r\n").as_bytes()).await.ok();
     };
     let (from, to) = part.unwrap_or((0, size));
+    let Ok(bits) = me.upgrade()?.bits(&f, from, to) else {
+        return s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").await.ok();
+    };
+    let mut left = bits.into_iter();
     let mut say = String::from(if part.is_some() { "HTTP/1.1 206 Partial Content\r\n" } else { "HTTP/1.1 200 OK\r\n" });
     if part.is_some() {
         say += &format!("Content-Range: bytes {from}-{}/{size}\r\n", to - 1);
@@ -382,10 +383,7 @@ async fn reply(me: &std::sync::Weak<Client>, s: &mut TcpStream, head: &str) -> O
     if method == "HEAD" {
         return Some(());
     }
-    let get = |(src, id, index, len, wanted): (String, i64, u64, usize, std::ops::Range<usize>)| async move {
-        me.upgrade()?.piece(&src, id, index, len).await.ok().map(|b| (b, wanted))
-    };
-    let mut left = pieces(&f, from, to).into_iter();
+    let get = |b: vault::Bit| async move { me.upgrade()?.piece(&b).await.ok().map(|p| (p, b.wanted)) };
     let mut coming: FuturesOrdered<_> = left.by_ref().take(1).map(get).collect();
     let mut gone = [0; 1];
     loop {

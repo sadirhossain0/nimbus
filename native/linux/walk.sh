@@ -4,8 +4,8 @@
 # Needs xvfb, xdotool, imagemagick and dbus. The window's title says where it is.
 set -euo pipefail; ALL=()
 if [ -z "${WALKING:-}" ]; then
-  # Eight parts, each with a computer of its own, so it's done sooner.
-  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; done; done
+  # Nine parts, each with a computer of its own, so it's done sooner.
+  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8 9; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; done; done
   for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
   exit ${BAD:-0}
 fi
@@ -14,6 +14,8 @@ export GSK_RENDERER=cairo XDG_CACHE_HOME="$HOME_DIR/cache" XDG_CONFIG_HOME="$HOM
 mkdir -p "$HOME_DIR/config/app.nimbus.cloud.Preview"
 # The third part is someone who just updated, and there's a newer version already.
 [ $HALF = 3 ] && LIKES='{"seen":"0.9.0"}' || LIKES='{"autoUpdate":false}'
+# The ninth part is someone with a PIN: 2580.
+[ $HALF = 9 ] && LIKES=$(python3 -c 'import hashlib,json; print(json.dumps({"autoUpdate": False, "lockOnOpen": True, "protect": True, "pin": {"salt": "ab", "hash": hashlib.pbkdf2_hmac("sha256", b"2580", b"ab", 150000).hex()}}))')
 echo "$LIKES" > "$HOME_DIR/config/app.nimbus.cloud.Preview/settings.json"
 "$1" --demo > "$OUT/log-$LOOK-$HALF.txt" 2>&1 & APP=$!
 trap 'kill $APP 2>/dev/null || true; rm -rf "$HOME_DIR"' EXIT
@@ -27,6 +29,7 @@ if [ $HALF = 3 ]; then key Tab Tab Return; shot 27-qr; key Return; fi
 xdotool type "+1 555 0100"; key Return; sleep 0.6
 if [ $HALF = 1 ]; then xdotool type "9"; key Return; shot 2-wrong-code; key Return; key ctrl+a; fi
 xdotool type "12345"; key Return
+if [ $HALF = 9 ]; then at "Nimbus is locked"; xdotool type "1111"; key Return; sleep 1; shot 110-pin-wrong; xdotool type "2580"; key Return; fi
 at "Home"
 if [ $HALF = 4 ]; then
 # One photo: turned, the next one, cropped, adjusted, saved, a slideshow, and back.
@@ -75,6 +78,12 @@ key Tab; key Left Left Left; shot 102-corner; key Return; at "Scan a document"; 
 xdotool mousemove 540 690 click 1; pages; xdotool mousemove 555 690 click 1; sleep 0.4; xdotool mousemove 926 28 click 1; at "Scan a document"; sleep 0.6; shot 104-two
 xdotool mousemove 926 28 click 1; at "Home"; sleep 1; shot 105-saved; xdotool type "scan 20"; sleep 1; key Return; sleep 1.5; shot 106-pdf
 [ "$(cat "$XDG_CACHE_HOME"/app.nimbus.cloud.Preview/open/*/Scan*.pdf | grep -ac "/Type /Page ")" = 2 ] || { shot failed; echo "The scan isn't a PDF of two pages"; exit 1; }
+elif [ $HALF = 9 ]; then
+# The private vault: set up, looked through, something deleted with the PIN, locked, and opened again.
+xdotool mousemove 80 446 click 1; at "Private vault"; sleep 0.6; shot 111-vault-new; key Return; sleep 0.6; xdotool type "garden gate"; key Tab; xdotool type "garden gate"; shot 112-vault-password; key Return; sleep 2.5; shot 113-recovery-key
+key space; key Tab; key Return; sleep 1.5; shot 114-vault
+fi
+if [ $HALF = 9 ]; then :
 elif [ $HALF = 3 ]; then
 shot 28-updated; key Escape; shot 29-newer-banner
 key ctrl+comma; shot 30-settings; xdotool mousemove 655 349 click 1; sleep 0.5; shot 31-green; key Escape
@@ -107,12 +116,12 @@ xdotool mousemove 330 180 click 1; sleep 0.5; key F2; xdotool type "Harbour"; sh
 xdotool keydown ctrl; xdotool mousemove 530 180 click 1; xdotool keyup ctrl; shot 11-two-chosen
 key F2; xdotool type "Holiday"; shot 12-rename-many; key Escape
 xdotool click 3; shot 13-menu; key Escape
-key Delete; shot 14-in-trash
-xdotool mousemove 80 446 click 1; at "Trash"; shot 15-trash
+key Delete; shot 14-trash-sure; key Return; shot 14-in-trash
+xdotool mousemove 80 483 click 1; at "Trash"; shot 15-trash
 key ctrl+a; shot 16-trash-chosen
 # The left button of the bar puts them back.
 xdotool mousemove 972 696 click 1; sleep 1.5; shot 17-restored
-xdotool mousemove 80 517 click 1; at "Camera"; xdotool mousemove 530 180 click 1; sleep 0.5; xdotool click 3; sleep 0.8; key Down Down Down Down Return; xdotool type "sea "; shot 18-tags; key Escape
+xdotool mousemove 80 554 click 1; at "Camera"; xdotool mousemove 530 180 click 1; sleep 0.5; xdotool click 3; sleep 0.8; key Down Down Down Down Return; xdotool type "sea "; shot 18-tags; key Escape
 xdotool click 3; sleep 0.8; key Down Down Down Down Down Return; shot 19-move; key Escape
 else
 # Filters: the chips say what's looked for, typed or picked. Then the details of a file.

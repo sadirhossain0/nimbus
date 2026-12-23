@@ -18,9 +18,10 @@ mod play;
 mod read;
 mod scan;
 mod sending;
+mod vault;
 
 /// Name for the engine ("home" is only here), words for people, icon, and its number in the overview.
-const PLACES: [(&str, &str, &str, &str); 10] = [
+const PLACES: [(&str, &str, &str, &str); 11] = [
     ("home", "Home", "user-home-symbolic", ""),
     ("recent", "Recent", "document-open-recent-symbolic", ""),
     ("favorites", "Favorites", "starred-symbolic", "favorites"),
@@ -30,6 +31,7 @@ const PLACES: [(&str, &str, &str, &str); 10] = [
     ("places", "Places", "mark-location-symbolic", ""),
     ("music", "Music", "audio-x-generic-symbolic", "music"),
     ("documents", "Documents", "x-office-document-symbolic", "documents"),
+    ("vault", "Private vault", "system-lock-screen-symbolic", ""),
     ("trash", "Trash", "user-trash-symbolic", "trash"),
 ];
 const SORTS: [(&str, &str); 4] = [("newest", "Newest first"), ("oldest", "Oldest first"), ("name", "Name"), ("largest", "Largest first")];
@@ -63,6 +65,9 @@ pub struct Files {
     pub music: play::Music,
     atlas: map::Atlas,
     scanner: scan::Scanner,
+    door: vault::Door,
+    /// Locks the vault.
+    lock: gtk::Button,
     split: adw::OverlaySplitView,
     side: gtk::ListBox,
     side_places: RefCell<Vec<Place>>,
@@ -177,6 +182,9 @@ impl Files {
         bar.pack_start(&back);
         bar.pack_end(&upload);
         bar.pack_end(&new_folder);
+        let lock = icon_button("system-lock-screen-symbolic", "Lock the vault");
+        lock.set_visible(false);
+        bar.pack_end(&lock);
         bar.pack_end(&sort);
         bar.pack_end(&look);
         bar.pack_end(&search);
@@ -219,6 +227,8 @@ impl Files {
         content.add_named(&lines_at, Some("lines"));
         content.add_named(&nothing, Some("nothing"));
         let atlas = map::Atlas::new();
+        let door = vault::Door::new();
+        content.add_named(&door.all, Some("vault"));
         content.add_named(&atlas.all, Some("places"));
         content.add_named(&adw::StatusPage::builder().icon_name("network-offline-symbolic").title("Your files couldn't be loaded").child(&again).build(), Some("failed"));
 
@@ -257,7 +267,7 @@ impl Files {
         let scanner = scan::Scanner::new();
         over.add_named(&scanner.all, Some("scan"));
         Files {
-            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&over)); t }, over, photo, film, music, atlas, scanner, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
+            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&over)); t }, over, photo, film, music, atlas, scanner, door, lock, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
             home, store, grid, lines, grid_at, lines_at, places, jobs, jobs_at, drop_area: main.upcast(), place: RefCell::new(Place::view("home")), before: RefCell::default(), likes: Likes::read(), shown: RefCell::default(), loaded: Cell::new(false),
             refreshing: Cell::new(false), turn: Cell::new(0), next_job: Cell::new(0), enter: Cell::new(false), menu,
         }
@@ -290,6 +300,7 @@ impl Files {
         self.music.forget();
         self.atlas.forget();
         self.scanner.forget();
+        self.door.forget();
         self.over.set_visible_child_name("files");
     }
     /// Whether a viewer is over the files.
@@ -319,6 +330,7 @@ impl Ui {
         self.connect_playing();
         self.connect_map();
         self.connect_scanner();
+        self.connect_vault();
         self.on(&f.back, |ui| ui.back());
         self.on(&f.again, |ui| ui.refresh());
         let ui = Rc::downgrade(self);
@@ -488,6 +500,7 @@ impl Ui {
     fn title(&self) {
         let f = &self.files;
         let p = f.place.borrow();
+        f.lock.set_visible(p.view == "vault" && f.vault_open());
         f.title.set_title(&p.title());
         f.title.set_subtitle(p.folder.rsplit_once('/').map_or("", |x| x.0).trim_start_matches('/'));
         self.window.set_title(Some(&p.title()));
@@ -525,8 +538,8 @@ impl Ui {
         let home = place.view == "home" && words.is_empty() && !picks.any();
         let (grid, map) = (f.as_grid(), place.view == "places" && words.is_empty() && !picks.any());
         f.look.set_visible(!home && !map);
-        let folder = matches!(place.view.as_str(), "home" | "folder");
-        f.upload.set_visible(folder);
+        let (folder, vault) = (matches!(place.view.as_str(), "home" | "folder"), place.view == "vault");
+        f.upload.set_visible(folder || vault && f.vault_open());
         f.new_folder.set_visible(folder);
         f.trash_note.set_revealed(false);
         f.look.set_icon_name(if grid { "view-list-symbolic" } else { "view-grid-symbolic" });
@@ -540,7 +553,7 @@ impl Ui {
                 if home {
                     over["memories"] = simple("memories").await?;
                 }
-                Ok::<_, Problem>((over, if home || map { Value::Null } else { ask(request).await? }))
+                Ok::<_, Problem>((over.clone(), if home || map || vault && over["vault"] != "open" { Value::Null } else { ask(request).await? }))
             };
             let r = r.await;
             let f = &ui.files;
@@ -553,6 +566,14 @@ impl Ui {
             };
             ui.show_side(&over);
             ui.show_chips(&picks, &list["understood"]);
+            if vault {
+                f.upload.set_visible(f.vault_open());
+                f.look.set_visible(f.vault_open());
+                if !f.vault_open() {
+                    ui.show_door(&text(&over, "vault"));
+                    return ui.show_chosen();
+                }
+            }
             if home {
                 return ui.show_home(&over);
             }
@@ -563,7 +584,10 @@ impl Ui {
             let none = vec![];
             let of = |k: &str| list[k].as_array().unwrap_or(&none).clone();
             let all: Vec<_> = of("folders").iter().map(Entry::folder).chain(of("files").iter().map(Entry::file)).map(Entry::boxed).collect();
-            f.places.set(place.view != "folder" || !words.is_empty() || picks.any());
+            if vault && !all.is_empty() {
+                f.title.set_subtitle("Encrypted on this computer");
+            }
+            f.places.set(!vault && (place.view != "folder" || !words.is_empty() || picks.any()));
             let chosen = if top { vec![] } else { f.chosen() };
             f.store.splice(0, f.store.n_items(), &all);
             f.choose_again(&chosen);
@@ -575,6 +599,8 @@ impl Ui {
                     ("system-search-symbolic", "Nothing found".into(), "No file here fits the filters.".into())
                 } else if place.view == "folder" {
                     ("folder-symbolic", "This folder is empty".into(), "Drop files here, or press Upload.".into())
+                } else if vault {
+                    ("system-lock-screen-symbolic", "Your vault is empty".into(), "Files you add here are encrypted on this computer before they're uploaded.".into())
                 } else if place.view == "trash" {
                     ("user-trash-symbolic", "The trash is empty".into(), String::new())
                 } else {
@@ -632,7 +658,7 @@ impl Ui {
         }
         *f.side_places.borrow_mut() = places;
         f.side.set_header_func(|row, _| {
-            let words = match row.index() { 3 => "Library", 10 => "Folders", _ => return row.set_header(gtk::Widget::NONE) };
+            let words = match row.index() { 3 => "Library", 11 => "Folders", _ => return row.set_header(gtk::Widget::NONE) };
             row.set_header(Some(&gtk::Label::builder().label(words).xalign(0.0).css_classes(["caption-heading", "dim-label"]).margin_top(14).margin_bottom(4).margin_start(12).build()));
         });
         f.total.set_label(&format!("{} · {}", size(&over["bytes"]), count(over["files"].as_u64().unwrap_or(0))));
@@ -737,7 +763,7 @@ impl Ui {
             if let ([f], 1) = (&files[..], all.len()) {
                 let x = f.clone();
                 add("save", "Save a copy…", Box::new(move |ui| ui.save_copy(&x)));
-                if *self.files.place.borrow() != Place::folder(&f.folder) {
+                if !f.vault && *self.files.place.borrow() != Place::folder(&f.folder) {
                     let to = f.folder.clone();
                     add("folder", "Show in its folder", Box::new(move |ui| ui.go(Place::folder(&to))));
                 }
@@ -748,16 +774,18 @@ impl Ui {
             if !files.is_empty() {
                 add("favorite", if files.iter().all(|f| f.favorite) { "Remove from favorites" } else { "Add to favorites" }, given(|ui, f| ui.favorite(f)));
                 add("tags", if files.len() == 1 { "Tags and note…" } else { "Add tags…" }, given(|ui, f| ui.ask_tags(f)));
+                if !e.vault {
                 add("move", "Move to…", given(|ui, f| ui.ask_place(f, false)));
                 add("copy", "Copy to…", given(|ui, f| ui.ask_place(f, true)));
                 add("zip", "Make a ZIP…", given(|ui, f| ui.ask_zip(f)));
+                }
             }
             if all.len() == 1 || files.len() == all.len() {
                 let x = all.clone();
                 add("rename", "Rename…", Box::new(move |ui| ui.ask_rename(x.clone())));
             }
             next_part();
-            add("trash", "Move to trash", Box::new(move |ui| ui.trash(all.clone())));
+            add("trash", if e.vault { "Delete for good…" } else { "Move to trash" }, Box::new(move |ui| ui.trash(all.clone())));
         }
         let p = gtk::PopoverMenu::from_model(Some(&menu));
         p.insert_action_group("item", Some(&group));

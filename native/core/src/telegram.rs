@@ -32,7 +32,7 @@ pub enum Error {
 }
 
 impl Error {
-    fn is(&self, what: &str) -> bool {
+    pub(crate) fn is(&self, what: &str) -> bool {
         matches!(self, Error::Telegram { name, .. } if name == what)
     }
 
@@ -70,6 +70,10 @@ impl std::fmt::Display for Error {
             _ if self.signed_out() => "Your Telegram sign-in has ended. Sign in again.",
             "CANCELLED" => "Cancelled.",
             "SCAN_PICTURE" => "This can't be opened as a picture here.",
+            "VAULT_WRONG" => "That doesn't open this vault.",
+            "VAULT_LOCKED" => "The vault is locked. Unlock it to open this file.",
+            "VAULT_EXISTS" => "You already have a vault. Unlock it with its password.",
+            "VAULT_DAMAGED" => "This vault file was changed or damaged in Telegram, so it can't be opened safely.",
             "ARCHIVE_PASSWORD" => "This archive needs a password.",
             "ARCHIVE_PASSWORD_WRONG" => "That password isn't right.",
             "PHONE_NUMBER_INVALID" => "That phone number isn't right. Include the country code, like +1.",

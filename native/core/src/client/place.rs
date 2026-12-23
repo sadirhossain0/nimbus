@@ -81,8 +81,8 @@ impl Client {
         let todo = self.unread(&self.found_places());
         op.total.store(todo.len() as u64, Relaxed);
         let mut coming = stream::iter(todo).map(|f| async move {
-            let (src, id, index, _, _) = play::pieces(&f, 0, START as u64).into_iter().next()?;
-            let bytes = self.tg.read_chunk(&src, id, index).await;
+            let b = self.bits(&f, 0, START as u64).ok()?.into_iter().next()?;
+            let bytes = self.bit(&b).await;
             Some((f.key, bytes.map(|b| crate::picture::place(&b))))
         }).buffer_unordered(3);
         let (mut new, mut stop, mut failed) = (Found::new(), Ok(()), 0);

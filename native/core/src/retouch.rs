@@ -69,7 +69,7 @@ pub fn turned(image: DynamicImage, degrees: i64) -> DynamicImage {
 }
 
 /// The right way up, as its camera meant it. None: a kind this can't read.
-pub fn read(file: &mut std::fs::File) -> Option<DynamicImage> {
+pub fn read(file: &mut (impl std::io::Read + Seek)) -> Option<DynamicImage> {
     file.seek(SeekFrom::Start(0)).ok()?;
     let mut decoder = ImageReader::new(BufReader::new(file)).with_guessed_format().ok()?.into_decoder().ok()?;
     let way = decoder.orientation().unwrap_or(Orientation::NoTransforms);
