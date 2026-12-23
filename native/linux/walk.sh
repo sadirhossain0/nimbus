@@ -85,7 +85,7 @@ pages() { at "Choose photos"; xdotool type --delay 60 "$HOME_DIR/page.jpg"; slee
 xdotool mousemove 943 28 click 1; sleep 0.6; key Down Down Return; at "Scan a document"; shot 100-scan; key Tab; xdotool mousemove 540 525 click 1; pages; shot 101-edges
 key Tab; key Left Left Left; shot 102-corner; key Return; at "Scan a document"; sleep 0.6; shot 103-page
 xdotool mousemove 540 690 click 1; pages; xdotool mousemove 555 690 click 1; sleep 0.4; xdotool mousemove 926 28 click 1; at "Scan a document"; sleep 0.6; shot 104-two
-xdotool mousemove 926 28 click 1; at "Home"; sleep 1; shot 105-saved; xdotool type "scan 20"; sleep 1; key Return; sleep 1.5; shot 106-pdf
+xdotool mousemove 926 28 click 1; at "Home"; sleep 1; shot 105-saved; xdotool type "s"; sleep 1; xdotool type --delay 60 "can 20"; sleep 1; key Return; sleep 1.5; shot 106-pdf
 [ "$(cat "$XDG_CACHE_HOME"/app.nimbus.cloud.Preview/open/*/Scan*.pdf | grep -ac "/Type /Page ")" = 2 ] || { shot failed; echo "The scan isn't a PDF of two pages"; exit 1; }
 elif [ $HALF = 9 ]; then
 # The private vault: set up, looked through, something deleted with the PIN, locked, and opened again.

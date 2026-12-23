@@ -150,7 +150,7 @@ struct DriveSettings: View {
                     LabeledContent("Address") { Text(url).textSelection(.enabled).lineLimit(1).truncationMode(.middle) }
                     HStack {
                         // The Finder asks how to connect: as a guest.
-                        Button("Open in Finder") { if let u = URL(string: url) { NSWorkspace.shared.open([u], withApplicationAt: URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app"), configuration: .init()) } }
+                        Button("Open in Finder") { if let u = URL(string: url) { NSWorkspace.shared.open([u], withApplicationAt: URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app"), configuration: NSWorkspace.OpenConfiguration()) } }
                         Button(copied ? "Copied" : "Copy") {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(url, forType: .string)
