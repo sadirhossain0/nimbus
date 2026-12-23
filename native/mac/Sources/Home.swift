@@ -113,7 +113,7 @@ extension Model {
         .buttonStyle(.plain).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
     }
     private func offers<C: RandomAccessCollection>(_ all: C) -> some View where C.Element == Front.Offer {
-        ForEach(all) { c in Button(c.id) { model.look(for: c.query) }.buttonStyle(.bordered).buttonBorderShape(.capsule).fixedSize() }
+        ForEach(all) { c in Button(c.id) { model.look(for: c.query) }.buttonStyle(.bordered).pill().fixedSize() }
     }
     /// Looks like the search field, and goes to the one on top: that has the suggestions and filters.
     private func search(_ big: Bool) -> some View {
@@ -163,5 +163,12 @@ extension Model {
             .padding(16).background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 10)).contentShape(Rectangle())
         }
         .buttonStyle(.plain).padding(.bottom, 12)
+    }
+}
+
+private extension View {
+    /// Round ends, where the system has them for buttons.
+    @ViewBuilder func pill() -> some View {
+        if #available(macOS 14, *) { buttonBorderShape(.capsule) } else { self }
     }
 }
