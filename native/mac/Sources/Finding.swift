@@ -8,7 +8,9 @@ struct Picks: Hashable {
     private static let mb = 1 << 20
     static let sizes: [(String, Int?, Int?)] = [("Any Size", nil, nil), ("Under 10 MB", nil, 10 * mb), ("Over 100 MB", 100 * mb, nil), ("Over 1 GB", 1024 * mb, nil)]
 
-    var kind = 0, when = 0, size = 0, ext = "", tag = "", favorites = false, since = Date(), until = Date()
+    var kind = 0, when = 0, size = 0, ext = "", tag = "", favorites = false
+    /// The day, not this moment: two empty ones must be the same.
+    var since = Calendar.current.startOfDay(for: Date()), until = Calendar.current.startOfDay(for: Date())
 
     var days: Bool { when == Self.whens.count - 1 }
     var any: Bool { !parts.isEmpty }
