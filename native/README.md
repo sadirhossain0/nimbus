@@ -56,7 +56,8 @@ Ticked: in all four.
 - [ ] More settings: files kept in Saved Messages, several uploads at once, how the first page looks; new versions that install themselves
 
 **Looking and playing**
-- [ ] Photo viewer with rotate and edit (Android has viewing); slideshow; memories; places on a map
+- [x] Photo viewer with rotate and edit; slideshow; memories
+- [ ] Places on a map
 - [ ] Video and music player that streams, with speed, subtitles and picking up where you stopped
 - [ ] PDF, text and archive viewing; scanner
 

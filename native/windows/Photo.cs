@@ -60,6 +60,8 @@ public sealed class PhotoPage : Grid
     private string? job;
     private Point? from;
     private Point was;
+    /// <summary>When the slideshow started.</summary>
+    private DateTime since;
     private (WindowState State, WindowStyle Style)? window;
 
     public FileEntry? Now => at < list.Count ? list[at] : null;
@@ -121,8 +123,8 @@ public sealed class PhotoPage : Grid
         space.MouseMove += (_, e) =>
         {
             var p = e.GetPosition(space);
-            // Moving the mouse brings the bar back in a slideshow.
-            if (Showing && !double.IsNaN(seen.X) && (p - seen).Length > 8) StopSlides();
+            // Moving the mouse brings the bar back in a slideshow. Not at its start: when the bar goes, a mouse that lies still is somewhere else in the photo.
+            if (Showing && DateTime.UtcNow - since > TimeSpan.FromSeconds(1.5) && !double.IsNaN(seen.X) && (p - seen).Length > 8) StopSlides();
             seen = p;
             if (from is Point f && zoom.ScaleX > 1) MoveTo(was.X + p.X - f.X, was.Y + p.Y - f.Y);
         };
@@ -320,6 +322,7 @@ public sealed class PhotoPage : Grid
     {
         if (list.Count < 2) return;
         slides.Start();
+        since = DateTime.UtcNow;
         bar.Visibility = Visibility.Collapsed;
         Whole();
         Caption();

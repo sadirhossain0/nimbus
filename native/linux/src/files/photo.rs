@@ -148,6 +148,7 @@ pub struct Viewer {
     canvas: Canvas,
     title: adw::WindowTitle,
     star: gtk::Button,
+    more: gtk::MenuButton,
     before: gtk::Button,
     after: gtk::Button,
     wait: gtk::Spinner,
@@ -161,6 +162,8 @@ pub struct Viewer {
     /// The slideshow stops when this goes up.
     show: Cell<u64>,
     showing: Cell<bool>,
+    /// When it started.
+    since: Cell<std::time::Instant>,
     /// Turns on their way to Telegram: shown already.
     turns: Cell<u32>,
     pub desk: Desk,
@@ -180,7 +183,8 @@ impl Viewer {
         let act = |icon: &str, tip: &str, name: &str| gtk::Button::builder().icon_name(icon).tooltip_text(tip).action_name(format!("photo.{name}")).build();
         let bar = adw::HeaderBar::builder().title_widget(&title).build();
         bar.pack_start(&act("go-previous-symbolic", "Back (Escape)", "close"));
-        bar.pack_end(&gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text("More").menu_model(&menu).build());
+        let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text("More (F10)").menu_model(&menu).build();
+        bar.pack_end(&more);
         let star = act("non-starred-symbolic", "Add to favorites", "favorite");
         bar.pack_end(&act("document-edit-symbolic", "Edit (E)", "edit"));
         bar.pack_end(&act("object-rotate-right-symbolic", "Turn (R)", "turn"));
@@ -206,7 +210,7 @@ impl Viewer {
         all.add_top_bar(&bar);
         let acts = gio::SimpleActionGroup::new();
         all.insert_action_group("photo", Some(&acts));
-        Viewer { all, acts, canvas, title, star, before, after, wait, sorry, list: RefCell::default(), at: Cell::new(0), job: RefCell::default(), turn: Cell::new(0), show: Cell::new(0), showing: Cell::new(false), turns: Cell::new(0), desk: Desk::new() }
+        Viewer { all, acts, canvas, title, star, more, before, after, wait, sorry, list: RefCell::default(), at: Cell::new(0), job: RefCell::default(), turn: Cell::new(0), show: Cell::new(0), showing: Cell::new(false), since: Cell::new(std::time::Instant::now()), turns: Cell::new(0), desk: Desk::new() }
     }
     fn now(&self) -> Option<Shared> {
         self.list.borrow().get(self.at.get()).cloned()
@@ -273,6 +277,7 @@ impl Ui {
                 gdk::Key::r => "turn",
                 gdk::Key::e => "edit",
                 gdk::Key::s => "favorite",
+                gdk::Key::F10 | gdk::Key::Menu => { v.more.popup(); return glib::Propagation::Stop }
                 gdk::Key::plus | gdk::Key::equal | gdk::Key::KP_Add => { v.canvas.closer(1.4, middle); return glib::Propagation::Stop }
                 gdk::Key::minus | gdk::Key::KP_Subtract => { v.canvas.closer(1.0 / 1.4, middle); return glib::Propagation::Stop }
                 gdk::Key::_0 => { v.canvas.whole(); return glib::Propagation::Stop }
@@ -293,7 +298,8 @@ impl Ui {
             let was = p.replace((x, y));
             // Moving the mouse brings the pointer and bars back in a slideshow.
             if (was.0 - x).abs() + (was.1 - y).abs() > 8.0 {
-                if let Some(ui) = ui.upgrade() { ui.stop_slideshow(); }
+                // Not at its start: when the bars go, a mouse that lies still is somewhere else in the photo.
+                if let Some(ui) = ui.upgrade().filter(|ui| ui.files.photo.since.get().elapsed() > Duration::from_millis(1200)) { ui.stop_slideshow(); }
             }
         });
         c.add_controller(motion);
@@ -544,12 +550,13 @@ impl Ui {
 
     // ---- slideshow -----------------------------------------------------------------------------
 
-    fn slideshow(self: &Rc<Self>) {
+    pub(super) fn slideshow(self: &Rc<Self>) {
         let v = &self.files.photo;
-        if v.list.borrow().len() < 2 {
+        if self.stop_slideshow() || v.list.borrow().len() < 2 {
             return;
         }
         v.showing.set(true);
+        v.since.set(std::time::Instant::now());
         v.all.set_reveal_top_bars(false);
         self.window.fullscreen();
         v.canvas.set_cursor_from_name(Some("none"));

@@ -18,8 +18,9 @@ enum Shots {
         func shot(_ name: String, settings: Bool = false) async {
             try? await Task.sleep(nanoseconds: 900_000_000)
             let window = settings ? NSApp.windows.first { isSettings($0) } : NSApp.windows.first { !isSettings($0) && $0.isVisible && $0.contentView != nil && $0.sheetParent == nil && !$0.className.contains("Popover") }
+            let slides = NSApp.windows.first { $0 is SlidesWindow && $0.isVisible }
             let popover = NSApp.windows.first { $0.isVisible && $0.className.contains("Popover") }
-            guard let view = (window?.attachedSheet ?? popover ?? window)?.contentView?.superview, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return need(false, "no window for \(name)") }
+            guard let view = (slides ?? window?.attachedSheet ?? popover ?? window)?.contentView?.superview, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return need(false, "no window for \(name)") }
             view.cacheDisplay(in: view.bounds, to: image)
             say(name)
             need((try? image.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(name + ".png"))) != nil, "couldn't save \(name)")
@@ -139,6 +140,32 @@ enum Shots {
         need(one("Sent.txt") == nil && model.trouble == nil, "the file didn't move")
         model.go(camera)
         await at(camera)
+        // One photo: next, turned, edited, a slideshow.
+        func ready(_ what: String, _ ok: () -> Bool) async {
+            for _ in 0..<100 where !ok() { try? await Task.sleep(nanoseconds: 50_000_000) }
+            need(ok() && model.trouble == nil, "never got to \(what)")
+        }
+        if let first = model.entries.first { await model.open(first) }
+        need(model.photo != nil, "the photo isn't shown")
+        await shot("11b-photo")
+        model.look(by: 1)
+        for _ in 0..<5 { model.turn() }
+        await ready("the turned photo") { model.turning == 0 && model.photo?.turn == 90 }
+        await shot("11c-turned")
+        let before = model.photo
+        model.editing = before
+        await shot("11d-edit")
+        if let before {
+            need(await model.saveEdit(before, Edit(turn: 90, straighten: 8, crop: CGRect(x: 0.2, y: 0.2, width: 0.5, height: 0.5), light: 30)), "the edited photo isn't saved")
+            need(model.editing == nil && model.photo?.turn == 0 && model.photo?.key != before.key, "the edited photo isn't shown")
+        }
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        await shot("11e-saved")
+        model.slideshow()
+        await shot("11f-slideshow")
+        SlidesWindow.close()
+        model.back()
+        need(model.photo == nil && model.shown?.place == camera, "the photo is still there")
         let photos = Array(Model.files(model.entries).prefix(3))
         await look(.renameMany(photos), "12-rename-many")
         await model.rename(photos, how: ["mode": "number", "text": "Holiday", "start": 1])
