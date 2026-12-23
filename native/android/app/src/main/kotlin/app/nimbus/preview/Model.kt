@@ -24,9 +24,14 @@ import org.json.JSONObject
 enum class Step { Loading, Phone, Qr, Code, Password, Files }
 
 data class Folder(val path: String, val name: String, val files: Int, val bytes: Long, val colour: String)
+/** This day in one earlier year. */
+data class Memory(val title: String, val date: Long, val files: List<Item>)
+
 data class Item(
     val key: String, val name: String, val folder: String, val size: Long, val date: Long, val mime: String, val kind: String,
     val favorite: Boolean, val thumb: Boolean, val seconds: Int, val complete: Boolean, val tags: List<String>, val note: String?,
+    /** How far the photo was turned here: 0, 90, 180 or 270. */
+    val turn: Int = 0,
 )
 data class Listing(val folders: List<Folder> = emptyList(), val files: List<Item> = emptyList())
 data class Overview(val files: Int = 0, val bytes: Long = 0, val folders: List<Folder> = emptyList(), val recent: List<Item> = emptyList(), val trash: Int = 0, val tags: List<String> = emptyList(), val exts: List<String> = emptyList())
@@ -90,6 +95,13 @@ class Model(private val app: Application) : AndroidViewModel(app) {
     var ready by mutableStateOf<Triple<File, String, After>?>(null)
     /** The photos to swipe through in the viewer, and the one it opened with. */
     var viewing by mutableStateOf<Pair<List<Item>, Int>?>(null)
+
+    /** The photo being edited, over the viewer. */
+    var editing by mutableStateOf<Item?>(null)
+    /** Turns that Telegram hasn't heard of yet. They're already on screen. */
+    var turning by mutableStateOf(0); private set
+    /** This day in earlier years, and what to call it. */
+    var memories by mutableStateOf<Pair<String, List<Memory>>>("" to emptyList()); private set
 
     /** Screens over the files; the last one is on top. */
     val pages = mutableStateListOf<Page>()
@@ -155,7 +167,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
         if (!demo) keep.signIn = null
         Pictures.forget()
         before.clear()
-        place = Place("home"); listing = Listing(); listed = null; overview = Overview(); query = null; picks = Picks(); understood = emptyList(); unfinished = emptyList(); details = null; viewing = null; asking = null; chosen = emptyMap(); newer = null; pages.clear()
+        place = Place("home"); listing = Listing(); listed = null; overview = Overview(); query = null; picks = Picks(); understood = emptyList(); unfinished = emptyList(); details = null; viewing = null; editing = null; memories = "" to emptyList(); asking = null; chosen = emptyMap(); newer = null; pages.clear()
         loaded = false; offline = false; account = ""
         step = Step.Phone
         // Starting without a sign-in also empties what's kept of the last one.
@@ -337,6 +349,8 @@ class Model(private val app: Application) : AndroidViewModel(app) {
                     understood = emptyList()
                     val a = Engine.ask("overview") as JSONObject
                     overview = Overview(a.getInt("files"), a.getLong("bytes"), a.getJSONArray("folders").map(::folder), a.getJSONArray("recent").map(::item), a.getJSONObject("counts").getInt("trash"), a.getJSONArray("tags").words(), a.getJSONArray("exts").words())
+                    val old = Engine.ask("memories") as JSONObject
+                    memories = old.getString("title") to old.getJSONArray("years").map { Memory(it.getString("title"), it.getLong("date"), it.getJSONArray("files").map(::item)) }.filter { it.files.isNotEmpty() }
                 } else {
                     val view = if (at.view == "home") "all" else at.view
                     // Photos are always in order of time, like in every gallery.
@@ -346,7 +360,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
                 }
                 listed = next
                 if (chosen.isNotEmpty()) chosen = onScreen().filter { it.key in chosen }.associateBy { it.key }
-                viewing = viewing?.let { (photos, first) -> onScreen().associateBy { it.key }.let { new -> photos.map { new[it.key] ?: it } to first } }
+                follow()
             }
         }
     }
@@ -377,13 +391,48 @@ class Model(private val app: Application) : AndroidViewModel(app) {
     fun open(f: Item) {
         when {
             !f.complete -> trouble = Trouble("Parts of this file are missing in Telegram, so it can't be opened.", "MISSING")
-            f.kind == "photo" -> {
-                val photos = onScreen().filter { it.kind == "photo" && it.complete }
-                viewing = photos to photos.indexOfFirst { it.key == f.key }.coerceAtLeast(0)
-            }
+            f.kind == "photo" -> look(f, onScreen())
             else -> hand(f, After.Open)
         }
     }
+    /** A photo in the viewer, with the others from there to go on to. */
+    fun look(f: Item, all: List<Item>) {
+        val photos = all.filter { it.kind == "photo" && it.complete }.ifEmpty { listOf(f) }
+        viewing = photos to photos.indexOfFirst { it.key == f.key }.coerceAtLeast(0)
+    }
+    /** The viewer after a change: turned, renamed or starred ones stay, ones that are gone go. */
+    private suspend fun follow() {
+        val (photos, first) = viewing ?: return
+        if (turning > 0) return
+        val now = (Engine.ask("look", "keys" to keys(photos)) as JSONArray).map(::item)
+        // Meanwhile it was closed, or shows others.
+        if (viewing?.first === photos && turning == 0) viewing = if (now.isEmpty()) null else now to first
+    }
+    private fun swap(key: String, to: (Item) -> Item) { viewing = viewing?.let { (all, first) -> all.map { if (it.key == key) to(it) else it } to first } }
+    fun turn(f: Item) {
+        swap(f.key) { it.copy(turn = (it.turn + 90) % 360) }
+        turning++
+        viewModelScope.launch {
+            guarded { Engine.ask("turn", "keys" to keys(listOf(f)), "by" to 90) }
+            if (--turning == 0) show()
+        }
+    }
+    /** The photo with these changes, small enough for the screen. Null when it can't be made. */
+    suspend fun preview(f: Item, edit: JSONObject): File? {
+        var made: File? = null
+        guarded { made = File((Engine.ask("preview", "key" to f.key, "edit" to edit) as JSONObject).getString("path")) }
+        return made
+    }
+    /** Whether it worked. The one before stays as an earlier version. */
+    suspend fun saveEdit(f: Item, edit: JSONObject): Boolean = guarded {
+        val key = (Engine.ask("saveEdit", "key" to f.key, "edit" to edit) as JSONObject).getString("key")
+        val made = (Engine.ask("look", "keys" to JSONArray(listOf(key))) as JSONArray).map(::item).first()
+        swap(f.key) { made }
+        editing = null
+        said = Said("Saved. The one before is under Details.")
+        show()
+    }
+
     /** Fetches a file and hands it to another app. */
     fun hand(f: Item, after: After) = transfer(app.getString(if (after == After.Open) R.string.opening else R.string.fetching, f.name)) {
         ready = Triple(fetch(f.key, it.op), f.mime, after)
@@ -575,7 +624,7 @@ private fun folder(a: JSONObject) = Folder(a.getString("path"), a.getString("nam
 private fun item(a: JSONObject) = Item(
     a.getString("key"), a.getString("name"), a.getString("folder"), a.getLong("size"), a.getLong("date"), a.getString("mime"), a.getString("category"),
     a.getBoolean("favorite"), a.getBoolean("hasThumb"), if (a.isNull("seconds")) 0 else a.getInt("seconds"), a.getBoolean("complete"),
-    a.getJSONArray("tags").words(), if (a.isNull("note")) null else a.getString("note"),
+    a.getJSONArray("tags").words(), if (a.isNull("note")) null else a.getString("note"), a.optInt("turn"),
 )
 internal fun <T> JSONArray.map(f: (JSONObject) -> T): List<T> = (0 until length()).map { f(getJSONObject(it)) }
 internal fun JSONArray.words(): List<String> = (0 until length()).map { getString(it) }

@@ -89,7 +89,7 @@ fn from_sign_in_to_upload() {
     let files = |v: Value| names(&ok(v)["files"]);
     assert_eq!(files(json!({ "call": "list", "view": "favorites", "sort": "name" })), ["Harbour.jpg", "IMG_2043.jpg", "Rainy evening.mp3", "Rental agreement.pdf"]);
     assert_eq!(files(json!({ "call": "list", "view": "videos" })), ["Morning walk.mp4"]);
-    assert_eq!(files(json!({ "call": "list", "view": "photos", "sort": "oldest" }))[..2], ["Harbour.jpg", "Old town.jpg"]);
+    assert_eq!(files(json!({ "call": "list", "view": "photos", "sort": "oldest" }))[..2], ["Old town.jpg", "Harbour.jpg"]);
     assert_eq!(files(json!({ "call": "list", "view": "all", "sort": "largest" }))[0], "Recording.wav");
     assert_eq!(files(json!({ "call": "list", "query": "TICK pdf" })), ["Tickets.pdf"]);
     assert_eq!(files(json!({ "call": "list", "folder": "/Music", "query": "tick" })), Vec::<String>::new());
@@ -215,6 +215,46 @@ fn from_sign_in_to_upload() {
     let film = up(json!({ "path": mine, "name": "Clip.mp4", "thumb": small, "video": [640, 480, 12.5] }));
     let d = ok(json!({ "call": "details", "key": film }));
     assert_eq!((d["width"].as_i64(), d["height"].as_i64(), d["parts"].as_i64(), d["versions"].clone()), (Some(640), Some(480), Some(1), json!([])));
+
+    // Photos: turned everywhere it's shown, and edited into a new version.
+    let find = |name: &str| ok(json!({ "call": "list", "view": "all", "query": name }))["files"][0].clone();
+    let size = |path: &Value| image::ImageReader::open(path.as_str().unwrap()).unwrap().with_guessed_format().unwrap().into_dimensions().unwrap();
+    let harbour = find("Harbour.jpg");
+    let (key, before) = (harbour["key"].clone(), ok(json!({ "call": "thumb", "key": harbour["key"] })));
+    let (w, h) = size(&before);
+    ok(json!({ "call": "turn", "keys": [key], "by": 90 }));
+    assert_eq!(find("Harbour.jpg")["turn"], 90);
+    let after = ok(json!({ "call": "thumb", "key": key }));
+    assert!(after != before && size(&after) == (h, w));
+    ok(json!({ "call": "turn", "keys": [key], "by": -90 }));
+    assert_eq!((find("Harbour.jpg")["turn"].clone(), ok(json!({ "call": "thumb", "key": key }))), (json!(0), before));
+    // Pressed quickly: every turn counts.
+    let turns: Vec<_> = (0..5).map(|_| json!({ "call": "turn", "keys": [key], "by": 90 })).map(|v| std::thread::spawn(move || ok(v))).collect();
+    turns.into_iter().for_each(|t| drop(t.join().unwrap()));
+    assert_eq!(find("Harbour.jpg")["turn"], 90);
+    same_in_telegram();
+
+    let (w, h) = size(&ok(json!({ "call": "open", "key": key }))["path"]);
+    let edit = json!({ "turn": 90, "light": 20, "crop": { "x": 0.0, "y": 0.0, "w": 1.0, "h": 0.5 } });
+    let seen = ok(json!({ "call": "preview", "key": key, "edit": edit }));
+    let (sw, sh) = size(&seen["path"]);
+    assert!((seen["width"].as_u64(), seen["height"].as_u64()) == (Some(sw.into()), Some(sh.into())) && (sw > sh) == (h > w), "the whole of it, turned");
+    let crop = ok(json!({ "call": "crop", "shape": 2.0, "ratio": 1.0 }));
+    assert_eq!(crop, json!({ "x": 0.25, "y": 0.0, "w": 0.5, "h": 1.0 }));
+    let again = ok(json!({ "call": "saveEdit", "key": key, "edit": edit }))["key"].clone();
+    let new = find("Harbour.jpg");
+    assert_eq!((&new["key"], &new["turn"], &new["favorite"], &new["date"]), (&again, &json!(0), &json!(true), &harbour["date"]), "turned once, and still from the same day");
+    assert_eq!(size(&ok(json!({ "call": "open", "key": again }))["path"]), (h, (f64::from(w) * 0.5).round() as u32));
+    assert_eq!(ok(json!({ "call": "details", "key": again }))["versions"][0]["key"], key);
+    assert_eq!(ok(json!({ "call": "unfinished" })), json!([]));
+    assert!(ask(json!({ "call": "preview", "key": find("Welcome.txt")["key"] }))["error"].as_str().unwrap().contains("format"));
+    same_in_telegram();
+
+    assert_eq!(names(&ok(json!({ "call": "look", "keys": [key, again, "m:main:0"] }))), ["Harbour.jpg"], "not the version before");
+
+    let old = ok(json!({ "call": "memories" }));
+    let years: Vec<_> = old["years"].as_array().unwrap().iter().map(|y| (y["title"].as_str().unwrap(), y["files"][0]["name"].as_str().unwrap())).collect();
+    assert_eq!((old["title"].as_str(), years), (Some("On this day"), vec![("1 year ago", "Harbour.jpg"), ("3 years ago", "Old town.jpg")]));
 
     // Parts: one file to the person, the same bytes back.
     let parts = up(json!({ "path": mine, "name": "Big.bin", "partMB": 1 }));

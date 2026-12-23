@@ -22,15 +22,17 @@ object Pictures {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
     fun forget() = seen.evictAll()
-    fun known(key: String): ImageBitmap? = seen.get(key)?.asImageBitmap()
+    /** Turned, it's another small picture. */
+    private fun name(f: Item) = "${f.key} ${f.turn}"
+    fun known(f: Item): ImageBitmap? = seen.get(name(f))?.asImageBitmap()
 
-    suspend fun small(key: String): ImageBitmap? {
-        known(key)?.let { return it }
+    suspend fun small(f: Item): ImageBitmap? {
+        known(f)?.let { return it }
         // Only for what stays in view: flicking past a thousand photos shouldn't fetch them all.
         delay(60)
-        val path = runCatching { Engine.ask("thumb", "key" to key) }.getOrNull() as? String ?: return null
+        val path = runCatching { Engine.ask("thumb", "key" to f.key) }.getOrNull() as? String ?: return null
         val b = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) } ?: return null
-        seen.put(key, b)
+        seen.put(name(f), b)
         return b.asImageBitmap()
     }
 
@@ -54,6 +56,6 @@ object Pictures {
 }
 
 @Composable
-fun smallPicture(f: Item): State<ImageBitmap?> = produceState(if (f.thumb) Pictures.known(f.key) else null, f.key) {
-    value = if (f.thumb) Pictures.small(f.key) else null
+fun smallPicture(f: Item): State<ImageBitmap?> = produceState(if (f.thumb) Pictures.known(f) else null, f.key, f.turn) {
+    value = if (f.thumb) Pictures.small(f) else null
 }

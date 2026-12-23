@@ -112,7 +112,7 @@ impl Ui {
         self.window.add_action(&a);
     }
     pub fn showing_files(&self) -> bool {
-        self.pages.visible_child_name().as_deref() == Some("files")
+        self.pages.visible_child_name().as_deref() == Some("files") && !self.files.viewing()
     }
 
     /// Shows a problem, with its code for whoever is asked about it.

@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 mod edit;
 pub use edit::{norm_tag, patched, Naming};
 use edit::Change;
+mod photo;
 mod send;
 pub use send::{Found, Upload};
 
@@ -132,6 +133,9 @@ pub struct Client {
     pictures: tokio::sync::Semaphore,
     /// Files being fetched: asked for twice at once, the second waits and then finds it there.
     fetching: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    easel: photo::Easel,
+    /// Each turn starts from where the one before ended.
+    turning: tokio::sync::Mutex<()>,
 }
 
 impl Client {
@@ -169,7 +173,7 @@ impl Client {
     }
 
     pub fn over(app: App, tg: Telegram, cache: &Path) -> Client {
-        Client { tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        Client { tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), turning: Default::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -275,7 +279,7 @@ impl Client {
     fn forget(&self) {
         let _ = std::fs::remove_file(self.cache.join(LIST));
         send::remove_unfinished(&self.cache);
-        for f in [PICTURES, OPENED] {
+        for f in [PICTURES, OPENED, EASEL] {
             let _ = std::fs::remove_dir_all(self.cache.join(f));
         }
     }
@@ -294,7 +298,7 @@ impl Client {
                 Err(_) => 0,
             }).sum()
         }
-        let all = [PICTURES, OPENED].map(|f| self.cache.join(f));
+        let all = [PICTURES, OPENED, EASEL].map(|f| self.cache.join(f));
         if clear {
             all.iter().for_each(|f| drop(std::fs::remove_dir_all(f)));
         }
@@ -409,12 +413,12 @@ impl Client {
         let Some(p) = f.parts.first().filter(|p| p.has_thumb) else { return Ok(Value::Null) };
         let to = self.cache.join(PICTURES).join(plain(key));
         if to.exists() {
-            return Ok(json!(to));
+            return self.turned_small(&to, &f).await;
         }
         let one = self.one(&to);
         let _one = one.lock().await;
         if to.exists() {
-            return Ok(json!(to));
+            return self.turned_small(&to, &f).await;
         }
         let _turn = self.pictures.acquire().await;
         let bytes = self.tg.thumbnail(&p.src, p.id).await?;
@@ -422,7 +426,7 @@ impl Client {
             return Ok(Value::Null);
         }
         private_folder(&self.cache.join(PICTURES)).and_then(|()| std::fs::write(beside(&to), bytes)).and_then(|()| std::fs::rename(beside(&to), &to)).map_err(|e| disk(&e))?;
-        Ok(json!(to))
+        self.turned_small(&to, &f).await
     }
 
     // ---- moving files --------------------------------------------------------------------------
@@ -503,6 +507,8 @@ impl Client {
 const LIST: &str = "files.json";
 const PICTURES: &str = "pictures";
 const OPENED: &str = "open";
+/// Photos being edited.
+const EASEL: &str = "edit";
 
 #[derive(Serialize, Deserialize)]
 struct List {
@@ -537,7 +543,7 @@ fn when(f: &CloudFile) -> i64 {
 fn shown(f: &CloudFile) -> Value {
     json!({
         "key": f.key, "name": f.name, "size": f.size, "mime": f.mime, "category": f.category, "date": when(f), "folder": f.folder, "favorite": f.fav, "tags": f.tags, "note": f.note, "trashed": f.trashed,
-        "hasThumb": f.parts.first().is_some_and(|p| p.has_thumb), "seconds": f.media.as_ref().and_then(|m| m["dur"].as_i64()), "complete": f.missing.is_empty(),
+        "hasThumb": f.parts.first().is_some_and(|p| p.has_thumb), "seconds": f.media.as_ref().and_then(|m| m["dur"].as_i64()), "complete": f.missing.is_empty(), "turn": f.rot.unwrap_or(0),
     })
 }
 

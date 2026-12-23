@@ -155,7 +155,7 @@ fn new_names(files: &[CloudFile], how: &Naming) -> Vec<String> {
 }
 
 impl Client {
-    fn files(&self, keys: &[String]) -> Res<Vec<CloudFile>> {
+    pub(super) fn files(&self, keys: &[String]) -> Res<Vec<CloudFile>> {
         let lib = lock(&self.library);
         let by_key: HashMap<&str, &CloudFile> = lib.files.iter().map(|f| (f.key.as_str(), f)).collect();
         keys.iter().map(|k| by_key.get(k.as_str()).map(|f| (*f).clone()).ok_or_else(gone)).collect()
@@ -210,7 +210,7 @@ impl Client {
 
     /// Goes through files a hundred at a time with their newest details. What was done before a problem or a
     /// stop stays done, and shows.
-    async fn each<'a>(&'a self, files: &'a [CloudFile], op: &'a Op, change: impl Fn(&CloudFile) -> Vec<(&'static str, Option<Value>)>) -> Res<()> {
+    pub(super) async fn each<'a>(&'a self, files: &'a [CloudFile], op: &'a Op, change: impl Fn(&CloudFile) -> Vec<(&'static str, Option<Value>)>) -> Res<()> {
         let _one = self.editing.lock().await;
         op.total.store(files.len() as u64, Relaxed);
         let mut changed = vec![];

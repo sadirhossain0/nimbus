@@ -17,8 +17,15 @@ struct Folder: Identifiable, Hashable {
 struct Item: Identifiable, Hashable {
     private(set) var key: String, complete: Bool
     let name: String, folder: String, kind: String, size: Int64, date: Date, seconds: Int, favorite: Bool, hasThumb: Bool, tags: [String], note: String
+    /// How far the photo was turned here: 0, 90, 180 or 270.
+    var turn: Int
+    /// An earlier version of a file.
+    private(set) var older = false
     var id: String { key }
+    /// Turned, it's another small picture.
+    var picture: String { "\(key) \(turn)" }
     init(_ a: [String: Any]) {
+        turn = a["turn"] as? Int ?? 0
         key = a["key"] as? String ?? ""
         name = a["name"] as? String ?? ""
         folder = a["folder"] as? String ?? "/"
@@ -35,7 +42,7 @@ struct Item: Identifiable, Hashable {
     /// An earlier version of this file, to open or save.
     func version(_ key: String) -> Item {
         var f = self
-        (f.key, f.complete) = (key, true)
+        (f.key, f.complete, f.older) = (key, true, true)
         return f
     }
 }
@@ -153,6 +160,16 @@ final class Model: ObservableObject {
     @Published private(set) var offline = false
     @Published private(set) var jobs: [Job] = []
     @Published var preview: URL?
+    /// The photos in the viewer, and which one is on screen.
+    @Published var viewing: [Item] = []
+    @Published var at = 0
+    /// The photo being edited.
+    @Published var editing: Item?
+    /// Turns that Telegram hasn't heard of yet. They're already on screen.
+    var turning = 0
+    /// This day in earlier years.
+    @Published private(set) var memories: [Memory] = []
+    @Published private(set) var day = ""
     @Published var look = Look(rawValue: UserDefaults.standard.string(forKey: "look") ?? "") ?? .grid { didSet { UserDefaults.standard.set(look.rawValue, forKey: "look") } }
     @Published var sort = UserDefaults.standard.string(forKey: "sort") ?? "newest" {
         didSet { if sort != oldValue { UserDefaults.standard.set(sort, forKey: "sort"); showSoon() } }
@@ -172,7 +189,7 @@ final class Model: ObservableObject {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("app.nimbus.cloud.preview", isDirectory: true)
     }
     var ready: Bool { step == .files }
-    var canGoBack: Bool { ready && (!query.isEmpty || picks.any || !before.isEmpty) }
+    var canGoBack: Bool { ready && (!viewing.isEmpty || !query.isEmpty || picks.any || !before.isEmpty) }
 
     // MARK: Start and problems
 
@@ -268,6 +285,7 @@ final class Model: ObservableObject {
         query = ""
         (picks, understood, filtering, unfinished) = (Picks(), [], false, [])
         chosen = []
+        (viewing, editing, memories) = ([], nil, [])
         (asking, sure, said, newer) = (nil, nil, nil, nil)
         account = ""
         loaded = false
@@ -317,6 +335,7 @@ final class Model: ObservableObject {
         move(to)
     }
     func back() {
+        if !viewing.isEmpty { viewing = []; return }
         if !query.isEmpty || picks.any { (query, picks) = ("", Picks()); return }
         if let p = before.popLast() { move(p) }
     }
@@ -326,6 +345,7 @@ final class Model: ObservableObject {
         go(up == "/" || up.isEmpty ? Place(view: "home") : Place(view: "folder", folder: up))
     }
     private func move(_ to: Place) {
+        viewing = []
         place = to
         chosen = []
         query = ""
@@ -370,16 +390,22 @@ final class Model: ObservableObject {
                 understood = (a["understood"] as? [[String: Any]] ?? []).map { Understood(label: $0["label"] as? String ?? "", left: $0["rest"] as? String ?? "") }
                 list = (a["folders"] as? [[String: Any]] ?? []).map { .folder(Folder($0)) } + (a["files"] as? [[String: Any]] ?? []).map { .file(Item($0)) }
             }
+            let old = next.start ? try await Engine.object("memories") : [:]
             // A slow earlier answer must not replace a later one.
             guard at == self.place, words == self.query.trimmingCharacters(in: .whitespaces), picks == self.picks else { return }
             self.overview = Overview(
                 files: o["files"] as? Int ?? 0, bytes: (o["bytes"] as? NSNumber)?.int64Value ?? 0, counts: o["counts"] as? [String: Int] ?? [:],
                 folders: (o["folders"] as? [[String: Any]] ?? []).map { Folder($0) }, recent: (o["recent"] as? [[String: Any]] ?? []).map { Item($0) }, tags: o["tags"] as? [String] ?? [], exts: o["exts"] as? [String] ?? [])
+            if next.start {
+                self.memories = (old["years"] as? [[String: Any]] ?? []).compactMap { Memory($0) }
+                self.day = old["title"] as? String ?? ""
+            }
             self.understood = understood
             self.entries = list
             if !self.chosen.isEmpty { self.chosen.formIntersection(list.map(\.id)) }
             self.shown = next
         }
+        await follow()
     }
 
     // MARK: Uploads and downloads
@@ -420,6 +446,7 @@ final class Model: ObservableObject {
         case .file(let f):
             // In the trash nothing opens.
             if inTrash { return }
+            if f.kind == "photo", f.complete, !f.older { view(f, in: shown?.start == true ? overview.recent : Self.files(entries)); return }
             await job("Opening \(f.name)") { op in
                 let url = try await self.fetch(f, op)
                 if !self.demo, !NSWorkspace.shared.open(url) { throw Engine.Problem(text: "No app on this Mac can open this kind of file.", code: "NO_APP") }

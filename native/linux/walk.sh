@@ -4,8 +4,8 @@
 # Needs xvfb, xdotool, imagemagick and dbus. The window's title says where it is.
 set -euo pipefail; ALL=()
 if [ -z "${WALKING:-}" ]; then
-  # Three parts, each with a computer of its own, so it's done sooner.
-  for LOOK in light dark; do for HALF in 1 2 3; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; done; done
+  # Four parts, each with a computer of its own, so it's done sooner.
+  for LOOK in light dark; do for HALF in 1 2 3 4; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; done; done
   for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
   exit ${BAD:-0}
 fi
@@ -28,7 +28,17 @@ xdotool type "+1 555 0100"; key Return; sleep 0.6
 if [ $HALF = 1 ]; then xdotool type "9"; key Return; shot 2-wrong-code; key Return; key ctrl+a; fi
 xdotool type "12345"; key Return
 at "Home"
-if [ $HALF = 3 ]; then
+if [ $HALF = 4 ]; then
+# One photo: turned, the next one, cropped, adjusted, saved, a slideshow, and back.
+shot 50-memories; xdotool mousemove 360 130 click 1; at "Camera"; sleep 1
+xdotool mousemove 330 180 click --repeat 2 --delay 80 1; at "IMG"; sleep 1; shot 51-photo
+key r; shot 52-turned; key r r r; sleep 1; key Right; shot 53-next; key Left
+key e; sleep 2; xdotool mousemove 289 65 mousedown 1 mousemove 340 90 mousemove 400 140; sleep 0.4; xdotool mouseup 1; shot 54-crop
+xdotool mousemove 527 569 click 1; shot 55-square; xdotool mousemove 570 660 click 1
+xdotool mousemove 650 520 click --repeat 5 1; sleep 0.5; shot 56-adjust
+xdotool mousemove 1046 24 click 1; sleep 2; shot 57-saved; key F10; shot 58-menu; key Escape
+key F5; sleep 4.3; shot 59-slideshow; key Escape; at "IMG"; key Escape; at "Camera"; shot 60-back
+elif [ $HALF = 3 ]; then
 shot 28-updated; key Escape; shot 29-newer-banner
 key ctrl+comma; shot 30-settings; xdotool mousemove 655 349 click 1; sleep 0.5; shot 31-green; key Escape
 key ctrl+comma; for _ in 1 2 3 4 5 6 7 8 9 10; do xdotool click --repeat 8 5; done; xdotool mousemove 540 400 click --repeat 30 5; shot 32-settings-below; key Escape

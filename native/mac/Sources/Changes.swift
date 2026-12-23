@@ -60,7 +60,8 @@ extension Model {
     var canAdd: Bool { loaded && ["home", "folder"].contains(place.view) }
     /// Whether there are tiles or lines to choose from.
     var listing: Bool { step == .files && shown?.start == false }
-    var picked: [Entry] { listing ? entries.filter { chosen.contains($0.id) } : [] }
+    /// While a photo is open, that one: the menus are about what's on screen.
+    var picked: [Entry] { viewing.indices.contains(at) ? [.file(viewing[at])] : listing ? entries.filter { chosen.contains($0.id) } : [] }
     var pickedFiles: [Item] { Self.files(picked) }
     static func files(_ all: [Entry]) -> [Item] {
         all.compactMap { e -> Item? in
@@ -200,7 +201,7 @@ struct Acts: View {
 struct PickedBar: View {
     @ObservedObject var model: Model
     var body: some View {
-        let all = model.picked
+        let all = model.viewing.isEmpty ? model.picked : []
         if all.count > 0 {
             let files = Model.files(all).count, folders = all.count - files
             Divider()

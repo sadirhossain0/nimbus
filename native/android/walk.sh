@@ -31,10 +31,14 @@ tap "9"; adb shell input keyevent DEL; adb shell input text 12345; adb shell inp
 see "Camera"; see "What's new"; shot 3-home
 # A newer version: what changed in it, and not being told again.
 tap "What's new"; see "Skip this version"; shot 3b-newer; tap "Skip this version"; see "Camera"
+adb shell input swipe 150 450 150 100 600; see "On this day"; shot 3-home-memories
 adb shell input swipe 150 450 150 100 600; see "IMG_2047.jpg"; shot 3-home-recent
-adb shell input swipe 150 150 150 550 600; tap "Camera"; see "IMG_2046.jpg"; shot 4-folder
+adb shell input swipe 150 150 150 550 600; adb shell input swipe 150 150 150 550 600; tap "Camera"; see "IMG_2046.jpg"; shot 4-folder
 adb shell input keyevent BACK; tap "Photos"; sleep 2; shot 5-photos
 tap "IMG_2047.jpg"; see "Share"; sleep 1; shot 6-viewer
+# One photo: turned, cropped and saved, then a slideshow that a tap ends.
+tap "Turn"; sleep 1; shot 6b-turned
+tap "Edit"; see "Straighten"; tap "Square"; shot 6c-crop; tap "Adjust"; see "Contrast"; shot 6d-adjust; tap "Save"; sleep 3; shot 6e-saved; tap "Slideshow"; sleep 4; shot 6f-slideshow; adb shell input tap 150 300; see "Share"
 adb shell input keyevent BACK; tap "Home"; tap "Search"; adb shell input text welcome; see "Welcome.txt"; shot 7-search
 tap "More for Welcome.txt"; see "Save a copy"; shot 8-menu
 tap "Open"; sleep 3

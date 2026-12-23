@@ -22,6 +22,10 @@ pub struct Entry {
     pub favorite: bool,
     pub tags: Vec<String>,
     pub note: Option<String>,
+    /// Degrees a photo is shown turned.
+    pub turn: i64,
+    /// An earlier version of a file.
+    pub older: bool,
     seconds: Option<u64>,
     kind: String,
     colour: String,
@@ -38,7 +42,7 @@ pub fn size(n: &Value) -> String {
 impl Entry {
     pub fn folder(f: &Value) -> Shared {
         Rc::new(Entry {
-            id: text(f, "path"), is_folder: true, name: text(f, "name"), folder: String::new(), size: count(f["files"].as_u64().unwrap_or(0)), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None,
+            id: text(f, "path"), is_folder: true, name: text(f, "name"), folder: String::new(), size: count(f["files"].as_u64().unwrap_or(0)), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, older: false,
             seconds: None, kind: "folder".into(), colour: text(f, "colour"),
         })
     }
@@ -47,18 +51,25 @@ impl Entry {
         Rc::new(Entry {
             id: text(f, "key"), is_folder: false, name: text(f, "name"), folder: text(f, "folder"), size: size(&f["size"]), date: date.trim().into(), complete: f["complete"] == true, thumb: f["hasThumb"] == true,
             favorite: f["favorite"] == true, tags: f["tags"].as_array().map(|t| t.iter().filter_map(|t| t.as_str().map(Into::into)).collect()).unwrap_or_default(),
-            note: f["note"].as_str().map(Into::into), seconds: f["seconds"].as_u64(), kind: text(f, "category"), colour: String::new(),
+            note: f["note"].as_str().map(Into::into), turn: f["turn"].as_i64().unwrap_or(0), older: false, seconds: f["seconds"].as_u64(), kind: text(f, "category"), colour: String::new(),
         })
     }
     /// One of its earlier versions, to open or save.
     pub fn version(&self, key: &str) -> Shared {
-        Rc::new(Entry { id: key.into(), is_folder: false, name: self.name.clone(), folder: self.folder.clone(), size: String::new(), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, seconds: None, kind: self.kind.clone(), colour: String::new() })
+        Rc::new(Entry { id: key.into(), is_folder: false, name: self.name.clone(), folder: self.folder.clone(), size: String::new(), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, older: true, seconds: None, kind: self.kind.clone(), colour: String::new() })
     }
     pub fn boxed(self: Rc<Self>) -> glib::BoxedAnyObject {
         glib::BoxedAnyObject::new(self)
     }
     pub fn of(o: Option<glib::Object>) -> Option<Shared> {
         Some(o?.downcast_ref::<glib::BoxedAnyObject>()?.borrow::<Shared>().clone())
+    }
+    pub fn is_photo(&self) -> bool {
+        self.kind == "photo"
+    }
+    /// Turned, it's another small picture.
+    pub fn picture(&self) -> String {
+        format!("{} {}", self.id, self.turn)
     }
     fn icon(&self) -> &'static str {
         match self.kind.as_str() {
@@ -97,6 +108,8 @@ pub fn style() {
         .colour-system > radio, .colour-system > check { background: linear-gradient(135deg, #ffffff 50%, #303030 50%); color: transparent; }
         .colour-blue > radio, .colour-blue > check { background: #2e6bd6; } .colour-green > radio, .colour-green > check { background: #147a59; } .colour-purple > radio, .colour-purple > check { background: #6f4ee0; }
         .colour-orange > radio, .colour-orange > check { background: #b9561a; } .colour-pink > radio, .colour-pink > check { background: #c13a70; }
+        .memory { padding: 28px 12px 10px; color: white; background: linear-gradient(transparent, rgba(0,0,0,.75)); }
+        .photo-page { background: black; color: white; } .photo-page headerbar { background: black; color: white; box-shadow: none; } .photo-page .go { background: alpha(black, .45); color: white; }
         .code { background: white; border-radius: 16px; }
         .drop-here { box-shadow: inset 0 0 0 3px @accent_bg_color; }",
     );
@@ -111,6 +124,10 @@ pub fn style() {
 thread_local! {
     /// Small pictures already read, so scrolling back shows them at once.
     static SEEN: RefCell<(HashMap<String, gdk::Texture>, VecDeque<String>)> = RefCell::default();
+}
+/// The small picture of this one, when it was on screen before.
+pub fn seen(e: &Entry) -> Option<gdk::Texture> {
+    SEEN.with_borrow(|s| s.0.get(&e.picture()).cloned())
 }
 pub fn forget_pictures() {
     SEEN.take();
@@ -149,27 +166,27 @@ impl Preview {
     }
 
     pub fn set(&self, e: &Shared) {
-        *self.now.borrow_mut() = e.id.clone();
+        *self.now.borrow_mut() = e.picture();
         self.icon.set_icon_name(Some(e.icon()));
         restyle(&self.icon, &e.style());
         self.badge.set_visible(e.seconds.is_some() && !self.small);
         if let Some(s) = e.seconds {
             self.badge.set_label(&if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) });
         }
-        let seen = SEEN.with_borrow(|s| s.0.get(&e.id).cloned());
+        let seen = SEEN.with_borrow(|s| s.0.get(&e.picture()).cloned());
         self.picture.set_paintable(seen.as_ref());
         self.picture.set_visible(seen.is_some());
         if !e.thumb || seen.is_some() {
             return;
         }
-        let (me, id) = (self.clone(), e.id.clone());
+        let (me, key, id) = (self.clone(), e.id.clone(), e.picture());
         glib::spawn_future_local(async move {
             // Only for what stays in view: flicking past a thousand photos shouldn't fetch them all.
             glib::timeout_future(Duration::from_millis(80)).await;
             if *me.now.borrow() != id {
                 return;
             }
-            let Ok(Value::String(path)) = ask(json!({ "call": "thumb", "key": id })).await else { return };
+            let Ok(Value::String(path)) = ask(json!({ "call": "thumb", "key": key })).await else { return };
             let Ok(Ok(t)) = gio::spawn_blocking(move || gdk::Texture::from_filename(path)).await else { return };
             SEEN.with_borrow_mut(|s| {
                 // The oldest ones go first: each takes up to a megabyte.

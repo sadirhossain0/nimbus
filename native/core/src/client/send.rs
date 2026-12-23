@@ -32,6 +32,9 @@ pub struct Upload {
     /// Without these it's done as always: a small picture is made, and a checksum kept.
     pub thumbnail: Option<bool>,
     pub checksum: Option<bool>,
+    /// When and where it was taken, for a file that doesn't say so itself.
+    #[serde(skip)]
+    pub taken: Option<picture::Taken>,
 }
 
 /// A file an app found by itself: `folder` is inside the one it goes to, "" for one that was picked alone.
@@ -103,6 +106,9 @@ fn changed_while() -> Error {
 }
 
 impl Upload {
+    pub(super) fn of(path: PathBuf, name: String, folder: String) -> Self {
+        Upload { path, name, folder, ..Default::default() }
+    }
     fn open(&self) -> Res<std::fs::File> {
         #[cfg(unix)]
         if let Some(fd) = self.fd {
@@ -129,7 +135,9 @@ fn extras(u: &Upload, name: &str, file: &std::fs::File, size: u64) -> Extras {
     let mime = meta::guess_mime(name, "");
     let mut e = Extras { video: u.video, thumb: u.thumb.as_ref().and_then(|p| std::fs::File::open(p).ok()).and_then(|mut f| picture::small(&mut f)).map(|s| s.jpeg), ..Default::default() };
     let Ok(mut f) = file.try_clone() else { return e };
-    if mime == "image/jpeg" {
+    if let Some(t) = &u.taken {
+        e.taken = t.clone();
+    } else if mime == "image/jpeg" {
         e.taken = picture::taken(&mut f);
     }
     if u.thumbnail == Some(false) {
@@ -374,6 +382,15 @@ impl Client {
         }).collect::<Vec<_>>())
     }
     /// Doesn't go on with it: the parts that are stored are deleted too.
+    /// This file is about to go: nothing can go on with it.
+    pub(super) async fn forget_path(&self, path: &Path) {
+        let recs: Vec<Unfinished> = lock(&self.unfinished).iter().filter(|r| r.path == path).cloned().collect();
+        for r in recs {
+            if self.drop_unfinished(&r.name, &r.folder, r.changed).await.is_err() {
+                self.forget_unfinished(&r);
+            }
+        }
+    }
     pub async fn drop_unfinished(&self, name: &str, folder: &str, changed: i64) -> Res<Value> {
         let folder = meta::norm_path(folder);
         let recs: Vec<Unfinished> = lock(&self.unfinished).iter().filter(|r| r.name == name && r.folder == folder && r.changed == changed).cloned().collect();

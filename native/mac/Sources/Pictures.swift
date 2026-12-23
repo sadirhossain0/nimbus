@@ -11,15 +11,15 @@ enum Pictures {
         return c
     }()
 
-    static func known(_ key: String) -> NSImage? { seen.object(forKey: key as NSString) }
+    static func known(_ f: Item) -> NSImage? { seen.object(forKey: f.picture as NSString) }
     static func forget() { seen.removeAllObjects() }
 
-    static func small(_ key: String) async -> NSImage? {
-        if let i = known(key) { return i }
+    static func small(_ f: Item) async -> NSImage? {
+        if let i = known(f) { return i }
         // Only for what stays in view: flicking past a thousand photos shouldn't fetch them all.
         try? await Task.sleep(nanoseconds: 60_000_000)
-        guard !Task.isCancelled, let path = try? await Engine.ask("thumb", ["key": key]) as? String, let image = NSImage(contentsOfFile: path) else { return nil }
-        seen.setObject(image, forKey: key as NSString)
+        guard !Task.isCancelled, let path = try? await Engine.ask("thumb", ["key": f.key]) as? String, let image = NSImage(contentsOfFile: path) else { return nil }
+        seen.setObject(image, forKey: f.picture as NSString)
         return image
     }
 }
@@ -33,7 +33,7 @@ struct Preview: View {
     var body: some View {
         ZStack {
             Rectangle().fill(.quaternary.opacity(0.5))
-            if let image = image ?? Pictures.known(file.key) {
+            if let image = image ?? Pictures.known(file) {
                 // In an overlay, so a wide photo doesn't make its tile wider.
                 Color.clear.overlay { Image(nsImage: image).resizable().scaledToFill() }.clipped().transition(.opacity)
             } else {
@@ -46,10 +46,10 @@ struct Preview: View {
                     .font(.caption2.monospacedDigit()).foregroundStyle(.white).padding(.horizontal, 6).padding(.vertical, 2).background(.black.opacity(0.65), in: Capsule()).padding(6)
             }
         }
-        .task(id: file.key) {
-            image = Pictures.known(file.key)
+        .task(id: file.picture) {
+            image = Pictures.known(file)
             guard image == nil, file.hasThumb else { return }
-            let found = await Pictures.small(file.key)
+            let found = await Pictures.small(file)
             if !Task.isCancelled { withAnimation(.easeOut(duration: 0.15)) { image = found } }
         }
         .accessibilityHidden(true)

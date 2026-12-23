@@ -24,7 +24,9 @@ struct Files: View {
                 PickedBar(model: model)
                 Jobs(model: model)
             }
-            .overlay(alignment: .bottom) { SaidView(model: model).padding(.bottom, model.picked.isEmpty ? 0 : 40).animation(.easeOut(duration: 0.15), value: model.said?.id) }
+            .accessibilityHidden(!model.viewing.isEmpty)
+            .overlay { if !model.viewing.isEmpty { PhotoPage(model: model) } }
+            .overlay(alignment: .bottom) { SaidView(model: model).padding(.bottom, model.picked.isEmpty || !model.viewing.isEmpty ? 0 : 40).animation(.easeOut(duration: 0.15), value: model.said?.id) }
             .overlay { if dropping { RoundedRectangle(cornerRadius: 8).strokeBorder(model.wear.colour, lineWidth: 3).padding(4).allowsHitTesting(false) } }
             .onDrop(of: [.fileURL], isTargeted: $dropping) { items in
                 guard model.loaded, !model.inTrash else { return false }
@@ -35,7 +37,7 @@ struct Files: View {
                 }
                 return true
             }
-            .navigationTitle(model.place.title)
+            .navigationTitle(model.photo?.name ?? model.place.title)
             .navigationSubtitle(subtitle)
             .toolbar { tools }
         }
@@ -50,6 +52,7 @@ struct Files: View {
             }
         }
         .onDisappear { if let k = keys { NSEvent.removeMonitor(k) } }
+        .sheet(item: $model.editing) { EditSheet(model: model, file: $0) }
         .sheet(item: $model.asking) { AskSheet(model: model, asking: $0) }
         .alert(model.sure?.title ?? "", isPresented: Binding(get: { model.sure != nil }, set: { if !$0 { model.sure = nil } }), presenting: model.sure) { s in
             Button(s.yes, role: .destructive) { Task { await model.go(ahead: s) } }
@@ -61,6 +64,7 @@ struct Files: View {
     }
 
     private var subtitle: String {
+        if !model.viewing.isEmpty { return model.viewing.count > 1 ? "\(model.at + 1) of \(model.viewing.count)" : "" }
         guard let s = model.shown, s.place == model.place, !s.start else { return "" }
         let folders = model.entries.filter { if case .folder = $0 { return true } else { return false } }.count
         let files = model.entries.count - folders
@@ -72,29 +76,33 @@ struct Files: View {
             Button { model.back() } label: { Label("Back", systemImage: "chevron.left") }.disabled(!model.canGoBack).help("Back")
         }
         ToolbarItemGroup {
-            Button { model.filtering.toggle() } label: { Label("Filters", systemImage: model.picks.any ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") }
-                .disabled(!model.loaded).help("Filters (⇧⌘F)")
-                .popover(isPresented: $model.filtering, arrowEdge: .bottom) { FilterView(model: model) }
-            Picker("View", selection: $model.look) {
-                Label("Icons", systemImage: "square.grid.2x2").tag(Look.grid)
-                Label("List", systemImage: "list.bullet").tag(Look.list)
+            if model.photo != nil { PhotoTools(model: model) } else { fileTools }
+        }
+    }
+
+    @ViewBuilder private var fileTools: some View {
+        Button { model.filtering.toggle() } label: { Label("Filters", systemImage: model.picks.any ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") }
+            .disabled(!model.loaded).help("Filters (⇧⌘F)")
+            .popover(isPresented: $model.filtering, arrowEdge: .bottom) { FilterView(model: model) }
+        Picker("View", selection: $model.look) {
+            Label("Icons", systemImage: "square.grid.2x2").tag(Look.grid)
+            Label("List", systemImage: "list.bullet").tag(Look.list)
+        }
+        .pickerStyle(.segmented).help("Show as icons or as a list")
+        Menu {
+            Picker("Sort By", selection: $model.sort) {
+                Text("Newest First").tag("newest")
+                Text("Oldest First").tag("oldest")
+                Text("Name").tag("name")
+                Text("Largest First").tag("largest")
             }
-            .pickerStyle(.segmented).help("Show as icons or as a list")
-            Menu {
-                Picker("Sort By", selection: $model.sort) {
-                    Text("Newest First").tag("newest")
-                    Text("Oldest First").tag("oldest")
-                    Text("Name").tag("name")
-                    Text("Largest First").tag("largest")
-                }
-                .pickerStyle(.inline)
-            } label: { Label("Sort", systemImage: "arrow.up.arrow.down") }.help("Sort")
-            if model.place.view == "trash" {
-                Button("Empty Trash") { model.sure = .empty }.disabled(model.overview.counts["trash"] ?? 0 == 0).help("Delete everything here for good")
-            } else {
-                Button { model.asking = .newFolder(model.place.folder) } label: { Label("New Folder", systemImage: "folder.badge.plus") }.disabled(!model.canAdd).help("New folder")
-                Button { model.pick() } label: { Label("Upload", systemImage: "arrow.up.doc") }.disabled(!model.loaded).help("Upload files or folders to this folder")
-            }
+            .pickerStyle(.inline)
+        } label: { Label("Sort", systemImage: "arrow.up.arrow.down") }.help("Sort")
+        if model.place.view == "trash" {
+            Button("Empty Trash") { model.sure = .empty }.disabled(model.overview.counts["trash"] ?? 0 == 0).help("Delete everything here for good")
+        } else {
+            Button { model.asking = .newFolder(model.place.folder) } label: { Label("New Folder", systemImage: "folder.badge.plus") }.disabled(!model.canAdd).help("New folder")
+            Button { model.pick() } label: { Label("Upload", systemImage: "arrow.up.doc") }.disabled(!model.loaded).help("Upload files or folders to this folder")
         }
     }
 }
@@ -255,6 +263,7 @@ private struct Home: View {
                     }
                     .padding(.bottom, 12)
                 }
+                if !model.memories.isEmpty { MemoriesRow(model: model).padding(.bottom, 12) }
                 if !model.overview.recent.isEmpty {
                     Text("Recent").font(.title3.bold())
                     LazyVGrid(columns: columns, spacing: 16) {
@@ -312,7 +321,7 @@ private struct Grid: View {
 
     /// Arrows, Return and Space, unless they're meant for a text field, the side list or a dialog.
     private func press(_ e: NSEvent, _ scroll: ScrollViewProxy) -> Bool {
-        guard let w = e.window, w.isKeyWindow, w.attachedSheet == nil, !model.filtering, model.preview == nil, e.modifierFlags.intersection([.option, .control]).isEmpty else { return false }
+        guard let w = e.window, w.isKeyWindow, w.attachedSheet == nil, !model.filtering, model.preview == nil, model.viewing.isEmpty, e.modifierFlags.intersection([.option, .control]).isEmpty else { return false }
         let held = e.modifierFlags.intersection([.command, .shift])
         guard !(w.firstResponder is NSText), !(w.firstResponder is NSTableView), !model.entries.isEmpty else { return false }
         if held == .command, e.charactersIgnoringModifiers == "a" { model.pickAll(); return true }
@@ -414,7 +423,7 @@ private struct Lines: View {
         }
         .onAppear {
             keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
-                guard e.keyCode == 49, let w = e.window, w.isKeyWindow, !(w.firstResponder is NSText), !model.filtering, model.preview == nil, model.chosen.count == 1, case .file(let f)? = find(model.chosen) else { return e }
+                guard e.keyCode == 49, let w = e.window, w.isKeyWindow, !(w.firstResponder is NSText), !model.filtering, model.preview == nil, model.viewing.isEmpty, model.chosen.count == 1, case .file(let f)? = find(model.chosen) else { return e }
                 Task { await model.peek(f) }
                 return nil
             }
@@ -425,7 +434,7 @@ private struct Lines: View {
     private func find(_ ids: Set<Entry.ID>) -> Entry? { model.entries.first { ids.contains($0.id) } }
 }
 
-private struct Choices: View {
+struct Choices: View {
     let model: Model
     let all: [Entry]
     var body: some View {
