@@ -168,7 +168,7 @@ echo "sent from the window" > "$HOME_DIR/Upload test.txt"
 # GTK completes the name while it's typed, and can leave a piece behind it: then the window is asked again.
 SENT="$XDG_CACHE_HOME/app.nimbus.cloud.Preview/open"
 for N in 1 2 3; do
-  key Escape; key alt+Left; at "Home"; key ctrl+o; at "Upload files"; xdotool type --delay 60 "$HOME_DIR/Upload test.txt"; sleep 1
+  key Escape; key Escape; key Escape; key alt+Left; at "Home"; key ctrl+o; at "Upload files"; xdotool type "/"; sleep 1; key ctrl+a; xdotool type --delay 60 "$HOME_DIR/Upload test.txt"; sleep 1
   key shift+End; key Delete; key Return; at "Home"; sleep 1; shot 7-uploaded
   xdotool type "upload test"; key Return; sleep 1.5
   grep -qs "sent from" "$SENT"/*/"Upload test.txt" && break
