@@ -216,9 +216,9 @@ impl Server {
         let media = (!s.name.is_empty()).then(|| -> enums::MessageMedia {
             let mut attributes = vec![types::DocumentAttributeFilename { file_name: s.name.clone() }.into()];
             if let Some(duration) = s.seconds {
-                attributes.push(types::DocumentAttributeVideo { round_message: false, supports_streaming: true, nosound: false, duration, w: 640, h: 480, preload_prefix_size: None, video_start_ts: None, video_codec: None }.into());
+                attributes.push(types::DocumentAttributeVideo { round_message: false, supports_streaming: true, nosound: false, duration, w: s.size.map_or(640, |z| z.0), h: s.size.map_or(480, |z| z.1), preload_prefix_size: None, video_start_ts: None, video_codec: None }.into());
             }
-            if let Some((w, h)) = s.size {
+            if let (Some((w, h)), None) = (s.size, s.seconds) {
                 attributes.push(types::DocumentAttributeImageSize { w, h }.into());
             }
             let small = s.picture.as_ref().map(|p| vec![types::PhotoSize { r#type: "m".into(), w: 320, h: 240, size: p.len() as i32 }.into()]);
@@ -737,6 +737,36 @@ fn recording() -> Vec<u8> {
     wav
 }
 
+/// A file of another app's made-up account.
+#[derive(Default)]
+pub struct Made {
+    pub name: String,
+    pub bytes: Vec<u8>,
+    pub meta: crate::meta::Meta,
+    /// A small JPEG.
+    pub picture: Option<Vec<u8>>,
+    /// Width, height and seconds of a video.
+    pub video: Option<(i32, i32, f64)>,
+}
+/// An account with these files, the oldest first. One without a name is a list the apps keep: only its details.
+pub fn made(app: App, signed_in: bool, cache: &std::path::Path, files: Vec<Made>) -> Client {
+    let messages: Vec<Stored> = files.into_iter().enumerate().map(|(i, m)| Stored {
+        caption: crate::meta::build_caption(app, &m.name, &m.meta), mime: if m.name.is_empty() { String::new() } else { crate::meta::guess_mime(&m.name, "") }, name: m.name, bytes: m.bytes,
+        picture: m.picture.map(Into::into), seconds: m.video.map(|v| v.2), size: m.video.map(|v| (v.0, v.1)), doc: i as i64 + 1, ..Default::default()
+    }).collect();
+    let talks = [ME, 102, 103, 104, 105, 106, 107, 108].map(|t| (t, vec![])).into();
+    opened(app, signed_in, cache, Server { talks, first: messages.len() as i32, docs: messages.len() as i64, messages, ..Default::default() })
+}
+fn opened(app: App, signed_in: bool, cache: &std::path::Path, server: Server) -> Client {
+    let server = Arc::new(Mutex::new(server));
+    let bots = Arc::new(bots::Bots::new(server.clone()));
+    let wire = Arc::new(Demo(server, ME));
+    let tg = Telegram::over(app, Api { id: 1, hash: String::new(), device: "Demo".into() }, wire);
+    let c = Client::demo(app, tg, Channel { id: CHANNEL.to_string(), hash: "1".into(), title: if app == App::Tv { "Nimbus TV" } else { "Nimbus Cloud" }.into() }, signed_in, cache);
+    c.bots_at(bots);
+    c
+}
+
 /// NIMBUS_DEMO_FILES=5000 adds that many photos, to see how the apps do with a large library.
 pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
     let file = |folder: &str, name: &str, bytes: Vec<u8>, fav: bool| {
@@ -843,14 +873,7 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
     for (i, m) in talks.values_mut().flatten().enumerate() {
         m.doc = 10_000 + i as i64;
     }
-    let server = Server { talks, groups, first: messages.len() as i32, docs: messages.len() as i64, messages, ..Default::default() };
-    let server = Arc::new(Mutex::new(server));
-    let bots = Arc::new(bots::Bots::new(server.clone()));
-    let wire = Arc::new(Demo(server, ME));
-    let tg = Telegram::over(app, Api { id: 1, hash: String::new(), device: "Demo".into() }, wire);
-    let c = Client::demo(app, tg, Channel { id: CHANNEL.to_string(), hash: "1".into(), title: "Nimbus Cloud".into() }, signed_in, cache);
-    c.bots_at(bots);
-    c
+    opened(app, signed_in, cache, Server { talks, groups, first: messages.len() as i32, docs: messages.len() as i64, messages, ..Default::default() })
 }
 
 /// The made-up account's vault has something to look at, stored like anything else in it.

@@ -41,15 +41,22 @@ fn gone() -> Error {
     other("This file no longer exists in Telegram.")
 }
 
+fn details_now(f: &CloudFile, now: &RawItem) -> Meta {
+    now.meta.clone().unwrap_or_else(|| [("v".to_string(), json!(1)), ("p".to_string(), json!(f.folder))].into_iter().collect())
+}
 /// The details of one stored message after a change. The same steps as `writeMeta` in the current app.
 pub fn patched(f: &CloudFile, now: &RawItem, patch: Patch) -> Res<Meta> {
-    let mut m = now.meta.clone().unwrap_or_else(|| [("v".to_string(), json!(1)), ("p".to_string(), json!(f.folder))].into_iter().collect());
+    let mut m = details_now(f, now);
     for (k, v) in patch {
         match v {
             Some(v) => drop(m.insert((*k).into(), v.clone())),
             None => drop(m.shift_remove(*k)),
         }
     }
+    rounded_off(f, now, m)
+}
+/// What every change ends with: a name that isn't the stored one is kept, and it fits.
+fn rounded_off(f: &CloudFile, now: &RawItem, mut m: Meta) -> Res<Meta> {
     if f.part_count == 1 && !js::truthy(m.get("n")) && f.name != now.name {
         m.insert("n".into(), json!(f.name));
     }
@@ -209,9 +216,31 @@ impl Client {
         Ok(out)
     }
 
+    /// Sets the same details on every message of these files.
+    pub(super) async fn each<'a>(&'a self, files: &'a [CloudFile], op: &'a Op, change: impl Fn(&CloudFile) -> Vec<(&'static str, Option<Value>)>) -> Res<()> {
+        self.write_each(files, op, |f, _, now| {
+            let patch = change(f);
+            if vault::sealed(f) {
+                return Ok(vault::resealed(&*self.open_vault()?, f, now, &patch)?.map(|m| (String::new(), m)));
+            }
+            let m = patched(f, now, &patch)?;
+            Ok(Some((shown_name(&m, now), m)))
+        }).await
+    }
+    /// Changes any of the details, message by message. `change` answers whether to write this one.
+    pub(super) async fn rewrite_each(&self, files: &[CloudFile], op: &Op, change: impl Fn(&CloudFile, usize, &mut Meta) -> bool) -> Res<()> {
+        self.write_each(files, op, |f, part, now| {
+            let mut m = details_now(f, now);
+            if !change(f, part, &mut m) {
+                return Ok(None);
+            }
+            let m = rounded_off(f, now, m)?;
+            Ok(Some((shown_name(&m, now), m)))
+        }).await
+    }
     /// Goes through files a hundred at a time with their newest details. What was done before a problem or a
     /// stop stays done, and shows.
-    pub(super) async fn each<'a>(&'a self, files: &'a [CloudFile], op: &'a Op, change: impl Fn(&CloudFile) -> Vec<(&'static str, Option<Value>)>) -> Res<()> {
+    async fn write_each(&self, files: &[CloudFile], op: &Op, make: impl Fn(&CloudFile, usize, &RawItem) -> Res<Option<(String, Meta)>>) -> Res<()> {
         let _one = self.editing.lock().await;
         op.total.store(files.len() as u64, Relaxed);
         let mut changed = vec![];
@@ -219,23 +248,13 @@ impl Client {
             for some in files.chunks(PAGE) {
                 let fresh = self.now(op, some.iter().flat_map(parts_of)).await?;
                 for f in some {
-                    let patch = change(f);
-                    let vault = if vault::sealed(f) { Some(self.open_vault()?) } else { None };
-                    for p in parts_of(f) {
+                    for (i, p) in parts_of(f).enumerate() {
                         if op.cancelled.load(Relaxed) {
                             return Err(cancelled());
                         }
                         let now = fresh.get(&key_of(p)).ok_or_else(gone)?;
-                        if let Some(v) = &vault {
-                            if let Some(m) = vault::resealed(v, f, now, &patch)? {
-                                self.patient(op, || self.tg.update_meta(&now.src, now.id, "", &m)).await?;
-                                changed.push(RawItem { meta: Some(m), ..now.clone() });
-                            }
-                            continue;
-                        }
-                        let m = patched(f, now, &patch)?;
+                        let Some((name, m)) = make(f, i, now)? else { continue };
                         if now.meta.as_ref() != Some(&m) {
-                            let name = shown_name(&m, now);
                             self.patient(op, || self.tg.update_meta(&now.src, now.id, &name, &m)).await?;
                         }
                         changed.push(RawItem { meta: Some(m), ..now.clone() });

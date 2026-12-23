@@ -78,7 +78,7 @@ pub fn settings() -> Settings {
 }
 
 /// The app's own folder, which stays.
-pub(crate) fn home() -> Option<PathBuf> {
+pub fn home() -> Option<PathBuf> {
     lock(&KEPT).as_ref().and_then(|k| Some(k.0.parent()?.to_path_buf()))
 }
 

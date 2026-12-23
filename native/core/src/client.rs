@@ -31,6 +31,7 @@ pub use edit::{norm_tag, patched, Naming};
 use edit::Change;
 mod library_copy;
 mod links;
+mod media;
 #[cfg(feature = "demo")]
 pub(crate) use links::{BotApi, Refused};
 mod offline;

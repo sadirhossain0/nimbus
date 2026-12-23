@@ -20,3 +20,4 @@ mod takeout;
 pub mod telegram;
 pub mod update;
 pub mod vault;
+pub mod web;

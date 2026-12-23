@@ -352,10 +352,10 @@ impl From<String> for Fail {
 }
 
 /// What went wrong: a sentence for people, a code for "Copy details", and whether to show sign-in again.
-struct Fail {
-    text: String,
-    code: String,
-    signed_out: bool,
+pub struct Fail {
+    pub text: String,
+    pub code: String,
+    pub signed_out: bool,
 }
 impl From<&str> for Fail {
     fn from(t: &str) -> Self {
@@ -374,7 +374,8 @@ static DEMO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(
 static OPS: LazyLock<Ops> = LazyLock::new(Ops::default);
 static RUNTIME: LazyLock<Option<tokio::runtime::Runtime>> = LazyLock::new(|| tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().ok());
 
-fn wait<T, E: Into<Fail>>(f: impl Future<Output = Result<T, E>>) -> Result<T, Fail> {
+/// Waits for work that needs the connection.
+pub fn wait<T, E: Into<Fail>>(f: impl Future<Output = Result<T, E>>) -> Result<T, Fail> {
     RUNTIME.as_ref().ok_or("This device couldn't start Nimbus's connection.")?.block_on(f).map_err(Into::into)
 }
 /// Uploads the way the settings say.
@@ -384,25 +385,35 @@ fn as_chosen(file: &mut Upload) {
     file.thumbnail.get_or_insert(s.thumbnails);
     file.checksum.get_or_insert(s.checksums);
 }
+/// A name for something long, for `progress` and `cancel`.
+pub fn begin(op: Option<String>) -> crate::client::Running<'static> {
+    OPS.begin(op)
+}
 fn set_client(c: Option<Client>) {
     let old = std::mem::replace(&mut *CLIENT.lock().unwrap_or_else(PoisonError::into_inner), c.map(Arc::new));
     drop(old);
 }
-fn client() -> Result<Arc<Client>, Fail> {
+/// The app that was started.
+pub fn client() -> Result<Arc<Client>, Fail> {
     CLIENT.lock().unwrap_or_else(PoisonError::into_inner).clone().ok_or_else(|| "The app hasn't started yet.".into())
 }
 
+/// The app with a made-up account.
+#[cfg(feature = "demo")]
+pub fn start_demo(c: Client, cache: &std::path::Path) -> Value {
+    let answer = json!({ "signedIn": c.signed_in(), "known": c.known() });
+    about::keep_troubles(cache, c.signed_in());
+    set_client(Some(c));
+    DEMO.store(true, Relaxed);
+    answer
+}
 fn start(app: App, device: String, saved: Option<String>, cache: PathBuf, api: Option<ApiKey>, demo: bool) -> Result<Value, Fail> {
     let built_in = option_env!("NIMBUS_API_ID").and_then(|i| i.trim().parse().ok()).zip(option_env!("NIMBUS_API_HASH").map(|h| h.trim().to_string()).filter(|h| !h.is_empty()));
     let api = api.map(|a| (a.id, a.hash)).or(built_in);
     if demo {
         #[cfg(feature = "demo")]
         {
-            let c = crate::demo::client(app, saved.is_some_and(|s| !s.is_empty()), &cache);
-            let answer = json!({ "signedIn": c.signed_in(), "known": c.known() });
-            about::keep_troubles(&cache, c.signed_in());
-            set_client(Some(c));
-            DEMO.store(true, Relaxed);
+            let answer = start_demo(crate::demo::client(app, saved.is_some_and(|s| !s.is_empty()), &cache), &cache);
             return Ok(answer);
         }
         #[cfg(not(feature = "demo"))]
@@ -650,11 +661,13 @@ fn misfit(e: &serde_json::Error) -> String {
 /// Answers one call; also what the Linux app, which is Rust itself, can use.
 pub fn call(request: &str) -> String {
     // The request can hold private text, so the error doesn't quote it.
-    let answer = match serde_json::from_str::<Call>(request) {
-        // A bug here must not take the whole app down, and unwinding into another language isn't allowed.
-        Ok(c) => std::panic::catch_unwind(|| run(c)).unwrap_or_else(|_| Err(Fail { text: "Something went wrong inside Nimbus.".into(), code: "PANIC".into(), signed_out: false })),
-        Err(e) => Err(misfit(&e).as_str().into()),
-    };
+    let c = serde_json::from_str::<Call>(request).map_err(|e| Fail::from(misfit(&e).as_str()));
+    answered(request, || run(c?))
+}
+/// The answer the way every app reads it.
+pub fn answered(request: &str, work: impl FnOnce() -> Result<Value, Fail>) -> String {
+    // A bug here must not take the whole app down, and unwinding into another language isn't allowed.
+    let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_| Err(Fail { text: "Something went wrong inside Nimbus.".into(), code: "PANIC".into(), signed_out: false }));
     match answer {
         Ok(v) => json!({ "ok": v }),
         Err(e) => {
