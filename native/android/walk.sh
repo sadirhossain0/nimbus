@@ -149,8 +149,8 @@ open_at() { adb shell am start -n "$ID/app.nimbus.preview.MainActivity" --es ope
 open_at search; see "Close search"; open_at photos; sleep 1; [ -z "$(where "Close search")" ] || fail "still searching"; see "Photos"; shot 71-widget-photos
 # Google Photos, a copy on a second account, and the settings kept in Telegram.
 tap "Home"; tap "Menu"; tap "Settings"; see "Appearance"; adb shell input swipe 150 500 150 200 400; sleep 1; tap "Copies and import"; see "Set up a copy"; shot 72-copies
-tap "Set up a copy"; see "Continue"; shot 73-second-account; tap "Continue"; tap "Other phone number"; adb shell input text "+15550177"; adb shell input keyevent ENTER
-see "Telegram sent a code"; tap "Code"; adb shell input text 12345; adb shell input keyevent ENTER; see "Up to date"; shot 74-second-on
+tap "Set up a copy"; see "Continue"; shot 73-second-account; tap "Continue"; see "Other phone number"; sleep 2; adb shell input text "+15550177"; adb shell input keyevent ENTER
+see "Telegram sent a code"; sleep 2; adb shell input text 12345; adb shell input keyevent ENTER; see "Up to date"; shot 74-second-on
 adb shell input swipe 150 500 150 150 400; sleep 1; tap "Choose ZIP files"; see "Import 5"; shot 75-found; tap "Import 5"; see "5 files imported"; shot 76-imported
 adb shell input swipe 150 500 150 100 300; sleep 1; tap "Back up settings"; see "Restore settings from Telegram"; sleep 4; tap "Restore settings from Telegram"; sleep 1; shot 77-backups; tap "Cancel"
 echo "All screens done"
