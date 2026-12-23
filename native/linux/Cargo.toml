@@ -11,6 +11,9 @@ demo = ["nimbus-core/demo"]
 
 [dependencies]
 adw = { package = "libadwaita", version = "0.7", features = ["v1_5"] }
+gst = { package = "gstreamer", version = "0.23" }
+# Shows films in GTK. Part of the app, as systems rarely have it.
+gstgtk4 = { package = "gst-plugin-gtk4", version = "0.13", features = ["gtk_v4_12"] }
 gtk = { package = "gtk4", version = "0.9", features = ["v4_12"] }
 keyring = { version = "3", default-features = false, features = ["sync-secret-service", "crypto-rust", "vendored"] }
 nimbus-core = { path = "../core" }

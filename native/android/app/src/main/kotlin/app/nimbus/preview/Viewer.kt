@@ -61,13 +61,15 @@ fun Viewer(m: Model, photos: List<Item>, first: Int, snack: SnackbarHostState, m
     // A slideshow has the whole screen, and it stays on.
     DisposableEffect(slides) {
         val bar = (view.context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view) }
-        if (slides) {
+        // What it was then: by the end it's off already.
+        val on = slides
+        if (on) {
             bars = false
             view.keepScreenOn = true
             bar?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             bar?.hide(WindowInsetsCompat.Type.systemBars())
         }
-        onDispose { if (slides) { view.keepScreenOn = false; bar?.show(WindowInsetsCompat.Type.systemBars()); bars = true } }
+        onDispose { if (on) { view.keepScreenOn = false; bar?.show(WindowInsetsCompat.Type.systemBars()); bars = true } }
     }
     LaunchedEffect(slides) {
         while (slides && photos.size > 1) {

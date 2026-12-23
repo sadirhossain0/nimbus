@@ -13,6 +13,7 @@ mod changes;
 mod details;
 mod finding;
 mod photo;
+mod play;
 mod sending;
 
 /// Name for the engine ("home" is only here), words for people, icon, and its number in the overview.
@@ -54,6 +55,8 @@ pub struct Files {
     /// The files, or a viewer over them.
     over: gtk::Stack,
     pub photo: photo::Viewer,
+    pub film: play::Film,
+    pub music: play::Music,
     split: adw::OverlaySplitView,
     side: gtk::ListBox,
     side_places: RefCell<Vec<Place>>,
@@ -230,17 +233,20 @@ impl Files {
         main.add_top_bar(&trash_note);
         main.add_bottom_bar(&chosen_at);
         main.add_bottom_bar(&jobs_at);
+        let music = play::Music::new();
+        main.add_bottom_bar(&music.small_at);
 
         let split = adw::OverlaySplitView::builder().sidebar(&side_view).content(&main).min_sidebar_width(200.0).max_sidebar_width(260.0).build();
         split.bind_property("collapsed", &show_side, "visible").sync_create().build();
         split.bind_property("show-sidebar", &show_side, "active").bidirectional().sync_create().build();
-        let photo = photo::Viewer::new();
+        let (photo, film) = (photo::Viewer::new(), play::Film::new());
         let over = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).transition_duration(150).build();
         over.add_named(&split, Some("files"));
         over.add_named(&photo.all, Some("photo"));
         over.add_named(&photo.desk.all, Some("edit"));
+        over.add_named(&film.all, Some("film"));
         Files {
-            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&over)); t }, over, photo, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
+            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&over)); t }, over, photo, film, music, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
             home, store, grid, lines, grid_at, lines_at, places, jobs, jobs_at, drop_area: main.upcast(), place: RefCell::new(Place::view("home")), before: RefCell::default(), likes: Likes::read(), shown: RefCell::default(), loaded: Cell::new(false),
             refreshing: Cell::new(false), turn: Cell::new(0), next_job: Cell::new(0), enter: Cell::new(false), menu,
         }
@@ -269,6 +275,8 @@ impl Files {
         self.side_places.borrow_mut().clear();
         self.shown.take();
         self.photo.forget();
+        self.film.forget();
+        self.music.forget();
         self.over.set_visible_child_name("files");
     }
     /// Whether a viewer is over the files.
@@ -295,6 +303,7 @@ impl Ui {
     pub fn connect_files(self: &Rc<Self>) {
         let f = &self.files;
         self.connect_photos();
+        self.connect_playing();
         self.on(&f.back, |ui| ui.back());
         self.on(&f.again, |ui| ui.refresh());
         let ui = Rc::downgrade(self);
@@ -305,7 +314,7 @@ impl Ui {
         self.action("refresh", |ui| if ui.showing_files() { ui.refresh() });
         // F5 refreshes files, and over a photo it starts the slideshow.
         self.action("f5", |ui| if ui.showing_files() { ui.refresh() } else if ui.files.over.visible_child_name().as_deref() == Some("photo") { ui.slideshow() });
-        self.action("back", |ui| if ui.files.viewing() { ui.close_photo() } else { ui.back() });
+        self.action("back", |ui| if ui.filming() { ui.close_film() } else if ui.files.viewing() { ui.close_photo() } else { ui.back() });
         self.action("up", |ui| if !ui.files.viewing() { ui.up() });
         self.connect_changes();
         self.connect_sending();
@@ -743,6 +752,9 @@ impl Ui {
         }
         if e.is_photo() && !e.older {
             return self.open_photo(e);
+        }
+        if e.plays() && !e.older {
+            return self.play(e);
         }
         self.open_outside(e);
     }
