@@ -22,6 +22,7 @@ mod backup;
 mod edit;
 pub use edit::{norm_tag, patched, Naming};
 use edit::Change;
+mod library_copy;
 mod offline;
 mod photo;
 mod place;
@@ -158,6 +159,11 @@ pub struct Client {
     vault: Mutex<Option<vault::Open>>,
     offline: Mutex<offline::Offline>,
     backups: Mutex<backup::Backups>,
+    mirror: Mutex<library_copy::Mirror>,
+    /// Whose account it is, the way the current app writes that.
+    whose: Mutex<Option<String>>,
+    /// Goes up whenever the library changes.
+    changes: AtomicU64,
     /// The list has come from Telegram since the app started.
     fresh: AtomicBool,
 }
@@ -189,6 +195,7 @@ impl Client {
         // Never next to those of the real account.
         *lock(&c.offline) = offline::Offline::at(cache.join("offline"));
         *lock(&c.backups) = backup::Backups::at(cache.join("backup"));
+        *lock(&c.mirror) = library_copy::Mirror::at(cache.join("library-copy.json"));
         *lock(&c.channel) = Some(channel);
         c.signed_in.store(signed_in, Relaxed);
         if signed_in {
@@ -205,7 +212,8 @@ impl Client {
         // Not in the cache: systems empty that when they need room.
         let home = crate::about::home().unwrap_or_else(|| cache.into());
         let (offline, backups) = (Mutex::new(offline::Offline::at(home.join("offline"))), Mutex::new(backup::Backups::at(home.join("backup"))));
-        Client { offline, backups, fresh: AtomicBool::new(false), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        let mirror = Mutex::new(library_copy::Mirror::at(home.join("library-copy.json")));
+        Client { mirror, whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -276,6 +284,8 @@ impl Client {
             self.tg.use_channel(Some(&c))?;
             *lock(&self.channel) = Some(c);
         }
+        // As the current app writes it, so both know a copy of the library as this account's.
+        *lock(&self.whose) = lock(&self.channel).as_ref().map(|c| format!("telegram:{}:channel-{}", account.id, c.id));
         Ok(json!({ "account": account, "saved": self.saved()? }))
     }
 
@@ -317,6 +327,8 @@ impl Client {
         self.vault_lock();
         self.forget_offline();
         self.forget_backups();
+        self.library_copy_stop();
+        *lock(&self.whose) = None;
         self.fresh.store(false, Relaxed);
         for f in [PICTURES, OPENED, EASEL] {
             let _ = std::fs::remove_dir_all(self.cache.join(f));
@@ -372,6 +384,7 @@ impl Client {
         let going: std::collections::HashSet<String> = lock(&self.unfinished).iter().filter_map(send::Unfinished::key).collect();
         lib.files.retain(|f| !going.contains(&f.key));
         *lock(&self.library) = lib;
+        self.changes.fetch_add(1, Relaxed);
         self.sort_vault();
     }
 

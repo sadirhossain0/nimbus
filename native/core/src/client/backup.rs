@@ -145,6 +145,9 @@ impl Backups {
     fn later(&mut self, id: &str, after: Duration) {
         self.due.entry(id.into()).or_insert_with(|| Instant::now() + after);
     }
+    pub(super) fn covers(&self, dir: &Path) -> bool {
+        self.list.iter().any(|b| dir.starts_with(&b.dir) && !library_copy::is_copy(dir))
+    }
     fn going_on(&self, id: &str) -> bool {
         self.now.get(id).is_none_or(|n| !n.stop) && self.list.iter().any(|b| b.id == id && !b.paused)
     }
@@ -172,6 +175,9 @@ impl Client {
         let dir = std::fs::canonicalize(dir).map(unmarked).map_err(|e| disk(&e))?;
         if !dir.is_dir() {
             return Err(other("Pick a folder to back up."));
+        }
+        if dir.ancestors().any(library_copy::is_copy) {
+            return Err(other("That folder is inside the copy of your library, so its files are already in Nimbus. Choose another one."));
         }
         let mut b = lock(&self.backups);
         if let Some(x) = b.list.iter().find(|x| x.dir == dir) {
@@ -456,7 +462,7 @@ fn last_of(dir: &Path) -> String {
     dir.file_name().map_or_else(|| dir.to_string_lossy().replace(['/', '\\', ':'], ""), |n| n.to_string_lossy().into_owned())
 }
 /// Windows answers with a longer way to write the same path, which people don't know.
-fn unmarked(p: PathBuf) -> PathBuf {
+pub(super) fn unmarked(p: PathBuf) -> PathBuf {
     match p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
         Some(s) if !s.starts_with("UNC") => s.into(),
         _ => p,
@@ -490,6 +496,9 @@ fn look(dir: &Path, rel: &str, depth: usize, out: &mut Vec<Local>, skipped: &mut
         }
         let rel = if rel.is_empty() { name } else { format!("{rel}/{name}") };
         if kind.is_dir() {
+            if library_copy::is_copy(&e.path()) {
+                continue;
+            }
             look(&e.path(), &rel, depth + 1, out, skipped);
         } else if kind.is_file() {
             match e.metadata() {
@@ -503,10 +512,10 @@ fn look(dir: &Path, rel: &str, depth: usize, out: &mut Vec<Local>, skipped: &mut
     }
 }
 
-fn many(n: usize, what: &str) -> String {
+pub(super) fn many(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
-fn ago(t: i64, now: i64) -> String {
+pub(super) fn ago(t: i64, now: i64) -> String {
     let minutes = (now - t + 30_000) / 60_000;
     let hours = (minutes + 30) / 60;
     match () {

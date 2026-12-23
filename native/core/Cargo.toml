@@ -21,6 +21,7 @@ aes-gcm = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 base64 = "0.22"
 ctr = "0.9"
+fs4 = "0.13"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.2"
 grammers-crypto = "0.12"

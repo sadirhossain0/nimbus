@@ -71,6 +71,13 @@ enum Call {
     BackupRemove { id: String },
     /// Without `id`, all of them.
     BackupNow { id: Option<String> },
+    /// A copy of the whole library in a folder on this computer, kept up to date while the app runs. Null: there's none.
+    LibraryCopy,
+    /// For a folder someone picked: where the copy would go, its `files` and `bytes`, the `free` room, and `again` when there is one already. `go` starts it.
+    LibraryCopyTo { path: PathBuf, #[serde(default)] go: bool },
+    LibraryCopyPause { on: bool },
+    LibraryCopyNow,
+    LibraryCopyStop,
     /// The files in what was picked or dropped, also in folders, and the folder each goes to.
     /// `files`: ones the app found itself, where it has no paths to give (Android).
     Plan { #[serde(default)] paths: Vec<PathBuf>, #[serde(default)] files: Vec<crate::client::Found>, folder: String, #[serde(default)] vault: bool },
@@ -278,7 +285,7 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Qr => wait(client()?.qr())?,
         Call::Ready => {
             let (c, r) = (client()?, wait(client()?.ready())?);
-            wait(async { c.keep_backing_up(as_chosen); Ok::<_, Error>(()) })?;
+            wait(async { c.keep_backing_up(as_chosen); c.keep_library_copy(); Ok::<_, Error>(()) })?;
             r
         }
         Call::SignOut => {
@@ -308,6 +315,11 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::BackupSet { id, folder, paused } => client()?.backup_set(&id, folder.as_deref(), paused)?,
         Call::BackupRemove { id } => client()?.backup_remove(&id)?,
         Call::BackupNow { id } => client()?.backup_now(id.as_deref()),
+        Call::LibraryCopy => client()?.library_copy(),
+        Call::LibraryCopyTo { path, go } => client()?.library_copy_to(&path, go)?,
+        Call::LibraryCopyPause { on } => client()?.library_copy_pause(on)?,
+        Call::LibraryCopyNow => client()?.library_copy_now(),
+        Call::LibraryCopyStop => client()?.library_copy_stop(),
         Call::Plan { paths, files, folder, vault } => client()?.plan(&paths, files, &folder, vault)?,
         Call::Unfinished => client()?.unfinished(),
         Call::DropUnfinished { name, folder, changed } => { wait(client()?.drop_unfinished(&name, &folder, changed))? }
