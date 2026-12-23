@@ -319,8 +319,25 @@ final class Model: ObservableObject {
         await signedOut()
     }
 
+    /// Another library (a copy on this account), or back to the account's own: like signing in again.
+    func openCopy(_ id: String?) async {
+        await guarded {
+            let a = try await Engine.object("openCopy", id.map { ["id": $0] } ?? [:])
+            self.save(a["saved"])
+            self.clearScreen()
+            self.enter(known: false)
+        }
+    }
     private func signedOut() async {
         if !demo { Keep.clear() }
+        clearScreen()
+        step = .phone
+        _ = try? await Engine.ask("start", ["app": "nimbus", "device": "Mac", "cache": Self.cache.path, "demo": demo])
+        // The PIN went with the account.
+        if let a = try? await Engine.object("settings") { wear = Wear(a) }
+    }
+    /// Nothing of the last library stays on screen.
+    private func clearScreen() {
         showing?.cancel()
         Pictures.forget()
         place = Place(view: "home")
@@ -341,10 +358,6 @@ final class Model: ObservableObject {
         account = ""
         loaded = false
         offline = false
-        step = .phone
-        _ = try? await Engine.ask("start", ["app": "nimbus", "device": "Mac", "cache": Self.cache.path, "demo": demo])
-        // The PIN went with the account.
-        if let a = try? await Engine.object("settings") { wear = Wear(a) }
     }
 
     // MARK: Files

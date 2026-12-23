@@ -83,6 +83,12 @@ extension Model {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("app.nimbus.cloud.preview/settings.json").path
     }
 
+    /// The settings changed some other way.
+    func wearAgain() async {
+        guard let a = try? await Engine.object("settings") else { return }
+        wear = Wear(a)
+        NSApp.appearance = wear.appearance
+    }
     func set(_ name: String, _ value: Any) {
         Task {
             await guarded {

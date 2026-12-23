@@ -96,6 +96,7 @@ sealed interface Page {
     data object Settings : Page
     data object Protection : Page
     data object Camera : Page
+    data object Carry : Page
     data object Report : Page
     data object Newer : Page
     class WhatsNew(val version: String, val notes: List<Note>) : Page
@@ -108,6 +109,7 @@ fun Pages(m: Model, page: Page) {
         Page.Settings -> Settings(m)
         Page.Protection -> Protection(m)
         Page.Camera -> CameraPage(m)
+        Page.Carry -> CarryPage(m)
         Page.Report -> Report(m)
         Page.Newer -> m.newer?.let { NewerPage(m, it) }
         is Page.WhatsNew -> PageFrame("What's new in Nimbus ${page.version}", m) { Notes(page.notes) }
@@ -200,6 +202,7 @@ private fun Settings(m: Model) = PageFrame("Settings", m, side = false) {
     val camera = CameraBackup.now
     LaunchedEffect(Unit) { CameraBackup.look(m.app) }
     Line("Camera backup", when { camera?.on != true -> "Off"; else -> camera.title }, { m.pages.add(Page.Camera) })
+    Line("Copies and import", "A second Telegram account, Google Photos, and these settings", { m.pages.add(Page.Carry) })
 
     Heading("Uploads")
     Line("Split files larger than", splits.find { it.first == w.splitMB }?.second ?: "${w.splitMB} MB", { splitting = true })

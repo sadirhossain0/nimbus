@@ -69,7 +69,7 @@ Ticked: in all four.
 - [x] Folder backup and its health; a copy of the library on another drive (Mac, Windows and Linux)
 - [x] Camera backup and freeing space on the phone (Android)
 - [x] Nimbus as a drive; running with the window closed (Mac, Windows and Linux); a widget (Android)
-- [ ] A copy on a second account; Google Photos import; settings backup
+- [x] A copy on a second account; Google Photos import; settings backup
 
 **Finding**
 - [ ] Search by what's in a photo; people; text in photos and PDFs

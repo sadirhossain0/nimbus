@@ -190,6 +190,27 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         false
     }
 
+    val carry = Carry(this)
+    /** The settings changed some other way. */
+    suspend fun wearAgain() { wear = Wear(Engine.ask("settings") as JSONObject) }
+    /** Another library (a copy on this account), or back to the account's own: like signing in again. */
+    fun openCopy(id: String?) = later { guarded {
+        CameraBackup.ready = false
+        CameraBackup.stop()
+        val a = Engine.ask("openCopy", "id" to id) as JSONObject
+        save(a)
+        clearScreen()
+        enter(false)
+    } }
+    /** Nothing of the last library stays on screen. */
+    private fun clearScreen() {
+        Pictures.forget()
+        films.close(); music.stop(); reader.close(); atlas.forget(); scanner.forget()
+        before.clear()
+        place = Place("home"); listing = Listing(); listed = null; overview = Overview(); query = null; picks = Picks(); understood = emptyList(); unfinished = emptyList(); details = null; viewing = null; editing = null; memories = "" to emptyList(); asking = null; chosen = emptyMap(); newer = null; pages.clear()
+        vault = ""; vaultLeft = emptyList(); wrong = null; asking = null; pages.clear()
+        loaded = false; offline = false; account = ""
+    }
     private suspend fun signedOut() {
         CameraBackup.ready = false
         CameraBackup.stop()
@@ -197,14 +218,9 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         if (!demo) { CameraJob.none(app); Notices.remember(app, false, 0) }
         Widget.say(app, "")
         if (!demo) keep.signIn = null
-        Pictures.forget()
-        films.close(); music.stop(); reader.close(); atlas.forget(); scanner.forget()
-        before.clear()
-        place = Place("home"); listing = Listing(); listed = null; overview = Overview(); query = null; picks = Picks(); understood = emptyList(); unfinished = emptyList(); details = null; viewing = null; editing = null; memories = "" to emptyList(); asking = null; chosen = emptyMap(); newer = null; pages.clear()
-        vault = ""; vaultLeft = emptyList(); wrong = null; asking = null; pages.clear()
+        clearScreen()
         // The PIN went with the account.
         runCatching { wear = Wear(Engine.ask("settings") as JSONObject) }
-        loaded = false; offline = false; account = ""
         step = Step.Phone
         // Starting without a sign-in also empties what's kept of the last one.
         runCatching { Engine.ask("start", "app" to "nimbus", "device" to CameraBackup.device(), "cache" to app.cacheDir.path, "demo" to demo) }

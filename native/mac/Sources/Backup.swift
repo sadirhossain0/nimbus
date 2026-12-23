@@ -61,10 +61,12 @@ extension Model {
 }
 
 /// The Backup part of the settings. The engine does it all by itself while the app runs; this looks every second.
+@MainActor
 struct BackupSettings: View {
     @ObservedObject var model: Model
     @State private var list: [Kept] = []
     @State private var copy: Kept?
+    @StateObject private var carry = Carry()
 
     var body: some View {
         Form {
@@ -79,12 +81,15 @@ struct BackupSettings: View {
             } header: { Text("Copy of your library") } footer: {
                 Text("Keeps a second copy of your files outside Telegram, in a folder here or on another drive. Files you delete in Nimbus stay in the copy, and changes in the copy don't change Nimbus. The vault isn't copied, and the files in the copy aren't encrypted.").font(.caption).foregroundStyle(.secondary)
             }
+            CarrySections(model: model, carry: carry)
         }
         .formStyle(.grouped)
         .disabled(!model.ready)
+        .sheet(isPresented: $carry.signing) { SecondSignIn(carry: carry) }
         .task {
             while !Task.isCancelled {
                 await look()
+                await carry.look()
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
         }
@@ -173,7 +178,7 @@ struct BackupSettings: View {
         (panel.canChooseFiles, panel.canChooseDirectories, panel.canCreateDirectories, panel.prompt, panel.message) = (false, true, true, yes, words)
         return panel.runModal() == .OK ? panel.url?.path : nil
     }
-    private static func sure(_ title: String, _ words: String, _ yes: String) -> Bool {
+    static func sure(_ title: String, _ words: String, _ yes: String) -> Bool {
         let a = NSAlert()
         (a.messageText, a.informativeText) = (title, words)
         a.addButton(withTitle: yes)
