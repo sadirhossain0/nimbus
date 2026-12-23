@@ -115,7 +115,8 @@ public sealed class Outside
         using var bytes = new MemoryStream();
         png.Save(bytes);
         var there = new InMemoryRandomAccessStream();
-        using (var to = there.AsStreamForWrite()) { bytes.Position = 0; bytes.CopyTo(to); to.Flush(); }
+        // (A .NET stream around it would close it with itself.)
+        there.WriteAsync(bytes.ToArray().AsBuffer()).AsTask().Wait();
         there.Seek(0);
         return RandomAccessStreamReference.CreateFromStream(there);
     }
