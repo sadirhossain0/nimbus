@@ -13,6 +13,7 @@ mod changes;
 mod chats;
 mod details;
 mod finding;
+mod links;
 mod map;
 mod people;
 mod photo;
@@ -902,6 +903,12 @@ impl Ui {
             if all.len() == 1 || files.len() == all.len() {
                 let x = all.clone();
                 add("rename", "Rename…", Box::new(move |ui| ui.ask_rename(x.clone())));
+            }
+            if all.len() == 1 && e.is_folder {
+                let x = e.clone();
+                add("uploads", "Upload link…", Box::new(move |ui| ui.ask_upload_link(&x)));
+                let x = e.clone();
+                add("album", "Album link…", Box::new(move |ui| ui.ask_album_link(&x.id, &x.name)));
             }
             next_part();
             if f.place.borrow().view == "person" && !files.is_empty() {

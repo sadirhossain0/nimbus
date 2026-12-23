@@ -5,7 +5,7 @@
 set -euo pipefail; ALL=()
 if [ -z "${WALKING:-}" ]; then
   # Fourteen parts, each with a computer of its own, so it's done sooner. Eight at once: with more, a small machine can't keep up with the typing.
-  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; while [ $(jobs -rp | wc -l) -ge 8 ]; do sleep 0.5; done; done; done
+  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; while [ $(jobs -rp | wc -l) -ge 8 ]; do sleep 0.5; done; done; done
   for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
   exit ${BAD:-0}
 fi
@@ -131,6 +131,14 @@ xdotool mousemove 530 230 click --repeat 2 --delay 80 1; sleep 1.5; shot 166-pho
 key ctrl+a; xdotool mousemove 530 230 click 3; sleep 0.8; key Down Return; sleep 1; shot 168-copy-to; key Down Return; sleep 2; shot 169-copied
 key Escape; xdotool mousemove 80 75 click 1; at "Home"; xdotool type "welcome"; sleep 1.2; xdotool mousemove 330 180 click 1; sleep 0.4; xdotool click 3; sleep 0.8; shot 170-menu; key Up Up Up Return; sleep 1.5; shot 171-send
 xdotool type "alex"; sleep 0.8; key Return; sleep 0.8; shot 172-sure; key Return; sleep 1.2; shot 173-sent
+elif [ $HALF = 15 ]; then
+# Links: a bot from settings, a link for a folder and what someone sends with it, then an album of the photos.
+xdotool mousemove 360 130 click 3; sleep 0.8; shot 180-menu; key Down Down Return; sleep 1; shot 181-no-bot; key Return; sleep 1.5; shot 182-sharing
+xdotool mousemove 470 283 click 1; sleep 0.4; xdotool type "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw8"; key Return; sleep 2.5; shot 183-bot; key Escape Escape
+xdotool mousemove 360 130 click 3; sleep 0.8; key Down Down Return; sleep 1; shot 184-upload-link; xdotool mousemove 540 480 click 1; sleep 1.5; shot 185-made; key Escape
+sleep 4; shot 186-arrived
+key ctrl+comma; xdotool mousemove 598 68 click 1; sleep 1; shot 187-links; key Escape
+xdotool mousemove 360 130 click 3; sleep 0.8; key Down Down Down Return; sleep 1; shot 188-album; key Escape
 elif [ $HALF = 13 ]; then
 # Storage: what takes the room. One file is stored twice and goes from there, another is in the trash.
 xdotool type "tickets"; sleep 1; xdotool mousemove 330 180 click 1; sleep 0.8; xdotool mousemove 828 696 click 1; sleep 1; key Down Down; shot 150-copy; key Return; sleep 1.5
