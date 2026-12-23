@@ -96,6 +96,11 @@ class Model(private val app: Application) : AndroidViewModel(app) {
     /** The photos to swipe through in the viewer, and the one it opened with. */
     var viewing by mutableStateOf<Pair<List<Item>, Int>?>(null)
 
+    val films = Films(app, viewModelScope, ::guarded)
+    val music = Music(app, viewModelScope, ::guarded)
+    override fun onCleared() { films.close(); music.stop() }
+    fun subtitles(app: Application, from: Uri) { viewModelScope.launch { guarded { films.use(withContext(Dispatchers.IO) { readable { copied(app, from) } }) } } }
+
     /** The photo being edited, over the viewer. */
     var editing by mutableStateOf<Item?>(null)
     /** Turns that Telegram hasn't heard of yet. They're already on screen. */
@@ -166,6 +171,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
     private suspend fun signedOut() {
         if (!demo) keep.signIn = null
         Pictures.forget()
+        films.close(); music.stop()
         before.clear()
         place = Place("home"); listing = Listing(); listed = null; overview = Overview(); query = null; picks = Picks(); understood = emptyList(); unfinished = emptyList(); details = null; viewing = null; editing = null; memories = "" to emptyList(); asking = null; chosen = emptyMap(); newer = null; pages.clear()
         loaded = false; offline = false; account = ""
@@ -392,6 +398,8 @@ class Model(private val app: Application) : AndroidViewModel(app) {
         when {
             !f.complete -> trouble = Trouble("Parts of this file are missing in Telegram, so it can't be opened.", "MISSING")
             f.kind == "photo" -> look(f, onScreen())
+            f.kind == "video" -> { music.deck?.player?.pause(); films.open(f, onScreen()) }
+            f.kind == "audio" -> music.open(f, onScreen())
             else -> hand(f, After.Open)
         }
     }

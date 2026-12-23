@@ -8,6 +8,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.core.content.IntentCompat
 import androidx.compose.foundation.Image
+import android.app.PictureInPictureParams
+import android.content.res.Configuration
+import android.util.Rational
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
@@ -42,6 +45,17 @@ import androidx.core.content.FileProvider
 
 class MainActivity : ComponentActivity() {
     private val model: Model by viewModels()
+    /** In a small window over other apps. */
+    private var tiny by mutableStateOf(false)
+
+    /** Going home during a film leaves it in a corner. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val film = model.films.deck ?: return
+        if (film.on) runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational((film.shape.coerceIn(.45f, 2.3f) * 1000).toInt(), 1000)).build()) }
+    }
+    override fun onPictureInPictureModeChanged(on: Boolean, c: Configuration) { super.onPictureInPictureModeChanged(on, c); tiny = on }
+    override fun onStop() { super.onStop(); model.films.deck?.player?.pause() }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -63,7 +77,7 @@ class MainActivity : ComponentActivity() {
                         when (it) {
                             0 -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                             1 -> SignIn(model)
-                            else -> Files(model)
+                            else -> Files(model, tiny)
                         }
                     }
                     model.trouble?.let { TroubleDialog(it) { model.trouble = null } }

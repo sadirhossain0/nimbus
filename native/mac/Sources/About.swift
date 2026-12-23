@@ -5,7 +5,7 @@ import SwiftUI
 struct Wear {
     struct Accent: Identifiable { let id: String, name: String, fill: Color, light: Color, dark: Color }
     var theme = "system", accent = "system", accents: [Accent] = []
-    var splitMB = 1990, checksums = true, thumbnails = true, autoUpdate = true
+    var splitMB = 1990, checksums = true, thumbnails = true, autoUpdate = true, rememberPosition = true, autoplayNext = true
 
     init(_ a: [String: Any] = [:]) {
         theme = a["theme"] as? String ?? theme
@@ -18,6 +18,8 @@ struct Wear {
         checksums = a["checksums"] as? Bool ?? checksums
         thumbnails = a["thumbnails"] as? Bool ?? thumbnails
         autoUpdate = a["autoUpdate"] as? Bool ?? autoUpdate
+        rememberPosition = a["rememberPosition"] as? Bool ?? rememberPosition
+        autoplayNext = a["autoplayNext"] as? Bool ?? autoplayNext
     }
 
     var mine: Accent? { accents.first { $0.id == accent } }
@@ -354,6 +356,10 @@ struct SettingsView: View {
                     Text("Pictures and opened files")
                     Text("\(kept.map { size($0) } ?? "…"), kept on this Mac so they show at once").font(.caption).foregroundStyle(.secondary)
                 }
+            }
+            Section("Playing") {
+                Toggle("Continue videos where I stopped", isOn: bind(\.rememberPosition, "rememberPosition"))
+                Toggle("Play the next video when one ends", isOn: bind(\.autoplayNext, "autoplayNext"))
             }
         }
         .formStyle(.grouped)

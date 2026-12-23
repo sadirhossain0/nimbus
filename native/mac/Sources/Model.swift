@@ -163,6 +163,10 @@ final class Model: ObservableObject {
     /// The photos in the viewer, and which one is on screen.
     @Published var viewing: [Item] = []
     @Published var at = 0
+    /// Whether there's a film on screen. The rest about it is in `films`.
+    @Published var film = false
+    private(set) lazy var films = Films(self)
+    private(set) lazy var music = Music(self)
     /// The photo being edited.
     @Published var editing: Item?
     /// Turns that Telegram hasn't heard of yet. They're already on screen.
@@ -189,7 +193,7 @@ final class Model: ObservableObject {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("app.nimbus.cloud.preview", isDirectory: true)
     }
     var ready: Bool { step == .files }
-    var canGoBack: Bool { ready && (!viewing.isEmpty || !query.isEmpty || picks.any || !before.isEmpty) }
+    var canGoBack: Bool { ready && (film || !viewing.isEmpty || !query.isEmpty || picks.any || !before.isEmpty) }
 
     // MARK: Start and problems
 
@@ -286,6 +290,8 @@ final class Model: ObservableObject {
         (picks, understood, filtering, unfinished) = (Picks(), [], false, [])
         chosen = []
         (viewing, editing, memories) = ([], nil, [])
+        films.close()
+        music.stop()
         (asking, sure, said, newer) = (nil, nil, nil, nil)
         account = ""
         loaded = false
@@ -335,6 +341,7 @@ final class Model: ObservableObject {
         move(to)
     }
     func back() {
+        if film { films.close(); return }
         if !viewing.isEmpty { viewing = []; return }
         if !query.isEmpty || picks.any { (query, picks) = ("", Picks()); return }
         if let p = before.popLast() { move(p) }
@@ -345,6 +352,7 @@ final class Model: ObservableObject {
         go(up == "/" || up.isEmpty ? Place(view: "home") : Place(view: "folder", folder: up))
     }
     private func move(_ to: Place) {
+        if film { films.close() }
         viewing = []
         place = to
         chosen = []
@@ -447,10 +455,16 @@ final class Model: ObservableObject {
             // In the trash nothing opens.
             if inTrash { return }
             if f.kind == "photo", f.complete, !f.older { view(f, in: shown?.start == true ? overview.recent : Self.files(entries)); return }
-            await job("Opening \(f.name)") { op in
-                let url = try await self.fetch(f, op)
-                if !self.demo, !NSWorkspace.shared.open(url) { throw Engine.Problem(text: "No app on this Mac can open this kind of file.", code: "NO_APP") }
-            }
+            if f.kind == "video", f.complete, !f.older { music.pause(); film = true; await films.open(f, in: shown?.start == true ? overview.recent : Self.files(entries)); return }
+            if f.kind == "audio", f.complete, !f.older { await music.open(f, in: shown?.start == true ? overview.recent : Self.files(entries)); return }
+            await openOutside(f)
+        }
+    }
+    /// In the app the Mac opens this kind of file with.
+    func openOutside(_ f: Item) async {
+        await job("Opening \(f.name)") { op in
+            let url = try await self.fetch(f, op)
+            if !self.demo, !NSWorkspace.shared.open(url) { throw Engine.Problem(text: "No app on this Mac can open this kind of file.", code: "NO_APP") }
         }
     }
 

@@ -245,6 +245,14 @@ impl Ui {
             g.add(&r);
         }
 
+        let g = group("Playing");
+        for (id, title, about) in [("rememberPosition", "Go on where I stopped", "For videos"), ("autoplayNext", "Play the next video", "When one ends, the one after it in the list starts")] {
+            let r = adw::SwitchRow::builder().title(title).subtitle(about).active(s[id] == true).build();
+            let ui = self.clone();
+            r.connect_active_notify(move |r| ui.set_likes(json!({ id: r.is_active() })));
+            g.add(&r);
+        }
+
         let g = group("This computer");
         let kept = adw::ActionRow::builder().title("Pictures and opened files").subtitle("Kept here so they show at once").build();
         let clear = gtk::Button::builder().label("Clear").valign(gtk::Align::Center).build();

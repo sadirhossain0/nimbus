@@ -44,6 +44,7 @@ import org.json.JSONObject
 data class Wear(
     val theme: String = "system", val accent: String = "system", val accents: List<Accent> = emptyList(),
     val splitMB: Int = 1990, val checksums: Boolean = true, val thumbnails: Boolean = true, val autoUpdate: Boolean = true,
+    val rememberPosition: Boolean = true, val autoplayNext: Boolean = true,
 ) {
     data class Accent(val id: String, val name: String, val fill: Color, val light: Color, val dark: Color)
 
@@ -51,6 +52,7 @@ data class Wear(
         a.getString("theme"), a.getString("accent"),
         a.getJSONArray("accents").map { x -> Accent(x.getString("id"), x.getString("name"), colour(x, "fill"), colour(x, "light"), colour(x, "dark")) },
         a.getInt("splitMB"), a.getBoolean("checksums"), a.getBoolean("thumbnails"), a.getBoolean("autoUpdate"),
+        a.getBoolean("rememberPosition"), a.getBoolean("autoplayNext"),
     )
 
     /** The scheme with the chosen colour in it. */
@@ -189,6 +191,10 @@ private fun Settings(m: Model) = PageFrame("Settings", m, side = false) {
     Line("Split files larger than", splits.find { it.first == w.splitMB }?.second ?: "${w.splitMB} MB", { splitting = true })
     Turn("Make small pictures", "For photos and videos", w.thumbnails, "thumbnails")
     Turn("Keep a checksum", "Shows later whether a file is still the same", w.checksums, "checksums")
+
+    Heading("Playing")
+    Turn("Go on where I stopped", "For videos", w.rememberPosition, "rememberPosition")
+    Turn("Play the next video", "When one ends, the one after it in the list starts", w.autoplayNext, "autoplayNext")
 
     Heading("This device")
     Line("Pictures and opened files", m.kept?.let { "${size(it)}, kept here so they show at once" } ?: "Kept here so they show at once") { TextButton({ m.countKept(true) }, enabled = (m.kept ?: 0) > 0) { Text("Clear") } }

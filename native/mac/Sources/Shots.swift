@@ -180,6 +180,37 @@ enum Shots {
         await model.restore(model.pickedFiles)
         need(model.entries.isEmpty && model.trouble == nil, "they aren't restored")
         await shot("15-trash-empty")
+        // Playing. The time is the player's own: a picture alone wouldn't show that it runs.
+        let (videos, songs) = (Place(view: "videos"), Place(view: "music"))
+        model.go(videos)
+        await at(videos)
+        func film() -> Item? { Model.files(model.entries).first }
+        func playing(_ d: @autoclosure () -> Deck?, past: Double, _ what: String) async {
+            for _ in 0..<400 where d()?.broken == true || (d()?.at ?? 0) <= past { if d()?.broken == true { break }; try? await Task.sleep(nanoseconds: 50_000_000) }
+            need(d()?.broken == false && (d()?.at ?? 0) > past && model.trouble == nil, "\(what) doesn't play: \(d()?.player.currentItem?.error.map { "\($0)" } ?? "at \(d()?.at ?? -1)")")
+        }
+        if let f = film() { Task { await model.open(.file(f)) } }
+        await playing(model.films.deck, past: 1.5, "the video")
+        await shot("20-video")
+        model.films.deck?.jump(21)
+        await playing(model.films.deck, past: 21.3, "the video further on")
+        need(model.films.saying(21) == "Birds in the distance", "the subtitles say \"\(model.films.saying(21))\"")
+        await shot("21-further")
+        model.back()
+        need(!model.film, "the video is still there")
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        if let f = film() { Task { await model.open(.file(f)) } }
+        await playing(model.films.deck, past: 21, "the video where it was stopped")
+        await shot("22-goes-on")
+        model.back()
+        model.go(songs)
+        await at(songs)
+        for case .file(let f) in model.entries where f.name == "Rainy evening.mp3" { await model.open(.file(f)) }
+        await playing(model.music.deck, past: 1, "the song")
+        await shot("23-music")
+        model.music.whole = true
+        await shot("24-now-playing")
+        model.music.stop()
         // Settings, and the windows about versions and problems.
         model.set("accent", "green")
         model.openSettings()

@@ -39,7 +39,15 @@ tap "IMG_2047.jpg"; see "Share"; sleep 1; shot 6-viewer
 # One photo: turned, cropped and saved, then a slideshow that a tap ends.
 tap "Turn"; sleep 1; shot 6b-turned
 tap "Edit"; see "Straighten"; tap "Square"; shot 6c-crop; tap "Adjust"; see "Contrast"; shot 6d-adjust; tap "Save"; sleep 3; shot 6e-saved; tap "Slideshow"; sleep 4; shot 6f-slideshow; adb shell input tap 150 300; see "Share"
-adb shell input keyevent BACK; tap "Home"; tap "Search"; adb shell input text welcome; see "Welcome.txt"; shot 7-search
+adb shell input keyevent BACK
+# A film: it runs, pauses, and goes on from there. While it plays the screen never rests, and then nothing can be found on it.
+tap "Home"; adb shell input swipe 150 150 150 550 600; tap "Camera"; for _ in 1 2 3; do [ -n "$(where "Morning walk.mp4")" ] && break; adb shell input swipe 150 450 150 200 600; sleep 1; done
+tap "Morning walk.mp4"; sleep 12; shot 6g-film; adb shell input tap 160 320; adb exec-out screencap -p > "$OUT/6h-film-bars.png"; adb shell input tap 160 320
+see "Play"; see "Position"; shot 6i-film-paused; [ -z "$(where "0:00")" ] || fail "the film didn't run"
+adb shell input keyevent BACK; sleep 1; tap "Morning walk.mp4"; sleep 1; adb exec-out screencap -p > "$OUT/6j-film-goes-on.png"; adb shell input keyevent BACK; sleep 1
+adb shell input keyevent BACK; tap "Search"; adb shell input text Rainy; tap "Rainy evening.mp3"; see "Next song"; sleep 4; shot 6k-music
+tap 'Rainy evening"'; sleep 1; shot 6l-now-playing; adb shell input keyevent BACK; sleep 1; tap "Stop"
+tap "Close search"; tap "Home"; tap "Search"; adb shell input text welcome; see "Welcome.txt"; shot 7-search
 tap "More for Welcome.txt"; see "Save a copy"; shot 8-menu
 tap "Open"; sleep 3
 adb shell run-as "$ID" sh -c "'cat cache/open/*/Welcome.txt'" | grep -q "demo account" || fail "Welcome.txt wasn't opened"

@@ -4,8 +4,8 @@
 # Needs xvfb, xdotool, imagemagick and dbus. The window's title says where it is.
 set -euo pipefail; ALL=()
 if [ -z "${WALKING:-}" ]; then
-  # Four parts, each with a computer of its own, so it's done sooner.
-  for LOOK in light dark; do for HALF in 1 2 3 4; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; done; done
+  # Five parts, each with a computer of its own, so it's done sooner.
+  for LOOK in light dark; do for HALF in 1 2 3 4 5; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; done; done
   for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
   exit ${BAD:-0}
 fi
@@ -38,6 +38,15 @@ xdotool mousemove 527 569 click 1; shot 55-square; xdotool mousemove 570 660 cli
 xdotool mousemove 650 520 click --repeat 5 1; sleep 0.5; shot 56-adjust
 xdotool mousemove 1046 24 click 1; sleep 2; shot 57-saved; key F10; shot 58-menu; key Escape
 key F5; sleep 4.3; shot 59-slideshow; key Escape; at "IMG"; key Escape; at "Camera"; shot 60-back
+elif [ $HALF = 5 ]; then
+# A film runs, jumps, stops and goes on from there. Then music while looking around.
+STOPPED="$XDG_CACHE_HOME/app.nimbus.cloud.Preview/stopped.json"
+xdotool type "morning walk.mp4"; sleep 1; key Return; at "Morning walk"; sleep 2; shot 70-film
+key Right Right; key space; shot 71-further; key Escape; sleep 0.7
+python3 -c 'import json,sys; t=str(json.load(open(sys.argv[1]))); print("stopped:", t); import re; sys.exit(not any(20 < float(x) < 44 for x in re.findall(r"\b\d+\.\d+", t)))' "$STOPPED" || { shot failed; echo "The film didn't run"; exit 1; }
+key Return; at "Morning walk"; sleep 2; shot 72-goes-on; key Escape; sleep 0.6
+xdotool mousemove 80 334 click 1; at "Music"; sleep 0.6; xdotool mousemove 330 180 click --repeat 2 --delay 80 1; sleep 2.5; shot 73-music
+xdotool mousemove 500 690 click 1; sleep 1; shot 74-now-playing; key space; shot 75-paused; key Escape
 elif [ $HALF = 3 ]; then
 shot 28-updated; key Escape; shot 29-newer-banner
 key ctrl+comma; shot 30-settings; xdotool mousemove 655 349 click 1; sleep 0.5; shot 31-green; key Escape

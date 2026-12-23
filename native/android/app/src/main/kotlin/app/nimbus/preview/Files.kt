@@ -60,7 +60,7 @@ private class Touch(val open: (Item) -> Unit, val hold: (Item) -> Unit, val more
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Files(m: Model) {
+fun Files(m: Model, tiny: Boolean = false) {
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(m.said) { m.said?.let {
         val r = snack.showSnackbar(it.text, it.undo?.let { "Undo" }, duration = if (it.undo != null) SnackbarDuration.Long else SnackbarDuration.Short)
@@ -103,7 +103,8 @@ fun Files(m: Model) {
             },
             bottomBar = {
                 Column {
-                    Transfers(m, last = wide)
+                    Transfers(m, last = wide && m.music.deck == null)
+                    MusicBar(m, last = wide)
                     if (!wide) NavigationBar {
                         tabs.forEachIndexed { i, t -> NavigationBarItem(i == at, { m.tab(t.to) }, { Icon(t.icon(), null) }, label = { Text(t.name) }) }
                     }
@@ -152,7 +153,9 @@ fun Files(m: Model) {
     }
     m.viewing?.let { (photos, first) -> Viewer(m, photos, first, snack, more = { sheet = it }) }
     m.editing?.let { Editor(it, m) }
-    // Also over a photo.
+    if (m.music.whole) NowPlaying(m)
+    if (m.films.deck != null) FilmPage(m, tiny) { sheet = it }
+    // Also over a photo or a film.
     sheet?.let { f -> ItemSheet(f, m, { sheet = null }) { keepCopy(f) } }
     m.details?.let { DetailsSheet(it, m, { m.details = null }, keepCopy) }
     AnimatedContent(m.pages.lastOrNull(), transitionSpec = { fadeIn() + slideInVertically { it / 12 } togetherWith fadeOut() }, label = "page") { if (it != null) Pages(m, it) }
@@ -507,13 +510,15 @@ private fun ItemSheet(f: Item, m: Model, close: () -> Unit, save: () -> Unit) = 
             },
         )
         HorizontalDivider()
-        if (m.place.view == "trash" && m.viewing == null) {
+        if (m.place.view == "trash") {
             Do("Restore", painterResource(R.drawable.ic_restore)) { m.restore(one) }
             Do("Delete for good", rememberVectorPainter(Icons.Default.Delete)) { m.asking = Asking.DeleteForever(one) }
             Do("Details", rememberVectorPainter(Icons.Default.Info)) { m.details(f) }
             return@Column
         }
-        if (m.viewing == null) Do("Open", painterResource(R.drawable.ic_file)) { m.open(f) }
+        val over = m.viewing != null || m.films.deck != null
+        if (!over) Do("Open", painterResource(R.drawable.ic_file)) { m.open(f) }
+        if (over || f.kind in listOf("photo", "video", "audio")) Do("Open in another app", painterResource(R.drawable.ic_file)) { m.films.deck?.player?.pause(); m.hand(f, After.Open) }
         Do("Details", rememberVectorPainter(Icons.Default.Info)) { m.details(f) }
         if (f.complete) {
             Do("Share", rememberVectorPainter(Icons.Default.Share)) { m.hand(f, After.Share) }
@@ -524,8 +529,8 @@ private fun ItemSheet(f: Item, m: Model, close: () -> Unit, save: () -> Unit) = 
         Do("Move to…", painterResource(R.drawable.ic_move)) { m.asking = Asking.Put(one, false) }
         if (f.complete) Do("Copy to…", painterResource(R.drawable.ic_copy)) { m.asking = Asking.Put(one, true) }
         Do("Tags and note", painterResource(R.drawable.ic_tag)) { m.asking = Asking.Tags(one) }
-        if (m.place != Place("folder", f.folder)) Do("Show in its folder", painterResource(R.drawable.ic_folder)) { m.viewing = null; m.go(Place("folder", f.folder)) }
-        Do("Move to trash", rememberVectorPainter(Icons.Default.Delete)) { m.trash(one) }
+        if (m.place != Place("folder", f.folder)) Do("Show in its folder", painterResource(R.drawable.ic_folder)) { m.viewing = null; m.films.close(); m.go(Place("folder", f.folder)) }
+        Do("Move to trash", rememberVectorPainter(Icons.Default.Delete)) { m.films.close(); m.trash(one) }
     }
 }
 
