@@ -17,7 +17,7 @@ impl Door {
             ("dialog-password-symbolic", "Opens with a password only you know"), ("dialog-warning-symbolic", "Without the password or the recovery key, nobody can open it")] {
             let row = gtk::Box::builder().spacing(12).build();
             row.append(&gtk::Image::builder().icon_name(icon).css_classes(["accent"]).build());
-            row.append(&gtk::Label::builder().label(words).wrap(true).xalign(0.0).build());
+            row.append(&gtk::Label::builder().label(words).wrap(true).max_width_chars(48).xalign(0.0).build());
             points.append(&row);
         }
         let first = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
@@ -196,6 +196,7 @@ impl Ui {
             while let Some(d) = self.window.visible_dialog() {
                 d.force_close();
             }
+            f.search.set_active(false);
         }
         let private = |e: Option<Shared>| e.is_some_and(|e| e.vault);
         if private(f.photo.now()) {

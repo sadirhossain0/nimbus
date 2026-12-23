@@ -263,7 +263,7 @@ impl Ui {
             Some("password") => self.show_step(Step::Password, a["hint"].as_str()),
             _ => {
                 self.save(text(a, "saved"));
-                self.enter(false);
+                self.open_or_lock(false);
             }
         }
     }

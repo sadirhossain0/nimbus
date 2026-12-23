@@ -192,22 +192,28 @@ pub struct Viewer {
     turns: Cell<u32>,
     pub desk: Desk,
 }
+/// Files in the vault stay there, and have no trash.
+fn photo_menu(vault: bool) -> gio::Menu {
+    let last: &[(&str, &str)] = if vault { &[("Tags and note…", "tags"), ("Delete for good…", "trash")] } else { &[("Tags and note…", "tags"), ("Move to…", "move"), ("Move to trash", "trash")] };
+    let menu = gio::Menu::new();
+    for part in [&[("Slideshow", "slideshow"), ("Fullscreen", "fullscreen")][..], &[("Save a copy…", "save"), ("Open in another app", "outside"), ("Details", "details")], last] {
+        let m = gio::Menu::new();
+        for (words, name) in part {
+            m.append(Some(words), Some(&format!("photo.{name}")));
+        }
+        menu.append_section(None, &m);
+    }
+    menu
+}
+
 impl Viewer {
     pub fn new() -> Viewer {
         let canvas = Canvas::new();
         let title = adw::WindowTitle::new("", "");
-        let menu = gio::Menu::new();
-        for part in [&[("Slideshow", "slideshow"), ("Fullscreen", "fullscreen")][..], &[("Save a copy…", "save"), ("Open in another app", "outside"), ("Details", "details")], &[("Tags and note…", "tags"), ("Move to…", "move"), ("Move to trash", "trash")]] {
-            let m = gio::Menu::new();
-            for (words, name) in part {
-                m.append(Some(words), Some(&format!("photo.{name}")));
-            }
-            menu.append_section(None, &m);
-        }
         let act = |icon: &str, tip: &str, name: &str| gtk::Button::builder().icon_name(icon).tooltip_text(tip).action_name(format!("photo.{name}")).build();
         let bar = adw::HeaderBar::builder().title_widget(&title).build();
         bar.pack_start(&act("go-previous-symbolic", "Back (Escape)", "close"));
-        let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text("More (F10)").menu_model(&menu).build();
+        let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text("More (F10)").menu_model(&photo_menu(false)).build();
         bar.pack_end(&more);
         let star = act("non-starred-symbolic", "Add to favorites", "favorite");
         bar.pack_end(&act("document-edit-symbolic", "Edit (E)", "edit"));
@@ -426,6 +432,7 @@ impl Ui {
         self.window.set_title(Some(&e.name));
         v.star.set_icon_name(if e.favorite { "starred-symbolic" } else { "non-starred-symbolic" });
         v.star.set_tooltip_text(Some(if e.favorite { "Remove from favorites (S)" } else { "Add to favorites (S)" }));
+        v.more.set_menu_model(Some(&photo_menu(e.vault)));
         for name in ["edit", "move"] {
             if let Some(a) = v.acts.lookup_action(name).and_downcast::<gio::SimpleAction>() { a.set_enabled(!e.vault) }
         }

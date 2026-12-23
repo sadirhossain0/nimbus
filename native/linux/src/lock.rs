@@ -86,7 +86,7 @@ impl Ui {
     /// A window with password fields. `fits` says when the button can be pressed.
     pub async fn ask_secret(self: &Rc<Self>, title: &str, about: &str, fields: &[&str], words: &str, fits: impl Fn(&[String]) -> bool + 'static) -> Option<Vec<String>> {
         let form = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).width_request(320).build();
-        let rows: Rc<Vec<adw::PasswordEntryRow>> = Rc::new(fields.iter().map(|f| adw::PasswordEntryRow::builder().title(*f).activates_default(true).build()).collect());
+        let rows: Rc<Vec<adw::PasswordEntryRow>> = Rc::new(fields.iter().map(|f| adw::PasswordEntryRow::builder().title(*f).build()).collect());
         let d = adw::AlertDialog::builder().heading(title).body(about).close_response("no").default_response("yes").extra_child(&form).build();
         d.add_responses(&[("no", "Cancel"), ("yes", words)]);
         d.set_response_appearance("yes", adw::ResponseAppearance::Suggested);
@@ -98,6 +98,12 @@ impl Ui {
             let (all, d, fits) = (Rc::downgrade(&rows), d.downgrade(), fits.clone());
             r.connect_changed(move |_| if let (Some(all), Some(d)) = (all.upgrade(), d.upgrade()) { d.set_response_enabled("yes", fits(&read(&all))) });
         }
+        // Enter goes on to the next field, and from the last one it's the button.
+        for two in rows.windows(2) {
+            let next = two[1].downgrade();
+            two[0].connect_entry_activated(move |_| if let Some(n) = next.upgrade() { n.grab_focus(); });
+        }
+        rows[rows.len() - 1].set_activates_default(true);
         let first = rows[0].clone();
         glib::timeout_add_local_once(Duration::from_millis(60), move || { first.grab_focus(); });
         (d.choose_future(&self.window).await == "yes").then(|| read(&rows))

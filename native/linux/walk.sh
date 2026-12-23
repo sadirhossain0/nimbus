@@ -80,8 +80,12 @@ xdotool mousemove 926 28 click 1; at "Home"; sleep 1; shot 105-saved; xdotool ty
 [ "$(cat "$XDG_CACHE_HOME"/app.nimbus.cloud.Preview/open/*/Scan*.pdf | grep -ac "/Type /Page ")" = 2 ] || { shot failed; echo "The scan isn't a PDF of two pages"; exit 1; }
 elif [ $HALF = 9 ]; then
 # The private vault: set up, looked through, something deleted with the PIN, locked, and opened again.
-xdotool mousemove 80 446 click 1; at "Private vault"; sleep 0.6; shot 111-vault-new; key Return; sleep 0.6; xdotool type "garden gate"; key Tab; xdotool type "garden gate"; shot 112-vault-password; key Return; sleep 2.5; shot 113-recovery-key
+sleep 1.5; xdotool mousemove 80 446 click 1; at "Private vault"; sleep 0.6; shot 111-vault-new; key Return; sleep 0.6; xdotool type "garden gate"; key Return; xdotool type "garden gate"; shot 112-vault-password; key Return; sleep 2.5; shot 113-recovery-key
 key space; key Tab; key Return; sleep 1.5; shot 114-vault
+key ctrl+f; xdotool type "ring"; sleep 1; key Return; at "The ring"; sleep 1; shot 115-private-photo; key F10; shot 116-private-menu; key Escape; key Escape; key Escape
+at "Private vault"; sleep 0.6; xdotool mousemove 330 180 click 1; sleep 0.5; xdotool click 3; shot 117-menu; key Escape; key Delete; shot 118-delete; key Tab; key Return; shot 119-pin; xdotool type "2580"; key Return; sleep 1.2; shot 120-gone
+xdotool mousemove 829 28 click 1; sleep 0.8; xdotool type "wrong"; key Return; sleep 1.5; shot 121-locked; xdotool type "garden gate"; key Return; sleep 2; shot 122-open-again
+ls "$XDG_CACHE_HOME/app.nimbus.cloud.Preview"; key ctrl+comma; sleep 0.6; xdotool mousemove 540 400 click --repeat 5 5; shot 123-protection; key Escape
 fi
 if [ $HALF = 9 ]; then :
 elif [ $HALF = 3 ]; then

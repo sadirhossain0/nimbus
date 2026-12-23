@@ -150,7 +150,7 @@ impl Ui {
     }
     pub(super) fn connect_scanner(self: &Rc<Self>) {
         let s = &self.files.scanner;
-        self.action("scan", |ui| if ui.showing_files() && ui.files.loaded.get() && !ui.files.in_trash() { ui.open_scanner() });
+        self.action("scan", |ui| if ui.showing_files() && ui.files.loaded.get() && !ui.files.in_trash() { if ui.files.in_vault() { ui.files.toast("Scans can't go straight into the vault. Save it somewhere else first.") } else { ui.open_scanner() } });
         for (name, act) in [("add", Ui::pick_pages as fn(&Rc<Ui>)), ("turn", Ui::turn_page), ("whole", Ui::whole_page)] {
             let a = gio::SimpleAction::new(name, None);
             let ui = Rc::downgrade(self);
