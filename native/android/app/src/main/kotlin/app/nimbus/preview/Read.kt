@@ -259,7 +259,8 @@ fun ReadPage(m: Model, snack: SnackbarHostState, more: (Item) -> Unit) {
                 val n = if (r.chosen.isEmpty()) "all" else "${r.chosen.size}"
                 Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp, Alignment.End)) {
                     OutlinedButton({ taking = l.file to r.wanted(a); save.launch(null) }) { Text("Save $n") }
-                    Button({ m.asking = Asking.Unpack(l.file, r.wanted(a)) }) { Text("Put $n in Nimbus") }
+                    // Out of the vault nothing goes back unencrypted.
+                    if (!l.file.vault) Button({ m.asking = Asking.Unpack(l.file, r.wanted(a)) }) { Text("Put $n in Nimbus") }
                 }
             }
         },

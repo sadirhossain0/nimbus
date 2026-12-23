@@ -98,7 +98,7 @@ fun Files(m: Model, tiny: Boolean = false) {
             topBar = { if (m.chosen.isNotEmpty()) ChosenBar(m) else Bar(m) { filtering = true } },
             snackbarHost = { if (m.viewing == null && m.reader.levels.isEmpty()) SnackbarHost(snack) },
             floatingActionButton = {
-                if (m.loaded && m.query == null && m.chosen.isEmpty() && m.place.view in listOf("home", "folder"))
+                if (m.loaded && m.query == null && m.chosen.isEmpty() && (m.place.view in listOf("home", "folder") || m.place.view == "vault" && m.vault == "open"))
                     ExtendedFloatingActionButton({ Text("New") }, { Icon(Icons.Default.Add, "New") }, { adding = true })
             },
             bottomBar = {
@@ -120,10 +120,11 @@ fun Files(m: Model, tiny: Boolean = false) {
                         }
                     }
                 }
-                AnimatedVisibility(m.unfinished.isNotEmpty()) {
+                val left = m.unfinished.size + m.vaultLeft.size
+                AnimatedVisibility(left > 0) {
                     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (m.unfinished.size == 1) "An upload didn't finish." else "${m.unfinished.size} uploads didn't finish.", Modifier.weight(1f).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
+                            Text(if (left == 1) "An upload didn't finish." else "$left uploads didn't finish.", Modifier.weight(1f).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
                             TextButton({ m.asking = Asking.Unfinished }) { Text("Show") }
                         }
                     }
@@ -147,9 +148,9 @@ fun Files(m: Model, tiny: Boolean = false) {
         Column(Modifier.navigationBarsPadding()) {
             Choice("Upload files", painterResource(R.drawable.ic_file)) { adding = false; pick.launch(arrayOf("*/*")) }
             Choice("Upload a folder", painterResource(R.drawable.ic_folder)) { adding = false; pickFolder.launch(null) }
-            Choice("Scan a document", painterResource(R.drawable.ic_scan)) { adding = false; m.scanner.start(m.place.folder) }
+            if (m.place.view != "vault") Choice("Scan a document", painterResource(R.drawable.ic_scan)) { adding = false; m.scanner.start(m.place.folder) }
             Choice("Paste", painterResource(R.drawable.ic_paste)) { adding = false; m.paste() }
-            Choice("New folder", painterResource(R.drawable.ic_new_folder)) { adding = false; m.asking = Asking.NewFolder(m.place.folder) }
+            if (m.place.view != "vault") Choice("New folder", painterResource(R.drawable.ic_new_folder)) { adding = false; m.asking = Asking.NewFolder(m.place.folder) }
         }
     }
     // From a search, the keyboard would stay in front of what's opened, and "back" would only close that.
@@ -163,7 +164,7 @@ fun Files(m: Model, tiny: Boolean = false) {
     if (m.music.whole) NowPlaying(m)
     if (m.films.deck != null) FilmPage(m, tiny) { sheet = it }
     // Also over a photo or a film.
-    sheet?.let { f -> ItemSheet(f, m, { sheet = null }) { keepCopy(f) } }
+    sheet?.takeIf { !it.vault || m.vault == "open" }?.let { f -> ItemSheet(f, m, { sheet = null }) { keepCopy(f) } }
     m.details?.let { DetailsSheet(it, m, { m.details = null }, keepCopy) }
     // Back from a page behind the settings, they're where they were.
     val settings = rememberSaveableStateHolder()
@@ -203,6 +204,7 @@ private fun Bar(m: Model, filter: () -> Unit) {
         )
         return
     }
+    val shut = m.place.view == "vault" && m.vault != "open"
     var menu by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
@@ -210,10 +212,11 @@ private fun Bar(m: Model, filter: () -> Unit) {
         title = { Text(m.place.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = { if (tabs.none { it.to == m.place }) IconButton(m::back) { Icon(Icons.AutoMirrored.Default.ArrowBack, "Back") } },
         actions = {
-            IconButton({ m.search("") }, enabled = m.loaded) { Icon(Icons.Default.Search, "Search") }
+            IconButton({ m.search("") }, enabled = m.loaded && !shut) { Icon(Icons.Default.Search, "Search") }
+            if (m.place.view == "vault" && !shut) IconButton({ m.lockVault() }) { Icon(Icons.Default.Lock, "Lock the vault") }
             if (m.place.view == "photos") IconButton({ m.go(Place("places")) }) { Icon(painterResource(R.drawable.ic_place), "Places") }
             // Photos are always a grid in order of time, and the first page has neither.
-            if (m.place.view !in listOf("home", "photos") && (m.place.view != "places" || m.query != null)) {
+            if (!shut && m.place.view !in listOf("home", "photos") && (m.place.view != "places" || m.query != null)) {
                 IconButton({ m.look(!m.grid) }) { Icon(painterResource(if (m.grid) R.drawable.ic_document else R.drawable.ic_grid), if (m.grid) "Show as a list" else "Show as tiles") }
                 Box {
                     IconButton({ sorting = true }) { Icon(painterResource(R.drawable.ic_sort), "Sort") }
@@ -263,15 +266,17 @@ private fun ChosenBar(m: Model) {
             } else {
                 val all = files.all { it.favorite }
                 IconButton({ m.favorite(files) }) { Icon(star(all), if (all) "Remove from favorites" else "Add to favorites") }
-                IconButton({ m.asking = Asking.Put(files, false) }) { Icon(painterResource(R.drawable.ic_move), "Move") }
-                IconButton({ m.trash(files) }) { Icon(Icons.Default.Delete, "Move to trash") }
+                if (m.place.view != "vault") IconButton({ m.asking = Asking.Put(files, false) }) { Icon(painterResource(R.drawable.ic_move), "Move") }
+                IconButton({ m.trash(files) }) { Icon(Icons.Default.Delete, if (m.place.view == "vault") "Delete for good" else "Move to trash") }
             }
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                 DropdownMenu(menu, { menu = false }) {
                     if (m.place.view != "trash") {
-                        Entry("Copy to…") { m.asking = Asking.Put(files, true) }
-                        Entry("Make a ZIP…") { m.asking = Asking.Zip(files) }
+                        if (m.place.view != "vault") {
+                            Entry("Copy to…") { m.asking = Asking.Put(files, true) }
+                            Entry("Make a ZIP…") { m.asking = Asking.Zip(files) }
+                        }
                         Entry("Rename…") { m.asking = files.singleOrNull()?.let { Asking.Rename(it) } ?: Asking.RenameMany(files) }
                         Entry(if (files.size == 1) "Tags and note…" else "Add tags…") { m.asking = Asking.Tags(files) }
                     }
@@ -318,13 +323,15 @@ private fun Body(m: Model, touch: Touch) {
             val none = if (shown.start) m.overview.files == 0 && m.overview.folders.isEmpty() else m.listing.files.isEmpty() && m.listing.folders.isEmpty()
             when {
                 place.view == "places" && !shown.looking -> PlacesPage(m)
+                place.view == "vault" && m.vault != "open" -> VaultDoor(m)
                 none && shown.looking -> Message(rememberVectorPainter(Icons.Default.Search), "Nothing found", if (shown.picks.any || m.understood.isNotEmpty()) "No file here is like that." else "No file here is called “$words”.")
                 none && place.view in listOf("home", "folder") -> Message(painterResource(R.drawable.ic_folder), if (place.view == "home") "No files yet" else "This folder is empty", "Press New to add files.")
+                none && place.view == "vault" -> Message(rememberVectorPainter(Icons.Default.Lock), "Your vault is empty", "Files you add here are encrypted on this phone before they're uploaded.")
                 none && place.view == "trash" -> Message(rememberVectorPainter(Icons.Default.Delete), "The trash is empty", null)
                 none -> Message(painterResource(R.drawable.ic_file), "No ${place.title.lowercase()} yet", null)
                 shown.start -> Home(m, touch)
                 place.view == "photos" && !shown.looking -> Photos(m.listing.files, touch)
-                else -> Listed(m.listing, m.grid && !shown.looking, place.view != "folder" || shown.looking, touch)
+                else -> Listed(m.listing, m.grid && !shown.looking, place.view != "vault" && (place.view != "folder" || shown.looking), touch)
             }
         }
     }
@@ -357,7 +364,7 @@ private fun Home(m: Model, touch: Touch) = LazyVerticalGrid(
     val (day, years) = m.memories
     item("kinds", { GridItemSpan(maxLineSpan) }) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf("recent" to R.drawable.ic_recent, "places" to R.drawable.ic_place, "videos" to R.drawable.ic_video, "music" to R.drawable.ic_audio, "documents" to R.drawable.ic_document, "trash" to R.drawable.ic_restore)) { (view, icon) ->
+            items(listOf("recent" to R.drawable.ic_recent, "places" to R.drawable.ic_place, "videos" to R.drawable.ic_video, "music" to R.drawable.ic_audio, "documents" to R.drawable.ic_document, "vault" to R.drawable.ic_lock, "trash" to R.drawable.ic_restore)) { (view, icon) ->
                 val to = Place(view)
                 AssistChip({ touch.go(to) }, { Text(to.title) }, leadingIcon = { Icon(painterResource(icon), null, Modifier.size(AssistChipDefaults.IconSize)) })
             }
@@ -521,7 +528,7 @@ private fun ItemSheet(f: Item, m: Model, close: () -> Unit, save: () -> Unit) = 
         ListItem(
             { Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent), leadingContent = { Picture(f, Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)), small = true) },
             supportingContent = {
-                Text(listOfNotNull(about(f), if (f.folder == "/") "Not in a folder" else "In ${f.folder.trim('/')}", f.tags.joinToString(" ") { "#$it" }.ifEmpty { null }, f.note).joinToString("\n"))
+                Text(listOfNotNull(about(f), if (f.vault) "In your private vault" else if (f.folder == "/") "Not in a folder" else "In ${f.folder.trim('/')}", f.tags.joinToString(" ") { "#$it" }.ifEmpty { null }, f.note).joinToString("\n"))
             },
         )
         HorizontalDivider()
@@ -536,17 +543,17 @@ private fun ItemSheet(f: Item, m: Model, close: () -> Unit, save: () -> Unit) = 
         if (over || f.opens != null) Do("Open in another app", painterResource(R.drawable.ic_file)) { m.films.deck?.player?.pause(); m.hand(f, After.Open) }
         Do("Details", rememberVectorPainter(Icons.Default.Info)) { m.details(f) }
         if (f.complete) {
-            Do("Share", rememberVectorPainter(Icons.Default.Share)) { m.hand(f, After.Share) }
+            if (!f.vault) Do("Share", rememberVectorPainter(Icons.Default.Share)) { m.hand(f, After.Share) }
             Do("Save a copy", painterResource(R.drawable.ic_save), save)
         }
         Do(if (f.favorite) "Remove from favorites" else "Add to favorites", star(f.favorite)) { m.favorite(one) }
         Do("Rename", rememberVectorPainter(Icons.Default.Edit)) { m.asking = Asking.Rename(f) }
-        Do("Move to…", painterResource(R.drawable.ic_move)) { m.asking = Asking.Put(one, false) }
-        if (f.complete) Do("Copy to…", painterResource(R.drawable.ic_copy)) { m.asking = Asking.Put(one, true) }
-        if (f.complete) Do("Make a ZIP", painterResource(R.drawable.ic_file)) { m.asking = Asking.Zip(one) }
+        if (!f.vault) Do("Move to…", painterResource(R.drawable.ic_move)) { m.asking = Asking.Put(one, false) }
+        if (f.complete && !f.vault) Do("Copy to…", painterResource(R.drawable.ic_copy)) { m.asking = Asking.Put(one, true) }
+        if (f.complete && !f.vault) Do("Make a ZIP", painterResource(R.drawable.ic_file)) { m.asking = Asking.Zip(one) }
         Do("Tags and note", painterResource(R.drawable.ic_tag)) { m.asking = Asking.Tags(one) }
-        if (m.place != Place("folder", f.folder)) Do("Show in its folder", painterResource(R.drawable.ic_folder)) { m.viewing = null; m.films.close(); m.reader.close(); m.go(Place("folder", f.folder)) }
-        Do("Move to trash", rememberVectorPainter(Icons.Default.Delete)) { m.films.close(); m.reader.close(); m.trash(one) }
+        if (!f.vault && m.place != Place("folder", f.folder)) Do("Show in its folder", painterResource(R.drawable.ic_folder)) { m.viewing = null; m.films.close(); m.reader.close(); m.go(Place("folder", f.folder)) }
+        Do(if (f.vault) "Delete for good" else "Move to trash", rememberVectorPainter(Icons.Default.Delete)) { m.trash(one) }
     }
 }
 

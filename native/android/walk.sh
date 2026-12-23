@@ -73,7 +73,7 @@ hold() { see "$1"; adb shell input swipe $P $P 900; sleep 1; }
 tap "New"; tap "New folder"; see "Create"; adb shell input text Receipts; shot 10-new-folder; tap "Create"; see "Receipts"; shot 11-folder-made
 tap "Camera"; hold "IMG_2047.jpg"; see "Choose none"; tap "IMG_2046.jpg"; shot 12-two-chosen
 # "Undo" goes away after ten seconds, so it's pressed before anything slow.
-tap "Move to trash"; see "Undo"; adb exec-out screencap -p > "$OUT/13-in-trash.png"; adb shell input tap $P; sleep 1; see "IMG_2047.jpg"; shot 14-undone
+tap "Move to trash"; see "You can put them back"; shot 12b-ask-trash; tap "Move to trash"; see "Undo"; adb exec-out screencap -p > "$OUT/13-in-trash.png"; adb shell input tap $P; sleep 1; see "IMG_2047.jpg"; shot 14-undone
 # With the quote: the whole name, not "More for IMG_2047.jpg".
 hold "IMG_2047.jpg"; tap 'More"'; shot 15-more; tap "Rename"; sleep 1; adb shell input text Harbour; shot 16-rename; adb shell input keyevent ENTER; see "Harbour.jpg"; shot 17-renamed
 hold "Harbour.jpg"; tap "Move"; see "Documents"; shot 18-move; tap "Documents"; tap "Move here"; sleep 2; shot 19-moved
@@ -101,8 +101,24 @@ sleep 2; send; see "Replace"; shot 25-taken; tap "Replace"; sleep 3
 tap "More for Mine.png"; tap "Details"; see "Dimensions"; adb shell input swipe 150 500 150 150 400; see "Earlier versions"; shot 26-versions
 adb shell input keyevent BACK; sleep 1; tap "Home"; tap "Menu"; tap "Settings"; see "Appearance"; shot 27-settings
 tap "Dark"; tap "Green"; sleep 1; shot 28-settings-green
-adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; sleep 1; shot 29-settings-below
+adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; sleep 1; shot 29-settings-below
 tap "What's new"; shot 30-whats-new; adb shell input keyevent BACK
 tap "Report a problem"; see "What were you doing"; shot 31-report; adb shell input keyevent BACK
 adb shell input keyevent BACK; see "Camera"; shot 32-home-green
+# The private vault: set up, looked through, something deleted for good, locked, and opened again.
+see "Places"; adb shell input swipe 290 ${P#* } 20 ${P#* } 500; tap "Private vault"; see "Your private vault"; shot 50-vault-new; tap "Set up vault"
+see "Choose a vault password"; adb shell input text gardengate; adb shell input keyevent ENTER; sleep 1; adb shell input text gardengate; sleep 1; shot 51-vault-password; tap 'Set up vault'
+see "Save your recovery key"; shot 52-recovery-key; tap "I saved my recovery key"; tap "Done"; see "Bank letter.pdf"; sleep 1; shot 53-vault
+tap "More for Bank letter.pdf"; see "Details"; [ -z "$(where "Move to")" ] || fail "a private file can be moved out"; shot 54-vault-menu; tap "Delete for good"; see "The vault has no trash"; shot 55-vault-delete; tap 'Delete for good"'; sleep 2
+[ -z "$(where "Bank letter.pdf")" ] || fail "Bank letter.pdf is still there"
+tap "Lock the vault"; see "Vault is locked"; tap "Vault password"; adb shell input text wrong; adb shell input keyevent ENTER; see "Wrong password"; shot 56-vault-wrong
+for _ in 1 2 3 4 5; do adb shell input keyevent DEL; done; adb shell input text gardengate; adb shell input keyevent ENTER; see "Passport.jpg"
+# A PIN, asked for when the app opens.
+tap "Home"; tap "Menu"; tap "Settings"; tap "PIN, app lock"; see "The PIN protects"; tap "Set a PIN"; see "Choose a PIN"; adb shell input text 2580; adb shell input keyevent ENTER; sleep 1; adb shell input text 2580; adb shell input keyevent ENTER; see "Change"; shot 57-protection
+pin() { for d in 2 5 8 0; do tap "$d\""; done; }
+tap "Ask for the PIN when"; see "Enter your PIN"; pin; shot 58-pin; tap 'OK"'; sleep 1
+adb shell am force-stop "$ID"; adb shell am start -W -n "$ID/app.nimbus.preview.MainActivity" --ez demo true
+see "Sign in to Nimbus"; tap "Phone number"; adb shell input text "+15550100"; adb shell input keyevent ENTER
+see "Enter the code"; tap "Code"; adb shell input text 12345; adb shell input keyevent ENTER
+see "Nimbus is locked"; shot 59-locked; tap '1"'; tap '1"'; tap '1"'; tap '1"'; tap 'Unlock"'; sleep 2; shot 60-wrong-pin; pin; tap 'Unlock"'; see "Camera"
 echo "All screens done"

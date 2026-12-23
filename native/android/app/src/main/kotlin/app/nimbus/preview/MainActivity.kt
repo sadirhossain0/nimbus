@@ -55,7 +55,8 @@ class MainActivity : ComponentActivity() {
         if (film.on) runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational((film.shape.coerceIn(.45f, 2.3f) * 1000).toInt(), 1000)).build()) }
     }
     override fun onPictureInPictureModeChanged(on: Boolean, c: Configuration) { super.onPictureInPictureModeChanged(on, c); tiny = on }
-    override fun onStop() { super.onStop(); model.films.deck?.player?.pause() }
+    override fun onStop() { super.onStop(); model.films.deck?.player?.pause(); model.away(true) }
+    override fun onStart() { super.onStart(); model.away(false) }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -73,10 +74,11 @@ class MainActivity : ComponentActivity() {
             }
             MaterialTheme(model.wear.on(colors, dark)) {
                 Surface(Modifier.fillMaxSize()) {
-                    AnimatedContent(when (model.step) { Step.Loading -> 0; Step.Files -> 2; else -> 1 }, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") {
+                    AnimatedContent(when (model.step) { Step.Loading -> 0; Step.Files -> 2; Step.Lock -> 3; else -> 1 }, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") {
                         when (it) {
                             0 -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                             1 -> SignIn(model)
+                            3 -> LockPage(model)
                             else -> Files(model, tiny)
                         }
                     }

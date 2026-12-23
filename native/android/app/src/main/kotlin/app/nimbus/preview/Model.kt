@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class Step { Loading, Phone, Qr, Code, Password, Files }
+enum class Step { Loading, Phone, Qr, Code, Password, Lock, Files }
 
 data class Folder(val path: String, val name: String, val files: Int, val bytes: Long, val colour: String)
 /** This day in one earlier year. */
@@ -34,6 +34,8 @@ data class Item(
     val turn: Int = 0,
     /** What it opens with in this app; null: another app. */
     val opens: String? = null,
+    /** In the private vault. */
+    val vault: Boolean = false,
 )
 data class Listing(val folders: List<Folder> = emptyList(), val files: List<Item> = emptyList())
 data class Overview(val files: Int = 0, val bytes: Long = 0, val folders: List<Folder> = emptyList(), val recent: List<Item> = emptyList(), val trash: Int = 0, val tags: List<String> = emptyList(), val exts: List<String> = emptyList())
@@ -44,7 +46,7 @@ data class Said(val text: String, val undo: (() -> Unit)? = null)
 /** Where the person is: the first page, a kind of file, or a folder. The engine knows every view but "home". */
 data class Place(val view: String, val folder: String = "/") {
     val title get() = when (view) {
-        "home" -> "Nimbus"; "folder" -> if (folder == "/") "Files" else folder.substringAfterLast('/')
+        "home" -> "Nimbus"; "vault" -> "Private vault"; "folder" -> if (folder == "/") "Files" else folder.substringAfterLast('/')
         else -> view.replaceFirstChar { it.uppercase() }
     }
 }
@@ -159,7 +161,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
 
     private suspend fun begin(saved: String?): Boolean = guarded {
         val a = Engine.ask("start", "app" to "nimbus", "device" to device(), "saved" to saved, "cache" to app.cacheDir.path, "demo" to demo) as JSONObject
-        if (a.getBoolean("signedIn")) enter(a.getBoolean("known")) else step = Step.Phone
+        if (a.getBoolean("signedIn")) openOrLock(a.getBoolean("known")) else step = Step.Phone
     } || run { if (step == Step.Loading) step = Step.Phone; false }
 
     private fun device() = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
@@ -181,6 +183,9 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         films.close(); music.stop(); reader.close(); atlas.forget(); scanner.forget()
         before.clear()
         place = Place("home"); listing = Listing(); listed = null; overview = Overview(); query = null; picks = Picks(); understood = emptyList(); unfinished = emptyList(); details = null; viewing = null; editing = null; memories = "" to emptyList(); asking = null; chosen = emptyMap(); newer = null; pages.clear()
+        vault = ""; vaultLeft = emptyList(); wrong = null; asking = null; pages.clear()
+        // The PIN went with the account.
+        runCatching { wear = Wear(Engine.ask("settings") as JSONObject) }
         loaded = false; offline = false; account = ""
         step = Step.Phone
         // Starting without a sign-in also empties what's kept of the last one.
@@ -211,7 +216,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         when (a.getString("step")) {
             "code" -> step = Step.Code
             "password" -> { hint = a.optString("hint").takeUnless { a.isNull("hint") }; step = Step.Password }
-            "done" -> { save(a); enter(false) }
+            "done" -> { save(a); openOrLock(false) }
         }
     }
     fun sendCode(phone: String) = signingIn("sendCode", "phone" to phone)
@@ -285,6 +290,87 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     fun skip(version: String) { newer = null; set("skipped", version) }
     suspend fun report(note: String): JSONObject? =
         runCatching { Engine.ask("report", "note" to note, "system" to "Android ${Build.VERSION.RELEASE}, ${device()}", "language" to java.util.Locale.getDefault().toLanguageTag()) as JSONObject }.getOrNull()
+
+    // ---- the vault and the PIN --------------------------------------------------------------
+
+    /** What the engine says: none, locked or open. */
+    var vault by mutableStateOf(""); private set
+    var unlocking by mutableStateOf(false); private set
+    /** What to say under the vault's password. */
+    var wrong by mutableStateOf<String?>(null)
+    /** Uploads to the vault that stopped: how much is sent, and of how much. */
+    var vaultLeft by mutableStateOf<List<Pair<Long, Long>>>(emptyList()); private set
+    private var known = false
+    private var leaving: Job? = null
+    private var left = 0L
+
+    private fun openOrLock(known: Boolean) {
+        this.known = known
+        if (wear.pin && wear.lockOnOpen) step = Step.Lock else enter(known)
+    }
+    fun unlocked() { if (step == Step.Lock) enter(known) }
+    /** Null when it's right, else what to say. */
+    suspend fun checkPin(pin: String): String? = try { Engine.ask("pinCheck", "pin" to pin); null } catch (e: Engine.Problem) { e.message }
+    /** Goes on at once, or after the PIN for whoever wants to be asked. [always]: also when they don't. */
+    fun allowed(why: String, always: Boolean = false, then: () -> Unit) { if (wear.pin && (wear.protect || always)) asking = Asking.Pin(why, then) else then() }
+    fun setPin(now: String?, new: String?) {
+        viewModelScope.launch {
+            if (guarded { Engine.ask("pinSet", "pin" to now, "new" to new); wear = Wear(Engine.ask("settings") as JSONObject) }) said = Said(if (new == null) "PIN removed" else "PIN set")
+        }
+    }
+
+    fun openVault(with: Pair<String, String>) {
+        if (unlocking) return
+        unlocking = true; wrong = null
+        viewModelScope.launch {
+            guarded {
+                try {
+                    Engine.ask("vaultOpen", with)
+                    if (with.first == "code") asking = newVaultPassword(true)
+                    lookForUnfinished()
+                } catch (e: Engine.Problem) {
+                    if (e.code != "VAULT_WRONG") throw e
+                    wrong = if (with.first == "code") "That recovery key doesn't open this vault." else "Wrong password"
+                }
+            }
+            unlocking = false
+            show()
+        }
+    }
+    fun newVaultPassword(forgot: Boolean) = Asking.Secret(
+        if (forgot) "Choose a new vault password" else "Change vault password", if (forgot) "You opened the vault with the recovery key. The recovery key stays the same." else "Files stay as they are; only the password that opens the vault changes.",
+        listOf("New password", "New password again"), "Save", fits = ::longEnough,
+    ) { t -> viewModelScope.launch { if (guarded { Engine.ask("vaultPassword", "password" to t[0]) }) said = Said("Vault password changed") } }
+    fun makeVault(password: String) {
+        unlocking = true
+        transfer("Setting up your vault") { t ->
+            // The recovery key is shown this one time.
+            try { asking = Asking.Recovery((Engine.ask("vaultCreate", "password" to password, "op" to t.op) as JSONObject).getString("code")) } finally { unlocking = false; show() }
+        }
+    }
+
+    /** Nothing from the vault stays on screen, or on this phone. */
+    fun lockVault() {
+        if (vault != "open") return
+        vault = "locked"; vaultLeft = emptyList(); wrong = null
+        if (place.view == "vault") { listing = Listing(); chosen = emptyMap(); query = null; picks = Picks(); asking = null }
+        if (details?.file?.vault == true) details = null
+        if (editing?.vault == true) editing = null
+        if (viewing?.first?.any { it.vault } == true) viewing = null
+        if (films.now?.vault == true) films.close()
+        if (music.now?.vault == true) music.stop()
+        if (reader.levels.any { it.file?.vault == true }) reader.close()
+        Pictures.forget()
+        viewModelScope.launch { guarded { Engine.ask("vaultLock") }; show() }
+    }
+    /** Out of sight for a minute, and the vault is locked. Android may stop the app meanwhile, so it's also looked at on coming back. */
+    fun away(on: Boolean) {
+        leaving?.cancel()
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (on) { left = now; leaving = viewModelScope.launch { delay(60_000); lockVault() } }
+        else if (left > 0 && now - left > 60_000) lockVault()
+    }
+    fun forgetPrivate() { viewModelScope.launch { guarded { Engine.ask("vaultDropUnfinished") }; lookForUnfinished() } }
 
     // ---- loading ---------------------------------------------------------------------------
 
@@ -361,11 +447,14 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                 if (next.start) {
                     understood = emptyList()
                     val a = Engine.ask("overview") as JSONObject
+                    vault = a.getString("vault")
                     overview = Overview(a.getInt("files"), a.getLong("bytes"), a.getJSONArray("folders").map(::folder), a.getJSONArray("recent").map(::item), a.getJSONObject("counts").getInt("trash"), a.getJSONArray("tags").words(), a.getJSONArray("exts").words())
                     val old = Engine.ask("memories") as JSONObject
                     memories = old.getString("title") to old.getJSONArray("years").map { Memory(it.getString("title"), it.getLong("date"), it.getJSONArray("files").map(::item)) }.filter { it.files.isNotEmpty() }
                 } else if (at.view == "places" && !next.looking) {
                     // The map asks for its own.
+                    listing = Listing(); understood = emptyList()
+                } else if (at.view == "vault" && (Engine.ask("vault") as JSONObject).getString("state").also { vault = it } != "open") {
                     listing = Listing(); understood = emptyList()
                 } else {
                     val view = when (at.view) { "home" -> "all"; "places" -> "photos"; else -> at.view }
@@ -474,12 +563,14 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
 
     fun upload(uris: List<Uri>) {
         if (uris.isEmpty()) return
+        val hidden = place.view == "vault"
+        if (hidden && vault != "open") { said = Said("Unlock the vault first"); return }
         // Outside a folder they go to the top one.
         val to = place.folder
         viewModelScope.launch {
             guarded {
                 val found = withContext(Dispatchers.IO) { readable { outside.found(uris) } }
-                val plan = (Engine.ask("plan", "files" to found, "folder" to to) as JSONArray).map { it }
+                val plan = (Engine.ask("plan", "files" to found, "folder" to to, "vault" to hidden) as JSONArray).map { it }
                 val taken = plan.filter { !it.isNull("existing") }
                 if (plan.isEmpty()) { said = Said("There are no files in it"); return@guarded }
                 if (taken.isEmpty()) send(plan) else asking = Asking.Taken(if (taken.size == 1) "“${taken[0].getString("name")}” is already here" else "${count(taken.size)} are already here") { replace ->
@@ -492,11 +583,12 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
 
     private fun send(plan: List<JSONObject>) {
         sending++
-        unfinished = emptyList()
+        unfinished = emptyList(); vaultLeft = emptyList()
         transfer(app.getString(R.string.uploading, "")) { t ->
             try {
                 for ((i, p) in plan.withIndex()) {
-                    val name = p.getString("name")
+                    // The vault can be locked while it's still going: then its names aren't for everyone.
+                    val name = if (p.optBoolean("vault")) "a private file" else p.getString("name")
                     t.part = null
                     t.title = app.getString(R.string.uploading, name) + if (plan.size > 1) " (${i + 1} of ${plan.size})" else ""
                     one(p, t.op)
@@ -522,7 +614,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                 readable { outside.open(uri) ?: run { File.createTempFile("upload", null, app.cacheDir).also { copy = it }.let { outside.copy(uri, it) }; null } }
             }
             Engine.ask(
-                "upload", "path" to (copy?.path ?: uri.toString()), "fd" to fd, "name" to p.getString("name"), "folder" to p.getString("folder"),
+                "upload", "path" to (copy?.path ?: uri.toString()), "fd" to fd, "name" to p.getString("name"), "folder" to p.getString("folder"), "vault" to p.optBoolean("vault"),
                 "replace" to if (p.isNull("existing")) null else p.getString("existing"), "thumb" to thumb?.path, "video" to video, "op" to op,
             )
         } finally {
@@ -543,8 +635,9 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val all = (runCatching { Engine.ask("unfinished") }.getOrNull() as? JSONArray ?: return@launch).map { it }
             val found = withContext(Dispatchers.IO) { all.map { Unfinished(it, outside.there(it.getString("path"), it.getLong("size"))) } }
+            val hidden = runCatching { (Engine.ask("vault") as JSONObject).let { if (it.getString("state") == "open") it.getJSONArray("unfinished").map { u -> u.getLong("done") to u.getLong("size") } else emptyList() } }.getOrDefault(emptyList())
             if (sending > 0) return@launch
-            unfinished = found
+            unfinished = found; vaultLeft = hidden
             if (found.isEmpty()) withContext(Dispatchers.IO) { outside.letGo() }
         }
     }
@@ -621,10 +714,19 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         change("Changing favorites", if (on) "Added to favorites" else "Removed from favorites", "favorite", "keys" to keys(files), "on" to on)
     }
     fun tag(files: List<Item>, tags: List<String>, note: String?) = change("Saving", null, "tag", "keys" to keys(files), "tags" to JSONArray(tags), "note" to note)
-    fun trash(files: List<Item>) = change("Moving to the trash", "${of(files)} moved to the trash", "trash", "keys" to keys(files), undo = { restore(files, null) })
+    fun trash(files: List<Item>) {
+        if (files.firstOrNull()?.vault == true) asking = Asking.DeleteForever(files) else if (wear.confirmDelete) asking = Asking.Trash(files) else trashNow(files)
+    }
+    fun trashNow(files: List<Item>) = allowed("Delete ${count(files.size)}") { closeFor(files); trashed(files) }
+    /** What's playing or being read closes once it's really deleted. */
+    private fun closeFor(files: List<Item>) { if (files.any { it.key == films.now?.key }) films.close(); if (reader.levels.any { l -> files.any { it.key == l.file?.key } }) reader.close() }
+    private fun trashed(files: List<Item>) = change("Moving to the trash", "${of(files)} moved to the trash", "trash", "keys" to keys(files), undo = { restore(files, null) })
     fun restore(files: List<Item>, words: String? = "${of(files)} restored") = change("Restoring", words, "restore", "keys" to keys(files))
     /** Null: all of the trash. */
-    fun deleteForever(files: List<Item>?) = change("Deleting", "Deleted for good", "deleteForever", "keys" to files?.let(::keys))
+    fun deleteForever(files: List<Item>?) {
+        closeFor(files.orEmpty())
+        change("Deleting", "Deleted for good", if (files?.firstOrNull()?.vault == true) "vaultDelete" else "deleteForever", "keys" to files?.let(::keys))
+    }
 
     data class Names(val names: List<Pair<String, String>>, val changes: Int, val problem: String?)
     suspend fun newNames(files: List<Item>, how: Map<String, Any>): Names? = try {
@@ -659,6 +761,7 @@ internal fun item(a: JSONObject) = Item(
     a.getString("key"), a.getString("name"), a.getString("folder"), a.getLong("size"), a.getLong("date"), a.getString("mime"), a.getString("category"),
     a.getBoolean("favorite"), a.getBoolean("hasThumb"), if (a.isNull("seconds")) 0 else a.getInt("seconds"), a.getBoolean("complete"),
     a.getJSONArray("tags").words(), if (a.isNull("note")) null else a.getString("note"), a.optInt("turn"), if (a.isNull("opens")) null else a.getString("opens"),
+    a.optBoolean("vault"),
 )
 internal fun <T> JSONArray.map(f: (JSONObject) -> T): List<T> = (0 until length()).map { f(getJSONObject(it)) }
 internal fun JSONArray.words(): List<String> = (0 until length()).map { getString(it) }
