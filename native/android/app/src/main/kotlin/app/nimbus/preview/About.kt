@@ -266,7 +266,7 @@ private fun Settings(m: Model) = PageFrame("Settings", m, side = false) {
                 }
             }
             Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
-                if (picking == "layout") Front.looks.forEach { One(it.id == w.layout, it.name, it.about) { m.set("layout", it.id); m.pages.clear(); m.tab(Place("home")) } }
+                if (picking == "layout") Front.looks.forEach { One(it.id == w.layout, it.name, it.about) { m.wear(it) } }
                 else (1..4).forEach { n -> One(n == w.uploads, count(n), null) { m.set("uploads", n) } }
             }
         },

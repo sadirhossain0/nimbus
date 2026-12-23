@@ -332,6 +332,8 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     // ---- settings, versions and problems ---------------------------------------------------
 
     fun set(name: String, value: Any) { viewModelScope.launch { guarded { wear = Wear(Engine.ask("settings", "set" to JSONObject().put(name, value)) as JSONObject) } } }
+    /** Another look for the first page, and there it is. */
+    fun wear(look: Front.Look) = later { if (guarded { wear = Wear(Engine.ask("settings", "set" to JSONObject().put("layout", look.id)) as JSONObject) }) { pages.clear(); tab(Place("home")) } }
     fun countKept(clear: Boolean) { viewModelScope.launch { guarded {
         kept = (Engine.ask("kept", "clear" to clear) as JSONObject).getLong("bytes")
         here = (Engine.ask("overview") as JSONObject).getJSONObject("offline").let { it.getInt("files") to it.getLong("bytes") }

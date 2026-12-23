@@ -192,10 +192,11 @@ see "Telegram sent a code"; sleep 2; adb shell input text 12345; adb shell input
 adb shell input swipe 150 500 150 150 400; sleep 1; tap "Choose ZIP files"; see "Import 5"; shot 75-found; tap "Import 5"; see "5 files imported"; shot 76-imported
 adb shell input swipe 150 500 150 100 300; sleep 1; tap "Back up settings"; see "Restore settings from Telegram"; sleep 4; tap "Restore settings from Telegram"; sleep 1; shot 77-backups; tap "Cancel"
 # The other looks of the first page, and files kept in Saved Messages instead of the channel.
-adb shell input keyevent BACK; sleep 1; look() { tap "Home"; tap "Menu"; tap "Settings"; down "Home screen"; }
+adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; see "Camera"
+look() { tap 'Home"'; tap "Menu"; tap "Settings"; down "Home screen"; }
 look; see "Drive"; shot 78-looks; tap "Dashboard"; see "Good "; sleep 1; shot 79-dashboard
-look; tap "Browse by type"; see "PDFs"; shot 80-types; tap "PDFs"; see "Garden plan.pdf"; shot 81-pdfs
-adb shell input keyevent BACK; sleep 1; look; tap "Search first"; see "Search your files"; shot 82-search; tap "Search your files"; see "Close search"; tap "Close search"
+look; tap "Browse by type"; see "Documents"; shot 80-types; down "PDFs"; see "Garden plan.pdf"; shot 81-pdfs
+tap "Close search"; look; tap "Search first"; see "Search your files"; shot 82-search; tap "Search your files"; see "Close search"; tap "Close search"
 look; tap "Drive"; see "Camera"; tap "Menu"; tap "Settings"; down "Upload at once"; shot 83-at-once; tap "3 files"; sleep 1; down "Files are kept in"; see "Switch storage?"; shot 84-switch; tap 'Switch"'
 see "No files yet"; shot 85-saved-messages; tap "Menu"; tap "Settings"; down "Files are kept in"; see "Switch storage?"; tap 'Switch"'; see "Camera"; shot 86-back
 echo "All screens done"
