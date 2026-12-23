@@ -22,6 +22,7 @@ mod edit;
 pub use edit::{norm_tag, patched, Naming};
 use edit::Change;
 mod photo;
+mod place;
 mod play;
 pub use play::{turn_to, Queue};
 mod read;
@@ -285,6 +286,7 @@ impl Client {
         let _ = std::fs::remove_file(self.cache.join(LIST));
         send::remove_unfinished(&self.cache);
         self.forget_playing();
+        self.forget_places();
         for f in [PICTURES, OPENED, EASEL] {
             let _ = std::fs::remove_dir_all(self.cache.join(f));
         }

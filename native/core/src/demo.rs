@@ -233,6 +233,25 @@ fn archive() -> Vec<u8> {
     z.finish().expect("the demo archive is broken").into_inner()
 }
 
+/// What a camera adds to a JPEG: north and east, in thousandths of a degree.
+fn taken_at(lat: u32, lon: u32) -> Vec<u8> {
+    let mut t = b"II*\0\x08\0\0\0".to_vec();
+    let entry = |tag: u16, kind: u16, count: u32, value: u32| [&tag.to_le_bytes()[..], &kind.to_le_bytes(), &count.to_le_bytes(), &value.to_le_bytes()].concat();
+    t.extend([1, 0]);
+    t.extend(entry(0x8825, 4, 1, 26));
+    t.extend([0; 4]);
+    t.extend([4, 0]);
+    for e in [entry(1, 2, 2, u32::from(b'N')), entry(2, 5, 3, 80), entry(3, 2, 2, u32::from(b'E')), entry(4, 5, 3, 104)] {
+        t.extend(e);
+    }
+    t.extend([0; 4]);
+    for (n, d) in [(lat, 1000u32), (0, 1), (0, 1), (lon, 1000), (0, 1), (0, 1)] {
+        t.extend(n.to_le_bytes());
+        t.extend(d.to_le_bytes());
+    }
+    [&[0xff, 0xe1], &((t.len() + 8) as u16).to_be_bytes()[..], b"Exif\0\0", &t].concat()
+}
+
 /// A quiet note going up and down, for 72 seconds.
 fn recording() -> Vec<u8> {
     const RATE: u32 = 44_100;
@@ -258,14 +277,26 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
     };
     let photo = |folder: &str, name: &str, n: usize, fav: bool| Stored { picture: Some(PICTURES[n % 8].1.into()), ..file(folder, name, PICTURES[n % 8].0.to_vec(), fav) };
     // Taken on this day some years ago, for the memories.
-    let old = |mut s: Stored, years: u32| {
+    let old = |mut s: Stored, years: u32, place: (f64, f64)| {
         let at = chrono::Local::now().checked_sub_months(chrono::Months::new(12 * years)).map_or(0, |t| t.timestamp_millis());
         let (name, mut meta) = (s.name.clone(), crate::client::upload_details(&s.name, "/Trips/Lisbon", "").meta);
         if s.caption.contains("\"f\":1") {
             meta.insert("f".into(), 1.into());
         }
         meta.insert("ct".into(), at.into());
+        meta.insert("gp".into(), serde_json::json!([place.0, place.1]));
         s.caption = crate::meta::build_caption(app, &name, &meta);
+        s
+    };
+    // Taken somewhere: said by its details, or only by the photo itself.
+    let at = |mut s: Stored, folder: &str, lat: f64, lon: f64| {
+        let mut meta = crate::client::upload_details(&s.name, folder, "").meta;
+        meta.insert("gp".into(), serde_json::json!([lat, lon]));
+        s.caption = crate::meta::build_caption(app, &s.name, &meta);
+        s
+    };
+    let inside = |mut s: Stored, lat: u32, lon: u32| {
+        s.bytes.splice(2..2, taken_at(lat, lon));
         s
     };
     let video = |folder: &str, name: &str, n: usize, seconds: f64| Stored { seconds: Some(seconds), ..Stored { picture: Some(PICTURES[n].1.into()), ..file(folder, name, include_bytes!("../demo/walk.mp4").to_vec(), false) } };
@@ -282,19 +313,19 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
         file("/Trips/Lisbon", "Tickets.pdf", PLAN.to_vec(), false),
         file("/Music", "Rainy evening.mp3", include_bytes!("../demo/song.mp3").to_vec(), true),
         file("/Music", "Long way home.mp3", include_bytes!("../demo/song.mp3").to_vec(), false),
-        old(photo("/Trips/Lisbon", "Harbour.jpg", 4, true), 1),
-        old(photo("/Trips/Lisbon", "Old town.jpg", 2, false), 3),
+        old(photo("/Trips/Lisbon", "Harbour.jpg", 4, true), 1, (38.7069, -9.1449)),
+        old(photo("/Trips/Lisbon", "Old town.jpg", 2, false), 3, (38.7117, -9.1303)),
         file("/Camera", "Morning walk.srt", note("1\n00:00:01,000 --> 00:00:14,000\nThe lake is quiet this early.\n\n2\n00:00:15,000 --> 00:00:40,000\n<i>Birds in the distance</i>\n"), false),
-        photo("/Camera", "IMG_2041.jpg", 7, false),
-        photo("/Camera", "IMG_2042.jpg", 6, false),
+        inside(photo("/Camera", "IMG_2041.jpg", 7, false), 60_391, 5_322),
+        inside(photo("/Camera", "IMG_2042.jpg", 6, false), 60_397, 5_305),
         photo("/Camera", "IMG_2043.jpg", 5, true),
         file("/", "Recording.wav", recording(), false),
         file("/", "Garden plan.pdf", PLAN.to_vec(), false),
         file("/", "Welcome.txt", note("This is a demo account. Nothing here is in Telegram.\n"), false),
         photo("/Camera", "IMG_2044.jpg", 3, false),
-        photo("/Camera", "IMG_2045.jpg", 2, false),
+        at(photo("/Camera", "IMG_2045.jpg", 2, false), "/Camera", 46.0207, 7.7491),
         video("/Camera", "Morning walk.mp4", 1, 45.0),
-        photo("/Camera", "IMG_2046.jpg", 1, false),
+        at(photo("/Camera", "IMG_2046.jpg", 1, false), "/Camera", 45.9766, 7.6585),
         photo("/Camera", "IMG_2047.jpg", 0, false),
     ]);
     let wire = Arc::new(Demo(Mutex::new(Server { first: messages.len() as i32, messages, parts: HashMap::new() })));

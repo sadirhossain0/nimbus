@@ -48,6 +48,10 @@ pub fn taken(file: &mut std::fs::File) -> Taken {
     let _ = file.seek(SeekFrom::Start(0)).and_then(|_| file.take(256 * 1024).read_to_end(&mut b));
     exif(&b).and_then(read_exif).unwrap_or_default()
 }
+/// Where it was taken, from the first part of the file.
+pub fn place(b: &[u8]) -> Option<(f64, f64)> {
+    exif(b).and_then(read_exif)?.place
+}
 fn exif(b: &[u8]) -> Option<&[u8]> {
     if b.get(..2)? != [0xff, 0xd8] {
         return None;

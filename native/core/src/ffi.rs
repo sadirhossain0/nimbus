@@ -98,6 +98,11 @@ enum Call {
     Crop { #[serde(flatten)] drag: Drag },
     /// From this day in earlier years: a `title` and `years`, each with a `title`, a `date` and its `files`.
     Memories,
+    /// For a map at this zoom: `pins` with `lat`, `lon`, a `count`, a `cover` and either `bounds` to go closer to or the `keys` of the
+    /// photos to open; the `bounds` of all of them (south, west, north, east); and how many photos are `waiting` to be read, with the `bytes` that takes.
+    Places { zoom: f64 },
+    /// Reads where the waiting photos were taken. Many of them: ask the person first.
+    FindPlaces { op: Option<String> },
 
     // Playing. The address works while the app runs, also for jumping ahead, and only on this device.
     /// `url` for the system's player, `from` where it was stopped, and `subtitles` lying next to it.
@@ -257,6 +262,8 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::SaveEdit { key, edit, op } => wait(client()?.save_edit(&key, edit, as_chosen, &OPS.begin(op).op))?,
         Call::Crop { drag } => json!(retouch::dragged(&drag)),
         Call::Memories => client()?.memories(chrono::Local::now()),
+        Call::Places { zoom } => client()?.places(zoom),
+        Call::FindPlaces { op } => wait(client()?.find_places(&OPS.begin(op).op))?,
         Call::Stream { key } => wait(client()?.stream(&key))?,
         Call::Stopped { key, at, of } => client()?.stopped(&key, at, of)?,
         Call::Subtitles { key, path, op } => wait(client()?.subtitles(key.as_deref(), path.as_deref(), &OPS.begin(op).op))?,
