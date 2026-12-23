@@ -152,6 +152,10 @@ fun Files(m: Model, tiny: Boolean = false) {
             Choice("New folder", painterResource(R.drawable.ic_new_folder)) { adding = false; m.asking = Asking.NewFolder(m.place.folder) }
         }
     }
+    // From a search, the keyboard would stay in front of what's opened, and "back" would only close that.
+    val typing = LocalFocusManager.current
+    val covered = m.viewing != null || m.films.deck != null || m.reader.levels.isNotEmpty() || m.scanner.open
+    LaunchedEffect(covered) { if (covered) typing.clearFocus() }
     m.viewing?.let { (photos, first) -> Viewer(m, photos, first, snack, more = { sheet = it }) }
     m.editing?.let { Editor(it, m) }
     if (m.scanner.open) ScanPage(m)
