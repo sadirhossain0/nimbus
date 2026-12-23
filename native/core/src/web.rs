@@ -25,3 +25,12 @@ pub fn ask(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&str>
     }.ok()?;
     Some((got.status().as_u16(), got.body_mut().with_config().limit(20_000_000).read_to_string().ok()?))
 }
+
+/// A picture or another small file (up to 30 MB). None: there's no connection, or no such file.
+pub fn fetch(url: &str) -> Option<Vec<u8>> {
+    let mut got = agent().get(url).call().ok()?;
+    if got.status().as_u16() != 200 {
+        return None;
+    }
+    got.body_mut().with_config().limit(30_000_000).read_to_vec().ok()
+}
