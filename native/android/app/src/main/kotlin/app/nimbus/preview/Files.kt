@@ -95,7 +95,7 @@ fun Files(m: Model) {
             snackbarHost = { SnackbarHost(snack) },
             floatingActionButton = {
                 if (m.loaded && m.query == null && m.chosen.isEmpty() && m.place.view in listOf("home", "folder"))
-                    ExtendedFloatingActionButton({ Text("New") }, { Icon(Icons.Default.Add, null) }, { adding = true })
+                    ExtendedFloatingActionButton({ Text("New") }, { Icon(Icons.Default.Add, "New") }, { adding = true })
             },
             bottomBar = {
                 Column {
