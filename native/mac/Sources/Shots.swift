@@ -449,6 +449,66 @@ enum Shots {
         try? await Task.sleep(nanoseconds: 500_000_000)
         await model.show()
         need(model.trouble == nil, "the links failed")
+        // Shared spaces: the list, one of them and its files, who's in it, a new one, joining by link, and adding a file.
+        let shared = Place(view: "spaces")
+        model.go(shared)
+        await at(shared)
+        await shot("49z-spaces")
+        let trip = Place.at("/space:3001")
+        model.go(trip)
+        await at(trip)
+        need(model.entries.count == 3, "the space has \(model.entries.count) things")
+        model.chosen = Set(model.entries.suffix(1).map(\.id))
+        await shot("49za-space")
+        model.chosen = []
+        guard let summer = model.spaces.now else { return need(false, "nothing is known about the space") }
+        await model.sharers(summer)
+        await shot("49zb-people")
+        model.asking = nil
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        await model.invite(summer)
+        await shot("49zc-invite")
+        model.asking = nil
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        let pictures = Place.at("/space:3001/Photos")
+        model.go(pictures)
+        await at(pictures)
+        model.look = .list
+        await shot("49zd-list")
+        model.look = .grid
+        let own = Model.files(model.entries).filter(\.mine)
+        let others = Model.files(model.entries).filter { !$0.mine }
+        need(!own.isEmpty && others.count > 1, "the space's files are wrong")
+        model.asking = .put(own, copy: false)
+        await shot("49ze-move")
+        model.asking = nil
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        await model.put(own, in: "/space:3001", copy: false)
+        await model.trash([.file(others[0])])
+        guard case .unshare? = model.sure else { return need(false, "deleting from a space doesn't ask") }
+        let sure = model.sure
+        model.sure = nil
+        if let sure { await model.go(ahead: sure) }
+        need(model.entries.count == others.count - 1, "the space's files didn't change: \(model.entries.count)")
+        await model.makeSpace("Allotment")
+        await at(model.place)
+        await shot("49zf-made")
+        model.spaces.link = "https://t.me/+recipes"
+        await model.joinSpace()
+        await at(model.place)
+        need(model.spaces.now?.title == "Recipes" && model.closed, "the space isn't joined")
+        await shot("49zg-joined")
+        model.go(all)
+        await at(all)
+        let welcome = Model.files(model.entries).filter { $0.name == "Welcome.txt" }
+        await model.sharing(welcome)
+        await shot("49zh-add")
+        model.asking = nil
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        await model.share(welcome, in: summer)
+        model.go(trip)
+        await at(trip)
+        need(model.entries.contains { $0.name == "Welcome.txt" }, "the file isn't in the space")
         // The private vault: set up, looked at, something deleted for good, locked, and opened again.
         /// Types into the window with password fields, and presses its button.
         func typed(_ words: [String], _ name: String? = nil) async {

@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A window that asks something before files are changed.
 enum Asking: Identifiable {
-    case newFolder(String), renameFolder(Folder), rename(Item), renameMany([Item]), tags([Item]), put([Item], copy: Bool), details(Details), zip([Item]), unpack(Item, [String]?), unfinished, recovery(String), whatsNew(String, [Note]), newer, report, person(Person), send([Item], what: String, note: String), takeAll(Chats.Whole), take([Item]), samePerson(Person, [Person]), uploadLink(Folder), album(String, String)
+    case newFolder(String), renameFolder(Folder), rename(Item), renameMany([Item]), tags([Item]), put([Item], copy: Bool), details(Details), zip([Item]), unpack(Item, [String]?), unfinished, recovery(String), whatsNew(String, [Note]), newer, report, person(Person), send([Item], what: String, note: String), takeAll(Chats.Whole), take([Item]), samePerson(Person, [Person]), uploadLink(Folder), album(String, String), newSpace, invite(Space, link: String, words: String), sharers(Space, [Sharer]), share([Item], [Space])
     var id: String {
         switch self {
         case .newFolder(let inside): return "new " + inside
@@ -27,13 +27,17 @@ enum Asking: Identifiable {
         case .take: return "take"
         case .uploadLink(let f): return "upload link " + f.path
         case .album(let path, _): return "album " + path
+        case .newSpace: return "new space"
+        case .invite(_, let link, _): return "invite " + link
+        case .sharers: return "sharers"
+        case .share: return "share"
         }
     }
 }
 
 /// Something that takes files away and asks first.
 enum Sure {
-    case folder(Folder), trash([Entry]), forever([Item]), empty, version(String), versions, hide(Person)
+    case folder(Folder), trash([Entry]), forever([Item]), empty, version(String), versions, hide(Person), leaveSpace(Space), unshare([Item])
     var title: String {
         switch self {
         case .folder(let f): return "Delete “\(f.name)”?"
@@ -43,9 +47,19 @@ enum Sure {
         case .version: return "Delete this version?"
         case .versions: return "Delete all earlier versions?"
         case .hide(let p): return "Hide \(p.them)?"
+        case .leaveSpace(let s): return s.mine ? "Delete “\(s.title)”?" : "Leave “\(s.title)”?"
+        case .unshare(let files): return "Delete \(of(files))?"
         }
     }
     var text: String {
+        if case .leaveSpace(let s) = self {
+            return s.mine ? "The space and all its files are deleted for everyone in it. Files people copied to their own Nimbus stay there." : "You won't see its files any more. You can join again with an invite link."
+        }
+        if case .unshare(let files) = self {
+            let others = files.filter { !$0.mine }
+            if files.count == 1 { return "It's removed from the space for everyone." + (others.isEmpty ? "" : " \(others[0].by) added it; as the space's owner you can remove it.") }
+            return "They're removed from the space for everyone." + (others.isEmpty ? "" : " Other people added some of them; as the space's owner you can remove them.")
+        }
         if case .hide = self { return "They won't be shown in People. Their photos stay where they are." }
         if case .versions = self { return "The files as they are now stay. This can't be undone." }
         if case .folder = self { return "Everything in it goes to the Trash." }
@@ -60,6 +74,8 @@ enum Sure {
         case .forever, .version, .versions: return "Delete for Good"
         case .empty: return "Empty Trash"
         case .hide: return "Hide"
+        case .leaveSpace(let s): return s.mine ? "Delete Space" : "Leave Space"
+        case .unshare: return "Delete"
         }
     }
 }
@@ -77,7 +93,7 @@ func placeName(_ path: String) -> String { Place(view: "folder", folder: path).t
 
 extension Model {
     var inTrash: Bool { place.view == "trash" }
-    var canAdd: Bool { loaded && ["home", "folder"].contains(place.view) }
+    var canAdd: Bool { loaded && ["home", "folder"].contains(place.view) || loaded && inSpace && !closed }
     /// Whether there are tiles or lines to choose from.
     var listing: Bool { step == .files && !reading && shown?.start == false }
     /// While a photo is open, that one: the menus are about what's on screen.
@@ -140,6 +156,10 @@ extension Model {
     }
     func trash(_ all: [Entry]) async {
         let files = Self.files(all)
+        if inSpace {
+            if !files.isEmpty, files.count == all.count, files.allSatisfy(\.canRemove) { sure = .unshare(files) }
+            return
+        }
         if files.first?.chat == true { return }
         if files.first?.vault == true { sure = .forever(files) }
         else if all.count == 1, case .folder(let f) = all[0] { sure = .folder(f) }
@@ -176,6 +196,8 @@ extension Model {
             guard await allowed("Empty the Trash") else { return }
             await change("Deleting", "deleteForever", [:]) { _ in Said(words: "Deleted for good") }
         case .hide(let p): await hide(p, true)
+        case .leaveSpace(let s): await leaveSpace(s)
+        case .unshare(let files): await change("Deleting", "deleteForever", ["keys": files.map(\.key)]) { _ in Said(words: "\(of(files)) deleted") }
         case .versions:
             guard await allowed("Delete earlier versions") else { return }
             await change("Deleting", "deleteVersions", [:]) { _ in Said(words: "Earlier versions deleted") }
@@ -212,7 +234,7 @@ extension Model {
     }
     func put(_ files: [Item], in folder: String, copy: Bool) async {
         await change(copy ? "Copying" : "Moving", copy ? "copy" : "move", ["keys": files.map(\.key), "folder": folder]) { _ in
-            Said(words: "\(of(files)) \(copy ? "copied" : "moved") to \(placeName(folder))")
+            Said(words: "\(of(files)) \(copy ? "copied" : "moved") to \(self.folderName(folder))")
         }
     }
 
@@ -236,6 +258,8 @@ struct Acts: View {
         if model.inTrash {
             Button { Task { await model.restore(files) } } label: { Label("Restore", systemImage: "arrow.uturn.backward") }.help("Restore")
             Button { model.sure = .forever(files) } label: { Label("Delete for Good…", systemImage: "trash.slash") }.help("Delete for good")
+        } else if model.inSpace {
+            if !files.isEmpty, files.count == all.count { SpaceActs(model: model, files: files) }
         } else if files.first?.chat == true {
             if files.count > 1 { Button { model.saveCopies(files) } label: { Label("Save Copies…", systemImage: "square.and.arrow.down") }.help("Save copies on this Mac") }
             Button { model.asking = .take(files) } label: { Label("Copy to Nimbus…", systemImage: "doc.on.doc") }.help("Copy to a folder in Nimbus")
@@ -251,6 +275,7 @@ struct Acts: View {
                 Button { model.asking = .put(files, copy: true) } label: { Label("Copy to…", systemImage: "doc.on.doc") }.help("Copy to a folder")
                 Button { model.asking = .zip(files) } label: { Label("Make a ZIP…", systemImage: "doc.zipper") }.help("Make a ZIP")
                 Button { Task { await model.sending(files) } } label: { Label("Send to a Chat…", systemImage: "paperplane") }.help("Send to a Telegram chat")
+                Button { Task { await model.sharing(files) } } label: { Label("Add to a Space…", systemImage: "person.2.circle") }.help("Add to a shared space")
                 }
             }
             if model.place.view == "person", let p = model.person, !files.isEmpty {
@@ -332,7 +357,7 @@ struct AskSheet: View {
             case .renameMany(let files): ManySheet(model: model, files: files, close: close)
             case .tags(let files): TagsSheet(model: model, files: files, close: close)
             case .put(let files, let copy): 
-                PutSheet(title: "\(copy ? "Copy" : "Move") \(of(files)) to…", yes: copy ? "Copy" : "Move", from: Set(files.map(\.folder)).count == 1 ? files[0].folder : nil, also: copy, close: close) { to in await model.put(files, in: to, copy: copy) }
+                PutSheet(title: "\(copy ? "Copy" : "Move") \(of(files)) to…", yes: copy ? "Copy" : "Move", from: from(files), also: copy || from(files) != files[0].folder, space: files[0].folder.hasPrefix("/space:") ? model.folderName(top(files[0].folder)) : nil, close: close) { to in await model.put(files, in: to, copy: copy) }
             case .zip(let files): ZipSheet(model: model, files: files, close: close)
             case .unpack(let f, let paths): PutSheet(title: "Put in…", yes: "Put Here", from: nil, also: true, close: close) { to in await model.reader.take(f, paths, ["folder": to]) }
             case .details(let d): DetailsSheet(model: model, details: d, close: close)
@@ -345,6 +370,10 @@ struct AskSheet: View {
             case .send(let files, let what, let note): SendSheet(model: model, files: files, what: what, note: note, close: close)
             case .takeAll(let w): TakeAllSheet(model: model, whole: w, close: close)
             case .take(let files): PutSheet(title: "Copy \(of(files)) to…", yes: "Copy", from: nil, also: true, close: close) { to in await model.takeFromChat(files, to) }
+            case .newSpace: NameSheet(title: "New Shared Space", yes: "Create", now: "", file: false, close: close) { name in await model.makeSpace(name) }
+            case .invite(let s, let link, let words): InviteSheet(model: model, space: s, link: link, words: words, close: close)
+            case .sharers(let s, let people): SharersSheet(space: s, people: people, close: close)
+            case .share(let files, let all): ShareSheet(model: model, files: files, all: all, close: close)
             case .uploadLink(let f): UploadLinkSheet(model: model, folder: f, close: close)
             case .album(let path, let name): AlbumSheet(model: model, folder: path, name: name, close: close)
             case .samePerson(let p, let others): SameSheet(model: model, person: p, others: others, close: close)
@@ -359,6 +388,13 @@ struct AskSheet: View {
         }
     }
     private func close() { model.asking = nil }
+    /// A shared space's own folder.
+    private func top(_ path: String) -> String { "/" + (path.split(separator: "/").first.map(String.init) ?? "") }
+    /// The folder they're all in. In a shared space, else that space.
+    private func from(_ files: [Item]) -> String? {
+        if Set(files.map(\.folder)).count == 1 { return files[0].folder }
+        return files[0].folder.hasPrefix("/space:") ? top(files[0].folder) : nil
+    }
 }
 
 private struct Buttons: View {
@@ -499,7 +535,10 @@ private struct ManySheet: View {
 /// Every folder, each a little further in than the one it's in.
 private struct PutSheet: View {
     /// `from` is where new folders go at first. It can only be picked with `also`.
-    let title: String, yes: String, from: String?, also: Bool, close: () -> Void
+    let title: String, yes: String, from: String?, also: Bool
+    /// The name of the shared space whose folders these are.
+    var space: String?
+    let close: () -> Void
     let act: (String) async -> Void
     @State private var all: [String] = []
     @State private var to: String?
@@ -511,15 +550,15 @@ private struct PutSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.headline).lineLimit(1).truncationMode(.middle)
             List(all, id: \.self, selection: $to) { p in
-                Label(placeName(p), systemImage: p == "/" ? "house" : "folder")
-                    .padding(.leading, p == "/" ? 0 : CGFloat(p.filter { $0 == "/" }.count) * 16)
+                Label(label(p), systemImage: root(p) ? "house" : "folder")
+                    .padding(.leading, root(p) ? 0 : CGFloat(p.filter { $0 == "/" }.count - (space == nil ? 0 : 1)) * 16)
                     .foregroundStyle(!also && p == from ? .tertiary : .primary)
             }
             .frame(height: 280)
             if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
             HStack {
                 if naming {
-                    TextField("New folder in \(placeName(to ?? from ?? "/"))", text: $name).textFieldStyle(.roundedBorder).onSubmit { make(in: to ?? from ?? "/") }
+                    TextField("New folder in \(label(to ?? from ?? "/"))", text: $name).textFieldStyle(.roundedBorder).onSubmit { make(in: to ?? from ?? "/") }
                     Button("Create") { make(in: to ?? from ?? "/") }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 } else {
                     Button("New Folder") { naming = true }
@@ -535,7 +574,9 @@ private struct PutSheet: View {
         .task { await load() }
     }
 
-    private func load() async { all = (try? await Engine.ask("folders")) as? [String] ?? [] }
+    private func root(_ p: String) -> Bool { space == nil ? p == "/" : p.filter { $0 == "/" }.count == 1 }
+    private func label(_ p: String) -> String { root(p) ? space ?? "My Files" : placeName(p) }
+    private func load() async { all = (try? await Engine.ask("folders", space == nil ? [:] : ["space": from ?? ""])) as? [String] ?? [] }
     private func make(in inside: String) {
         Task {
             do {

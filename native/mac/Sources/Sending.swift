@@ -41,9 +41,13 @@ extension Model {
             say(Said(words: "Unlock the vault first"))
             return false
         }
+        if inSpace, closed {
+            say(Said(words: "Only the owner adds files to this space"))
+            return false
+        }
         var plan: [[String: Any]] = []
         // Outside a folder they go to the top one.
-        let folder = place.view == "folder" ? place.folder : "/"
+        let folder = here
         guard await guarded({ plan = try await Engine.ask("plan", ["paths": urls.map(\.path), "folder": folder, "vault": hidden]) as? [[String: Any]] ?? [] }) else { return false }
         if plan.isEmpty {
             say(Said(words: "There are no files in it"))
