@@ -54,11 +54,15 @@ xdotool type "welcome"; shot 6-search; key Return; sleep 1.5
 grep -q "demo account" "$XDG_CACHE_HOME"/app.nimbus.cloud.Preview/open/*/Welcome.txt || { shot failed; echo "Welcome.txt wasn't opened"; exit 1; }
 # Upload one with the file window, find it, and open it.
 echo "sent from the window" > "$HOME_DIR/Upload test.txt"
-key Escape; key alt+Left; at "Home"; key ctrl+o; at "Upload files"; xdotool type --delay 60 "$HOME_DIR/Upload test.txt"; sleep 1
-# GTK completes the name while it's typed, and can leave a piece behind it.
-key shift+End; key Delete; key Return; at "Home"; sleep 1; shot 7-uploaded
-xdotool type "upload test"; key Return; sleep 1.5
-grep -q "sent from" "$XDG_CACHE_HOME"/app.nimbus.cloud.Preview/open/*/"Upload test.txt" || { shot failed; echo "The upload isn't there"; exit 1; }
+# GTK completes the name while it's typed, and can leave a piece behind it: then the window is asked again.
+SENT="$XDG_CACHE_HOME/app.nimbus.cloud.Preview/open"
+for N in 1 2 3; do
+  key Escape; key alt+Left; at "Home"; key ctrl+o; at "Upload files"; xdotool type --delay 60 "$HOME_DIR/Upload test.txt"; sleep 1
+  key shift+End; key Delete; key Return; at "Home"; sleep 1; shot 7-uploaded
+  xdotool type "upload test"; key Return; sleep 1.5
+  grep -qs "sent from" "$SENT"/*/"Upload test.txt" && break
+  [ $N = 3 ] && { shot failed; echo "The upload isn't there"; exit 1; }
+done
 # Change things: a folder, a new name, choosing two, tags, moving, the trash and back.
 key Escape; key alt+Left; at "Home"; key ctrl+shift+n; xdotool type "Receipts"; shot 8-new-folder; key Return; sleep 0.6; shot 9-folder-made
 xdotool mousemove 360 130 click 1; at "Camera"; key ctrl+1
