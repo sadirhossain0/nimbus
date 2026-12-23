@@ -59,7 +59,7 @@ key ctrl+a; xdotool type "project files"; sleep 1; key Return; sleep 0.8; shot 8
 key Return; sleep 0.8; shot 84-inside; key Down; key Return; sleep 1.2; shot 85-csv-inside
 key Escape; key Escape; sleep 0.5
 key ctrl+a; xdotool type "welcome"; sleep 1; xdotool mousemove 330 180 click 1; sleep 0.5; xdotool click 3; sleep 0.8; shot 86-menu
-key Down Down Down Down Down Down Down Down Return; sleep 0.6; key ctrl+a; xdotool type "Mine"; key Tab; xdotool type "blue"; shot 87-zip; key Return; sleep 1.5
+key Down Down Down Down Down Down Down Down Down Return; sleep 0.6; key ctrl+a; xdotool type "Mine"; key Tab; xdotool type "blue"; shot 87-zip; key Return; sleep 1.5
 xdotool mousemove 80 80 click 1; at "Home"; xdotool type "mine.zip"; sleep 1; key Return; sleep 1; shot 88-locked; key Return; sleep 1; xdotool type "red"; key Return; sleep 0.8; shot 89-wrong; xdotool type "blue"; key Return; sleep 1.2; shot 90-unlocked
 grep -qs "demo account" "$OPENED"/*/inside/*/0/Welcome.txt || { shot failed; echo "The locked ZIP didn't open"; exit 1; }
 key Escape; key Escape; sleep 0.5; xdotool mousemove 330 180 click 1; sleep 0.4; key alt+Return; sleep 0.8; shot 91-details
