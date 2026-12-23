@@ -8,7 +8,7 @@ namespace Nimbus;
 /// <summary>Everything there is to know about one file, and its earlier versions.</summary>
 public partial class FilesPage
 {
-    private static string? Moment(JsonNode? ms) => ms == null ? null : DateTimeOffset.FromUnixTimeMilliseconds((long)ms).LocalDateTime.ToString("f");
+    private static string? Moment(JsonNode? ms, string how = "f") => ms == null ? null : DateTimeOffset.FromUnixTimeMilliseconds((long)ms).LocalDateTime.ToString(how);
 
     public async Task ShowDetails(FileEntry f)
     {
@@ -56,7 +56,7 @@ public partial class FilesPage
         {
             var key = (string)v!["key"]!;
             var old = f with { Id = key, Complete = true };
-            body.Children.Add(Line($"Replaced {Moment(v["replaced"])}", Nimbus.Words.Size((long)v["size"]!),
+            body.Children.Add(Line($"Replaced {Moment(v["replaced"], "g")}", Nimbus.Words.Size((long)v["size"]!),
             [
                 ("Open", "\uE8E5", () => Open(old)),
                 ("Save a copy…", "\uE792", () => SaveCopy(old)),

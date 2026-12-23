@@ -454,7 +454,7 @@ private fun FolderSheet(d: Folder, m: Model, close: () -> Unit) = ModalBottomShe
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ItemSheet(f: Item, m: Model, close: () -> Unit, save: () -> Unit) = ModalBottomSheet(close) {
+private fun ItemSheet(f: Item, m: Model, close: () -> Unit, save: () -> Unit) = ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
     @Composable fun Do(words: String, icon: Painter, act: () -> Unit) = Choice(words, icon) { close(); act() }
     val one = listOf(f)
     Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
