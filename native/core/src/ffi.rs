@@ -50,6 +50,11 @@ enum Call {
     /// view: folder, all, recent, favorites, photos, videos, music, documents, trash, missing, duplicates (the one to keep, then its copies, which have `copy`). sort: newest, oldest, name, largest.
     List { #[serde(default)] view: View, #[serde(default)] folder: String, #[serde(default)] query: String, #[serde(default)] filters: Picked, #[serde(default)] sort: Sort },
     Overview,
+    /// The first page as the settings' `layout` says: a `title` and `status` or null, and its `parts`. What each `is`: folders, memories
+    /// (as `memories` has them), files (each with `why` it's there), types and chips (with a `query` to search), search, actions, or storage (as `storage` has it).
+    Home,
+    /// The person opened a file.
+    Opened { key: String },
     /// What takes the room, what could go, and how the library is doing. Where a title has "{}", `bytes` goes.
     Storage,
     /// Every earlier version of every file goes.
@@ -118,6 +123,10 @@ enum Call {
     SecondStop,
     /// The library becomes the copy with this `id`, or without one this account's own again. Answers like `ready`; `refresh` comes next.
     OpenCopy { id: Option<String> },
+    /// Where files are kept: `saved` for Saved Messages, or the private channel. Answers like `ready`.
+    KeepIn { saved: bool },
+    /// Whether that's Saved Messages now.
+    KeptIn,
     /// Shared spaces: `id`, `title`, the `path` they're listed with (view "space"), `mine`, `open` (everyone may add), `add` (this account may) and
     /// that in `words`. A path in a space works for `list`, `newFolder`, `plan`, `upload` and `copy` like any other. Its files say `space`: who
     /// added it (`by`), and whether this account may `rename` and `move` it (`mine`) and delete it (`remove`, with `deleteForever`). `copy` and
@@ -428,6 +437,8 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Refresh { op } => wait(client()?.refresh(&OPS.begin(op).op))?,
         Call::List { view, folder, query, filters, sort } => client()?.list(view, &folder, &query, filters.filters(), sort),
         Call::Overview => client()?.overview(),
+        Call::Home => client()?.home(chrono::Local::now()),
+        Call::Opened { key } => client()?.opened(&key),
         Call::Storage => client()?.storage(),
         Call::DeleteVersions { op } => wait(client()?.delete_versions(&OPS.begin(op).op))?,
         Call::Kept { clear } => client()?.kept(clear),
@@ -477,6 +488,14 @@ fn run(c: Call) -> Result<Value, Fail> {
             wait(client()?.open_copy(id.as_deref()))?;
             ready()?
         }
+        Call::KeepIn { saved } => {
+            if OPS.busy() {
+                return Err(client::other("Something is still being uploaded or downloaded. Try again when it's done.").into());
+            }
+            wait(client()?.keep_in(saved))?;
+            ready()?
+        }
+        Call::KeptIn => json!({ "saved": client()?.in_saved() }),
         Call::Spaces => wait(client()?.spaces())?,
         Call::SpaceRefresh { path } => wait(client()?.space_refresh(&path))?,
         Call::SpaceMake { name } => wait(client()?.space_make(&name))?,
@@ -591,7 +610,7 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::VaultDelete { keys, op } => wait(client()?.vault_delete(&keys, &OPS.begin(op).op))?,
         Call::VaultDropUnfinished => wait(client()?.vault_drop_unfinished())?,
         Call::Progress { op, before, whole } => OPS.progress(&op, before, whole),
-        Call::Cancel { op } => json!(OPS.get(&op).map(|o| o.cancelled.store(true, Relaxed)).is_some()),
+        Call::Cancel { op } => json!(OPS.cancel(&op)),
     })
 }
 

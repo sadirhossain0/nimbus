@@ -48,6 +48,23 @@ fn said(v: &Value, k: &str) -> String {
 }
 
 impl Ui {
+    /// On the first page: how much, how it's doing, and the largest kinds. The rest is one press away.
+    pub(super) fn home_storage(self: &Rc<Self>, s: &Value) {
+        let page = gtk::Box::builder().orientation(gtk::Orientation::Vertical).margin_top(12).margin_bottom(6).build();
+        let list = group(&format!("{} · {}", size(&s["bytes"]), count(s["files"].as_u64().unwrap_or(0))), &page);
+        let none = vec![];
+        let kinds = s["kinds"].as_array().unwrap_or(&none);
+        let most = kinds.iter().filter_map(|x| x["bytes"].as_f64()).fold(0.0, f64::max);
+        for x in kinds.iter().take(3) {
+            list.append(&gtk::ListBoxRow::builder().child(&bar(&text(x, "name"), &x["files"], &x["bytes"], most, &format!("kind-{}", text(x, "category")))).activatable(false).build());
+        }
+        let r = adw::ActionRow::builder().title("Storage").subtitle("What takes the room, and what could go").activatable(true).build();
+        r.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        let ui = Rc::downgrade(self);
+        r.connect_activated(move |_| if let Some(ui) = ui.upgrade() { ui.go(Place::view("storage")) });
+        list.append(&r);
+        self.files.home.append(&page);
+    }
     pub(super) fn connect_storage(self: &Rc<Self>) {
         let ui = Rc::downgrade(self);
         self.files.copies_note.connect_button_clicked(move |_| if let Some(ui) = ui.upgrade() { ui.files.choose_copies() });

@@ -28,6 +28,8 @@ pub(crate) use second::copy_title;
 pub use second::There;
 
 /// Above this Telegram wants the other way of sending parts.
+/// The id that stands for Saved Messages where a channel's is asked for.
+pub const SAVED: &str = "saved";
 const BIG_FILE: u64 = 10 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -394,7 +396,7 @@ impl Telegram {
     /// None: Saved Messages.
     pub fn use_channel(&self, c: Option<&Channel>) -> Res<()> {
         let bad = |_: std::num::ParseIntError| Error::Other("The saved channel isn't readable.".into());
-        let ids = c.map(|c| -> Res<(i64, i64)> { Ok((c.id.parse().map_err(bad)?, c.hash.parse().map_err(bad)?)) }).transpose()?;
+        let ids = c.filter(|c| c.id != SAVED).map(|c| -> Res<(i64, i64)> { Ok((c.id.parse().map_err(bad)?, c.hash.parse().map_err(bad)?)) }).transpose()?;
         *lock(&self.channel) = ids;
         lock(&self.places).clear();
         Ok(())

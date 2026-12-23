@@ -4,8 +4,8 @@
 # Needs xvfb, xdotool, imagemagick and dbus. The window's title says where it is.
 set -euo pipefail; ALL=()
 if [ -z "${WALKING:-}" ]; then
-  # Fourteen parts, each with a computer of its own, so it's done sooner. Eight at once: with more, a small machine can't keep up with the typing.
-  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; while [ $(jobs -rp | wc -l) -ge 8 ]; do sleep 0.5; done; done; done
+  # Seventeen parts, each with a computer of its own, so it's done sooner. Eight at once: with more, a small machine can't keep up with the typing.
+  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; while [ $(jobs -rp | wc -l) -ge 8 ]; do sleep 0.5; done; done; done
   for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
   exit ${BAD:-0}
 fi
@@ -18,6 +18,8 @@ mkdir -p "$HOME_DIR/config/app.nimbus.cloud.Preview"
 [ $HALF = 9 ] && LIKES=$(python3 -c 'import hashlib,json; print(json.dumps({"autoUpdate": False, "lockOnOpen": True, "protect": True, "pin": {"salt": "ab", "hash": hashlib.pbkdf2_hmac("sha256", b"2580", b"ab", 150000).hex()}}))')
 # The eleventh part is someone whose app keeps running with its window closed.
 [ $HALF = 11 ] && LIKES='{"autoUpdate":false,"keepRunning":true}'
+# The seventeenth part is someone who likes the dashboard.
+[ $HALF = 17 ] && LIKES='{"autoUpdate":false,"layout":"dashboard"}'
 echo "$LIKES" > "$HOME_DIR/config/app.nimbus.cloud.Preview/settings.json"
 # The tenth part has a folder to back up, and a drive.
 export NIMBUS_PICK="$HOME_DIR/Papers:$HOME_DIR/Drive"; mkdir -p "$HOME_DIR/Papers/Letters" "$HOME_DIR/Drive"
@@ -215,6 +217,15 @@ key ctrl+a; shot 16-trash-chosen
 xdotool mousemove 972 696 click 1; sleep 1.5; shot 17-restored
 xdotool mousemove 80 90 click 1; at "Home"; sleep 0.6; xdotool mousemove 360 130 click 1; at "Camera"; xdotool mousemove 530 180 click 1; sleep 0.5; xdotool click 3; sleep 0.8; key Down Down Down Down Return; xdotool type "sea "; shot 18-tags; key Escape
 xdotool click 3; sleep 0.8; key Down Down Down Down Down Return; shot 19-move; key Escape
+elif [ $HALF = 17 ]; then
+# The first page in its other looks, and files kept in Saved Messages.
+sleep 1; shot 200-dashboard
+key ctrl+comma; sleep 0.6; shot 201-settings
+xdotool mousemove 735 402 click 1; sleep 0.6; key Down Down Down Return; key Escape; sleep 0.8; shot 202-types
+xdotool mousemove 780 190 click 1; sleep 1.2; shot 203-type
+key Escape; xdotool mousemove 80 80 click 1; at "Home"; key ctrl+comma; sleep 0.6; xdotool mousemove 735 402 click 1; sleep 0.6; key Down Down Down Down Return; key Escape; sleep 0.8; shot 204-search
+key ctrl+comma; sleep 0.6; xdotool mousemove 600 400; xdotool click --repeat 5 --delay 100 5; sleep 0.8; shot 205-kept
+xdotool mousemove 741 535 click 1; sleep 0.8; shot 206-switch; xdotool mousemove 640 439 click 1; sleep 2.5; shot 207-saved-messages
 else
 # Filters: the chips say what's looked for, typed or picked. Then the details of a file.
 sleep 1

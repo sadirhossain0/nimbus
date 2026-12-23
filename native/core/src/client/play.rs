@@ -203,6 +203,13 @@ impl Client {
         std::fs::read(self.cache.join(STOPPED)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
     }
 
+    /// The files something is left of, the last one first, and how many seconds.
+    pub(super) fn stopped_at(&self) -> Vec<(String, f64)> {
+        let mut all: Vec<_> = self.stops().into_iter().collect();
+        all.sort_by_key(|s| std::cmp::Reverse(s.1.when));
+        all.into_iter().map(|(k, s)| (k, s.of - s.at)).collect()
+    }
+
     /// `at` seconds into something `of` seconds long. The start and the end aren't worth going back to, nor is a place in a song.
     pub fn stopped(&self, key: &str, at: f64, of: f64) -> Res<Value> {
         let f = self.file(key)?;

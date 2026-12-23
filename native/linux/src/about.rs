@@ -9,6 +9,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 const SPLITS: [(u64, &str); 6] = [(100, "100 MB"), (500, "500 MB"), (1024, "1 GB"), (1536, "1.5 GB"), (1990, "1.9 GB"), (3990, "3.9 GB (Telegram Premium)")];
+/// The first page's looks: the engine's name, ours, and what it's like.
+const LOOKS: [(&str, &str, &str); 4] = [
+    ("drive", "Drive", "Folders, and the files you're likely to open next"), ("dashboard", "Dashboard", "Storage, backups and quick actions at a glance"),
+    ("types", "Browse by type", "Documents, photos, videos, PDFs and more, with counts"), ("search", "Search first", "A big search box, and where you left off"),
+];
 const THEMES: [(&str, &str); 3] = [("system", "Like the system"), ("light", "Light"), ("dark", "Dark")];
 
 /// Reads the settings and looks like them, before there's anything on screen.
@@ -184,6 +189,32 @@ impl Ui {
     fn settings(self: &Rc<Self>) {
         self.settings_at("");
     }
+    /// Files go somewhere else in Telegram from now on.
+    fn ask_keep_in(self: &Rc<Self>, saved: bool, settings: glib::WeakRef<adw::PreferencesDialog>) {
+        let about = if saved { "New files will be stored in Saved Messages, and your library shows those instead of the private channel. What's in the channel stays there: switch back to see it." } else { "New files will be stored in a private channel made for Nimbus. Your library shows the channel, and what Nimbus put in Saved Messages." };
+        let d = adw::AlertDialog::new(Some("Switch storage?"), Some(&format!("{about} Offline files and backups set up on this computer are forgotten.")));
+        d.add_responses(&[("cancel", "Cancel"), ("switch", "Switch")]);
+        d.set_response_appearance("switch", adw::ResponseAppearance::Suggested);
+        d.set_close_response("cancel");
+        let ui = self.clone();
+        glib::spawn_future_local(async move {
+            if d.choose_future(&ui.window).await != "switch" { return }
+            if let Some(w) = settings.upgrade() { w.close(); }
+            ui.other_library(json!({ "call": "keepIn", "saved": saved })).await;
+        });
+    }
+    /// After this call another library is shown, like after signing in again.
+    pub async fn other_library(self: &Rc<Self>, call: Value) {
+        match ask(call).await {
+            Ok(a) => {
+                self.save(text(&a, "saved"));
+                crate::items::forget_pictures();
+                self.files.reset();
+                self.open_library(false);
+            }
+            Err(p) => self.trouble(p),
+        }
+    }
     /// The settings, with one of the pages on top.
     pub fn settings_at(self: &Rc<Self>, at: &str) {
         let s = match now(json!({ "call": "settings" })) {
@@ -238,10 +269,32 @@ impl Ui {
         }
         colour.add_suffix(&dots);
         g.add(&colour);
+        let look = adw::ComboRow::builder().title("Home screen").model(&gtk::StringList::new(&LOOKS.map(|t| t.1))).selected(LOOKS.iter().position(|t| s["layout"] == t.0).unwrap_or(0) as u32).build();
+        look.set_subtitle(LOOKS[look.selected() as usize].2);
+        let ui = self.clone();
+        look.connect_selected_notify(move |r| {
+            let l = LOOKS[r.selected() as usize];
+            r.set_subtitle(l.2);
+            ui.set_likes(json!({ "layout": l.0 }));
+            ui.show(false);
+        });
+        g.add(&look);
 
         self.protection(&group("Protection"), &s);
 
         let g = group("Uploads");
+        let saved = now(json!({ "call": "keptIn" })).is_ok_and(|k| k["saved"] == true);
+        let kept = adw::ActionRow::builder().title("Files are kept in").subtitle(if saved { "Saved Messages, mixed with your other saved messages" } else { "A private channel only you can see" }).build();
+        let switch = gtk::Button::builder().label("Switch…").valign(gtk::Align::Center).build();
+        let (ui, w) = (self.clone(), d.downgrade());
+        switch.connect_clicked(move |_| ui.ask_keep_in(!saved, w.clone()));
+        kept.add_suffix(&switch);
+        // A copy of another library is where it is.
+        if now(json!({ "call": "secondCopy" })).is_ok_and(|c| c["open"] != true) { g.add(&kept) }
+        let at_once = adw::ComboRow::builder().title("Upload at once").subtitle("More can be faster on a good connection").model(&gtk::StringList::new(&["1 file", "2 files", "3 files", "4 files"])).selected(s["uploads"].as_u64().unwrap_or(2).clamp(1, 4) as u32 - 1).build();
+        let ui = self.clone();
+        at_once.connect_selected_notify(move |r| ui.set_likes(json!({ "uploads": r.selected() + 1 })));
+        g.add(&at_once);
         let split = adw::ComboRow::builder().title("Split files larger than").subtitle("Bigger files are stored in parts and joined when you open them").model(&gtk::StringList::new(&SPLITS.map(|t| t.1)))
             .selected(SPLITS.iter().position(|t| s["splitMB"] == t.0).unwrap_or(4) as u32).build();
         let ui = self.clone();

@@ -34,6 +34,10 @@ pub struct Settings {
     pub checksums: bool,
     pub thumbnails: bool,
     pub auto_update: bool,
+    /// How many files are uploaded at once.
+    pub uploads: u32,
+    /// The first page: drive, dashboard, types or search.
+    pub layout: String,
     /// Films go on where they were stopped.
     pub remember_position: bool,
     /// After a video, the next one in the list.
@@ -57,7 +61,7 @@ pub struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { theme: "system".into(), accent: "system".into(), split_mb: 1990, checksums: true, thumbnails: true, auto_update: true, remember_position: true, autoplay_next: true, speed: 1.0, keep_running: false, confirm_delete: true, lock_on_open: false, protect: false, biometric: false, pin: None, seen: String::new(), skipped: String::new(), checked: 0 }
+        Settings { theme: "system".into(), accent: "system".into(), split_mb: 1990, checksums: true, thumbnails: true, auto_update: true, uploads: 2, layout: "drive".into(), remember_position: true, autoplay_next: true, speed: 1.0, keep_running: false, confirm_delete: true, lock_on_open: false, protect: false, biometric: false, pin: None, seen: String::new(), skipped: String::new(), checked: 0 }
     }
 }
 

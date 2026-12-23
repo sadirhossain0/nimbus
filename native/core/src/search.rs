@@ -60,6 +60,12 @@ pub struct Parsed {
     pub parts: Vec<Part>,
 }
 
+/// Words for several endings at once.
+type Group = (&'static [&'static str], &'static str, &'static [&'static str]);
+const GROUPS: [Group; 2] = [
+    (&["spreadsheet", "spreadsheets"], "Spreadsheets", &["xls", "xlsx", "csv", "ods", "numbers", "tsv"]),
+    (&["installer", "installers"], "Apps", &["apk", "aab", "exe", "msi", "dmg", "pkg", "appimage", "deb", "rpm"]),
+];
 const EXTS: [&str; 35] = [
     "pdf", "mp4", "mkv", "webm", "mov", "avi", "zip", "rar", "7z", "jpg", "jpeg", "png", "gif", "webp", "heic", "mp3", "m4a", "ogg", "opus", "wav", "flac", "txt", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
     "csv", "apk", "iso", "srt", "epub", "exe", "json",
@@ -263,6 +269,9 @@ pub fn parse(query: &str, today: NaiveDate) -> Parsed {
                 if !p.filters.cats.contains(&cat) {
                     p.filters.cats.push(cat);
                 }
+                found = Some((name.into(), 1));
+            } else if let Some((name, exts)) = GROUPS.iter().find(|g| g.0.contains(&a)).map(|g| (g.1, g.2)) {
+                p.filters.exts.extend(exts.iter().map(|e| e.to_string()));
                 found = Some((name.into(), 1));
             } else if let Some(e) = ext {
                 let e = if *e == "jpeg" { "jpg" } else { e };
