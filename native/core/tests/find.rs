@@ -55,7 +55,7 @@ fn finds_by_what_is_in_them() {
     let f = ok(json!({ "call": "smartFound", "query": "compost beds" }));
     let w = f["written"].as_array().unwrap();
     assert_eq!(w.len(), 3, "{w:?}");
-    assert_eq!((w[0]["before"].as_str(), w[0]["word"].as_str(), w[0]["after"].as_str()), (Some("March Dig over the beds and add "), Some("compost"), Some("")));
+    assert_eq!((w[0]["before"].as_str(), w[0]["word"].as_str(), w[0]["after"].as_str()), (Some("…the beds and add "), Some("compost"), Some("")));
     assert_eq!(found("harbour cafe").1, ["Harbour.jpg"]);
 
     // Who's in them.
