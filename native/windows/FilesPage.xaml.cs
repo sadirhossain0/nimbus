@@ -25,6 +25,7 @@ public partial class FilesPage : UserControl
     public PhotoPage Photo { get; }
     public FilmPage Films { get; }
     public MusicBar Music { get; }
+    public Outside Outside { get; }
     private readonly EditPage editor;
     public EditPage Editor => editor;
     private Memories? memories;
@@ -52,6 +53,7 @@ public partial class FilesPage : UserControl
     {
         InitializeComponent();
         (Photo, editor) = (new(this) { Visibility = Visibility.Collapsed }, new(this) { Visibility = Visibility.Collapsed });
+        Outside = new(this);
         Films = new(this) { Visibility = Visibility.Collapsed };
         Read = new(this) { Visibility = Visibility.Collapsed };
         Scan = new(this) { Visibility = Visibility.Collapsed };
@@ -84,7 +86,7 @@ public partial class FilesPage : UserControl
             };
             Sorts.Items.Add(item);
         }
-        Loaded += (_, _) => { Window.GetWindow(this).PreviewKeyDown += OnWindowKey; Window.GetWindow(this).PreviewMouseDown += (_, e) => { if (e.ChangedButton == MouseButton.XButton1 && IsVisible) { if (editor.IsVisible) return; if (Scan.IsVisible) _ = Scan.Back(); else if (Read.IsVisible) Read.Back(); else if (Photo.IsVisible) Photo.Close(); else if (Films.IsVisible) Films.Close(); else GoBack(); } }; };
+        Loaded += (_, _) => { Main.Closed += (_, _) => { if (Films.IsSmall) Films.Close(); }; Window.GetWindow(this).PreviewKeyDown += OnWindowKey; Window.GetWindow(this).PreviewMouseDown += (_, e) => { if (e.ChangedButton == MouseButton.XButton1 && IsVisible) { if (editor.IsVisible) return; if (Scan.IsVisible) _ = Scan.Back(); else if (Read.IsVisible) Read.Back(); else if (Photo.IsVisible) Photo.Close(); else if (Films.IsVisible) Films.Close(); else GoBack(); } }; };
     }
 
     private string Words => SearchBox.Text.Trim();
@@ -112,7 +114,7 @@ public partial class FilesPage : UserControl
         before.Clear();
         editor.Leave();
         if (Photo.IsVisible) Photo.Close();
-        if (Films.IsVisible) Films.Close();
+        if (Films.Now != null) Films.Close();
         if (Read.IsVisible) Read.Close();
         vault = "";
         if (word != null) word.Password = "";
@@ -637,9 +639,6 @@ public partial class FilesPage : UserControl
         }
         switch (held, key)
         {
-            case (_, Key.MediaPlayPause) when Music.Deck != null: Music.Toggle(); break;
-            case (_, Key.MediaNextTrack) when Music.Deck != null: Music.Step("next"); break;
-            case (_, Key.MediaPreviousTrack) when Music.Deck != null: Music.Step("back"); break;
             case (ModifierKeys.None, Key.F5) or (ModifierKeys.Control, Key.R): OnRefresh(this, e); break;
             case (ModifierKeys.Control, Key.F): SearchBox.Focus(); SearchBox.SelectAll(); break;
             case (ModifierKeys.Control | ModifierKeys.Shift, Key.N): if (loaded && FolderButton.IsVisible) OnNewFolder(this, e); break;

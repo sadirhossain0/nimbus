@@ -62,7 +62,7 @@ jobs:
           mkdir -p ../../shots
           timeout 240 "demo/Nimbus Preview.exe" --demo --shots "$(cygpath -w "$(cd ../../shots && pwd)")" || true
           cat ../../shots/failed.txt 2>/dev/null && exit 1
-          cat ../../shots/done.txt
+          cat ../../shots/done.txt; cat ../../shots/outside.txt || true
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screens-windows, path: shots/*.png }

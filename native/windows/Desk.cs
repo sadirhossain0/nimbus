@@ -234,7 +234,7 @@ public partial class FilesPage
     /// <summary>Nothing plays on with the window gone.</summary>
     public void Hush()
     {
-        if (Films.IsVisible) Films.Close();
+        if (Films.Now != null) Films.Close();
         Music.Stop();
     }
 

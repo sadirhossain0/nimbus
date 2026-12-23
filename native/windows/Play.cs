@@ -160,6 +160,7 @@ public sealed class FilmPage : Grid
     private readonly Slider where = new() { Minimum = 0, IsMoveToPointEnabled = true, Focusable = false }, loud = new() { Maximum = 1, Value = 1, Width = 90, Focusable = false, IsMoveToPointEnabled = true, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button play, before, after, fast, subs, full, sound;
     private FullScreen? screen;
+    private SmallFilm? small;
     private List<FileEntry> list = [];
     private List<(double From, double To, string Text)> lines = [];
     private (string Key, string Name)[] known = [];
@@ -171,6 +172,10 @@ public sealed class FilmPage : Grid
 
     public FileEntry? Now => at < list.Count ? list[at] : null;
     public Deck? Deck { get; private set; }
+    public bool Before => at > 0;
+    public bool After => at + 1 < list.Count;
+    public bool IsSmall => small != null;
+    public SmallFilm? Little => small;
     /// <summary>Why it isn't playing.</summary>
     public string Trouble => sorry.IsVisible ? sorryWords.Text : "";
     public string Said => words.IsVisible ? said.Text : "";
@@ -221,7 +226,7 @@ public sealed class FilmPage : Grid
             {
                 Row(HorizontalAlignment.Left, sound, loud),
                 Row(HorizontalAlignment.Center, before, Act("\uEB9E", "Back 10 seconds (Left)", () => Skip(-10)), play, Act("\uEB9D", "On 10 seconds (Right)", () => Skip(10)), after),
-                Row(HorizontalAlignment.Right, subs, fast, full),
+                Row(HorizontalAlignment.Right, subs, fast, Act("\uE73F", "Small window (I)", Small), full),
             },
         });
         (said.TextWrapping, said.TextAlignment, said.TextTrimming) = (TextWrapping.Wrap, TextAlignment.Center, TextTrimming.None);
@@ -256,19 +261,54 @@ public sealed class FilmPage : Grid
         list = [.. all.OfType<FileEntry>().Where(x => x is { Kind: "video", Complete: true })];
         if (!list.Any(x => x.Id == f.Id)) list = [f];
         at = list.FindIndex(x => x.Id == f.Id);
+        Shrunk(false);
         Visibility = Visibility.Visible;
         Show();
         space.Focus();
     }
     public void Close()
     {
+        var big = small == null;
         turn++;
         Stop();
+        Shrunk(false);
         screen?.Set(false);
         (list, at) = ([], 0);
         picture.Source = null;
         Visibility = Visibility.Collapsed;
-        page.PhotoClosed();
+        page.Outside.Tell();
+        if (big) page.PhotoClosed();
+    }
+    /// <summary>Out into a small window, or back.</summary>
+    public void Small()
+    {
+        if (Now == null) return;
+        var on = small == null;
+        if (on) { screen?.Set(false); full.Content = "\uE740"; }
+        Shrunk(on);
+        Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        Used();
+        Draw();
+        if (on) { page.PhotoClosed(); return; }
+        page.Main.Show();
+        if (page.Main.WindowState == WindowState.Minimized) page.Main.WindowState = WindowState.Normal;
+        page.Main.Activate();
+        space.Focus();
+    }
+    private void Shrunk(bool on)
+    {
+        if (on == (small != null)) return;
+        if (on)
+        {
+            small = new(page, this);
+            if (Deck?.Picture is { Width: > 0, Height: > 0 } p) small.Height = Math.Clamp(small.Width * p.Height / p.Width, 180, 420);
+            small.Top = SystemParameters.WorkArea.Bottom - small.Height - 16;
+            small.Show();
+            return;
+        }
+        var gone = small;
+        small = null;
+        gone?.Close();
     }
     private void Stop()
     {
@@ -277,7 +317,7 @@ public sealed class FilmPage : Grid
         lines = [];
         note.Visibility = words.Visibility = Visibility.Collapsed;
     }
-    private void Move(int by)
+    public void Move(int by)
     {
         if (at + by < 0 || at + by >= list.Count) return;
         at += by;
@@ -312,6 +352,7 @@ public sealed class FilmPage : Grid
         var from = (double?)a["from"] ?? 0;
         Fast((double)set["speed"]!);
         var deck = Deck = new(f.Id, (string)a["url"]!, true, from, speed, loud.Value);
+        page.Outside.Watch();
         deck.News += Draw;
         deck.Ended += () => End((bool)set["autoplayNext"]!);
         deck.Broken += () => Sorry("Windows can't play this video. It may be a kind it has no player parts for, or be damaged.");
@@ -337,6 +378,8 @@ public sealed class FilmPage : Grid
     }
     private void Sorry(string why)
     {
+        // It has to be read somewhere.
+        if (small != null) Small();
         wait.Visibility = Visibility.Collapsed;
         sorryWords.Text = why;
         sorry.Visibility = Visibility.Visible;
@@ -359,6 +402,7 @@ public sealed class FilmPage : Grid
         wait.Visibility = waiting && !sorry.IsVisible ? Visibility.Visible : Visibility.Collapsed;
         said.Text = string.Join("\n", lines.Where(l => l.From <= d.At && d.At < l.To).Select(l => l.Text));
         words.Visibility = said.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+        small?.Draw(d, picture.Source, said.Text);
         words.Margin = new(32, 0, 32, tools.IsVisible ? 116 : 40);
         if (d.On && !waiting && DateTime.UtcNow - used > TimeSpan.FromSeconds(3) && Mouse.Captured == null) Bars(false);
     }
@@ -375,11 +419,17 @@ public sealed class FilmPage : Grid
 
     // ---- buttons and keys ------------------------------------------------------------------------
 
-    private void Toggle() => Deck?.Play(!Deck.On);
-    private void Skip(double by) { if (Deck != null) Deck.Jump(Deck.At + by); }
+    public void Toggle()
+    {
+        Deck?.Play(!Deck.On);
+        if (Deck is { On: true }) page.Music.Pause();
+    }
+    public void Pause() { if (Deck is { On: true }) Deck.Play(false); }
+    public void Skip(double by) { if (Deck != null) Deck.Jump(Deck.At + by); }
     private void Mute() => loud.Value = loud.Value > 0 ? 0 : 1;
     private void Fill()
     {
+        if (small != null) Small();
         screen ??= new(page.Main);
         screen.Set(!screen.On);
         full.Content = screen.On ? "\uE73F" : "\uE740";
@@ -422,15 +472,16 @@ public sealed class FilmPage : Grid
     {
         switch (key)
         {
-            case Key.Space or Key.K or Key.MediaPlayPause: Toggle(); break;
+            case Key.Space or Key.K: Toggle(); break;
             case Key.Left or Key.J: Skip(-10); break;
             case Key.Right or Key.L: Skip(10); break;
-            case Key.N or Key.MediaNextTrack: Move(1); break;
-            case Key.P or Key.MediaPreviousTrack: Move(-1); break;
+            case Key.N: Move(1); break;
+            case Key.P: Move(-1); break;
             case Key.Up: loud.Value += 0.05; break;
             case Key.Down: loud.Value -= 0.05; break;
             case Key.M: Mute(); break;
             case Key.F or Key.F11: Fill(); break;
+            case Key.I: Small(); break;
             case Key.Escape when screen is { On: true }: Fill(); break;
             case Key.Escape or Key.BrowserBack: Close(); return true;
             default: return false;
@@ -574,14 +625,20 @@ public sealed class MusicBar
         {
             var a = (await Engine.Ask("stream", new { key = f.Id }))!;
             if (mine != turn) return;
+            page.Films.Pause();
             var d = Deck = new(f.Id, (string)a["url"]!, false, (double?)a["from"] ?? 0, speed, 1);
+            page.Outside.Watch();
             d.News += Draw;
             d.Ended += () => Step("ended");
             d.Broken += () => { trouble = true; Draw(); };
         });
         if (mine == turn && Deck == null) Stop();
     }
-    public void Toggle() => Deck?.Play(!Deck.On);
+    public void Toggle()
+    {
+        Deck?.Play(!Deck.On);
+        if (Deck is { On: true }) page.Films.Pause();
+    }
     public void Pause() { if (Deck is { On: true }) Deck.Play(false); }
     public void Step(string step)
     {
@@ -597,6 +654,7 @@ public sealed class MusicBar
         Deck?.Close();
         (Deck, list, at) = (null, [], 0);
         Bar.Visibility = Panel.Visibility = Visibility.Collapsed;
+        page.Outside.Tell();
     }
     private void Draw()
     {

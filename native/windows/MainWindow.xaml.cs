@@ -432,6 +432,23 @@ public partial class MainWindow : Window
             var photos = Files();
             // One photo: next, turned, edited, a slideshow.
             // Windows' player takes its time when it's used for the first time.
+            async Task Outside(Func<bool> on, string title)
+            {
+                Windows.Media.Control.GlobalSystemMediaTransportControlsSession? s = null;
+                // Windows on a server has none of it.
+                try
+                {
+                    var all = await Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+                    for (var i = 0; i < 40 && (s = all.GetSessions().FirstOrDefault()) == null; i++) await Task.Delay(100);
+                    if (s == null) { File.WriteAllText(Path.Combine(to, "outside.txt"), "Windows shows no player"); return; }
+                    var a = await s.TryGetMediaPropertiesAsync();
+                    await s.TryPauseAsync();
+                    for (var i = 0; i < 60 && on(); i++) await Task.Delay(50);
+                    File.WriteAllText(Path.Combine(to, "outside.txt"), $"Windows says {a.Title}, picture {a.Thumbnail != null}, playing after pause {on()}");
+                    Need(a.Title == title && !on(), $"outside the app it's \"{a.Title}\", and after pausing there it plays: {on()}");
+                }
+                catch (Exception e) when (e is System.Runtime.InteropServices.COMException or TypeLoadException or UnauthorizedAccessException) { File.WriteAllText(Path.Combine(to, "outside.txt"), $"Windows has no play keys here: {e.Message}"); }
+            }
             async Task Playing(Func<Deck?> deck, Func<bool> what, string name)
             {
                 for (var i = 0; i < 600 && !what(); i++) await Task.Delay(50);
@@ -549,6 +566,17 @@ public partial class MainWindow : Window
             await FilesPage.Open(Files()[0]);
             await Playing(() => film.Deck, () => film.Deck is { Ready: true, At: > 20 }, "the video where it was stopped");
             await Shot("27-goes-on");
+            // In a small window over the files, and stopped from outside the app like a play key does.
+            film.Small();
+            await Shot("27b-small", film.Little);
+            film.Little!.Buttons(true);
+            await Task.Delay(300);
+            await Shot("27c-small-buttons", film.Little);
+            await Shot("27d-files-beside");
+            await Outside(() => film.Deck!.On, "Morning walk");
+            film.Small();
+            await Shot("27e-back");
+            Need(film is { IsSmall: false, IsVisible: true }, "the film isn't back in the big window");
             film.Close();
             FilesPage.Go(music);
             await At(music);
