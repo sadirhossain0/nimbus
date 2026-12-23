@@ -239,7 +239,7 @@ impl Client {
         });
         json!({ "open": self.is_copy_open(), "copy": copy })
     }
-    fn is_copy_open(&self) -> bool {
+    pub(super) fn is_copy_open(&self) -> bool {
         lock(&self.channel).as_ref().is_some_and(|c| c.title.starts_with(&crate::telegram::copy_title(self.app)))
     }
 

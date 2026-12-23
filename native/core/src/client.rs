@@ -20,6 +20,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 mod backup;
 mod camera;
+mod chats;
+pub use chats::Turn;
 mod drive;
 mod edit;
 pub use edit::{norm_tag, patched, Naming};
@@ -198,6 +200,7 @@ pub struct Client {
     drive: Mutex<drive::Drive>,
     mirror: Mutex<library_copy::Mirror>,
     second: Mutex<second::Second>,
+    chats: Mutex<chats::Chats>,
     takeout: Mutex<takeout::Takeout>,
     smart: Mutex<smart::Smart>,
     /// Faces are put together by one at a time.
@@ -244,6 +247,7 @@ impl Client {
         *lock(&c.drive) = drive::Drive::at(cache.join("drive.json"));
         *lock(&c.mirror) = library_copy::Mirror::at(cache.join("library-copy.json"));
         *lock(&c.second) = second::Second::at(cache.join("second-copy.json"));
+        *lock(&c.chats) = chats::Chats::at(cache.join("chat-copies.json"));
         *lock(&c.smart) = smart::Smart::at(cache.join("smart"));
         lock(&c.smart).made_up = true;
         *lock(&c.channel) = Some(channel);
@@ -265,7 +269,8 @@ impl Client {
         let (offline, backups) = (Mutex::new(offline::Offline::at(home.join("offline"))), Mutex::new(backup::Backups::at(home.join("backup"))));
         let mirror = Mutex::new(library_copy::Mirror::at(home.join("library-copy.json")));
         let second = Mutex::new(second::Second::at(home.join("second-copy.json")));
-        Client { smart: Mutex::new(smart::Smart::at(home.join("smart"))), grouping: Mutex::default(), takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), checked: AtomicU64::new(0), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        let chats = Mutex::new(chats::Chats::at(home.join("chat-copies.json")));
+        Client { chats, smart: Mutex::new(smart::Smart::at(home.join("smart"))), grouping: Mutex::default(), takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), checked: AtomicU64::new(0), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -374,6 +379,7 @@ impl Client {
         self.forget_backups();
         self.library_copy_stop();
         self.forget_second();
+        self.forget_chats();
         self.forget_takeout();
         self.forget_smart();
         *lock(&self.whose) = None;
@@ -528,7 +534,7 @@ impl Client {
         json!({
             "key": f.key, "name": f.name, "size": f.size, "mime": f.mime, "category": f.category, "date": when(f), "folder": f.folder, "favorite": f.fav, "tags": f.tags, "note": f.note, "trashed": f.trashed,
             "hasThumb": f.parts.first().is_some_and(|p| p.has_thumb), "seconds": f.media.as_ref().and_then(|m| m["dur"].as_i64()), "complete": f.missing.is_empty(), "turn": f.rot.unwrap_or(0),
-            "opens": read::opens(&f.name, f.category, f.size), "vault": vault::sealed(f), "offline": lock(&self.offline).has(&f.key),
+            "opens": read::opens(&f.name, f.category, f.size), "vault": vault::sealed(f), "chat": chats::of_chat(f), "offline": lock(&self.offline).has(&f.key),
         })
     }
 
@@ -538,7 +544,7 @@ impl Client {
     }
 
     fn file(&self, key: &str) -> Res<CloudFile> {
-        { let lib = lock(&self.library); lib.files.iter().chain(&lib.versions).find(|f| f.key == key).cloned() }.or_else(|| self.vault_file(key)).ok_or_else(|| other("This file no longer exists in Telegram."))
+        { let lib = lock(&self.library); lib.files.iter().chain(&lib.versions).find(|f| f.key == key).cloned() }.or_else(|| self.vault_file(key)).or_else(|| self.chat_file(key)).ok_or_else(|| other("This file no longer exists in Telegram."))
     }
 
     /// Where a file's small picture is on this device, fetched the first time. Null: it has none.

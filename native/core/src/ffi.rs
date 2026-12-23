@@ -7,7 +7,7 @@ use crate::search::Picked;
 use crate::retouch::{self, Drag, Edit};
 use crate::scan::{self, Look, Quad};
 use crate::client::{self, Kind, Page, Queue, Upload, Client, Naming, Ops, Sort, View};
-use crate::telegram::{Api, Error};
+use crate::telegram::{Api, Error, Kind as Talk};
 use crate::{config::App, meta, session};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -115,6 +115,20 @@ enum Call {
     SecondStop,
     /// The library becomes the copy with this `id`, or without one this account's own again. Answers like `ready`; `refresh` comes next.
     OpenCopy { id: Option<String> },
+    /// The person's Telegram chats: `id`, `title`, `kind`, that in `words`, and whether files can be sent there (`post`). Saved Messages is only for sending.
+    Chats,
+    /// Answers like `list`, for a chat: `kind` is all, video, photo, file or music, and `topic` one of the `topics` in the answer. With `more` the next page is added.
+    /// These files say `chat`: they can be opened, played and downloaded, and copied with `chatTake`, but not changed.
+    ChatFiles { chat: String, #[serde(default)] kind: Talk, #[serde(default)] query: String, topic: Option<i64>, #[serde(default)] more: bool },
+    /// Copies them into a folder.
+    ChatTake { keys: Vec<String>, folder: String, op: Option<String> },
+    /// Copies everything that fits, by itself, also after a restart. `chatCopies` says how it's going, and `stored` in `backups` goes up.
+    ChatTakeAll { chat: String, #[serde(default)] kind: Talk, #[serde(default)] query: String, topic: Option<i64>, folder: String, #[serde(default)] per_topic: bool },
+    ChatCopies,
+    /// `to`: pause, go or stop.
+    ChatCopySet { id: String, to: client::Turn },
+    /// Sends stored files to a chat. Without one, only says `what` that would be, its `bytes`, and a `note` to show with the question.
+    ChatSend { keys: Vec<String>, chat: Option<String>, op: Option<String> },
     /// Import from Google Photos, with the ZIPs of a Google Takeout export: where it is, in words. While it runs, `stored` in `backups` goes up too.
     Takeout,
     /// Finds out what's in them; `takeoutStart` then starts it, `takeoutCancel` lets them go.
@@ -340,7 +354,7 @@ fn start(app: App, device: String, saved: Option<String>, cache: PathBuf, api: O
 fn ready() -> Result<Value, Fail> {
     let c = client()?;
     let r = wait(c.ready())?;
-    wait(async { c.keep_backing_up(as_chosen); c.keep_library_copy(); c.keep_second_copy(); c.keep_smart(); c.drive_start().await; Ok::<_, Error>(()) })?;
+    wait(async { c.keep_backing_up(as_chosen); c.keep_library_copy(); c.keep_second_copy(); c.keep_chat_copies(); c.keep_smart(); c.drive_start().await; Ok::<_, Error>(()) })?;
     Ok(r)
 }
 
@@ -420,6 +434,13 @@ fn run(c: Call) -> Result<Value, Fail> {
             wait(client()?.open_copy(id.as_deref()))?;
             ready()?
         }
+        Call::Chats => wait(client()?.chats())?,
+        Call::ChatFiles { chat, kind, query, topic, more } => wait(client()?.chat_files(&chat, kind, &query, topic, more))?,
+        Call::ChatTake { keys, folder, op } => wait(client()?.chat_take(&keys, &folder, &OPS.begin(op).op))?,
+        Call::ChatTakeAll { chat, kind, query, topic, folder, per_topic } => wait(client()?.chat_take_all(&chat, kind, &query, topic, &folder, per_topic))?,
+        Call::ChatCopies => client()?.chat_copies(),
+        Call::ChatCopySet { id, to } => client()?.chat_copy_set(&id, to),
+        Call::ChatSend { keys, chat, op } => wait(client()?.chat_send(&keys, chat.as_deref(), &OPS.begin(op).op))?,
         Call::Takeout => client()?.takeout(),
         Call::TakeoutRead { files, op } => {
             // The made-up account has a made-up export, for the walk through the app.

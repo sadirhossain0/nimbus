@@ -18,6 +18,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use zeroize::Zeroizing;
 
+mod chats;
+pub use chats::{Chat, Found, Sort as Kind, Wanted};
 mod second;
 pub(crate) use second::copy_title;
 pub use second::There;
@@ -91,7 +93,9 @@ impl std::fmt::Display for Error {
             "API_ID_INVALID" => "Telegram doesn't accept this app's API ID and hash.",
             "MESSAGE_ID_INVALID" => "This file is no longer in Telegram.",
             "EDIT_TIME_EXPIRED" => "Telegram no longer allows editing this message, so it can't be moved or renamed.",
-            "CHANNEL_PRIVATE" | "CHAT_WRITE_FORBIDDEN" => "This account can't use that channel any more.",
+            "CHAT_FORWARDS_RESTRICTED" => "This chat doesn't allow forwarding, so its files can't be copied. You can still open and download them.",
+            "CHAT_WRITE_FORBIDDEN" | "CHAT_SEND_MEDIA_FORBIDDEN" | "CHAT_SEND_DOCS_FORBIDDEN" | "USER_IS_BLOCKED" | "CHAT_ADMIN_REQUIRED" => "This account can't send files there.",
+            "CHANNEL_PRIVATE" => "This account can't use that channel any more.",
             _ => return write!(f, "Telegram answered: {name}"),
         })
     }
@@ -232,6 +236,8 @@ pub struct Telegram {
     known: tokio::sync::Mutex<HashSet<i32>>,
     /// Where files' bytes are. Telegram's links to them expire, so they aren't kept on disk.
     places: Mutex<HashMap<(String, i64), Place>>,
+    /// How to reach the person's chats.
+    talks: Mutex<HashMap<String, enums::InputPeer>>,
 }
 
 #[derive(Clone)]
@@ -263,7 +269,7 @@ impl Telegram {
     }
 
     pub fn over(app: App, api: Api, wire: Arc<dyn Wire>) -> Telegram {
-        Telegram { wire, api, app, channel: Mutex::default(), known: Default::default(), places: Mutex::default() }
+        Telegram { wire, api, app, channel: Mutex::default(), known: Default::default(), places: Mutex::default(), talks: Mutex::default() }
     }
 
     async fn at<R: RemoteCall>(&self, server: i32, r: &R) -> Res<R::Return> {
@@ -421,6 +427,9 @@ impl Telegram {
 
     /// Goes through everything in the person's list of chats, page by page, until `enough` has what it wants.
     async fn chats(&self, mut enough: impl FnMut(Vec<enums::Chat>) -> bool) -> Res<()> {
+        self.dialogs(|_, chats, _| enough(chats)).await
+    }
+    async fn dialogs(&self, mut enough: impl FnMut(Vec<enums::Dialog>, Vec<enums::Chat>, Vec<enums::User>) -> bool) -> Res<()> {
         let mut r = functions::messages::GetDialogs { exclude_pinned: false, folder_id: None, offset_date: 0, offset_id: 0, offset_peer: enums::InputPeer::Empty, limit: 100, hash: 0 };
         let mut seen = HashSet::new();
         loop {
@@ -431,7 +440,8 @@ impl Telegram {
             };
             let place = dialogs.iter().rev().find_map(|d| next_dialogs(d, &messages, &chats, &users));
             let new = dialogs.iter().filter(|d| seen.insert(chat_key(d))).count();
-            if enough(chats) || last || dialogs.is_empty() {
+            let end = last || dialogs.is_empty();
+            if enough(dialogs, chats, users) || end {
                 return Ok(());
             }
             match place {
@@ -445,11 +455,18 @@ impl Telegram {
         match src {
             "main" => Ok(*lock(&self.channel)),
             "saved" => Ok(None),
+            _ if src.starts_with("chat:") => Ok(match self.peer(src)? {
+                enums::InputPeer::Channel(c) => Some((c.channel_id, c.access_hash)),
+                _ => None,
+            }),
             _ => Err(Error::Other(format!("Unknown storage: {src}"))),
         }
     }
 
     fn peer(&self, src: &str) -> Res<enums::InputPeer> {
+        if let Some(chat) = src.strip_prefix("chat:") {
+            return lock(&self.talks).get(chat).cloned().ok_or_else(|| Error::Other("That chat isn't there any more. Open the list of chats again.".into()));
+        }
         Ok(match self.channel_of(src)? {
             Some((channel_id, access_hash)) => types::InputPeerChannel { channel_id, access_hash }.into(),
             None => enums::InputPeer::PeerSelf,
@@ -684,14 +701,14 @@ impl Telegram {
 
     /// Stores the same file once more, without sending its bytes again. Its details are the other's until they're changed.
     pub async fn copy(&self, src: &str, id: i64) -> Res<RawItem> {
-        let made = self.forward(self.peer(src)?, vec![id as i32], vec![i64::from_le_bytes(random())], self.peer(src)?).await?;
+        let made = self.forward(self.peer(src)?, vec![id as i32], vec![i64::from_le_bytes(random())], self.peer(src)?, How { silent: true, words: true }).await?;
         self.sent(made, src).await
     }
 
-    /// Telegram copies the messages itself, details and all.
-    async fn forward(&self, from_peer: enums::InputPeer, id: Vec<i32>, random_id: Vec<i64>, to_peer: enums::InputPeer) -> Res<enums::Updates> {
+    /// Telegram copies the messages itself.
+    async fn forward(&self, from_peer: enums::InputPeer, id: Vec<i32>, random_id: Vec<i64>, to_peer: enums::InputPeer, how: How) -> Res<enums::Updates> {
         self.ask(&functions::messages::ForwardMessages {
-            silent: true, background: false, from_ephemeral: false, with_my_score: false, drop_author: true, drop_media_captions: false, noforwards: false, allow_paid_floodskip: false,
+            silent: how.silent, background: false, from_ephemeral: false, with_my_score: false, drop_author: true, drop_media_captions: !how.words, noforwards: false, allow_paid_floodskip: false,
             from_peer, id, random_id, to_peer, top_msg_id: None, reply_to: None, schedule_date: None, schedule_repeat_period: None, send_as: None, quick_reply_shortcut: None, effect: None,
             video_timestamp: None, allow_paid_stars: None, suggested_post: None,
         }).await
@@ -745,6 +762,12 @@ impl Telegram {
         }
         Ok(())
     }
+}
+
+/// `words`: with what's written there, which for stored files is Nimbus's details.
+struct How {
+    silent: bool,
+    words: bool,
 }
 
 fn chats_in(u: enums::Updates) -> Vec<enums::Chat> {

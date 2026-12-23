@@ -29,7 +29,7 @@ impl Client {
         let private = self.vault_files();
         let lib = lock(&self.library);
         let all: HashMap<&str, &CloudFile> = lib.files.iter().chain(&private).filter(|f| f.trashed.is_none()).map(|f| (f.key.as_str(), f)).collect();
-        keys.iter().filter_map(|k| all.get(k.as_str())).map(|f| self.shown(f)).collect()
+        keys.iter().filter_map(|k| all.get(k.as_str()).map(|f| self.shown(f)).or_else(|| self.chat_file(k).map(|f| self.shown(&f)))).collect()
     }
 
     /// The small picture, turned like its photo.
@@ -57,7 +57,7 @@ impl Client {
 
     /// An edited one would be drawn on this device, and stored outside the vault.
     fn not_private(&self, key: &str) -> Res<()> {
-        if self.vault_file(key).is_some() { Err(other("Photos in the vault can't be edited.")) } else { Ok(()) }
+        if self.chat_file(key).is_some() { Err(other("This photo is in a chat. Copy it to Nimbus first.")) } else if self.vault_file(key).is_some() { Err(other("Photos in the vault can't be edited.")) } else { Ok(()) }
     }
 
     async fn photo_file(&self, key: &str, op: &Op) -> Res<PathBuf> {
