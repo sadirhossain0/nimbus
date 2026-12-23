@@ -606,13 +606,13 @@ enum Shots {
         need(got.map { String(decoding: $0, as: UTF8.self).contains("demo account") } == true, "the drive doesn't answer")
         // The icon in the menu bar: closing the window only hides it.
         Desk.shared.keep(true)
-        let own = NSApp.windows.first { !isSettings($0) && $0.isVisible && $0.styleMask.contains(.titled) }
-        own?.performClose(nil)
+        let window = NSApp.windows.first { !isSettings($0) && $0.isVisible && $0.styleMask.contains(.titled) }
+        window?.performClose(nil)
         try? await Task.sleep(nanoseconds: 500_000_000)
-        need(own?.isVisible == false, "the window didn't hide")
+        need(window?.isVisible == false, "the window didn't hide")
         Desk.shared.open()
         try? await Task.sleep(nanoseconds: 500_000_000)
-        need(own?.isVisible == true && model.ready && model.trouble == nil, "the window didn't come back")
+        need(window?.isVisible == true && model.ready && model.trouble == nil, "the window didn't come back")
         Desk.shared.keep(false)
         // Settings, and the windows about versions and problems.
         model.set("accent", "green")
