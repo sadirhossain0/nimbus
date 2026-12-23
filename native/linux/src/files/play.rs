@@ -339,7 +339,6 @@ impl Ui {
         if let Some(d) = f.music.deck() {
             d.play(false);
         }
-        f.search_bar.set_key_capture_widget(gtk::Widget::NONE);
         *f.film.list.borrow_mut() = list;
         f.film.n.set(n);
         f.over.set_visible_child_name("film");
@@ -353,10 +352,8 @@ impl Ui {
         self.awake(false);
         self.window.set_fullscreened(false);
         f.over.set_visible_child_name("files");
-        f.search_bar.set_key_capture_widget(Some(&self.window));
         self.title();
-        let on = if f.as_grid() { f.grid.upcast_ref::<gtk::Widget>() } else { f.lines.upcast_ref() };
-        on.grab_focus();
+        self.focus_files();
     }
     /// The screen doesn't go dark during a film.
     fn awake(&self, on: bool) {

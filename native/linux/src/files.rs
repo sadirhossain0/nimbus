@@ -16,6 +16,7 @@ mod map;
 mod photo;
 mod play;
 mod read;
+mod scan;
 mod sending;
 
 /// Name for the engine ("home" is only here), words for people, icon, and its number in the overview.
@@ -61,6 +62,7 @@ pub struct Files {
     pub film: play::Film,
     pub music: play::Music,
     atlas: map::Atlas,
+    scanner: scan::Scanner,
     split: adw::OverlaySplitView,
     side: gtk::ListBox,
     side_places: RefCell<Vec<Place>>,
@@ -165,6 +167,7 @@ impl Files {
         let ways = gio::Menu::new();
         ways.append(Some("Upload files…"), Some("win.upload"));
         ways.append(Some("Upload a folder…"), Some("win.upload-folder"));
+        ways.append(Some("Scan a document…"), Some("win.scan"));
         ways.append(Some("Paste"), Some("win.paste"));
         let upload = adw::SplitButton::builder().child(&adw::ButtonContent::builder().icon_name("document-send-symbolic").label("Upload").build()).tooltip_text("Upload files to this folder (Ctrl+O)").dropdown_tooltip("More ways to upload").menu_model(&ways).css_classes(["suggested-action"]).build();
         let new_folder = icon_button("folder-new-symbolic", "New folder (Ctrl+Shift+N)");
@@ -251,8 +254,10 @@ impl Files {
         over.add_named(&photo.all, Some("photo"));
         over.add_named(&photo.desk.all, Some("edit"));
         over.add_named(&film.all, Some("film"));
+        let scanner = scan::Scanner::new();
+        over.add_named(&scanner.all, Some("scan"));
         Files {
-            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&over)); t }, over, photo, film, music, atlas, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
+            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&over)); t }, over, photo, film, music, atlas, scanner, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
             home, store, grid, lines, grid_at, lines_at, places, jobs, jobs_at, drop_area: main.upcast(), place: RefCell::new(Place::view("home")), before: RefCell::default(), likes: Likes::read(), shown: RefCell::default(), loaded: Cell::new(false),
             refreshing: Cell::new(false), turn: Cell::new(0), next_job: Cell::new(0), enter: Cell::new(false), menu,
         }
@@ -284,6 +289,7 @@ impl Files {
         self.film.forget();
         self.music.forget();
         self.atlas.forget();
+        self.scanner.forget();
         self.over.set_visible_child_name("files");
     }
     /// Whether a viewer is over the files.
@@ -312,6 +318,7 @@ impl Ui {
         self.connect_photos();
         self.connect_playing();
         self.connect_map();
+        self.connect_scanner();
         self.on(&f.back, |ui| ui.back());
         self.on(&f.again, |ui| ui.refresh());
         let ui = Rc::downgrade(self);
@@ -322,7 +329,7 @@ impl Ui {
         self.action("refresh", |ui| if ui.showing_files() { ui.refresh() });
         // F5 refreshes files, and over a photo it starts the slideshow.
         self.action("f5", |ui| if ui.showing_files() { ui.refresh() } else if ui.files.over.visible_child_name().as_deref() == Some("photo") { ui.slideshow() });
-        self.action("back", |ui| if ui.filming() { ui.close_film() } else if ui.files.viewing() { ui.close_photo() } else { ui.back() });
+        self.action("back", |ui| if ui.filming() { ui.close_film() } else if ui.scanning() { ui.back_in_scanner() } else if ui.files.viewing() { ui.close_photo() } else { ui.back() });
         self.action("up", |ui| if !ui.files.viewing() { ui.up() });
         self.connect_changes();
         self.connect_sending();
@@ -487,6 +494,15 @@ impl Ui {
         f.back.set_visible(!f.before.borrow().is_empty());
         let at = f.side_places.borrow().iter().position(|x| *x == *p);
         f.side.select_row(at.and_then(|i| f.side.row_at_index(i as i32)).as_ref());
+    }
+    /// After a viewer: the keys are for the files again. Only something on screen may have them, or typing doesn't search.
+    fn focus_files(&self) {
+        let f = &self.files;
+        match f.content.visible_child_name().as_deref() {
+            Some("grid") => { f.grid.grab_focus(); }
+            Some("lines") => { f.lines.grab_focus(); }
+            _ => { if let Some(r) = f.side.selected_row() { r.grab_focus(); } }
+        }
     }
     fn set_look(self: &Rc<Self>, grid: bool) {
         self.files.likes.set("look", if grid { "grid" } else { "list" });

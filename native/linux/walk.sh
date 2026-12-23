@@ -4,8 +4,8 @@
 # Needs xvfb, xdotool, imagemagick and dbus. The window's title says where it is.
 set -euo pipefail; ALL=()
 if [ -z "${WALKING:-}" ]; then
-  # Seven parts, each with a computer of its own, so it's done sooner.
-  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; done; done
+  # Eight parts, each with a computer of its own, so it's done sooner.
+  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; done; done
   for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
   exit ${BAD:-0}
 fi
@@ -65,6 +65,16 @@ elif [ $HALF = 7 ]; then
 xdotool mousemove 80 334 click 1; at "Places"; sleep 5; shot 95-map
 python3 -c 'import json,sys; f=json.load(open(sys.argv[1])); sys.exit(len([x for x in f.values() if x]) != 2)' "$XDG_CACHE_HOME/app.nimbus.cloud.Preview/places.json" || { shot failed; echo "The photos weren't read"; exit 1; }
 xdotool mousemove 720 180 click 1; sleep 3; shot 96-closer; xdotool mousemove 300 600; key ctrl+f; xdotool type "imgx"; key Escape; key Escape; at "Places"
+elif [ $HALF = 8 ]; then
+# Scanning: a photo of a page is straightened, a corner moved, looked at in black and white, and two pages become one PDF.
+convert -size 900x1200 xc:'#4b3a2e' -fill '#dedacf' -draw 'polygon 180,144 738,240 684,1080 108,960' -fill '#333' -draw 'polygon 250,300 480,340 476,362 246,322' \
+  -draw 'polygon 240,420 640,488 638,500 238,432' -draw 'polygon 234,480 620,546 618,558 232,492' -draw 'polygon 228,540 630,608 628,620 226,552' "$HOME_DIR/page.jpg"
+pages() { at "Choose photos"; xdotool type --delay 60 "$HOME_DIR/page.jpg"; sleep 1; key shift+End; key Delete; key Return; at "Check the edges"; sleep 1; }
+xdotool mousemove 943 28 click 1; sleep 0.6; key Down Down Return; at "Scan a document"; shot 100-scan; key Tab; xdotool mousemove 540 525 click 1; pages; shot 101-edges
+key Tab; key Left Left Left; shot 102-corner; key Return; at "Scan a document"; sleep 0.6; shot 103-page
+xdotool mousemove 540 690 click 1; pages; xdotool mousemove 555 690 click 1; sleep 0.4; xdotool mousemove 926 28 click 1; at "Scan a document"; sleep 0.6; shot 104-two
+xdotool mousemove 926 28 click 1; at "Home"; sleep 1; shot 105-saved; xdotool type "scan 20"; sleep 1; key Return; sleep 1.5; shot 106-pdf
+[ "$(cat "$XDG_CACHE_HOME"/app.nimbus.cloud.Preview/open/*/Scan*.pdf | grep -ac "/Type /Page ")" = 2 ] || { shot failed; echo "The scan isn't a PDF of two pages"; exit 1; }
 elif [ $HALF = 3 ]; then
 shot 28-updated; key Escape; shot 29-newer-banner
 key ctrl+comma; shot 30-settings; xdotool mousemove 655 349 click 1; sleep 0.5; shot 31-green; key Escape
