@@ -21,7 +21,12 @@ private func numbers(_ a: Any?) -> [Double] { (a as? [NSNumber] ?? []).map(\.dou
 @MainActor
 final class Atlas: ObservableObject {
     /// Somewhere to go: all of it on screen, but no nearer than this.
-    struct Aim: Equatable { let id = UUID(), bounds: [Double], most: Double, moving: Bool }
+    struct Aim: Equatable {
+        let id = UUID()
+        let bounds: [Double]
+        let most: Double
+        let moving: Bool
+    }
 
     private unowned let model: Model
     @Published private(set) var pins: [Pin] = []
