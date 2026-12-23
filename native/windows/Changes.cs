@@ -214,7 +214,7 @@ public partial class FilesPage
 
     // ---- windows that ask ------------------------------------------------------------------------
 
-    private async Task<bool> Ask(Asking w)
+    public async Task<bool> Ask(Asking w)
     {
         if (!Main.Walking) return w.ShowDialog() == true;
         w.Show();

@@ -194,6 +194,7 @@
                             <ContextMenu>
                                 <MenuItem Header="Upload files…" InputGestureText="Ctrl+O" Click="OnUpload" />
                                 <MenuItem Header="Upload a folder…" InputGestureText="Ctrl+Shift+O" Click="OnUploadFolder" />
+                                <MenuItem Header="Scan a document…" Click="OnScan" />
                                 <MenuItem Header="Paste" InputGestureText="Ctrl+V" Click="OnPaste" />
                             </ContextMenu>
                         </Button.ContextMenu>

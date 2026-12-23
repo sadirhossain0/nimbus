@@ -159,6 +159,13 @@ public partial class FilesPage
         var d = new Microsoft.Win32.OpenFolderDialog { Multiselect = true, Title = "Upload a folder" };
         if (d.ShowDialog(Main) == true) await Send(d.FolderNames);
     }
+    private void OnScan(object sender, RoutedEventArgs e) { if (loaded && !InTrash) Scan.Open(place.Folder); }
+    /// <summary>The scan is stored.</summary>
+    public async Task Scanned()
+    {
+        Toast("The scan is saved");
+        await List(false);
+    }
     private async void OnPaste(object sender, RoutedEventArgs e) => await Paste();
 
     private void OnDragOver(object sender, DragEventArgs e)

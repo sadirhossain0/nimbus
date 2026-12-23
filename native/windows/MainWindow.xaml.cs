@@ -453,6 +453,26 @@ public partial class MainWindow : Window
             await FilesPage.Restore(Files());
             Need(FilesPage.Entries.Count == 0 && last == null, "they aren't restored");
             await Shot("18-trash-empty");
+            // Scanning: two pages, one of them turned and in black and white, become one PDF.
+            FilesPage.Go(documents);
+            await At(documents);
+            var scan = FilesPage.Scan;
+            scan.Open("/Documents");
+            await Shot("40-scan");
+            await scan.Add([null, null]);
+            await Ready(() => scan.Checking, "the photo of a page");
+            await Shot("41-edges");
+            await scan.KeepPage();
+            await Ready(() => scan.Checking, "the second page");
+            scan.Pick(2);
+            await scan.Turn();
+            await Ready(() => scan.Checking, "the turned page");
+            await scan.KeepPage();
+            Need(scan.Pages == 2 && last == null, $"there are {scan.Pages} pages");
+            await Shot("42-pages");
+            await scan.Save();
+            Need(!scan.IsVisible && last == null && Files().Any(f => f.Name.StartsWith("Scan ") && f.Name.EndsWith(".pdf")), "the scan isn't stored");
+            await Shot("43-scanned");
             // Settings and the windows from there, with another colour.
             foreach (var part in new[] { "19-settings", "20-settings-below" }) 
             {
