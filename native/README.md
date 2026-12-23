@@ -6,7 +6,7 @@ in a release yet.** The apps people use are still the ones in `src/`, `desktop/`
 | Part | Language | State |
 | --- | --- | --- |
 | `core/` | Rust | file format, vault, sign-in, and storing and reading files in Telegram, and the calls for the first apps |
-| `android/` | Kotlin (Compose) | first version: sign in, browse, open, upload. Not made for TVs yet |
+| `android/` | Kotlin (Compose) | the parts ticked below. Not made for TVs yet |
 | `mac/` | Swift (SwiftUI) | the same |
 | `windows/` | C# (WPF) | the same |
 | `linux/` | Rust (GTK 4) | the same |
@@ -38,10 +38,42 @@ sign-in, but **they work on your real files in Telegram**.
 `.github/workflows/native-apps.yml` builds all four, runs them on a made-up account (`--features demo`)
 with a picture of each screen, and leaves test versions to install under the run's Artifacts.
 
+## Everything the current app does
+The new apps have to do all of it, on every system it's on now, before they replace anything.
+Ticked: in all four.
+
+**Everyday**
+- [x] Sign in with a phone number, code and two-step password; stay signed in; sign out
+- [x] Home, Recent, Favorites, All files, Photos, Videos, Music, Documents, folders in their colours
+- [x] Small pictures, tiles or a list, sorting, search by name and tag, light and dark
+- [x] The list from last time at once, also without internet
+- [x] Upload several files, open, save a copy, progress and cancel
+- [ ] New folder, rename, move, copy, trash with undo, restore, empty the trash
+- [ ] Favorites, tags and notes; choosing many files at once; renaming many
+- [ ] Upload folders and pasted pictures, files over Telegram's limit in parts, picking up after an interruption
+- [ ] Small pictures for files these apps upload; filters; what's in a file (details); earlier versions
+- [ ] Sign in with a QR code; appearance and other settings; new-version check; what's new; report a problem
+
+**Looking and playing**
+- [ ] Photo viewer with rotate and edit (Android has viewing); slideshow; memories; places on a map
+- [ ] Video and music player that streams, with speed, subtitles and picking up where you stopped
+- [ ] PDF, text and archive viewing; scanner
+
+**Safe keeping**
+- [ ] Vault with recovery key; app lock
+- [ ] Files kept offline; camera and folder backup, and their health; folder mirror; Nimbus as a drive; tray; widget
+- [ ] A copy of the library; a copy on a second account; Google Photos import; settings backup
+
+**Finding**
+- [ ] Search by what's in a photo; people; text in photos and PDFs
+
+**With others**
+- [ ] Shared spaces, album links, upload links, sending to chats, saving from chats, downloader bot
+- [ ] Activity, storage insights and freeing space
+
 ## Before a native app may replace a current one
 - Sign-in, vault, settings, saved library, watch progress and downloads carry over on update.
 - Same Android package name and signing key, and the file names the update check looks for.
 - The Telegram API ID and hash come from repository secrets, as now.
 - Android TV and the TV app work fully with a remote.
-- Native versions of: the video player and subtitles, photo search and faces, text in pictures,
-  the scanner, PDF and archive viewing. Or a decision to leave one out.
+- Everything in the list above.

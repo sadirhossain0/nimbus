@@ -1,24 +1,40 @@
 #!/usr/bin/env bash
-# Goes through the demo account with a real keyboard and mouse on a virtual screen, and saves pictures.
+# Goes through the demo account with a real keyboard and mouse on a virtual screen, and saves pictures, in light and dark.
 #   cargo build --features demo && ./walk.sh target/debug/nimbus-linux FOLDER
-# Needs xvfb, xdotool, imagemagick and dbus.
+# Needs xvfb, xdotool, imagemagick and dbus. The window's title says where it is.
 set -euo pipefail
-if [ -z "${WALKING:-}" ]; then export WALKING=1; exec xvfb-run -a -s "-screen 0 820x620x24" dbus-run-session bash "$0" "$@"; fi
-mkdir -p "$2"; OUT="$(cd "$2" && pwd)"
-export GSK_RENDERER=cairo XDG_CACHE_HOME="$OUT/cache"
-OPENED="$XDG_CACHE_HOME/app.nimbus.cloud.Preview/open"
-"$1" --demo > "$OUT/log.txt" 2>&1 & APP=$!
-trap 'kill $APP 2>/dev/null || true' EXIT
-shot() { sleep 1.2; import -window root "$OUT/$1.png"; }
-until W=$(xdotool search --onlyvisible --name "Nimbus Preview" | head -1) && [ -n "$W" ]; do sleep 0.3; kill -0 $APP; done
-xdotool windowmove "$W" 0 0 windowsize "$W" 820 620; sleep 1; xdotool windowfocus "$W"
+if [ -z "${WALKING:-}" ]; then
+  for LOOK in light dark; do export LOOK; WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@"; done
+  exit
+fi
+mkdir -p "$2"; OUT="$(cd "$2" && pwd)"; HOME_DIR=$(mktemp -d)
+export GSK_RENDERER=cairo XDG_CACHE_HOME="$HOME_DIR/cache" XDG_CONFIG_HOME="$HOME_DIR/config" ADW_DEBUG_COLOR_SCHEME="prefer-$LOOK"
+"$1" --demo > "$OUT/log-$LOOK.txt" 2>&1 & APP=$!
+trap 'kill $APP 2>/dev/null || true; rm -rf "$HOME_DIR"' EXIT
+shot() { sleep 1.3; import -window root "$OUT/$LOOK-$1.png"; }
+at() { for _ in $(seq 40); do xdotool search --onlyvisible --name "^$1" >/dev/null 2>&1 && return; kill -0 $APP; sleep 0.25; done; shot failed; echo "FAILED: never got to \"$1\""; exit 1; }
+key() { xdotool key "$@"; sleep 0.8; }
+at "Nimbus Preview"; W=$(xdotool search --onlyvisible --name "^Nimbus Preview" | head -1)
+xdotool windowmove "$W" 0 0 windowsize "$W" 1080 720; sleep 1; xdotool windowfocus "$W"
 shot 1-sign-in
-xdotool type "+1 555 0100"; xdotool key Return; sleep 1.2
-xdotool type "9"; xdotool key Return; shot 2-wrong-code
-xdotool key Return; sleep 0.8; xdotool key ctrl+a; xdotool type "12345"; xdotool key Return; sleep 2
-shot 3-files
-# Welcome.txt, the last row: opening it fetches it.
-xdotool mousemove 400 1000 mousemove 400 363 click 1; sleep 2
-grep -q "demo account" "$OPENED"/*/Welcome.txt || { shot failed; echo "Welcome.txt wasn't opened"; exit 1; }
+xdotool type "+1 555 0100"; key Return; sleep 0.6
+xdotool type "9"; key Return; shot 2-wrong-code
+key Return; key ctrl+a; xdotool type "12345"; key Return
+at "Home"; shot 3-home
+# The first folder card, and back again.
+xdotool mousemove 360 130 click 1; at "Camera"; shot 4-photos
+key ctrl+2; shot 5-list
+key alt+Left; at "Home"
+# Typing anywhere searches; Enter opens the only result.
+xdotool type "welcome"; shot 6-search; key Return; sleep 1.5
+grep -q "demo account" "$XDG_CACHE_HOME"/app.nimbus.cloud.Preview/open/*/Welcome.txt || { shot failed; echo "Welcome.txt wasn't opened"; exit 1; }
+# Upload one with the file window, find it, and open it.
+echo "sent from the window" > "$HOME_DIR/Upload test.txt"
+key Escape; key alt+Left; at "Home"; key ctrl+o; at "Upload files"; xdotool type --delay 60 "$HOME_DIR/Upload test.txt"; sleep 1
+# GTK completes the name while it's typed, and can leave a piece behind it.
+key shift+End; key Delete; key Return; at "Home"; sleep 1; shot 7-uploaded
+xdotool type "upload test"; key Return; sleep 1.5
+grep -q "sent from" "$XDG_CACHE_HOME"/app.nimbus.cloud.Preview/open/*/"Upload test.txt" || { shot failed; echo "The upload isn't there"; exit 1; }
 kill -0 $APP
-echo "All screens done"
+if grep -E "CRITICAL|panicked" "$OUT/log-$LOOK.txt"; then exit 1; fi
+echo "All screens done ($LOOK)"

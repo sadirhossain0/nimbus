@@ -3,16 +3,35 @@ import SwiftUI
 import SystemConfiguration
 
 struct Folder: Identifiable, Hashable {
-    let path: String, name: String, files: Int
+    let path: String, name: String, files: Int, bytes: Int64, colour: String
     var id: String { path }
+    init(_ a: [String: Any]) {
+        path = a["path"] as? String ?? "/"
+        name = a["name"] as? String ?? ""
+        files = a["files"] as? Int ?? 0
+        bytes = (a["bytes"] as? NSNumber)?.int64Value ?? 0
+        colour = a["colour"] as? String ?? "#4b8df8"
+    }
 }
 
 struct Item: Identifiable, Hashable {
-    let key: String, name: String, size: Int64, date: Date, complete: Bool
+    let key: String, name: String, folder: String, kind: String, size: Int64, date: Date, seconds: Int, favorite: Bool, hasThumb: Bool, complete: Bool
     var id: String { key }
+    init(_ a: [String: Any]) {
+        key = a["key"] as? String ?? ""
+        name = a["name"] as? String ?? ""
+        folder = a["folder"] as? String ?? "/"
+        kind = a["category"] as? String ?? "other"
+        size = (a["size"] as? NSNumber)?.int64Value ?? 0
+        date = Date(timeIntervalSince1970: ((a["date"] as? NSNumber)?.doubleValue ?? 0) / 1000)
+        seconds = (a["seconds"] as? NSNumber)?.intValue ?? 0
+        favorite = a["favorite"] as? Bool ?? false
+        hasThumb = a["hasThumb"] as? Bool ?? false
+        complete = a["complete"] as? Bool ?? true
+    }
 }
 
-/// One line of the list.
+/// One line or tile.
 enum Entry: Identifiable, Hashable {
     case folder(Folder), file(Item)
     var id: String {
@@ -21,16 +40,61 @@ enum Entry: Identifiable, Hashable {
         case .file(let f): return f.key
         }
     }
+    var name: String {
+        switch self {
+        case .folder(let f): return f.name
+        case .file(let f): return f.name
+        }
+    }
 }
+
+/// Where the person is: the first page, a kind of file, or a folder. The engine knows every view but "home".
+struct Place: Hashable {
+    var view: String
+    var folder = "/"
+    static let views = ["home", "recent", "favorites", "all", "photos", "videos", "music", "documents"].map { Place(view: $0) }
+    var title: String {
+        switch view {
+        case "folder": return folder == "/" ? "My Files" : (folder as NSString).lastPathComponent
+        case "all": return "All Files"
+        default: return view.capitalized
+        }
+    }
+    var symbol: String {
+        switch view {
+        case "home": return "house"
+        case "recent": return "clock"
+        case "favorites": return "star"
+        case "all": return "tray.full"
+        case "photos": return "photo"
+        case "videos": return "film"
+        case "music": return "music.note"
+        case "documents": return "doc.text"
+        default: return "folder"
+        }
+    }
+}
+
+struct Shown: Hashable { let place: Place, words: String }
+
+struct Overview {
+    var files = 0, bytes: Int64 = 0, counts: [String: Int] = [:], folders: [Folder] = [], recent: [Item] = []
+}
+
+enum Look: String { case grid, list }
 
 struct Trouble: Identifiable {
     let id = UUID()
     let text: String, details: String
 }
 
-struct Moving {
+/// One upload or download.
+struct Job: Identifiable {
+    let id: String
     var title: String
     var part: Double?
+    /// Not at once: files that are already on the Mac open without anything flashing up.
+    var visible = false
 }
 
 @MainActor
@@ -41,22 +105,37 @@ final class Model: ObservableObject {
     @Published var hint: String?
     @Published var busy = false
     @Published var trouble: Trouble?
-    @Published var folder = "/"
-    @Published var parent: String?
-    @Published var entries: [Entry] = []
-    @Published var loaded = false
-    @Published var refreshing = false
-    @Published var moving: Moving?
+    @Published private(set) var place = Place(view: "home")
+    @Published private var before: [Place] = []
+    /// What's on screen now. It follows `place` once the answer is there.
+    @Published private(set) var shown: Shown?
+    @Published private(set) var overview = Overview()
+    @Published private(set) var entries: [Entry] = []
+    @Published var query = "" { didSet { if query != oldValue { showSoon(after: 0.12) } } }
+    @Published var chosen: Entry.ID?
+    @Published private(set) var account = ""
+    @Published private(set) var loaded = false
+    @Published private(set) var refreshing = false
+    @Published private(set) var offline = false
+    @Published private(set) var jobs: [Job] = []
+    @Published var preview: URL?
+    @Published var look = Look(rawValue: UserDefaults.standard.string(forKey: "look") ?? "") ?? .grid { didSet { UserDefaults.standard.set(look.rawValue, forKey: "look") } }
+    @Published var sort = UserDefaults.standard.string(forKey: "sort") ?? "newest" {
+        didSet { if sort != oldValue { UserDefaults.standard.set(sort, forKey: "sort"); showSoon() } }
+    }
 
     let demo: Bool
     private var toldKeychain = false
-    private let op = "move"
+    private var ops = 0
+    private var showing: Task<Void, Never>?
 
     init(demo: Bool) { self.demo = demo }
 
     static var cache: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("app.nimbus.cloud.preview/open", isDirectory: true)
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("app.nimbus.cloud.preview", isDirectory: true)
     }
+    var ready: Bool { step == .files }
+    var canGoBack: Bool { ready && (!query.isEmpty || !before.isEmpty) }
 
     // MARK: Start and problems
 
@@ -69,10 +148,10 @@ final class Model: ObservableObject {
 
     private func begin(_ saved: String?) async -> Bool {
         await guarded {
-            var fields: [String: Any] = ["app": "nimbus", "device": SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac", "demo": self.demo]
+            var fields: [String: Any] = ["app": "nimbus", "device": SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac", "cache": Self.cache.path, "demo": self.demo]
             fields["saved"] = saved
             let a = try await Engine.object("start", fields)
-            if a["signedIn"] as? Bool == true { await self.enter() } else { self.step = .phone }
+            if a["signedIn"] as? Bool == true { self.enter(known: a["known"] as? Bool ?? false) } else { self.step = .phone }
         }
     }
 
@@ -116,7 +195,7 @@ final class Model: ObservableObject {
             default:
                 self.save(a["saved"])
                 self.busy = false
-                await self.enter()
+                self.enter(known: false)
             }
         }
         busy = false
@@ -134,97 +213,188 @@ final class Model: ObservableObject {
     func signOut() async {
         step = .loading
         _ = try? await Engine.ask("signOut")
-        try? FileManager.default.removeItem(at: Self.cache)
         await signedOut()
     }
 
     private func signedOut() async {
         if !demo { Keep.clear() }
-        folder = "/"
-        parent = nil
+        showing?.cancel()
+        Pictures.forget()
+        place = Place(view: "home")
+        before = []
+        shown = nil
+        overview = Overview()
         entries = []
+        query = ""
+        chosen = nil
+        account = ""
         loaded = false
+        offline = false
         step = .phone
-        _ = try? await Engine.ask("start", ["app": "nimbus", "device": "Mac", "demo": demo])
+        _ = try? await Engine.ask("start", ["app": "nimbus", "device": "Mac", "cache": Self.cache.path, "demo": demo])
     }
 
     // MARK: Files
 
-    private func enter() async {
+    /// With a list from last time it's on screen at once, and only changes if something did.
+    private func enter(known: Bool) {
+        loaded = known
         step = .files
-        await refresh()
+        if known { showSoon() }
+        Task { await refresh() }
     }
 
     func refresh() async {
         guard !refreshing else { return }
         refreshing = true
+        defer { refreshing = false }
+        do {
+            let a = try await Engine.object("ready")
+            save(a["saved"])
+            account = (a["account"] as? [String: Any])?["name"] as? String ?? ""
+            let changed = try await Engine.object("refresh")["changed"] as? Bool ?? true
+            offline = false
+            if changed || !loaded {
+                loaded = true
+                await show()
+            }
+        } catch let p as Engine.Problem where p.code == "OFFLINE" && loaded {
+            offline = true
+        } catch {
+            await guarded { throw error }
+        }
+    }
+
+    // MARK: Going around
+
+    func go(_ to: Place) {
+        guard to != place else { return }
+        before.append(place)
+        move(to)
+    }
+    func back() {
+        if !query.isEmpty { query = ""; return }
+        if let p = before.popLast() { move(p) }
+    }
+    func up() {
+        guard place.view == "folder" else { return }
+        let up = (place.folder as NSString).deletingLastPathComponent
+        go(up == "/" || up.isEmpty ? Place(view: "home") : Place(view: "folder", folder: up))
+    }
+    private func move(_ to: Place) {
+        place = to
+        chosen = nil
+        query = ""
+        showSoon()
+    }
+
+    /// Puts the cursor in the search field.
+    func find() {
+        for item in NSApp.keyWindow?.toolbar?.items ?? [] { (item as? NSSearchToolbarItem)?.beginSearchInteraction() }
+    }
+
+    private func showSoon(after wait: Double = 0) {
+        showing?.cancel()
+        guard loaded else { return }
+        showing = Task {
+            if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+            if !Task.isCancelled { await show() }
+        }
+    }
+
+    private func show() async {
+        let (at, words) = (place, query.trimmingCharacters(in: .whitespaces))
         await guarded {
-            self.save(try await Engine.object("ready")["saved"])
-            try await Engine.ask("refresh")
-            try await self.show(self.folder)
-            self.loaded = true
+            // The side list counts files, so it needs this wherever the person is.
+            let o = try await Engine.object("overview")
+            var list: [Entry] = []
+            if at.view != "home" || !words.isEmpty {
+                let a = try await Engine.object("list", ["view": at.view == "home" ? "all" : at.view, "folder": at.folder, "query": words, "sort": self.sort])
+                list = (a["folders"] as? [[String: Any]] ?? []).map { .folder(Folder($0)) } + (a["files"] as? [[String: Any]] ?? []).map { .file(Item($0)) }
+            }
+            // A slow earlier answer must not replace a later one.
+            guard at == self.place, words == self.query.trimmingCharacters(in: .whitespaces) else { return }
+            self.overview = Overview(
+                files: o["files"] as? Int ?? 0, bytes: (o["bytes"] as? NSNumber)?.int64Value ?? 0, counts: o["counts"] as? [String: Int] ?? [:],
+                folders: (o["folders"] as? [[String: Any]] ?? []).map { Folder($0) }, recent: (o["recent"] as? [[String: Any]] ?? []).map { Item($0) })
+            self.entries = list
+            self.shown = Shown(place: at, words: words)
         }
-        refreshing = false
     }
 
-    func go(_ path: String) async { await guarded { try await self.show(path) } }
+    // MARK: Uploads and downloads
 
-    private func show(_ path: String) async throws {
-        let a = try await Engine.object("browse", ["folder": path])
-        let folders = (a["folders"] as? [[String: Any]] ?? []).map {
-            Entry.folder(Folder(path: $0["path"] as? String ?? "/", name: $0["name"] as? String ?? "", files: $0["files"] as? Int ?? 0))
-        }
-        let files = (a["files"] as? [[String: Any]] ?? []).map {
-            Entry.file(Item(
-                key: $0["key"] as? String ?? "", name: $0["name"] as? String ?? "", size: ($0["size"] as? NSNumber)?.int64Value ?? 0,
-                date: Date(timeIntervalSince1970: (($0["date"] as? NSNumber)?.doubleValue ?? 0) / 1000), complete: $0["complete"] as? Bool ?? true))
-        }
-        folder = a["path"] as? String ?? path
-        parent = a["parent"] as? String
-        entries = folders + files
-    }
-
-    /// One upload or download at a time, with its progress.
-    private func move(_ title: String, _ work: @escaping () async throws -> Void) async {
-        guard moving == nil else { return }
-        moving = Moving(title: title)
+    private func job(_ title: String, _ work: @escaping (String) async throws -> Void) async {
+        ops += 1
+        let op = "job\(ops)"
+        jobs.append(Job(id: op, title: title))
         let watch = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 250_000_000)
-                guard let p = try? await Engine.object("progress", ["op": op]), let total = p["total"] as? Double, total > 0, !Task.isCancelled else { continue }
-                moving?.part = min(1, (p["done"] as? Double ?? 0) / total)
+                let p = try? await Engine.object("progress", ["op": op])
+                guard !Task.isCancelled, let i = jobs.firstIndex(where: { $0.id == op }) else { continue }
+                jobs[i].visible = true
+                if let total = (p?["total"] as? NSNumber)?.doubleValue, total > 0 { jobs[i].part = min(1, ((p?["done"] as? NSNumber)?.doubleValue ?? 0) / total) }
             }
         }
-        await guarded(work)
+        await guarded { try await work(op) }
         watch.cancel()
-        moving = nil
+        jobs.removeAll { $0.id == op }
     }
 
-    func cancel() async { _ = try? await Engine.ask("cancel", ["op": op]) }
+    func cancel(_ op: String) { Task { _ = try? await Engine.ask("cancel", ["op": op]) } }
+
+    private func fetch(_ f: Item, _ op: String) async throws -> URL {
+        guard f.complete else { throw Engine.Problem(text: "Parts of this file are missing in Telegram, so it can't be opened.", code: "MISSING") }
+        return URL(fileURLWithPath: try await Engine.object("open", ["key": f.key, "op": op])["path"] as? String ?? "")
+    }
 
     func open(_ entry: Entry) async {
         switch entry {
-        case .folder(let f): await go(f.path)
+        case .folder(let f): go(Place(view: "folder", folder: f.path))
         case .file(let f):
-            await move("Opening \(f.name)") {
-                let a = try await Engine.object("open", ["key": f.key, "cache": Self.cache.path, "op": self.op])
-                let url = URL(fileURLWithPath: a["path"] as? String ?? "")
-                if !self.demo, !NSWorkspace.shared.open(url) {
-                    throw Engine.Problem(text: "No app on this Mac can open this kind of file.", code: "NO_APP")
-                }
+            await job("Opening \(f.name)") { op in
+                let url = try await self.fetch(f, op)
+                if !self.demo, !NSWorkspace.shared.open(url) { throw Engine.Problem(text: "No app on this Mac can open this kind of file.", code: "NO_APP") }
             }
         }
     }
 
+    /// Quick Look, like Space in Finder.
+    func peek(_ f: Item) async {
+        await job("Opening \(f.name)") { op in self.preview = try await self.fetch(f, op) }
+    }
+
+    func share(_ f: Item) async {
+        await job("Getting \(f.name)") { op in
+            let url = try await self.fetch(f, op)
+            guard let view = NSApp.keyWindow?.contentView, let window = view.window else { return }
+            let at = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            NSSharingServicePicker(items: [url]).show(relativeTo: NSRect(origin: at, size: CGSize(width: 1, height: 1)), of: view, preferredEdge: .minY)
+        }
+    }
+
+    func saveCopy(_ f: Item) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = f.name.replacingOccurrences(of: "/", with: "_")
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        guard panel.runModal() == .OK, let to = panel.url else { return }
+        Task { await job("Saving \(f.name)") { op in try await Engine.ask("download", ["key": f.key, "to": to.path, "op": op]) } }
+    }
+
     func upload(_ urls: [URL]) async {
-        let to = folder
-        guard !urls.isEmpty else { return }
-        await move("Uploading") {
+        // Outside a folder they go to the top one.
+        let to = place.folder
+        guard loaded, !urls.isEmpty else { return }
+        await job("Uploading") { op in
             for (i, url) in urls.enumerated() {
                 let name = url.lastPathComponent
-                self.moving = Moving(title: urls.count > 1 ? "Uploading \(name) (\(i + 1) of \(urls.count))" : "Uploading \(name)")
-                try await Engine.ask("upload", ["path": url.path, "name": name, "folder": to, "op": self.op])
-                try await self.show(self.folder)
+                if let at = self.jobs.firstIndex(where: { $0.id == op }) {
+                    self.jobs[at].title = urls.count > 1 ? "Uploading \(name) (\(i + 1) of \(urls.count))" : "Uploading \(name)"
+                    self.jobs[at].part = nil
+                }
+                try await Engine.ask("upload", ["path": url.path, "name": name, "folder": to, "op": op])
+                await self.show()
             }
         }
     }

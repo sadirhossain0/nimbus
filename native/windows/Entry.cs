@@ -1,0 +1,178 @@
+using System.Collections.Concurrent;
+using System.ComponentModel;
+using System.IO;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+
+namespace Nimbus;
+
+/// <summary>Where the person is: the first page, a kind of file, or a folder. The engine knows every view but "home".</summary>
+public sealed record Place(string View, string Folder = "/")
+{
+    public string Title => View switch
+    {
+        "folder" => Folder == "/" ? "My files" : Folder[(Folder.LastIndexOf('/') + 1)..],
+        "all" => "All files",
+        _ => char.ToUpperInvariant(View[0]) + View[1..],
+    };
+}
+
+public abstract record Entry(string Id, string Name, string About);
+
+public sealed record FolderEntry(string Id, string Name, string About, Brush Tint, int Files, string Size) : Entry(Id, Name, About)
+{
+    public static FolderEntry From(JsonNode a)
+    {
+        var tint = (SolidColorBrush)new BrushConverter().ConvertFromInvariantString((string)a["colour"]!)!;
+        tint.Freeze();
+        var (n, size) = ((int)a["files"]!, Words.Size((long)a["bytes"]!));
+        return new((string)a["path"]!, (string)a["name"]!, $"{Words.Count(n)} · {size}", tint, n, size);
+    }
+}
+
+public sealed record FileEntry(string Id, string Name, string About, string Folder, string Kind, string Size, string Date, int Seconds, bool Favorite, bool HasThumb, bool Complete) : Entry(Id, Name, About)
+{
+    public string Star => Favorite ? "\uE735" : "";
+    public Thickness StarRoom => new(0, 0, Favorite ? 5 : 0, 0);
+    /// <summary>The folder it's in, for lists of files from everywhere.</summary>
+    public string Place => Folder.TrimStart('/');
+    public static FileEntry From(JsonNode a)
+    {
+        var date = DateTimeOffset.FromUnixTimeMilliseconds((long)a["date"]!).LocalDateTime.ToString("d");
+        var complete = (bool)a["complete"]!;
+        var size = complete ? Words.Size((long)a["size"]!) : "Parts missing";
+        return new((string)a["key"]!, (string)a["name"]!, $"{size} · {date}", (string)a["folder"]!, (string)a["category"]!, size, date, (int?)a["seconds"] ?? 0, (bool)a["favorite"]!, (bool)a["hasThumb"]!, complete);
+    }
+}
+
+public static class Words
+{
+    public static string Count(int n) => n == 1 ? "1 file" : $"{n} files";
+
+    /// <summary>Counted and written the way Windows' own file list does.</summary>
+    public static string Size(long n)
+    {
+        string[] units = ["bytes", "KB", "MB", "GB", "TB"];
+        double v = n;
+        var i = 0;
+        for (; v >= 1024 && i < units.Length - 1; i++) v /= 1024;
+        return i == 0 ? $"{n} bytes" : $"{v.ToString(v < 10 ? "0.0" : "0")} {units[i]}";
+    }
+}
+
+// ---- the rows of the list: only those on screen are made ------------------------------------------
+
+public sealed record Heading(string Text);
+public sealed record Band(IReadOnlyList<Entry> Items, int Across);
+public sealed record FolderLine(FolderEntry Entry);
+public sealed record FileLine(FileEntry Entry, bool Places);
+
+public sealed record SideItem(string Icon, string Name, string Count, Place? Place, Brush? Tint = null)
+{
+    public bool IsHeading => Place == null;
+    public bool IsFolder => Tint != null;
+}
+
+/// <summary>One upload or download.</summary>
+public sealed class Job(string op, string title) : INotifyPropertyChanged
+{
+    public string Op { get; } = op;
+    public string Title { get => title; set { title = value; Changed(nameof(Title)); } }
+    private double part;
+    public double Part { get => part; set { part = value; Changed(nameof(Part)); } }
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void Changed(string what) => PropertyChanged?.Invoke(this, new(what));
+}
+
+/// <summary>A tile or line. Pressing it with the mouse chooses it; Enter and screen readers open it.</summary>
+public sealed class Cell : Button
+{
+    /// <summary>Whether the click being handled came from the mouse.</summary>
+    public bool ByMouse { get; private set; }
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        ByMouse = true;
+        base.OnMouseLeftButtonUp(e);
+        ByMouse = false;
+    }
+}
+
+/// <summary>A file's picture, or a sign for its kind.</summary>
+public sealed class Thumb : Grid
+{
+    public static readonly DependencyProperty FileProperty = DependencyProperty.Register(nameof(File), typeof(FileEntry), typeof(Thumb), new((d, _) => ((Thumb)d).Load()));
+    public FileEntry? File { get => (FileEntry?)GetValue(FileProperty); set => SetValue(FileProperty, value); }
+    public double Radius { get; set; } = 6;
+    /// <summary>In a line: a small sign, and no length on videos.</summary>
+    public bool Small { get => small; set { small = value; Load(); } }
+    private bool small;
+
+    private readonly Border back = new(), picture = new();
+    private readonly TextBlock sign = new() { FontFamily = new("Segoe Fluent Icons, Segoe MDL2 Assets"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.6 };
+    private readonly TextBlock length = new() { Foreground = Brushes.White, FontSize = 11 };
+    private readonly Border badge;
+
+    public Thumb()
+    {
+        back.SetResourceReference(Border.BackgroundProperty, "ControlFillColorTertiaryBrush");
+        badge = new() { Child = length, Background = new SolidColorBrush(Color.FromArgb(170, 0, 0, 0)), CornerRadius = new(9), Padding = new(7, 1, 7, 2), Margin = new(6), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
+        foreach (UIElement x in new UIElement[] { back, sign, picture, badge }) Children.Add(x);
+    }
+
+    // ---- pictures already seen: the oldest go first ----
+    private static readonly ConcurrentDictionary<string, BitmapSource> Seen = new();
+    private static readonly ConcurrentQueue<string> Order = new();
+    public static void Forget() { Seen.Clear(); Order.Clear(); }
+
+    private async void Load()
+    {
+        var f = File;
+        back.CornerRadius = picture.CornerRadius = new(Radius);
+        picture.BeginAnimation(OpacityProperty, null);
+        picture.Background = null;
+        badge.Visibility = f is { Seconds: > 0 } && !Small ? Visibility.Visible : Visibility.Collapsed;
+        if (f == null) return;
+        sign.FontSize = Small ? 15 : 32;
+        sign.Text = f.Kind switch { "photo" => "\uE91B", "video" => "\uE714", "audio" => "\uE8D6", _ => "\uE8A5" };
+        var t = TimeSpan.FromSeconds(f.Seconds);
+        length.Text = t.ToString(t.TotalHours >= 1 ? @"h\:mm\:ss" : @"m\:ss");
+        if (!f.HasThumb) return;
+        if (Seen.TryGetValue(f.Id, out var known)) { Put(known); return; }
+        // Only for what stays in view: flicking past a thousand photos shouldn't fetch them all.
+        await Task.Delay(80);
+        if (File != f || !IsVisible && IsLoaded) return;
+        try
+        {
+            if ((string?)await Engine.Ask("thumb", new { key = f.Id }) is not string path) return;
+            var image = await Task.Run(() =>
+            {
+                var b = new BitmapImage();
+                b.BeginInit();
+                b.CacheOption = BitmapCacheOption.OnLoad;
+                b.UriSource = new(path);
+                b.EndInit();
+                b.Freeze();
+                return b;
+            });
+            if (Seen.TryAdd(f.Id, image)) Order.Enqueue(f.Id);
+            while (Order.Count > 400 && Order.TryDequeue(out var old)) Seen.TryRemove(old, out _);
+            if (File != f) return;
+            Put(image);
+            picture.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)));
+        }
+        // A picture that can't be fetched or read: its sign stays.
+        catch (Exception e) when (e is Problem or IOException or NotSupportedException or FileFormatException or ArgumentException) { }
+    }
+
+    private void Put(BitmapSource image)
+    {
+        var b = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
+        b.Freeze();
+        picture.Background = b;
+    }
+}

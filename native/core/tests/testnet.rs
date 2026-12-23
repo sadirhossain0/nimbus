@@ -3,7 +3,7 @@
 //! Needs an API key in NIMBUS_API_ID and NIMBUS_API_HASH: cargo test --test testnet -- --ignored
 use grammers_session::SessionData;
 use grammers_tl_types::{enums, functions, types};
-use nimbus_core::client::{Client, Op};
+use nimbus_core::client::{Client, Op, Sort, View};
 use nimbus_core::config::App;
 use nimbus_core::telegram::{Api, SignIn, Telegram};
 
@@ -22,7 +22,7 @@ fn connect() -> Client {
         d.ipv4 = addr.parse().unwrap();
         d.ipv6 = std::net::SocketAddrV6::new(d.ipv4.ip().to_ipv6_mapped(), 443, 0, 0);
     }
-    Client::over(App::Nimbus, Telegram::new(App::Nimbus, api, data))
+    Client::over(App::Nimbus, Telegram::new(App::Nimbus, api, data), &std::env::temp_dir().join("nimbus-testnet"))
 }
 
 /// Signs in to one of the test accounts, making it if this number has none. The app's own code screen is
@@ -111,7 +111,7 @@ async fn stores_and_reads_a_file_on_telegram() {
 
     // From Telegram, not from memory.
     c.refresh(&Op::default()).await.unwrap();
-    let folder = c.browse("/Trips/日本");
+    let folder = c.list(View::Folder, "/Trips/日本", "", Sort::Newest);
     let file = folder["files"].as_array().unwrap().iter().find(|f| f["key"] == key.as_str()).expect("the upload isn't in the list");
     assert_eq!((file["name"].as_str(), file["size"].as_u64()), (Some("ünï 😀.bin"), Some(1_300_000)));
     c.download(&key, &dir.join("out"), &Op::default()).await.unwrap();
@@ -123,10 +123,10 @@ async fn stores_and_reads_a_file_on_telegram() {
     let meta = serde_json::json!({ "v": 1, "p": "/Moved" }).as_object().cloned().unwrap();
     c.telegram().update_meta("main", id, "ünï 😀.bin", &meta).await.unwrap();
     c.refresh(&Op::default()).await.unwrap();
-    assert!(c.browse("/Moved")["files"].as_array().unwrap().iter().any(|f| f["key"] == key.as_str()));
+    assert!(c.list(View::Folder, "/Moved", "", Sort::Newest)["files"].as_array().unwrap().iter().any(|f| f["key"] == key.as_str()));
     c.telegram().remove("main", &[id]).await.unwrap();
     c.refresh(&Op::default()).await.unwrap();
-    assert!(!c.browse("/Moved")["files"].as_array().unwrap().iter().any(|f| f["key"] == key.as_str()));
+    assert!(!c.list(View::Folder, "/Moved", "", Sort::Newest)["files"].as_array().unwrap().iter().any(|f| f["key"] == key.as_str()));
     println!("renamed and deleted");
     let _ = c.sign_out().await;
     std::fs::remove_dir_all(&dir).unwrap();

@@ -44,7 +44,8 @@ public static class Keep
 {
     /// <summary>Not the current app's folder: this one runs beside it.</summary>
     public static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nimbus Preview");
-    public static readonly string Opened = Path.Combine(Folder, "open");
+    /// <summary>The engine's: the file list, pictures and opened files. It empties this on signing out.</summary>
+    public static readonly string Cache = Path.Combine(Folder, "cache");
     private static readonly string File_ = Path.Combine(Folder, "sign-in.bin");
 
     public static string? Read()

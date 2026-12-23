@@ -3,7 +3,7 @@
 //! Calls wait for their answer, so apps make them away from the thread that draws. Long ones take an
 //! `op` name; `progress` and `cancel` with the same name work from any other thread meanwhile.
 use crate::config::{App, CHUNK};
-use crate::meta::{self, CloudFile, Library, Meta, RawItem};
+use crate::meta::{self, Category, CloudFile, Library, Meta, RawItem};
 use crate::telegram::{Account, Api, Channel, Error, Qr, SignIn, Stored, Telegram, Upload};
 use crate::session;
 use serde::{Deserialize, Serialize};
@@ -55,6 +55,43 @@ pub fn cancelled() -> Error {
     Error::Telegram { code: 0, name: "CANCELLED".into(), value: None }
 }
 
+/// What a screen shows.
+#[derive(Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum View {
+    #[default]
+    Folder,
+    All,
+    Recent,
+    Favorites,
+    Photos,
+    Videos,
+    Music,
+    Documents,
+}
+impl View {
+    fn shows(self, f: &CloudFile) -> bool {
+        match self {
+            View::Folder | View::All | View::Recent => true,
+            View::Favorites => f.fav,
+            View::Photos => f.category == Category::Photo,
+            View::Videos => f.category == Category::Video,
+            View::Music => f.category == Category::Audio,
+            View::Documents => f.category == Category::Document,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Sort {
+    #[default]
+    Newest,
+    Oldest,
+    Name,
+    Largest,
+}
+
 /// What an app keeps in the system's protected storage, and hands back as it is.
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
@@ -71,35 +108,54 @@ pub struct Client {
     /// The phone number and Telegram's name for the code it sent.
     sent: Mutex<Option<(String, String)>>,
     items: Mutex<Vec<RawItem>>,
+    /// Stored since the last refresh started, which may have looked before they were there.
+    added: Mutex<Vec<RawItem>>,
     library: Mutex<Library>,
+    /// This app's own folder for the last file list, small pictures and opened files.
+    cache: PathBuf,
+    known: AtomicBool,
+    /// Small pictures on their way: a few at a time, so they don't hold up a file being opened.
+    pictures: tokio::sync::Semaphore,
+    /// Files being fetched: asked for twice at once, the second waits and then finds it there.
+    fetching: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl Client {
     /// Must be called inside a Tokio runtime.
-    pub fn start(app: App, api: Api, saved: Option<&str>) -> Res<Client> {
+    pub fn start(app: App, api: Api, saved: Option<&str>, cache: &Path) -> Res<Client> {
         let saved = saved.filter(|s| !s.is_empty()).map(|s| serde_json::from_str::<Saved>(s).map_err(|_| other("The saved sign-in isn't readable."))).transpose()?;
         let data = saved.as_ref().map(|s| session::import(&s.session).map_err(other)).transpose()?;
         let signed_in = data.is_some();
-        let c = Self::over(app, Telegram::new(app, api, data.unwrap_or_default()));
+        let c = Self::over(app, Telegram::new(app, api, data.unwrap_or_default()), cache);
         c.signed_in.store(signed_in, Relaxed);
         if let Some(channel) = saved.and_then(|s| s.channel) {
             c.tg.use_channel(Some(&channel))?;
             *lock(&c.channel) = Some(channel);
         }
+        if signed_in {
+            c.read_list();
+        } else {
+            c.forget();
+        }
         Ok(c)
     }
 
     #[cfg(feature = "demo")]
-    pub fn demo(app: App, tg: Telegram, channel: Channel, signed_in: bool) -> Client {
+    pub fn demo(app: App, tg: Telegram, channel: Channel, signed_in: bool, cache: &Path) -> Client {
         let _ = tg.use_channel(Some(&channel));
-        let c = Self::over(app, tg);
+        let c = Self::over(app, tg, cache);
         *lock(&c.channel) = Some(channel);
         c.signed_in.store(signed_in, Relaxed);
+        if signed_in {
+            c.read_list();
+        } else {
+            c.forget();
+        }
         c
     }
 
-    pub fn over(app: App, tg: Telegram) -> Client {
-        Client { tg, app, signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), library: Mutex::default() }
+    pub fn over(app: App, tg: Telegram, cache: &Path) -> Client {
+        Client { tg, app, cache: cache.into(), known: AtomicBool::new(false), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), added: Mutex::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -169,54 +225,141 @@ impl Client {
     }
 
     pub async fn sign_out(&self) -> Res<Value> {
+        // Also without a connection: nothing of this account may stay on the device.
+        self.forget();
         self.tg.log_out().await?;
         Ok(Value::Null)
+    }
+
+    // ---- what's kept on the device -------------------------------------------------------------
+
+    /// Shows the files as they were last time, before Telegram has answered.
+    fn read_list(&self) {
+        let list = std::fs::read(self.cache.join(LIST)).ok().and_then(|b| serde_json::from_slice::<List>(&b).ok());
+        let same = |l: &List| lock(&self.channel).as_ref().is_some_and(|c| c.id == l.channel);
+        if let Some(l) = list.filter(same) {
+            *lock(&self.items) = l.items;
+            self.sort();
+            self.known.store(true, Relaxed);
+        }
+    }
+
+    /// Not being able to keep it only makes the next start slower.
+    fn keep_list(&self) {
+        let Some(channel) = lock(&self.channel).as_ref().map(|c| c.id.clone()) else { return };
+        let Ok(bytes) = serde_json::to_vec(&List { channel, items: lock(&self.items).clone() }) else { return };
+        let to = self.cache.join(LIST);
+        let _ = private_folder(&self.cache).and_then(|()| std::fs::write(beside(&to), bytes)).and_then(|()| std::fs::rename(beside(&to), &to));
+    }
+
+    fn forget(&self) {
+        let _ = std::fs::remove_file(self.cache.join(LIST));
+        for f in [PICTURES, OPENED] {
+            let _ = std::fs::remove_dir_all(self.cache.join(f));
+        }
+    }
+
+    /// Whether there's a list to show already.
+    pub fn known(&self) -> bool {
+        self.known.load(Relaxed)
     }
 
     // ---- the library --------------------------------------------------------------------------
 
     pub async fn refresh(&self, op: &Op) -> Res<Value> {
-        let items = op.or_cancelled(self.tg.list(&|n| op.done.store(n as u64, Relaxed))).await?;
-        *lock(&self.items) = items;
-        self.sort();
-        Ok(json!({ "files": lock(&self.library).files.iter().filter(|f| f.trashed.is_none()).count() }))
+        lock(&self.added).clear();
+        let mut items = op.or_cancelled(self.tg.list(&|n| op.done.store(n as u64, Relaxed))).await?;
+        for a in lock(&self.added).drain(..) {
+            if !items.iter().any(|i| i.src == a.src && i.id == a.id) {
+                items.insert(0, a);
+            }
+        }
+        let changed = !self.known.swap(true, Relaxed) || *lock(&self.items) != items;
+        if changed {
+            *lock(&self.items) = items;
+            self.sort();
+            self.keep_list();
+        }
+        Ok(json!({ "files": lock(&self.library).files.iter().filter(|f| f.trashed.is_none()).count(), "changed": changed }))
     }
 
     fn sort(&self) {
         *lock(&self.library) = meta::assemble(&lock(&self.items));
     }
 
-    /// What's directly in a folder. Trash, old versions and vault files aren't part of this.
-    pub fn browse(&self, folder: &str) -> Value {
+    /// One screen's folders and files, in order. With words to look for, everything under the folder that has them all.
+    /// Trash, old versions and vault files aren't part of this.
+    pub fn list(&self, view: View, folder: &str, query: &str, sort: Sort) -> Value {
         let folder = meta::norm_path(folder);
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        let has = |name: &str| { let n = name.to_lowercase(); words.iter().all(|w| n.contains(w.as_str())) };
         let lib = lock(&self.library);
-        let under = |p: &str| if folder == "/" { p != "/" } else { p.strip_prefix(&folder).is_some_and(|r| r.starts_with('/')) };
-        let folders: Vec<Value> = lib.folders.iter().filter(|p| under(p) && meta::parent_path(p) == folder).map(|p| {
-            let inside = lib.files.iter().filter(|f| f.trashed.is_none() && (f.folder == *p || f.folder.strip_prefix(p.as_str()).is_some_and(|r| r.starts_with('/')))).count();
-            json!({ "path": p, "name": p.rsplit('/').next(), "files": inside })
-        }).collect();
-        let files: Vec<Value> = lib.files.iter().filter(|f| f.trashed.is_none() && f.folder == folder).map(|f| json!({
-            "key": f.key, "name": f.name, "size": f.size, "mime": f.mime, "category": f.category, "date": f.date,
-            "hasThumb": f.parts.first().is_some_and(|p| p.has_thumb), "complete": f.missing.is_empty(),
-        })).collect();
-        json!({ "path": folder, "parent": (folder != "/").then(|| meta::parent_path(&folder)), "folders": folders, "files": files })
+        let in_folder = view == View::Folder;
+
+        let folders: Vec<Value> = if in_folder || (view == View::All && !words.is_empty()) {
+            let base = if in_folder { folder.as_str() } else { "/" };
+            let pick = |p: &&String| p.as_str() != "/" && if words.is_empty() { meta::parent_path(p) == base } else { under(p, base) && p.as_str() != base && has(last(p)) };
+            described(&lib, lib.folders.iter().filter(pick))
+        } else {
+            vec![]
+        };
+        let mut files: Vec<&CloudFile> = lib.files.iter().filter(|f| f.trashed.is_none() && view.shows(f) && (!in_folder || if words.is_empty() { f.folder == folder } else { under(&f.folder, &folder) }))
+            .filter(|f| words.is_empty() || has(&f.name) || f.tags.iter().any(|t| has(t))).collect();
+        match sort {
+            Sort::Newest => files.sort_by_key(|f| std::cmp::Reverse(when(f))),
+            Sort::Oldest => files.sort_by_key(|f| when(f)),
+            Sort::Largest => files.sort_by_key(|f| std::cmp::Reverse(f.size)),
+            Sort::Name => {
+                let mut named: Vec<(String, &CloudFile)> = files.into_iter().map(|f| (f.name.to_lowercase(), f)).collect();
+                named.sort_by(|a, b| meta::natural_lower((&a.0, &a.1.name), (&b.0, &b.1.name)));
+                files = named.into_iter().map(|n| n.1).collect();
+            }
+        }
+        if view == View::Recent {
+            files.truncate(200);
+        }
+        json!({ "path": folder, "parent": (in_folder && folder != "/").then(|| meta::parent_path(&folder)), "folders": folders, "files": files.into_iter().map(shown).collect::<Vec<_>>() })
+    }
+
+    /// For the first screen and the side list: how much there is of everything, the top folders, and what's new.
+    pub fn overview(&self) -> Value {
+        let lib = lock(&self.library);
+        let files: Vec<&CloudFile> = lib.files.iter().filter(|f| f.trashed.is_none()).collect();
+        let count = |v: View| files.iter().filter(|f| v.shows(f)).count();
+        let mut recent = files.clone();
+        recent.sort_by_key(|f| std::cmp::Reverse(f.date));
+        json!({
+            "files": files.len(), "bytes": files.iter().map(|f| f.size).sum::<i64>(),
+            "counts": { "favorites": count(View::Favorites), "photos": count(View::Photos), "videos": count(View::Videos), "music": count(View::Music), "documents": count(View::Documents) },
+            "folders": described(&lib, lib.folders.iter().filter(|p| p.as_str() != "/" && meta::parent_path(p) == "/")),
+            "recent": recent.into_iter().take(12).map(shown).collect::<Vec<_>>(),
+        })
     }
 
     fn file(&self, key: &str) -> Res<CloudFile> {
         lock(&self.library).files.iter().find(|f| f.key == key).cloned().ok_or_else(|| other("This file no longer exists in Telegram."))
     }
 
-    /// Writes the small picture of a file to `to`. False: there is none.
-    pub async fn thumbnail(&self, key: &str, to: &Path) -> Res<Value> {
+    /// Where a file's small picture is on this device, fetched the first time. Null: it has none.
+    pub async fn thumbnail(&self, key: &str) -> Res<Value> {
         let f = self.file(key)?;
-        let Some(p) = f.parts.first().filter(|p| p.has_thumb) else { return Ok(json!(false)) };
+        let Some(p) = f.parts.first().filter(|p| p.has_thumb) else { return Ok(Value::Null) };
+        let to = self.cache.join(PICTURES).join(plain(key));
+        if to.exists() {
+            return Ok(json!(to));
+        }
+        let one = self.one(&to);
+        let _one = one.lock().await;
+        if to.exists() {
+            return Ok(json!(to));
+        }
+        let _turn = self.pictures.acquire().await;
         let bytes = self.tg.thumbnail(&p.src, p.id).await?;
         if bytes.is_empty() {
-            return Ok(json!(false));
+            return Ok(Value::Null);
         }
-        let part = beside(to);
-        std::fs::write(&part, bytes).and_then(|()| std::fs::rename(&part, to)).map_err(|e| disk(&e))?;
-        Ok(json!(true))
+        private_folder(&self.cache.join(PICTURES)).and_then(|()| std::fs::write(beside(&to), bytes)).and_then(|()| std::fs::rename(beside(&to), &to)).map_err(|e| disk(&e))?;
+        Ok(json!(to))
     }
 
     // ---- moving files --------------------------------------------------------------------------
@@ -237,17 +380,25 @@ impl Client {
         done.map(|()| json!({ "path": to }))
     }
 
-    /// Fetches a file into the app's cache under its own name, to open it with. Kept for the next time.
-    pub async fn open(&self, key: &str, cache: &Path, op: &Op) -> Res<Value> {
+    /// Fetches a file into this app's folder under its own name, to open it with. Kept for the next time.
+    pub async fn open(&self, key: &str, op: &Op) -> Res<Value> {
         let f = self.file(key)?;
-        let folder = cache.join(key.bytes().map(|b| if b.is_ascii_alphanumeric() { b as char } else { '-' }).collect::<String>());
+        let folder = self.cache.join(OPENED).join(plain(key));
         let to = folder.join(safe_name(&f.name));
+        let one = self.one(&to);
+        let _one = op.or_cancelled(async { Ok(one.lock().await) }).await?;
         // A stored file never changes: a new version is a new message.
         if std::fs::metadata(&to).is_ok_and(|m| m.is_file() && m.len() == f.size.max(0) as u64) {
             return Ok(json!({ "path": to }));
         }
-        std::fs::create_dir_all(&folder).map_err(|e| disk(&e))?;
+        private_folder(&folder).map_err(|e| disk(&e))?;
         self.download(key, &to, op).await
+    }
+
+    fn one(&self, to: &Path) -> Arc<tokio::sync::Mutex<()>> {
+        let mut all = lock(&self.fetching);
+        all.retain(|_, l| Arc::strong_count(l) > 1);
+        all.entry(to.to_string_lossy().into_owned()).or_default().clone()
     }
 
     async fn fetch(&self, f: &CloudFile, to: &Path, op: &Op) -> Res<()> {
@@ -297,8 +448,10 @@ impl Client {
             }
         };
         let key = format!("m:{}:{}", item.src, item.id);
+        lock(&self.added).push(item.clone());
         lock(&self.items).insert(0, item);
         self.sort();
+        self.keep_list();
         Ok(json!({ "key": key }))
     }
 
@@ -350,6 +503,70 @@ impl Client {
     pub fn about(&self) -> String {
         format!("{} engine {}", self.app.name(), env!("CARGO_PKG_VERSION"))
     }
+}
+
+const LIST: &str = "files.json";
+const PICTURES: &str = "pictures";
+const OPENED: &str = "open";
+
+#[derive(Serialize, Deserialize)]
+struct List {
+    channel: String,
+    items: Vec<RawItem>,
+}
+
+/// Only for this person's eyes, on systems where several share a computer.
+fn private_folder(p: &Path) -> std::io::Result<()> {
+    let mut b = std::fs::DirBuilder::new();
+    b.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+    b.create(p)
+}
+
+/// A file's key as a name on disk.
+fn plain(key: &str) -> String {
+    key.bytes().map(|b| if b.is_ascii_alphanumeric() { b as char } else { '-' }).collect()
+}
+fn last(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+fn under(path: &str, folder: &str) -> bool {
+    folder == "/" || path == folder || path.strip_prefix(folder).is_some_and(|r| r.starts_with('/'))
+}
+/// A photo's place in time is when it was taken.
+fn when(f: &CloudFile) -> i64 {
+    f.taken.filter(|t| *t > 0).unwrap_or(f.date)
+}
+
+fn shown(f: &CloudFile) -> Value {
+    json!({
+        "key": f.key, "name": f.name, "size": f.size, "mime": f.mime, "category": f.category, "date": when(f), "folder": f.folder, "favorite": f.fav,
+        "hasThumb": f.parts.first().is_some_and(|p| p.has_thumb), "seconds": f.media.as_ref().and_then(|m| m["dur"].as_i64()), "complete": f.missing.is_empty(),
+    })
+}
+
+/// Folders as the apps show them: the same colour everywhere, picked by name.
+fn described<'a>(lib: &Library, folders: impl Iterator<Item = &'a String>) -> Vec<Value> {
+    // As in the current app (src/ui/desk/data.ts, folderTint).
+    const COLOURS: [&str; 8] = ["#4b8df8", "#f2b538", "#ef5b6b", "#34c17b", "#9a6bf2", "#f08a3c", "#2bb3c9", "#e45fa5"];
+    let folders: Vec<&String> = folders.collect();
+    // Counted in one pass over the files: libraries can be large, and folders many.
+    let mut inside: HashMap<&str, (usize, i64)> = folders.iter().map(|p| (p.as_str(), (0, 0))).collect();
+    for f in lib.files.iter().filter(|f| f.trashed.is_none()) {
+        let mut p = f.folder.as_str();
+        while !p.is_empty() {
+            if let Some(n) = inside.get_mut(p) {
+                *n = (n.0 + 1, n.1 + f.size);
+            }
+            p = p.rfind('/').map_or("", |i| &p[..i]);
+        }
+    }
+    folders.into_iter().map(|p| {
+        let (files, bytes) = inside[p.as_str()];
+        let pick = p.chars().fold(0u32, |h, c| h.wrapping_mul(31).wrapping_add(u32::from(c.encode_utf16(&mut [0; 2])[0]))) as usize % COLOURS.len();
+        json!({ "path": p, "name": last(p), "files": files, "bytes": bytes, "colour": COLOURS[pick] })
+    }).collect()
 }
 
 /// What today's app writes for the same file, so both read it the same.

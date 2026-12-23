@@ -2,5 +2,8 @@
 <resources>
     <string name="opening">Opening %1$s</string>
     <string name="uploading">Uploading %1$s</string>
+    <string name="fetching">Getting %1$s</string>
+    <string name="saving">Saving %1$s</string>
+    <string name="saved">Saved %1$s</string>
     <string name="cant_read">This file couldn\'t be read.</string>
 </resources>

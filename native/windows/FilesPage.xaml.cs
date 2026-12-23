@@ -1,0 +1,458 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+
+namespace Nimbus;
+
+/// <summary>The files: the side list, the first page, tiles and lines, search, and what's being moved.</summary>
+public partial class FilesPage : UserControl
+{
+    /// <summary>Name for the engine ("home" is only here), icon, and its number in the overview.</summary>
+    private static readonly (string View, string Icon)[] Views =
+        [("home", "\uE80F"), ("recent", "\uE81C"), ("favorites", "\uE734"), ("all", "\uE8FD"), ("photos", "\uE91B"), ("videos", "\uE714"), ("music", "\uE8D6"), ("documents", "\uE8A5")];
+    private static readonly (string Id, string Words)[] Orders = [("newest", "Newest first"), ("oldest", "Oldest first"), ("name", "Name"), ("largest", "Largest first")];
+
+    public MainWindow Main { get; set; } = null!;
+    /// <summary>What's on screen now: the place, and what was searched for.</summary>
+    public (Place Place, string Words)? Shown { get; private set; }
+    public IReadOnlyList<Entry> Entries { get; private set; } = [];
+
+    private Place place = new("home");
+    private readonly Stack<Place> before = new();
+    private readonly ObservableCollection<Job> jobs = [];
+    private readonly Likes likes = Likes.Read();
+    private bool loaded, refreshing, listingSide;
+    /// <summary>Which listing was asked for last: a slow earlier answer must not replace a later one.</summary>
+    private int turn, ops, saying, across = 4;
+    private string side = "";
+
+    public FilesPage()
+    {
+        InitializeComponent();
+        Jobs.ItemsSource = jobs;
+        foreach (var (id, words) in Orders)
+        {
+            var item = new MenuItem { Header = words, IsCheckable = true, IsChecked = id == likes.Sort };
+            item.Click += async (_, _) =>
+            {
+                foreach (MenuItem x in Sorts.Items) x.IsChecked = x == item;
+                likes.Sort = id;
+                likes.Write();
+                await List(true);
+            };
+            Sorts.Items.Add(item);
+        }
+        Loaded += (_, _) => { Window.GetWindow(this).PreviewKeyDown += OnWindowKey; Window.GetWindow(this).PreviewMouseDown += (_, e) => { if (e.ChangedButton == MouseButton.XButton1 && IsVisible) GoBack(); }; };
+    }
+
+    private string Words => SearchBox.Text.Trim();
+
+    // ---- loading ---------------------------------------------------------------------------------
+
+    /// <summary>With a list from last time it's on screen at once, and only changes if something did.</summary>
+    public async void Enter(bool known)
+    {
+        loaded = known;
+        Update();
+        if (known) await List(true);
+        await Refresh();
+    }
+
+    /// <summary>Nothing of the last account stays on screen.</summary>
+    public void Reset()
+    {
+        turn++;
+        place = new("home");
+        before.Clear();
+        SearchBox.Text = "";
+        (loaded, Shown, Entries, side) = (false, null, [], "");
+        Rows.ItemsSource = null;
+        Side.ItemsSource = null;
+        AccountName.Text = Total.Text = "";
+        Offline.Visibility = Visibility.Collapsed;
+        Thumb.Forget();
+        Update();
+    }
+
+    private async Task Refresh()
+    {
+        if (refreshing) return;
+        refreshing = true;
+        Update();
+        await Main.Guarded(async () =>
+        {
+            try
+            {
+                var a = (await Engine.Ask("ready"))!;
+                Main.Save(a["saved"]);
+                AccountName.Text = (string?)a["account"]!["name"] ?? "";
+                var changed = (bool)(await Engine.Ask("refresh"))!["changed"]!;
+                Offline.Visibility = Visibility.Collapsed;
+                if (changed || !loaded)
+                {
+                    loaded = true;
+                    await List(false);
+                }
+            }
+            catch (Problem p) when (p.Code == "OFFLINE" && loaded) { Offline.Visibility = Visibility.Visible; }
+        });
+        refreshing = false;
+        Update();
+    }
+
+    private void Update()
+    {
+        PageTitle.Text = place.Title;
+        Back.Visibility = before.Count > 0 || Words != "" ? Visibility.Visible : Visibility.Collapsed;
+        Upload.IsEnabled = SearchBox.IsEnabled = loaded;
+        Busy.Visibility = refreshing ? Visibility.Visible : Visibility.Hidden;
+        SearchHint.Visibility = SearchBox.Text == "" ? Visibility.Visible : Visibility.Collapsed;
+        LookButton.Visibility = Sort.Visibility = place.View == "home" && Words == "" ? Visibility.Collapsed : Visibility.Visible;
+        LookButton.Content = likes.Grid ? "\uE8FD" : "\uE80A";
+        LookButton.ToolTip = likes.Grid ? "Show as a list (Ctrl+2)" : "Show as tiles (Ctrl+1)";
+        System.Windows.Automation.AutomationProperties.SetName(LookButton, likes.Grid ? "Show as a list" : "Show as tiles");
+        if (!loaded && !refreshing) Say("\uE774", "Your files couldn't be loaded", "", again: true);
+        else if (!loaded) Say("", "Loading your files…", "");
+    }
+
+    private void Say(string icon, string title, string text, bool again = false)
+    {
+        (NoteIcon.Text, NoteTitle.Text, NoteText.Text) = (icon, title, text);
+        Again.Visibility = again ? Visibility.Visible : Visibility.Collapsed;
+        Note.Visibility = Visibility.Visible;
+    }
+
+    // ---- going around ----------------------------------------------------------------------------
+
+    public async void Go(Place to)
+    {
+        if (to == place) return;
+        before.Push(place);
+        await Move(to);
+    }
+
+    public async void GoBack()
+    {
+        if (Words != "") SearchBox.Text = "";
+        else if (before.TryPop(out var p)) await Move(p);
+    }
+
+    private async Task Move(Place to)
+    {
+        place = to;
+        // What was looked for belongs to the place before.
+        SearchBox.TextChanged -= OnSearch;
+        SearchBox.Text = "";
+        SearchBox.TextChanged += OnSearch;
+        Update();
+        await List(true);
+    }
+
+    public void Look(bool grid)
+    {
+        likes.Grid = grid;
+        likes.Write();
+        Update();
+        Lay(false);
+    }
+
+    // ---- showing ---------------------------------------------------------------------------------
+
+    /// <summary>top: a new place or order, so from the start of the list.</summary>
+    private async Task List(bool top)
+    {
+        if (!loaded) return;
+        var mine = ++turn;
+        var (at, words) = (place, Words);
+        await Main.Guarded(async () =>
+        {
+            var over = (await Engine.Ask("overview"))!;
+            var home = at.View == "home" && words == "";
+            var list = home ? over : (await Engine.Ask("list", new { view = at.View == "home" ? "all" : at.View, folder = at.Folder, query = words, sort = likes.Sort }))!;
+            var entries = await Task.Run(() => list["folders"]!.AsArray().Select(f => (Entry)FolderEntry.From(f!)).Concat(list[home ? "recent" : "files"]!.AsArray().Select(f => FileEntry.From(f!))).ToList());
+            if (mine != turn) return;
+            ShowSide(over);
+            (Entries, Shown) = (entries, (at, words));
+            if (entries.Count > 0) Note.Visibility = Visibility.Collapsed;
+            else if (words != "") Say("\uE721", "Nothing found", $"No file here is called “{words}”.");
+            else if (at.View is "home" or "folder") Say("\uE8B7", home ? "No files yet" : "This folder is empty", "Drop files here, or press Upload.");
+            else Say(Views.First(v => v.View == at.View).Icon, $"No {at.Title.ToLower()} yet", "");
+            Lay(top);
+        });
+    }
+
+    /// <summary>Puts the entries into rows, as many across as fit.</summary>
+    private void Lay(bool top)
+    {
+        if (Shown is not var (at, words)) return;
+        var rows = new List<object>();
+        var home = at.View == "home" && words == "";
+        void Bands(IEnumerable<Entry> all) => rows.AddRange(all.Chunk(across).Select(b => new Band(b, across)));
+        if (home || likes.Grid)
+        {
+            var (folders, files) = (Entries.OfType<FolderEntry>().ToList(), Entries.OfType<FileEntry>().ToList());
+            if (home && folders.Count > 0) rows.Add(new Heading("Folders"));
+            Bands(folders);
+            if (home && files.Count > 0) rows.Add(new Heading("Recent"));
+            Bands(files);
+        }
+        else rows.AddRange(Entries.Select(e => e is FolderEntry f ? (object)new FolderLine(f) : new FileLine((FileEntry)e, at.View != "folder" || words != "")));
+        var scroll = Rows.Template.FindName("Scroll", Rows) as ScrollViewer;
+        var was = top ? 0 : scroll?.VerticalOffset ?? 0;
+        Rows.ItemsSource = rows;
+        scroll?.ScrollToVerticalOffset(was);
+    }
+
+    private void OnRowsSize(object sender, SizeChangedEventArgs e)
+    {
+        var fit = Math.Max(2, (int)((e.NewSize.Width - 32) / 180));
+        if (fit == across) return;
+        across = fit;
+        Lay(false);
+    }
+
+    private void ShowSide(JsonNode over)
+    {
+        listingSide = true;
+        var now = over["counts"]!.ToJsonString() + over["files"] + over["folders"]!.ToJsonString();
+        if (now != side)
+        {
+            side = now;
+            static string N(int n) => n == 0 ? "" : n.ToString();
+            var items = new List<SideItem>();
+            foreach (var (view, icon) in Views)
+            {
+                if (view == "all") items.Add(new("", "Library", "", null));
+                items.Add(new(icon, new Place(view).Title, N(view == "all" ? (int)over["files"]! : (int?)over["counts"]![view] ?? 0), new(view)));
+            }
+            var folders = over["folders"]!.AsArray();
+            if (folders.Count > 0) items.Add(new("", "Folders", "", null));
+            items.AddRange(folders.Select(f => FolderEntry.From(f!)).Select(f => new SideItem("\uE8D5", f.Name, N(f.Files), new("folder", f.Id), f.Tint)));
+            Side.ItemsSource = items;
+            Total.Text = $"{Words_(over)}";
+        }
+        Side.SelectedItem = Side.Items.Cast<SideItem>().FirstOrDefault(i => i.Place == place);
+        listingSide = false;
+    }
+    private static string Words_(JsonNode over) => $"{Nimbus.Words.Size((long)over["bytes"]!)} · {Nimbus.Words.Count((int)over["files"]!)}";
+
+    // ---- uploads and downloads -------------------------------------------------------------------
+
+    private async Task Run(string title, Func<Job, Task> work)
+    {
+        var job = new Job($"job{++ops}", title);
+        var done = false;
+        async Task Watch()
+        {
+            while (true)
+            {
+                await Task.Delay(250);
+                if (done) return;
+                // Not at once: files that are already here open without anything flashing up.
+                if (!jobs.Contains(job)) jobs.Add(job);
+                try
+                {
+                    var p = await Engine.Ask("progress", new { op = job.Op });
+                    if (p != null && (double)p["total"]! > 0) job.Part = Math.Min(1, (double)p["done"]! / (double)p["total"]!);
+                }
+                catch (Problem) { }
+            }
+        }
+        var watch = Watch();
+        await Main.Guarded(() => work(job));
+        done = true;
+        jobs.Remove(job);
+        await watch;
+    }
+
+    private async Task<string> Fetch(FileEntry f, Job job)
+    {
+        if (!f.Complete) throw new Problem("Parts of this file are missing in Telegram, so it can't be opened.", "MISSING");
+        return (string)(await Engine.Ask("open", new { key = f.Id, op = job.Op }))!["path"]!;
+    }
+
+    public async Task Open(Entry e)
+    {
+        if (e is not FileEntry f) { Go(new("folder", e.Id)); return; }
+        await Run($"Opening {f.Name}", async job =>
+        {
+            var path = await Fetch(f, job);
+            if (Main.Walking) return;
+            try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
+            catch (System.ComponentModel.Win32Exception) { throw new Problem("No app on this computer opened this file.", "NO_APP"); }
+        });
+    }
+
+    private async Task SaveCopy(FileEntry f)
+    {
+        var name = string.Join("_", f.Name.Split(Path.GetInvalidFileNameChars()));
+        var d = new Microsoft.Win32.SaveFileDialog { FileName = name, Title = "Save a copy", Filter = "All files|*.*", InitialDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads") };
+        if (d.ShowDialog(Main) != true) return;
+        await Run($"Saving {f.Name}", async job =>
+        {
+            await Engine.Ask("download", new { key = f.Id, to = d.FileName, op = job.Op });
+            Toast($"Saved {f.Name}");
+        });
+    }
+
+    public async Task Send(string[] paths)
+    {
+        // Outside a folder they go to the top one. Folders can't be uploaded here yet.
+        var (to, files) = (place.Folder, paths.Where(File.Exists).ToArray());
+        if (files.Length == 0 || !loaded) return;
+        await Run("Uploading", async job =>
+        {
+            for (var i = 0; i < files.Length; i++)
+            {
+                var name = Path.GetFileName(files[i]);
+                job.Title = files.Length > 1 ? $"Uploading {name} ({i + 1} of {files.Length})" : $"Uploading {name}";
+                job.Part = 0;
+                await Engine.Ask("upload", new { path = files[i], name, folder = to, op = job.Op });
+                await List(false);
+            }
+            Toast($"Uploaded {Nimbus.Words.Count(files.Length)}");
+        });
+    }
+
+    private async void Toast(string words)
+    {
+        var mine = ++saying;
+        SaidText.Text = words;
+        Said.Visibility = Visibility.Visible;
+        await Task.Delay(3000);
+        if (mine == saying) Said.Visibility = Visibility.Collapsed;
+    }
+
+    // ---- buttons, keys and the mouse -------------------------------------------------------------
+
+    private async void OnCell(object sender, RoutedEventArgs e)
+    {
+        var c = (Cell)sender;
+        // On the first page a click opens; in a folder it chooses, like in File Explorer.
+        if (c.ByMouse && Shown is not { Place.View: "home", Words: "" }) c.Focus();
+        else if (c.DataContext is Entry x) await Open(x);
+    }
+    private async void OnCellTwice(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left && Shown is not { Place.View: "home", Words: "" } && ((Cell)sender).DataContext is Entry x) await Open(x);
+    }
+    private void OnCellMenu(object sender, ContextMenuEventArgs e)
+    {
+        var c = (Cell)sender;
+        if (c.DataContext is not Entry x) return;
+        c.Focus();
+        var menu = new ContextMenu { PlacementTarget = c };
+        void Add(string words, string icon, Action act)
+        {
+            var m = new MenuItem { Header = words, Icon = new TextBlock { Text = icon, FontFamily = (System.Windows.Media.FontFamily)Resources["Icons"] } };
+            m.Click += (_, _) => act();
+            menu.Items.Add(m);
+        }
+        Add("Open", "\uE8E5", async () => await Open(x));
+        if (x is FileEntry f)
+        {
+            Add("Save a copy…", "\uE792", async () => await SaveCopy(f));
+            if (place != new Place("folder", f.Folder)) Add("Show in its folder", "\uE8B7", () => Go(new("folder", f.Folder)));
+        }
+        menu.IsOpen = true;
+        e.Handled = true;
+    }
+
+    private void OnSide(object sender, SelectionChangedEventArgs e) { if (!listingSide && Side.SelectedItem is SideItem { Place: Place p }) Go(p); }
+    private void OnBack(object sender, RoutedEventArgs e) => GoBack();
+    private void OnLook(object sender, RoutedEventArgs e) => Look(!likes.Grid);
+    private async void OnRefresh(object sender, RoutedEventArgs e) => await Refresh();
+    private void OnMore(object sender, RoutedEventArgs e)
+    {
+        var b = (Button)sender;
+        b.ContextMenu!.PlacementTarget = b;
+        b.ContextMenu.IsOpen = true;
+    }
+    private async void OnSignOut(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(Main, "Sign out of this computer?\n\nYour files stay in Telegram.", "Nimbus", MessageBoxButton.OKCancel) == MessageBoxResult.OK) await Main.SignOut();
+    }
+    private async void OnCancel(object sender, RoutedEventArgs e)
+    {
+        if (((Button)sender).DataContext is Job j) await Main.Guarded(() => Engine.Ask("cancel", new { op = j.Op }));
+    }
+    private async void OnUpload(object sender, RoutedEventArgs e)
+    {
+        var d = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Title = "Upload files" };
+        if (d.ShowDialog(Main) == true) await Send(d.FileNames);
+    }
+
+    private async void OnSearch(object sender, TextChangedEventArgs e)
+    {
+        Update();
+        var mine = ++turn;
+        await Task.Delay(120);
+        if (mine == turn) await List(true);
+    }
+    private void OnSearchKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape) SearchBox.Text = "";
+        else if (e.Key is Key.Down or Key.Enter) Rows.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+        else return;
+        e.Handled = true;
+    }
+
+    private void OnWindowKey(object sender, KeyEventArgs e)
+    {
+        if (!IsVisible) return;
+        var (key, held) = (e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
+        switch (held, key)
+        {
+            case (ModifierKeys.None, Key.F5) or (ModifierKeys.Control, Key.R): OnRefresh(this, e); break;
+            case (ModifierKeys.Control, Key.F): SearchBox.Focus(); SearchBox.SelectAll(); break;
+            case (ModifierKeys.Control, Key.O): if (loaded) OnUpload(this, e); break;
+            case (ModifierKeys.Control, Key.D1): Look(true); break;
+            case (ModifierKeys.Control, Key.D2): Look(false); break;
+            case (ModifierKeys.Alt, Key.Left): GoBack(); break;
+            case (ModifierKeys.None, Key.Back) when Keyboard.FocusedElement is not TextBox: GoBack(); break;
+            case (ModifierKeys.Alt, Key.Up) when place.View == "folder":
+                var up = place.Folder[..Math.Max(0, place.Folder.LastIndexOf('/'))];
+                Go(up == "" ? new("home") : new("folder", up));
+                break;
+            default: return;
+        }
+        e.Handled = true;
+    }
+
+    private void OnDragOver(object sender, DragEventArgs e)
+    {
+        var can = loaded && e.Data.GetDataPresent(DataFormats.FileDrop);
+        e.Effects = can ? DragDropEffects.Copy : DragDropEffects.None;
+        DropHere.Visibility = can ? Visibility.Visible : Visibility.Collapsed;
+        e.Handled = true;
+    }
+    private void OnDragLeave(object sender, DragEventArgs e) => DropHere.Visibility = Visibility.Collapsed;
+    private async void OnDrop(object sender, DragEventArgs e)
+    {
+        DropHere.Visibility = Visibility.Collapsed;
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files) await Send(files);
+    }
+}
+
+/// <summary>Tiles or a list, and in which order. Remembered for next time.</summary>
+public sealed class Likes
+{
+    private static readonly string At = Path.Combine(Keep.Folder, "likes.json");
+    public bool Grid { get; set; } = true;
+    public string Sort { get; set; } = "newest";
+
+    public static Likes Read()
+    {
+        try { return System.Text.Json.JsonSerializer.Deserialize<Likes>(File.ReadAllText(At)) ?? new(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return new(); }
+    }
+    public void Write()
+    {
+        try { Directory.CreateDirectory(Keep.Folder); File.WriteAllText(At, System.Text.Json.JsonSerializer.Serialize(this)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+}
