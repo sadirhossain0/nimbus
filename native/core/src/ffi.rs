@@ -56,7 +56,8 @@ enum Call {
     DeleteVersions { op: Option<String> },
     /// How much room pictures and opened files take on this device.
     Kept { #[serde(default)] clear: bool },
-    Folders,
+    /// With the path of a shared space, that one's.
+    Folders { space: Option<String> },
     Thumb { key: String },
     Download { key: String, to: PathBuf, op: Option<String> },
     /// Several files, into a folder on this device. No file there is replaced.
@@ -117,6 +118,21 @@ enum Call {
     SecondStop,
     /// The library becomes the copy with this `id`, or without one this account's own again. Answers like `ready`; `refresh` comes next.
     OpenCopy { id: Option<String> },
+    /// Shared spaces: `id`, `title`, the `path` they're listed with (view "space"), `mine`, `open` (everyone may add), `add` (this account may) and
+    /// that in `words`. A path in a space works for `list`, `newFolder`, `plan`, `upload` and `copy` like any other. Its files say `space`: who
+    /// added it (`by`), and whether this account may `rename` and `move` it (`mine`) and delete it (`remove`, with `deleteForever`). `copy` and
+    /// `chatTake` bring them into the person's own files.
+    Spaces,
+    /// Reads one from Telegram, before `list` and now and then. Answers like one of `spaces`, with `changed`.
+    SpaceRefresh { path: String },
+    SpaceMake { name: String },
+    SpaceJoin { link: String },
+    /// The `link` that lets people in, and `words` to show with it. `fresh`: another one.
+    SpaceLink { id: String, #[serde(default)] fresh: bool },
+    SpacePeople { id: String },
+    SpaceOpen { id: String, open: bool },
+    /// With `delete` the person's own is deleted, for everyone in it.
+    SpaceLeave { id: String, #[serde(default)] delete: bool },
     /// The person's Telegram chats: `id`, `title`, `kind`, that in `words`, and whether files can be sent there (`post`). Saved Messages is only for sending.
     Chats,
     /// Answers like `list`, for a chat: `kind` is all, video, photo, file or music, and `topic` one of the `topics` in the answer. With `more` the next page is added.
@@ -409,7 +425,7 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Storage => client()?.storage(),
         Call::DeleteVersions { op } => wait(client()?.delete_versions(&OPS.begin(op).op))?,
         Call::Kept { clear } => client()?.kept(clear),
-        Call::Folders => client()?.folders(),
+        Call::Folders { space } => client()?.folders(space.as_deref()),
         Call::Thumb { key } => wait(client()?.thumbnail(&key))?,
         Call::Download { key, to, op } => wait(client()?.download(&key, &to, &OPS.begin(op).op))?,
         Call::DownloadAll { keys, folder, op } => wait(client()?.download_all(&keys, &folder, &OPS.begin(op).op))?,
@@ -455,6 +471,14 @@ fn run(c: Call) -> Result<Value, Fail> {
             wait(client()?.open_copy(id.as_deref()))?;
             ready()?
         }
+        Call::Spaces => wait(client()?.spaces())?,
+        Call::SpaceRefresh { path } => wait(client()?.space_refresh(&path))?,
+        Call::SpaceMake { name } => wait(client()?.space_make(&name))?,
+        Call::SpaceJoin { link } => wait(client()?.space_join(&link))?,
+        Call::SpaceLink { id, fresh } => wait(client()?.space_link(&id, fresh))?,
+        Call::SpacePeople { id } => wait(client()?.space_people(&id))?,
+        Call::SpaceOpen { id, open } => wait(client()?.space_open(&id, open))?,
+        Call::SpaceLeave { id, delete } => wait(client()?.space_leave(&id, delete))?,
         Call::Chats => wait(client()?.chats())?,
         Call::ChatFiles { chat, kind, query, topic, more } => wait(client()?.chat_files(&chat, kind, &query, topic, more))?,
         Call::ChatTake { keys, folder, op } => wait(client()?.chat_take(&keys, &folder, &OPS.begin(op).op))?,

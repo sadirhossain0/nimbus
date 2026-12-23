@@ -170,8 +170,11 @@ impl Telegram {
 
     /// Up to 100 files of one chat, copied into storage without their words. None: that one couldn't be.
     pub async fn take(&self, src: &str, wanted: &[i64]) -> Res<Vec<Option<RawItem>>> {
+        self.take_to(src, wanted, "main").await
+    }
+    pub async fn take_to(&self, src: &str, wanted: &[i64], to: &str) -> Res<Vec<Option<RawItem>>> {
         let marks: Vec<i64> = wanted.iter().map(|_| i64::from_le_bytes(random())).collect();
-        let made = match self.forward(self.peer(src)?, wanted.iter().map(|i| *i as i32).collect(), marks.clone(), self.peer("main")?, How { silent: true, words: false }).await {
+        let made = match self.forward(self.peer(src)?, wanted.iter().map(|i| *i as i32).collect(), marks.clone(), self.peer(to)?, How { silent: true, words: false }).await {
             Err(e) if e.is("MESSAGE_ID_INVALID") => return Ok(vec![None; wanted.len()]),
             x => x?,
         };
@@ -189,7 +192,7 @@ impl Telegram {
                 _ => {}
             }
         }
-        Ok(marks.iter().map(|m| self.raw(there.remove(new.get(m)?)?, "main")).collect())
+        Ok(marks.iter().map(|m| self.raw(there.remove(new.get(m)?)?, to)).collect())
     }
 
     /// The number of the newest stored message.
@@ -248,7 +251,7 @@ fn talk(p: &enums::Peer, chats: &[enums::Chat], users: &[enums::User]) -> Option
             _ => None,
         }),
         enums::Peer::Channel(p) => chats.iter().find_map(|c| match c {
-            enums::Chat::Channel(c) if c.id == p.channel_id && !c.left => {
+            enums::Chat::Channel(c) if c.id == p.channel_id && !c.left && !super::spaces::is_space(c) => {
                 let may = c.creator || c.admin_rights.as_ref().is_some_and(|enums::ChatAdminRights::Rights(r)| r.post_messages);
                 let chat = Chat { id: format!("-100{}", c.id), title: named(&c.title), kind: if c.megagroup { "group" } else { "channel" }, forum: c.forum, post: c.megagroup || may };
                 Some((chat, types::InputPeerChannel { channel_id: c.id, access_hash: c.access_hash? }.into()))

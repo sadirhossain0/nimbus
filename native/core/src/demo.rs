@@ -31,6 +31,22 @@ struct Stored {
     doc: i64,
     /// In a group with topics, the one it's in.
     topic: Option<i32>,
+    /// In a shared space, who sent it, and whether that's so long ago that Telegram doesn't let them change its words any more.
+    by: i64,
+    late: bool,
+}
+
+/// The group behind a shared space.
+struct Group {
+    title: String,
+    owner: i64,
+    open: bool,
+    members: Vec<i64>,
+}
+const GROUP: i64 = 3000;
+const PEOPLE: [(i64, &str); 4] = [(OTHER, "Second Account"), (105, "Alex Morgan"), (201, "Maya Chen"), (202, "Priya Nair")];
+fn person(id: i64) -> enums::User {
+    PEOPLE.iter().find(|p| p.0 == id && id != OTHER).map_or_else(|| user(id), |p| talk_user(p.0, p.1, false))
 }
 
 #[derive(Default)]
@@ -47,6 +63,7 @@ struct Server {
     /// Photos made ready to be sent, and the names of the album channels.
     photos: HashMap<i64, Stored>,
     albums: HashMap<i64, String>,
+    groups: std::collections::BTreeMap<i64, Group>,
     /// The message pinned in the channel, and the bots that may post there.
     pin: i32,
     admins: Vec<i64>,
@@ -134,6 +151,40 @@ fn place_of(c: &enums::InputChannel) -> i64 {
 }
 
 impl Server {
+    fn group(&self, at: i64) -> Option<&Group> {
+        self.groups.get(&at)
+    }
+    fn group_chat(&self, who: i64, id: i64) -> Option<enums::Chat> {
+        let g = self.group(id)?;
+        let not = !g.open;
+        let rights: enums::ChatBannedRights = types::ChatBannedRights {
+            view_messages: false, send_messages: not, send_media: not, send_stickers: not, send_gifs: not, send_games: not, send_inline: not, embed_links: false, send_polls: not, change_info: true, invite_users: false,
+            pin_messages: true, manage_topics: false, send_photos: not, send_videos: not, send_roundvideos: not, send_audios: not, send_voices: not, send_docs: not, send_plain: not, edit_rank: false,
+            send_reactions: false, manage_linked_peers: false, until_date: 0,
+        }.into();
+        let flags = 1 << 8 | 1 << 13 | 1 << 18 | i32::from(g.owner == who) | i32::from(!g.members.contains(&who)) << 2;
+        let photo: enums::ChatPhoto = enums::ChatPhoto::Empty;
+        Some(built(&[types::Channel::CONSTRUCTOR_ID.to_bytes(), i32::to_bytes(&flags), 0i32.to_bytes(), id.to_bytes(), 1i64.to_bytes(), text(&g.title), photo.to_bytes(), 0i32.to_bytes(), rights.to_bytes()]))
+    }
+    /// A group's own number is in its invite link.
+    fn invited(&self, hash: &str) -> Result<i64, Error> {
+        let id = if hash == "recipes" { Some(GROUP + 3) } else { hash.strip_prefix("space").and_then(|n| n.parse().ok()) };
+        id.filter(|i| self.groups.contains_key(i)).ok_or_else(|| no(400, "INVITE_HASH_EXPIRED"))
+    }
+    /// Telegram's own rules for a group: who may be in it, post in it, and change or delete what's there.
+    fn may_post(&self, who: i64, at: i64) -> Result<(), Error> {
+        self.in_group(who, at)?;
+        if self.group(at).is_some_and(|g| !g.open && g.owner != who) { Err(no(403, "CHAT_SEND_MEDIA_FORBIDDEN")) } else { Ok(()) }
+    }
+    fn in_group(&self, who: i64, at: i64) -> Result<(), Error> {
+        if at > GROUP && !self.group(at).is_some_and(|g| g.members.contains(&who)) { Err(no(400, "CHANNEL_PRIVATE")) } else { Ok(()) }
+    }
+    fn may_delete(&self, who: i64, at: i64, id: i32) -> Result<(), Error> {
+        self.in_group(who, at)?;
+        let by = self.list(at)?.get((id as usize).wrapping_sub(1)).map(|m| m.by);
+        if self.group(at).is_some_and(|g| g.owner != who && by != Some(who)) { Err(no(403, "MESSAGE_DELETE_FORBIDDEN")) } else { Ok(()) }
+    }
+
     fn list(&self, at: i64) -> Result<&Vec<Stored>, Error> {
         if at == COPY { self.copy.as_ref().map(|c| &c.1).ok_or_else(|| no(400, "CHANNEL_INVALID")) } else { Ok(self.talks.get(&at).unwrap_or(&self.messages)) }
     }
@@ -185,9 +236,11 @@ impl Server {
                 quote_text: None, quote_entities: None, quote_offset: None, todo_item_id: None, poll_option: None, quote_rich: None,
             }.into()
         });
-        let date = if self.talks.contains_key(&at) { 1_797_000_000 + id * 4_000 } else if id > self.first { 1_798_000_000 + (id - self.first) * 60 } else { 1_798_000_000 - (self.first - id) * 40_000 };
+        let from: Option<enums::Peer> = (s.by != 0).then(|| types::PeerUser { user_id: s.by }.into());
+        let date = if self.group(at).is_some() { if id > 12 { 1_798_000_000 + id * 60 } else { 1_797_600_000 + id * 30_000 } } else if self.talks.contains_key(&at) { 1_797_000_000 + id * 4_000 } else if id > self.first { 1_798_000_000 + (id - self.first) * 60 } else { 1_798_000_000 - (self.first - id) * 40_000 };
         built(&[
-            types::Message::CONSTRUCTOR_ID.to_bytes(), (i32::from(media.is_some()) << 9 | i32::from(answers.is_some()) << 3).to_bytes(), 0i32.to_bytes(), id.to_bytes(), peer.to_bytes(),
+            types::Message::CONSTRUCTOR_ID.to_bytes(), (i32::from(media.is_some()) << 9 | i32::from(answers.is_some()) << 3 | i32::from(s.by != 0) << 8 | i32::from(s.by == ME) << 1).to_bytes(), 0i32.to_bytes(), id.to_bytes(),
+            from.map(|p| p.to_bytes()).unwrap_or_default(), peer.to_bytes(),
             answers.map(|a| a.to_bytes()).unwrap_or_default(), date.to_bytes(), text(&s.caption),
             media.map(|m| m.to_bytes()).unwrap_or_default(),
         ])
@@ -200,6 +253,9 @@ impl Server {
         let some = all.iter().filter(|i| (before == 0 || **i < before) && **i > after).take(limit.clamp(1, 100) as usize).map(|i| self.message(at, *i)).collect();
         let enums::messages::Messages::Slice(mut p) = self.page(some) else { return Err(no(500, "INTERNAL")) };
         p.count = all.len() as i32;
+        if self.group(at).is_some() {
+            p.users = [ME, 105, 201, 202].map(person).to_vec();
+        }
         Ok(p.into())
     }
 
@@ -212,6 +268,8 @@ impl Server {
             self.docs += 1;
             s.doc = self.docs;
         }
+        // Only the account that's signed in sends anything here.
+        (s.by, s.late) = (if at > GROUP { ME } else { 0 }, false);
         let list = self.list_mut(at)?;
         list.push(s);
         let id = list.len() as i32;
@@ -238,6 +296,7 @@ impl Server {
             f::users::GetUsers::CONSTRUCTOR_ID => answer::<f::users::GetUsers>(vec![user(who)]),
             f::messages::GetHistory::CONSTRUCTOR_ID => {
                 let r: f::messages::GetHistory = read(b)?;
+                self.in_group(who, place(&r.peer))?;
                 answer::<f::messages::GetHistory>(self.found(place(&r.peer), r.offset_id, r.min_id, r.limit, |_| true)?)
             }
             f::messages::Search::CONSTRUCTOR_ID => {
@@ -287,6 +346,13 @@ impl Server {
             }
             f::messages::SendMedia::CONSTRUCTOR_ID => {
                 let r: f::messages::SendMedia = read(b)?;
+                self.may_post(who, place(&r.peer))?;
+                // Something that's in Telegram already, once more.
+                if let enums::InputMedia::Document(d) = &r.media {
+                    let enums::InputDocument::Document(d) = &d.id else { return Err(no(400, "MEDIA_INVALID")) };
+                    let same = self.messages.iter().chain(self.talks.values().flatten()).find(|m| m.doc == d.id && !m.gone).cloned().ok_or_else(|| no(400, "MEDIA_INVALID"))?;
+                    return answer::<f::messages::SendMedia>(self.just_stored(place(&r.peer), Stored { caption: r.message, ..same })?);
+                }
                 if let enums::InputMedia::Photo(p) = &r.media {
                     let s = self.ready(p)?;
                     return answer::<f::messages::SendMedia>(self.just_stored(place(&r.peer), s)?);
@@ -347,6 +413,8 @@ impl Server {
             f::messages::ForwardMessages::CONSTRUCTOR_ID => {
                 let r: f::messages::ForwardMessages = read(b)?;
                 let (from, to) = (place(&r.from_peer), place(&r.to_peer));
+                self.in_group(who, from)?;
+                self.may_post(who, to)?;
                 if from == 106 {
                     return Err(no(400, "CHAT_FORWARDS_RESTRICTED"));
                 }
@@ -368,7 +436,16 @@ impl Server {
             }
             f::messages::EditMessage::CONSTRUCTOR_ID => {
                 let r: f::messages::EditMessage = read(b)?;
-                self.at(place(&r.peer), r.id)?.caption = r.message.unwrap_or_default();
+                let at = place(&r.peer);
+                self.in_group(who, at)?;
+                let m = self.at(at, r.id)?;
+                if at > GROUP && m.by != who {
+                    return Err(no(403, "MESSAGE_AUTHOR_REQUIRED"));
+                }
+                if m.late {
+                    return Err(no(400, "MESSAGE_EDIT_TIME_EXPIRED"));
+                }
+                m.caption = r.message.unwrap_or_default();
                 answer::<f::messages::EditMessage>(updates(vec![], vec![]))
             }
             f::channels::GetMessages::CONSTRUCTOR_ID => {
@@ -382,6 +459,9 @@ impl Server {
             }
             f::channels::DeleteMessages::CONSTRUCTOR_ID => {
                 let r: f::channels::DeleteMessages = read(b)?;
+                for i in &r.id {
+                    self.may_delete(who, place_of(&r.channel), *i)?;
+                }
                 for i in r.id {
                     if let Ok(m) = self.at(place_of(&r.channel), i) {
                         *m = Stored { gone: true, ..Default::default() };
@@ -400,6 +480,7 @@ impl Server {
             f::messages::GetDialogs::CONSTRUCTOR_ID => {
                 let mut chats = if who == ME { vec![channel(CHANNEL, "Nimbus Cloud", true)] } else { vec![] };
                 chats.extend(self.copy.iter().map(|c| channel(COPY, &c.0, who == OTHER)));
+                chats.extend(self.groups.iter().filter(|g| g.1.members.contains(&who)).filter_map(|g| self.group_chat(who, *g.0)));
                 let (mut dialogs, mut users): (Vec<enums::Dialog>, _) = (vec![], vec![]);
                 for (id, name, what) in TALKS.iter().filter(|_| who == ME) {
                     let person = matches!(*what, "user" | "bot");
@@ -414,6 +495,12 @@ impl Server {
             }
             f::channels::CreateChannel::CONSTRUCTOR_ID => {
                 let r: f::channels::CreateChannel = read(b)?;
+                if r.megagroup {
+                    let id = self.groups.keys().max().copied().unwrap_or(GROUP) + 1;
+                    self.groups.insert(id, Group { title: r.title, owner: who, open: true, members: vec![who] });
+                    self.talks.insert(id, vec![]);
+                    return answer::<f::channels::CreateChannel>(updates(vec![], self.group_chat(who, id).into_iter().collect()));
+                }
                 if !r.title.contains(" copy · ") {
                     let id = ALBUM + self.albums.len() as i64 + 1;
                     let made = channel(id, &r.title, true);
@@ -427,7 +514,14 @@ impl Server {
             }
             f::channels::DeleteChannel::CONSTRUCTOR_ID => {
                 let at = place_of(&read::<f::channels::DeleteChannel>(b)?.channel);
-                if at > ALBUM {
+                if at > GROUP {
+                    self.in_group(who, at)?;
+                    if self.group(at).is_some_and(|g| g.owner != who) {
+                        return Err(no(403, "CHAT_ADMIN_REQUIRED"));
+                    }
+                    self.groups.remove(&at);
+                    self.talks.insert(at, vec![]);
+                } else if at > ALBUM {
                     // Its number isn't given again.
                     self.talks.remove(&at).ok_or_else(|| no(400, "CHANNEL_INVALID"))?;
                 } else {
@@ -437,7 +531,7 @@ impl Server {
             }
             f::messages::ExportChatInvite::CONSTRUCTOR_ID | f::messages::EditExportedChatInvite::CONSTRUCTOR_ID => {
                 let to = if id == f::messages::ExportChatInvite::CONSTRUCTOR_ID { place(&read::<f::messages::ExportChatInvite>(b)?.peer) } else { COPY };
-                let link = if to > ALBUM { format!("https://t.me/+album{}", to - ALBUM) } else { "https://t.me/+demo".into() };
+                let link = if to > GROUP { format!("https://t.me/+space{to}") } else if to > ALBUM { format!("https://t.me/+album{}", to - ALBUM) } else { "https://t.me/+demo".into() };
                 let invite = types::ChatInviteExported {
                     revoked: false, permanent: false, request_needed: false, link, admin_id: who, date: 0, start_date: None, expire_date: None, usage_limit: Some(1), usage: None,
                     requested: None, subscription_expired: None, title: None, subscription_pricing: None,
@@ -449,13 +543,78 @@ impl Server {
                 }
             }
             f::messages::ImportChatInvite::CONSTRUCTOR_ID => {
-                if read::<f::messages::ImportChatInvite>(b)?.hash != "demo" {
-                    return Err(no(400, "INVITE_HASH_INVALID"));
+                let hash = read::<f::messages::ImportChatInvite>(b)?.hash;
+                if hash != "demo" {
+                    let id = self.invited(&hash)?;
+                    let g = self.groups.get_mut(&id).ok_or_else(|| no(400, "INVITE_HASH_EXPIRED"))?;
+                    if g.members.contains(&who) {
+                        return Err(no(400, "USER_ALREADY_PARTICIPANT"));
+                    }
+                    g.members.push(who);
+                    let chats = self.group_chat(who, id).into_iter().collect();
+                    return answer::<f::messages::ImportChatInvite>(types::messages::ChatInviteJoinResultOk { updates: updates(vec![], chats) }.into());
                 }
                 let chats = self.copy.iter().map(|c| channel(COPY, &c.0, false)).collect();
                 answer::<f::messages::ImportChatInvite>(types::messages::ChatInviteJoinResultOk { updates: updates(vec![], chats) }.into())
             }
+            f::messages::CheckChatInvite::CONSTRUCTOR_ID => {
+                let hash = read::<f::messages::CheckChatInvite>(b)?.hash;
+                let id = self.invited(&hash).or_else(|e| if hash == "filmclub" { Ok(103) } else { Err(e) })?;
+                let g = self.group(id);
+                if g.is_some_and(|g| g.members.contains(&who)) {
+                    let chat = self.group_chat(who, id).ok_or_else(|| no(400, "INVITE_HASH_EXPIRED"))?;
+                    return answer::<f::messages::CheckChatInvite>(types::ChatInviteAlready { chat }.into());
+                }
+                answer::<f::messages::CheckChatInvite>(types::ChatInvite {
+                    channel: true, broadcast: false, public: false, megagroup: true, request_needed: false, verified: false, scam: false, fake: false, can_refulfill_subscription: false,
+                    title: g.map_or("Film club", |g| &g.title).into(), about: None, photo: types::PhotoEmpty { id: 0 }.into(), participants_count: g.map_or(1, |g| g.members.len() as i32), participants: None, color: 0,
+                    subscription_pricing: None, subscription_form_id: None, bot_verification: None,
+                }.into())
+            }
+            f::channels::GetChannels::CONSTRUCTOR_ID => {
+                let r: f::channels::GetChannels = read(b)?;
+                let chats = r.id.iter().filter_map(|c| self.group_chat(who, place_of(c))).collect();
+                answer::<f::channels::GetChannels>(types::messages::Chats { chats }.into())
+            }
+            f::channels::TogglePreHistoryHidden::CONSTRUCTOR_ID => answer::<f::channels::TogglePreHistoryHidden>(updates(vec![], vec![])),
+            f::messages::EditChatDefaultBannedRights::CONSTRUCTOR_ID => {
+                let r: f::messages::EditChatDefaultBannedRights = read(b)?;
+                let enums::ChatBannedRights::Rights(rights) = r.banned_rights;
+                let g = self.groups.get_mut(&place(&r.peer)).ok_or_else(|| no(400, "CHANNEL_PRIVATE"))?;
+                if g.owner != who {
+                    return Err(no(403, "CHAT_ADMIN_REQUIRED"));
+                }
+                if g.open != rights.send_media {
+                    return Err(no(400, "CHAT_NOT_MODIFIED"));
+                }
+                g.open = !rights.send_media;
+                answer::<f::messages::EditChatDefaultBannedRights>(updates(vec![], vec![]))
+            }
+            f::channels::LeaveChannel::CONSTRUCTOR_ID => {
+                let at = place_of(&read::<f::channels::LeaveChannel>(b)?.channel);
+                self.in_group(who, at)?;
+                if let Some(g) = self.groups.get_mut(&at) {
+                    g.members.retain(|m| *m != who);
+                }
+                answer::<f::channels::LeaveChannel>(updates(vec![], vec![]))
+            }
             f::channels::GetParticipants::CONSTRUCTOR_ID => {
+                let at = place_of(&read::<f::channels::GetParticipants>(b)?.channel);
+                if at > GROUP {
+                    self.in_group(who, at)?;
+                    let g = self.group(at).ok_or_else(|| no(400, "CHANNEL_PRIVATE"))?;
+                    let participants: Vec<enums::ChannelParticipant> = g.members.iter().map(|m| if *m == g.owner {
+                        let nothing = types::ChatAdminRights {
+                            change_info: true, post_messages: true, edit_messages: true, delete_messages: true, ban_users: true, invite_users: true, pin_messages: true, add_admins: true, anonymous: false, manage_call: true,
+                            other: true, manage_topics: true, post_stories: false, edit_stories: false, delete_stories: false, manage_direct_messages: false, manage_ranks: false, manage_linked_peers: false, manage_welcome_messages: false,
+                        };
+                        types::ChannelParticipantCreator { user_id: *m, admin_rights: nothing.into(), rank: None }.into()
+                    } else {
+                        types::ChannelParticipant { user_id: *m, date: 0, subscription_until_date: None, rank: None }.into()
+                    }).collect();
+                    let users = g.members.iter().map(|m| person(*m)).collect();
+                    return answer::<f::channels::GetParticipants>(types::channels::ChannelParticipants { count: g.members.len() as i32, participants, chats: vec![], users }.into());
+                }
                 answer::<f::channels::GetParticipants>(types::channels::ChannelParticipants { count: 2, participants: vec![], chats: vec![], users: vec![user(OTHER), user(ME)] }.into())
             }
             f::channels::EditAdmin::CONSTRUCTOR_ID => {
@@ -661,10 +820,30 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
             Stored { topic, ..said(file("/", &name, hum.clone(), false), if i % 3 == 0 { "Recorded from the window" } else { "" }) }
         }).collect()),
     ]);
+    // The shared spaces: one of the person's own, one somebody else made, and one to join with the link t.me/+recipes.
+    let shared = |by: i64, s: Stored| Stored { by, ..s };
+    let title = |t: &str| format!("{t} · {} space", app.name());
+    let groups = [
+        (GROUP + 1, Group { title: title("Summer trip"), owner: ME, open: true, members: vec![ME, 105, 201] }),
+        (GROUP + 2, Group { title: title("Film night"), owner: 105, open: true, members: vec![105, ME, 202] }),
+        (GROUP + 3, Group { title: title("Recipes"), owner: 202, open: false, members: vec![202, 105] }),
+    ].into_iter().collect();
+    talks.extend([
+        (GROUP + 1, vec![
+            Stored { late: true, ..shared(ME, file("/Plans", "Route.pdf", PLAN.to_vec(), false)) }, shared(201, file("/Plans", "Costs.csv", note("what,who,cost\nCabin,Maya,240\nCar,Alex,180\n"), false)),
+            shared(105, photo("/Photos", "Cabin.jpg", 3, false)), Stored { by: 105, caption: "See you all on Saturday!".into(), ..Default::default() }, shared(201, photo("/Photos", "Lake.jpg", 1, false)),
+            shared(ME, photo("/Photos", "First morning.jpg", 0, false)), shared(201, video("/Photos", "Walk.mp4", 1, 45.0)), shared(ME, file("/", "Packing list.txt", note("Tent\nTorch\nTea\n"), false)),
+        ]),
+        (GROUP + 2, vec![
+            shared(105, file("/", "Watch list.txt", note("Lantern Road\nGlass Harbor\nNight Shift\n"), false)), shared(202, photo("/Posters", "Lantern Road.jpg", 7, false)), shared(202, photo("/Posters", "Glass Harbor.jpg", 4, false)),
+            shared(ME, file("/", "Snacks.txt", note("Popcorn\nPlums\n"), false)),
+        ]),
+        (GROUP + 3, vec![shared(202, file("/Bread", "Rye bread.txt", note("Flour, water, salt, time.\n"), false)), shared(202, photo("/", "Kitchen.jpg", 5, false))]),
+    ]);
     for (i, m) in talks.values_mut().flatten().enumerate() {
         m.doc = 10_000 + i as i64;
     }
-    let server = Server { talks, first: messages.len() as i32, docs: messages.len() as i64, messages, ..Default::default() };
+    let server = Server { talks, groups, first: messages.len() as i32, docs: messages.len() as i64, messages, ..Default::default() };
     let server = Arc::new(Mutex::new(server));
     let bots = Arc::new(bots::Bots::new(server.clone()));
     let wire = Arc::new(Demo(server, ME));

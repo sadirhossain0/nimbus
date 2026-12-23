@@ -291,6 +291,9 @@ impl Client {
     /// Copies files out of a chat into a folder. Answers with how many were `copied`, in `words`.
     pub async fn chat_take(&self, keys: &[String], folder: &str, op: &Op) -> Res<Value> {
         let folder = meta::norm_path(folder);
+        if let Some(files) = self.in_spaces(keys) {
+            return self.space_take(files, &folder, op).await;
+        }
         let files: Vec<CloudFile> = keys.iter().map(|k| self.chat_file(k).ok_or_else(|| other("Open the chat again to load its files."))).collect::<Res<_>>()?;
         op.total.store(files.len() as u64, Relaxed);
         let mut by_chat: Vec<(&str, Vec<&CloudFile>)> = vec![];

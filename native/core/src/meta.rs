@@ -244,7 +244,7 @@ pub struct CloudFile {
     pub missing: Vec<i64>,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct Library {
     pub files: Vec<CloudFile>,
     pub folders: Vec<String>,

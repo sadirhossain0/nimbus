@@ -43,6 +43,7 @@ pub use scan::Page;
 mod second;
 mod send;
 mod smart;
+mod spaces;
 mod storage;
 pub use smart::Kind;
 mod takeout;
@@ -125,6 +126,8 @@ pub enum View {
     Duplicates,
     /// Photos someone's in: the folder is that person's id.
     Person,
+    /// A folder of a shared space, by the path that has.
+    Space,
 }
 impl View {
     fn shows(self, f: &CloudFile) -> bool {
@@ -136,7 +139,7 @@ impl View {
         }
         match self {
             View::Trash => true,
-            View::Folder | View::All | View::Recent | View::Offline | View::Vault => true,
+            View::Folder | View::Space | View::All | View::Recent | View::Offline | View::Vault => true,
             View::Missing => !f.missing.is_empty(),
             View::Duplicates => true,
             View::Favorites => f.fav,
@@ -183,6 +186,7 @@ pub struct Client {
     /// One change at a time: two to the same file at once would undo each other.
     editing: tokio::sync::Mutex<()>,
     links: Mutex<links::Links>,
+    spaces: Mutex<spaces::Spaces>,
     library: Mutex<Library>,
     /// This app's own folder for the last file list, small pictures and opened files.
     cache: PathBuf,
@@ -254,6 +258,7 @@ impl Client {
         *lock(&c.second) = second::Second::at(cache.join("second-copy.json"));
         *lock(&c.chats) = chats::Chats::at(cache.join("chat-copies.json"));
         *lock(&c.smart) = smart::Smart::at(cache.join("smart"));
+        *lock(&c.spaces) = spaces::Spaces::at(cache.join("spaces.json"));
         lock(&c.smart).made_up = true;
         *lock(&c.channel) = Some(channel);
         c.signed_in.store(signed_in, Relaxed);
@@ -275,7 +280,7 @@ impl Client {
         let mirror = Mutex::new(library_copy::Mirror::at(home.join("library-copy.json")));
         let second = Mutex::new(second::Second::at(home.join("second-copy.json")));
         let chats = Mutex::new(chats::Chats::at(home.join("chat-copies.json")));
-        Client { links: Mutex::new(links::Links::new(Arc::new(links::Web))), chats, smart: Mutex::new(smart::Smart::at(home.join("smart"))), grouping: Mutex::default(), takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), checked: AtomicU64::new(0), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        Client { spaces: Mutex::new(spaces::Spaces::at(home.join("spaces.json"))), links: Mutex::new(links::Links::new(Arc::new(links::Web))), chats, smart: Mutex::new(smart::Smart::at(home.join("smart"))), grouping: Mutex::default(), takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), checked: AtomicU64::new(0), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -386,6 +391,7 @@ impl Client {
         self.forget_second();
         self.forget_chats();
         self.forget_links();
+        self.forget_spaces();
         self.forget_takeout();
         self.forget_smart();
         *lock(&self.whose) = None;
@@ -459,13 +465,15 @@ impl Client {
         let looking = !words.is_empty() || filters.any();
         let has = |name: &str| { let n = name.to_lowercase(); words.iter().all(|w| n.contains(w.as_str())) };
         let private = if view == View::Vault { self.vault_files() } else { vec![] };
-        let lib = lock(&self.library);
-        let in_folder = view == View::Folder;
+        let (space, about) = if view == View::Space { self.space_library(&folder) } else { Default::default() };
+        let mine = lock(&self.library);
+        let lib: &Library = if view == View::Space { &space } else { &mine };
+        let in_folder = view == View::Folder || view == View::Space;
 
         let folders: Vec<Value> = if !filters.any() && (in_folder || (view == View::All && looking)) {
             let base = if in_folder { folder.as_str() } else { "/" };
             let pick = |p: &&String| p.as_str() != "/" && if words.is_empty() { meta::parent_path(p) == base } else { under(p, base) && p.as_str() != base && has(last(p)) };
-            described(&lib, lib.folders.iter().filter(pick))
+            described(lib, lib.folders.iter().filter(pick))
         } else {
             vec![]
         };
@@ -504,7 +512,7 @@ impl Client {
             }
             v
         };
-        json!({ "path": folder, "parent": (in_folder && folder != "/").then(|| meta::parent_path(&folder)), "folders": folders, "files": files.into_iter().map(line).collect::<Vec<_>>(), "copies": copies.len(), "freed": freed, "understood": typed.parts, "person": person.0 })
+        json!({ "path": folder, "parent": (in_folder && !matches!(meta::parent_path(&folder).as_str(), p if p == folder || (p == "/" && view == View::Space))).then(|| meta::parent_path(&folder)), "space": about, "folders": folders, "files": files.into_iter().map(line).collect::<Vec<_>>(), "copies": copies.len(), "freed": freed, "understood": typed.parts, "person": person.0 })
     }
 
     /// For the first screen and the side list: how much there is of everything, the top folders, and what's new.
@@ -540,17 +548,20 @@ impl Client {
         json!({
             "key": f.key, "name": f.name, "size": f.size, "mime": f.mime, "category": f.category, "date": when(f), "folder": f.folder, "favorite": f.fav, "tags": f.tags, "note": f.note, "trashed": f.trashed,
             "hasThumb": f.parts.first().is_some_and(|p| p.has_thumb), "seconds": f.media.as_ref().and_then(|m| m["dur"].as_i64()), "complete": f.missing.is_empty(), "turn": f.rot.unwrap_or(0),
-            "opens": read::opens(&f.name, f.category, f.size), "vault": vault::sealed(f), "chat": chats::of_chat(f), "offline": lock(&self.offline).has(&f.key),
+            "opens": read::opens(&f.name, f.category, f.size), "vault": vault::sealed(f), "chat": chats::of_chat(f) || spaces::of_space(f), "space": self.space_of(f), "offline": lock(&self.offline).has(&f.key),
         })
     }
 
     /// Every folder's path, each after the one it's in: for choosing where to put something.
-    pub fn folders(&self) -> Value {
+    pub fn folders(&self, space: Option<&str>) -> Value {
+        if let Some(s) = space {
+            return self.space_folders(s);
+        }
         json!(lock(&self.library).folders)
     }
 
     fn file(&self, key: &str) -> Res<CloudFile> {
-        { let lib = lock(&self.library); lib.files.iter().chain(&lib.versions).find(|f| f.key == key).cloned() }.or_else(|| self.vault_file(key)).or_else(|| self.chat_file(key)).ok_or_else(|| other("This file no longer exists in Telegram."))
+        { let lib = lock(&self.library); lib.files.iter().chain(&lib.versions).find(|f| f.key == key).cloned() }.or_else(|| self.vault_file(key)).or_else(|| self.chat_file(key)).or_else(|| self.space_file(key)).ok_or_else(|| other("This file no longer exists in Telegram."))
     }
 
     /// Where a file's small picture is on this device, fetched the first time. Null: it has none.

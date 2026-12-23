@@ -251,6 +251,10 @@ impl Client {
 
     pub async fn move_files(&self, keys: &[String], folder: &str, op: &Op) -> Res<Value> {
         let to = meta::norm_path(folder);
+        let shared = self.in_spaces(keys);
+        if shared.is_some() || spaces::split(&to).is_some() {
+            return self.space_move(shared.unwrap_or_default(), &to, op).await;
+        }
         let files: Vec<_> = self.files(keys)?.into_iter().filter(|f| f.folder != to).collect();
         self.each(&files, op, |_| vec![("p", Some(json!(to)))]).await.map(|()| Value::Null)
     }
@@ -259,6 +263,11 @@ impl Client {
         let name = js::trim(name);
         if name.is_empty() {
             return Err(other("Type a name for the file."));
+        }
+        if let Some(f) = self.space_file(key) {
+            self.space_rename(&f, name).await?;
+            self.renamed(&f, name);
+            return Ok(Value::Null);
         }
         let files = self.any_files(&[key.to_string()])?;
         self.each(&files, &Op::default(), |_| vec![("n", Some(json!(name)))]).await?;
@@ -352,6 +361,9 @@ impl Client {
 
     /// Deletes files that are in the trash from Telegram, for good, with their earlier versions.
     pub async fn delete_forever(&self, keys: Option<&[String]>, op: &Op) -> Res<Value> {
+        if let Some(files) = keys.and_then(|k| self.in_spaces(k)) {
+            return self.space_remove(&files, op).await;
+        }
         let mut files = match keys {
             Some(k) => self.files(k)?,
             None => lock(&self.library).files.iter().filter(|f| f.trashed.is_some()).cloned().collect(),
@@ -489,6 +501,13 @@ impl Client {
     }
 
     pub async fn copy_files(&self, keys: &[String], folder: &str, op: &Op) -> Res<Value> {
+        if let Some(files) = self.in_spaces(keys) {
+            return self.space_take(files, folder, op).await;
+        }
+        if spaces::split(folder).is_some() {
+            let files = keys.iter().map(|k| self.file(k)).collect::<Res<_>>()?;
+            return self.space_add(files, folder, op).await;
+        }
         let files = self.files(keys)?;
         if files.iter().any(|f| !f.missing.is_empty()) {
             return Err(other("Parts of this file are missing in Telegram, so it can't be copied."));
@@ -564,6 +583,9 @@ impl Client {
     }
 
     pub async fn new_folder(&self, folder: &str, name: &str) -> Res<Value> {
+        if spaces::split(folder).is_some() {
+            return self.space_folder(folder, name);
+        }
         let path = join(folder, &folder_name(name)?);
         let _one = self.editing.lock().await;
         self.not_there_yet(&path)?;

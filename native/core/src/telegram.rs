@@ -22,6 +22,8 @@ mod chats;
 mod links;
 pub use chats::{Chat, Found, Sort as Kind, Wanted};
 mod second;
+mod spaces;
+pub use spaces::{Shared, Space};
 pub(crate) use second::copy_title;
 pub use second::There;
 
@@ -456,7 +458,7 @@ impl Telegram {
         match src {
             "main" => Ok(*lock(&self.channel)),
             "saved" => Ok(None),
-            _ if src.starts_with("chat:") => Ok(match self.peer(src)? {
+            _ if src.starts_with("chat:") || src.starts_with("space:") => Ok(match self.peer(src)? {
                 enums::InputPeer::Channel(c) => Some((c.channel_id, c.access_hash)),
                 _ => None,
             }),
@@ -467,6 +469,9 @@ impl Telegram {
     fn peer(&self, src: &str) -> Res<enums::InputPeer> {
         if let Some(chat) = src.strip_prefix("chat:") {
             return lock(&self.talks).get(chat).cloned().ok_or_else(|| Error::Other("That chat isn't there any more. Open the list of chats again.".into()));
+        }
+        if src.starts_with("space:") {
+            return lock(&self.talks).get(src).cloned().ok_or_else(|| Error::Other("This space isn't available any more.".into()));
         }
         Ok(match self.channel_of(src)? {
             Some((channel_id, access_hash)) => types::InputPeerChannel { channel_id, access_hash }.into(),
@@ -638,6 +643,10 @@ impl Telegram {
     }
 
     pub async fn finish_upload(&self, u: &Upload, f: &Stored) -> Res<RawItem> {
+        self.finish_upload_in(u, f, "main").await
+    }
+    /// In a shared space it's posted without a sound for everyone in it.
+    pub async fn finish_upload_in(&self, u: &Upload, f: &Stored, src: &str) -> Res<RawItem> {
         let thumb = match f.thumb.as_deref().filter(|t| !t.is_empty() && t.len() <= CHUNK) {
             Some(t) => {
                 let small = Self::begin_upload(t.len() as u64);
@@ -667,11 +676,11 @@ impl Telegram {
             ttl_seconds: None,
         };
         let r = functions::messages::SendMedia {
-            silent: false, background: false, clear_draft: false, noforwards: false, update_stickersets_order: false, invert_media: false, allow_paid_floodskip: false,
-            peer: self.peer("main")?, reply_to: None, media: media.into(), message: meta::build_caption(self.app, &f.display_name, &f.meta), random_id: i64::from_le_bytes(random()),
+            silent: src != "main", background: false, clear_draft: false, noforwards: false, update_stickersets_order: false, invert_media: false, allow_paid_floodskip: false,
+            peer: self.peer(src)?, reply_to: None, media: media.into(), message: meta::build_caption(self.app, &f.display_name, &f.meta), random_id: i64::from_le_bytes(random()),
             reply_markup: None, entities: None, schedule_date: None, schedule_repeat_period: None, send_as: None, quick_reply_shortcut: None, effect: None, allow_paid_stars: None, suggested_post: None,
         };
-        self.sent(self.ask(&r).await?, "main").await
+        self.sent(self.ask(&r).await?, src).await
     }
 
     /// Reads back what was just stored.
