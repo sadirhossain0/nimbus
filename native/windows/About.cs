@@ -254,6 +254,9 @@ public partial class FilesPage
         Row("Go on where I stopped", "For videos", Tick("rememberPosition", on => new { rememberPosition = on }));
         Row("Play the next video", "When one ends, the one after it in the list starts", Tick("autoplayNext", on => new { autoplayNext = on }));
 
+        Heading("Search inside files");
+        await SmartRows(Row, Leave, w);
+
         Heading("Backup");
         Row("Backup and import", "Folders on this computer, copies of your library, Google Photos, and these settings", Leave("Open", ShowBackup));
 

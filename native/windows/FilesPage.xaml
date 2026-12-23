@@ -203,6 +203,7 @@
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE898;" FontFamily="{StaticResource Icons}" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center" /><TextBlock Text="Upload" /></StackPanel>
                     </Button>
                     <Button x:Name="FolderButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8F4;" ToolTip="New folder (Ctrl+Shift+N)" AutomationProperties.Name="New folder" Click="OnNewFolder" />
+                    <Button x:Name="PersonButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE712;" ToolTip="This person" AutomationProperties.Name="This person" Visibility="Collapsed" Click="OnPerson" />
                     <Button x:Name="LockButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE72E;" ToolTip="Lock the vault" AutomationProperties.Name="Lock the vault" Visibility="Collapsed" Click="OnLock" />
                     <Button x:Name="Sort" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8CB;" ToolTip="Sort" AutomationProperties.Name="Sort" Click="OnMore">
                         <Button.ContextMenu><ContextMenu x:Name="Sorts" /></Button.ContextMenu>
@@ -217,6 +218,7 @@
                     <TextBlock x:Name="PageTitle" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="4,0,0,2" />
                 </DockPanel>
                 <WrapPanel x:Name="Chips" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,4" />
+                <StackPanel x:Name="FoundPlace" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,4,24,0" />
                 <Border x:Name="Left" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,8" Padding="14,8" CornerRadius="6" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Content="Show" Click="OnUnfinished" />
@@ -282,6 +284,7 @@
                     </StackPanel>
                     <ContentControl x:Name="DoorPlace" Focusable="False" />
                     <ContentControl x:Name="MapPlace" Focusable="False" />
+                    <ContentControl x:Name="PeoplePlace" Focusable="False" />
                     <Border x:Name="DropHere" Visibility="Collapsed" IsHitTestVisible="False" BorderThickness="3" CornerRadius="8" Margin="4" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" />
                 </Grid>
             </DockPanel>
