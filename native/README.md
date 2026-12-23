@@ -67,7 +67,7 @@ Ticked: in all four.
 - [x] Vault with recovery key; app lock
 - [x] Files kept offline
 - [x] Folder backup and its health; a copy of the library on another drive (Mac, Windows and Linux)
-- [ ] Camera backup and freeing space on the phone (Android)
+- [x] Camera backup and freeing space on the phone (Android)
 - [ ] Nimbus as a drive; tray; widget
 - [ ] A copy on a second account; Google Photos import; settings backup
 

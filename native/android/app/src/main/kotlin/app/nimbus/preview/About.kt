@@ -95,6 +95,7 @@ class Newer(a: JSONObject) {
 sealed interface Page {
     data object Settings : Page
     data object Protection : Page
+    data object Camera : Page
     data object Report : Page
     data object Newer : Page
     class WhatsNew(val version: String, val notes: List<Note>) : Page
@@ -106,6 +107,7 @@ fun Pages(m: Model, page: Page) {
     when (page) {
         Page.Settings -> Settings(m)
         Page.Protection -> Protection(m)
+        Page.Camera -> CameraPage(m)
         Page.Report -> Report(m)
         Page.Newer -> m.newer?.let { NewerPage(m, it) }
         is Page.WhatsNew -> PageFrame("What's new in Nimbus ${page.version}", m) { Notes(page.notes) }
@@ -114,7 +116,7 @@ fun Pages(m: Model, page: Page) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PageFrame(title: String, m: Model, side: Boolean = true, below: @Composable (ColumnScope.() -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
+fun PageFrame(title: String, m: Model, side: Boolean = true, below: @Composable (ColumnScope.() -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
     val scroll = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
         topBar = { TopAppBar({ Text(title) }, scrollBehavior = scroll, navigationIcon = { IconButton({ m.pages.removeLastOrNull() }) { Icon(Icons.AutoMirrored.Default.ArrowBack, "Back") } }) },
@@ -193,6 +195,11 @@ private fun Settings(m: Model) = PageFrame("Settings", m, side = false) {
 
     Heading("Protection")
     Line("PIN, app lock and vault", if (w.pin) "A PIN is set" else "No PIN is set", { m.pages.add(Page.Protection) })
+
+    Heading("Backup")
+    val camera = CameraBackup.now
+    LaunchedEffect(Unit) { CameraBackup.look(m.app) }
+    Line("Camera backup", when { camera?.on != true -> "Off"; else -> camera.title }, { m.pages.add(Page.Camera) })
 
     Heading("Uploads")
     Line("Split files larger than", splits.find { it.first == w.splitMB }?.second ?: "${w.splitMB} MB", { splitting = true })

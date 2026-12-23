@@ -103,7 +103,7 @@ sleep 2; send; see "Replace"; shot 25-taken; tap "Replace"; sleep 3
 tap "More for Mine.png"; tap "Details"; see "Dimensions"; adb shell input swipe 150 500 150 150 400; see "Earlier versions"; shot 26-versions
 adb shell input keyevent BACK; sleep 1; tap "Home"; tap "Menu"; tap "Settings"; see "Appearance"; shot 27-settings
 tap "Dark"; tap "Green"; sleep 1; shot 28-settings-green
-adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; sleep 1; shot 29-settings-below
+adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; sleep 1; shot 29-settings-below
 tap "What's new"; shot 30-whats-new; adb shell input keyevent BACK
 tap "Report a problem"; see "What were you doing"; shot 31-report; adb shell input keyevent BACK
 adb shell input keyevent BACK; see "Camera"; shot 32-home-green
@@ -123,4 +123,14 @@ adb shell am force-stop "$ID"; adb shell am start -W -n "$ID/app.nimbus.preview.
 see "Sign in to Nimbus"; tap "Phone number"; adb shell input text "+15550100"; adb shell input keyevent ENTER
 see "Enter the code"; tap "Code"; adb shell input text 12345; adb shell input keyevent ENTER
 see "Nimbus is locked"; shot 59-locked; tap '1"'; tap '1"'; tap '1"'; tap '1"'; tap 'Unlock"'; sleep 2; shot 60-wrong-pin; pin; tap 'Unlock"'; see "Camera"
+# Camera backup: turned on, two photos go up, a third one by itself, and they're taken off the phone again.
+photo() { adb push "$OUT/$1.png" "/sdcard/DCIM/Camera/$2.png" >/dev/null; adb shell content call --uri content://media --method scan_file --arg "/sdcard/DCIM/Camera/$2.png" >/dev/null 2>&1 || true; }
+adb shell mkdir -p /sdcard/DCIM/Camera; photo 3-home Beach; photo 4-folder Harbour
+tap "Menu"; tap "Settings"; see "Appearance"; adb shell input swipe 150 500 150 200 400; sleep 1; tap "Camera backup"; see "Back up this phone"; shot 61-camera-off
+tap "Back up this phone"; sleep 2; shot 62-camera-access; tap "Allow all"; see "Back up which photos"; shot 63-camera-which; tap "All of them"; sleep 2; [ -z "$(where 'Allow"')" ] || tap 'Allow"'
+see "Up to date"; shot 64-camera-on
+photo 5-photos Garden; sleep 8; see "3 files backed up"; shot 65-camera-by-itself
+adb shell input swipe 150 500 150 100 300; sleep 1; shot 66-camera-options; tap "Free up space"; see "Free up space on this phone?"; shot 67-camera-free; tap "Free all"; sleep 2; shot 68-camera-android-asks; tap 'Allow"'; sleep 3; shot 69-camera-freed
+[ -z "$(adb shell ls /sdcard/DCIM/Camera | grep png)" ] || fail "the photos are still on the phone"
+adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; see "Camera backup"; shot 70-home-camera
 echo "All screens done"

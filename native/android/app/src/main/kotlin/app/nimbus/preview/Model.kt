@@ -109,7 +109,15 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     val scanner = Scanner(this)
     internal fun later(work: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) { viewModelScope.launch(block = work) }
     internal fun reload() = show()
-    override fun onCleared() { films.close(); music.stop() }
+    override fun onCleared() { films.close(); music.stop(); Going.mine = { null } }
+    init {
+        Going.mine = { transfers.firstOrNull { it.visible }?.let { Going.Work(it.title, it.part) } }
+        // Photos that were just backed up appear in the lists.
+        viewModelScope.launch {
+            var (seen, times) = 0L to 0
+            while (true) { delay(3000); CameraBackup.tick(app, ++times % 20 == 0); val n = CameraBackup.now?.stored ?: 0; if (n != seen) { seen = n; if (step == Step.Files && loaded) show() } }
+        }
+    }
     fun subtitles(app: Application, from: Uri) { viewModelScope.launch { guarded { films.use(withContext(Dispatchers.IO) { readable { copied(app, from) } }) } } }
 
     /** The photo being edited, over the viewer. */
@@ -159,16 +167,17 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val saved = if (demo) null else withContext(Dispatchers.IO) { keep.signIn }
             // An unreadable saved sign-in shouldn't stop a new one.
+            CameraBackup.give()
+            CameraBackup.demo = demo
             if (!begin(saved) && saved != null) begin(null)
         }
     }
 
     private suspend fun begin(saved: String?): Boolean = guarded {
-        val a = Engine.ask("start", "app" to "nimbus", "device" to device(), "saved" to saved, "cache" to app.cacheDir.path, "demo" to demo) as JSONObject
+        val a = Engine.ask("start", "app" to "nimbus", "device" to CameraBackup.device(), "saved" to saved, "cache" to app.cacheDir.path, "demo" to demo) as JSONObject
         if (a.getBoolean("signedIn")) openOrLock(a.getBoolean("known")) else step = Step.Phone
     } || run { if (step == Step.Loading) step = Step.Phone; false }
 
-    private fun device() = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
     private fun save(a: JSONObject) { if (!demo) keep.signIn = a.getString("saved") }
 
     /** Shows what went wrong instead of throwing. */
@@ -182,6 +191,10 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun signedOut() {
+        CameraBackup.ready = false
+        CameraBackup.stop()
+        CameraBackup.watch(app, false)
+        if (!demo) { CameraJob.none(app); Notices.remember(app, false, 0) }
         if (!demo) keep.signIn = null
         Pictures.forget()
         films.close(); music.stop(); reader.close(); atlas.forget(); scanner.forget()
@@ -193,12 +206,14 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         loaded = false; offline = false; account = ""
         step = Step.Phone
         // Starting without a sign-in also empties what's kept of the last one.
-        runCatching { Engine.ask("start", "app" to "nimbus", "device" to device(), "cache" to app.cacheDir.path, "demo" to demo) }
+        runCatching { Engine.ask("start", "app" to "nimbus", "device" to CameraBackup.device(), "cache" to app.cacheDir.path, "demo" to demo) }
     }
 
     fun signOut() {
         viewModelScope.launch {
             step = Step.Loading
+            CameraBackup.ready = false
+            CameraBackup.stop()
             runCatching { Engine.ask("signOut") }
             signedOut()
         }
@@ -297,7 +312,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     }
     fun skip(version: String) { newer = null; set("skipped", version) }
     suspend fun report(note: String): JSONObject? =
-        runCatching { Engine.ask("report", "note" to note, "system" to "Android ${Build.VERSION.RELEASE}, ${device()}", "language" to java.util.Locale.getDefault().toLanguageTag()) as JSONObject }.getOrNull()
+        runCatching { Engine.ask("report", "note" to note, "system" to "Android ${Build.VERSION.RELEASE}, ${CameraBackup.device()}", "language" to java.util.Locale.getDefault().toLanguageTag()) as JSONObject }.getOrNull()
 
     // ---- the vault and the PIN --------------------------------------------------------------
 
@@ -386,6 +401,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
 
     /** With a list from last time it's on screen at once, and only changes if something did. */
     private fun enter(known: Boolean) {
+        CameraBackup.ready = true
         loaded = known
         step = Step.Files
         if (known) show()
@@ -409,6 +425,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                 }
                 shared.takeIf { it.isNotEmpty() }?.let { shared = emptyList(); upload(it) }
                 lookForUnfinished()
+                CameraBackup.opened(app)
             } catch (e: Engine.Problem) {
                 if (e.code == "OFFLINE" && loaded) offline = true else guarded { throw e }
             }
@@ -496,9 +513,12 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                     delay(200)
                 }
             }
-            guarded { work(t) }
+            val since = android.os.SystemClock.elapsedRealtime()
+            val fine = guarded { work(t) }
             watch.cancel()
             transfers.remove(t)
+            // It took a while, and nobody is looking.
+            if (!Going.shown && android.os.SystemClock.elapsedRealtime() - since > 10_000) Notices.finished(app, if (fine) "Finished" else "It didn't finish", (if (fine) said?.text else trouble?.text) ?: t.title)
         }
     }
     fun cancel(t: Transfer) { viewModelScope.launch { runCatching { Engine.ask("cancel", "op" to t.op) } } }

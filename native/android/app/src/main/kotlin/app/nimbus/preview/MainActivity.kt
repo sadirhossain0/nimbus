@@ -55,15 +55,20 @@ class MainActivity : ComponentActivity() {
         if (film.on) runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational((film.shape.coerceIn(.45f, 2.3f) * 1000).toInt(), 1000)).build()) }
     }
     override fun onPictureInPictureModeChanged(on: Boolean, c: Configuration) { super.onPictureInPictureModeChanged(on, c); tiny = on }
-    override fun onStop() { super.onStop(); model.films.deck?.player?.pause(); model.away(true) }
-    override fun onStart() { super.onStart(); model.away(false) }
+    override fun onStop() { super.onStop(); model.films.deck?.player?.pause(); model.away(true); Going.screen(this, false) }
+    override fun onStart() { super.onStart(); model.away(false); Going.screen(this, true) }
+    /** Closed in the middle of something. */
+    override fun onDestroy() {
+        if (isFinishing && Going.mine() != null) Notices.finished(this, "Nimbus was closed", "What was still uploading or downloading has stopped. Open Nimbus to carry on.")
+        super.onDestroy()
+    }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         enableEdgeToEdge()
         // Only test builds of the engine have the demo account; others answer with an error.
         model.start(demo = intent.getBooleanExtra("demo", false))
-        if (state == null) takeShared(intent)
+        if (state == null) { takeShared(intent); openPage(intent) }
         setContent {
             val dark = when (model.wear.theme) { "light" -> false; "dark" -> true; else -> isSystemInDarkTheme() }
             // The clock and the battery on top have to be readable on the chosen theme too.
@@ -105,8 +110,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        takeShared(intent)
+        takeShared(intent); openPage(intent)
     }
+    /** From a notification. */
+    private fun openPage(i: Intent) { if (i.getStringExtra("open") == "camera" && Page.Camera !in model.pages) model.pages.add(Page.Camera) }
 
     private fun takeShared(i: Intent) {
         val uris = when (i.action) {

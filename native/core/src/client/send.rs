@@ -38,6 +38,9 @@ pub struct Upload {
     /// When and where it was taken, for a file that doesn't say so itself.
     #[serde(skip)]
     pub taken: Option<picture::Taken>,
+    /// When the phone says it was taken, for one that doesn't say.
+    #[serde(skip)]
+    pub shot: Option<i64>,
 }
 
 /// A file an app found by itself: `folder` is inside the one it goes to, "" for one that was picked alone.
@@ -160,6 +163,12 @@ impl Upload {
     pub(super) fn of(path: PathBuf, name: String, folder: String) -> Self {
         Upload { path, name, folder, ..Default::default() }
     }
+    /// Not used after all. An open file is closed.
+    pub(super) fn let_go(&self) {
+        if self.fd.is_some() {
+            drop(self.open());
+        }
+    }
     fn open(&self) -> Res<std::fs::File> {
         #[cfg(unix)]
         if let Some(fd) = self.fd {
@@ -191,6 +200,7 @@ fn extras(u: &Upload, name: &str, file: &std::fs::File, size: u64) -> Extras {
     } else if mime == "image/jpeg" {
         e.taken = picture::taken(&mut f);
     }
+    e.taken.at = e.taken.at.or(u.shot);
     if u.thumbnail == Some(false) || u.vault {
         e.thumb = None;
     } else if e.thumb.is_none() && size < PHOTO_MOST && meta::category_of(name, &mime) == Category::Photo {
@@ -468,7 +478,7 @@ impl Client {
     /// Uploads that stopped half-way: `there` when the file still is where it was, so it can go on by itself.
     /// `changed` tells apart two files with one name.
     pub fn unfinished(&self) -> Value {
-        json!(lock(&self.unfinished).iter().filter(|r| r.sent() > 0 && r.sealed.is_none() && !self.backed_up(&r.path)).map(|r| {
+        json!(lock(&self.unfinished).iter().filter(|r| r.sent() > 0 && r.sealed.is_none() && !self.backed_up(&r.path) && !self.is_camera(&r.path)).map(|r| {
             let there = std::fs::metadata(&r.path).is_ok_and(|m| m.is_file() && m.len() == r.size && changed_at(&m) == r.changed);
             json!({ "path": r.path, "name": r.name, "folder": r.folder, "size": r.size, "done": r.sent().min(r.size), "there": there, "changed": r.changed })
         }).collect::<Vec<_>>())
