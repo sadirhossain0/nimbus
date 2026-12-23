@@ -47,6 +47,9 @@ sealed interface Asking {
     class Secret(val title: String, val about: String, val fields: List<String>, val yes: String, val pin: Boolean = false, val fits: (List<String>) -> Boolean, val act: (List<String>) -> Unit) : Asking
     data class Recovery(val code: String) : Asking
     class Pin(val why: String, val then: () -> Unit) : Asking
+    data class NamePerson(val p: Person) : Asking
+    data class SamePerson(val p: Person, val others: List<Person>) : Asking
+    data class HidePerson(val p: Person) : Asking
     data class Trash(val files: List<Item>) : Asking
     data class DeleteForever(val files: List<Item>?) : Asking
 }
@@ -64,6 +67,9 @@ fun Ask(a: Asking, m: Model) {
             ((if (a.files?.firstOrNull()?.vault == true) "The vault has no trash. " else "") + "They're deleted from Telegram. This can't be undone.").let { if (a.files?.size == 1) it.replace("They're", "It's") else it }, if (a.files == null) "Empty trash" else "Delete for good", close,
         ) { m.allowed(if (a.files == null) "Empty trash" else "Delete forever") { m.deleteForever(a.files) } }
         is Asking.Trash -> Sure("Move ${if (a.files.size == 1) "“${a.files[0].name}”" else count(a.files.size)} to the trash?", "You can put it back from the trash.".let { if (a.files.size > 1) it.replace("it", "them") else it }, "Move to trash", close) { m.trashNow(a.files) }
+        is Asking.NamePerson -> Words(if (a.p.name.isEmpty()) "Add a name" else "Rename person", "Name", a.p.name, "Save", close, "If someone else already has this name, they're joined into one person.") { m.namePerson(a.p, it) }
+        is Asking.SamePerson -> SameDialog(a.p, a.others, m, close)
+        is Asking.HidePerson -> Sure("Hide ${a.p.them}?", "They won't be shown in People. Their photos stay where they are.", "Hide", close) { m.hidePerson(a.p, true) }
         is Asking.Secret -> SecretDialog(a, close)
         is Asking.Recovery -> RecoveryDialog(a.code, close)
         is Asking.Pin -> PinDialog(a, m, close)
@@ -118,7 +124,7 @@ private fun UnfinishedDialog(m: Model, close: () -> Unit) = AlertDialog(
 
 /** One name. The ending of a file's name isn't selected, so typing keeps it. */
 @Composable
-private fun Words(title: String, label: String, now: String, yes: String, close: () -> Unit, act: (String) -> Unit) {
+private fun Words(title: String, label: String, now: String, yes: String, close: () -> Unit, about: String? = null, act: (String) -> Unit) {
     val dot = now.lastIndexOf('.').takeIf { it > 0 && title == "Rename" } ?: now.length
     var text by remember { mutableStateOf(TextFieldValue(now, TextRange(0, dot))) }
     val fine = text.text.isNotBlank() && text.text.trim() != now
@@ -128,10 +134,13 @@ private fun Words(title: String, label: String, now: String, yes: String, close:
     AlertDialog(
         close, title = { Text(title) },
         text = {
-            OutlinedTextField(
-                text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text(label) }, singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { go() }),
-            )
+            Column {
+                if (about != null) Text(about, Modifier.padding(bottom = 12.dp))
+                OutlinedTextField(
+                    text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text(label) }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { go() }),
+                )
+            }
         },
         confirmButton = { TextButton(go, enabled = fine) { Text(yes) } }, dismissButton = { TextButton(close) { Text("Cancel") } },
     )

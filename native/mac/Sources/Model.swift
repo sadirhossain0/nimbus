@@ -77,7 +77,7 @@ enum Entry: Identifiable, Hashable {
 struct Place: Hashable {
     var view: String
     var folder = "/"
-    static let views = ["home", "recent", "favorites", "all", "photos", "videos", "places", "music", "documents", "vault", "offline", "trash"].map { Place(view: $0) }
+    static let views = ["home", "recent", "favorites", "all", "photos", "videos", "places", "people", "music", "documents", "vault", "offline", "trash"].map { Place(view: $0) }
     var title: String {
         switch view {
         case "folder": return folder == "/" ? "My Files" : (folder as NSString).lastPathComponent
@@ -96,6 +96,7 @@ struct Place: Hashable {
         case "photos": return "photo"
         case "videos": return "film"
         case "places": return "mappin.and.ellipse"
+        case "people", "person": return "person.2"
         case "music": return "music.note"
         case "documents": return "doc.text"
         case "vault": return "lock"
@@ -112,6 +113,7 @@ struct Shown: Hashable {
     /// The first page, with nothing being looked for.
     var start: Bool { place.view == "home" && words.isEmpty && !picks.any }
     var map: Bool { place.view == "places" && words.isEmpty && !picks.any }
+    var people: Bool { place.view == "people" && words.isEmpty && !picks.any }
 }
 
 struct Overview {
@@ -198,6 +200,9 @@ final class Model: ObservableObject {
     /// This day in earlier years.
     @Published private(set) var memories: [Memory] = []
     @Published private(set) var day = ""
+    /// Whose photos are on screen.
+    @Published var person: Person?
+    @Published private(set) var inside: Inside?
     @Published var look = Look(rawValue: UserDefaults.standard.string(forKey: "look") ?? "") ?? .grid { didSet { UserDefaults.standard.set(look.rawValue, forKey: "look") } }
     @Published var sort = UserDefaults.standard.string(forKey: "sort") ?? "newest" {
         didSet { if sort != oldValue { UserDefaults.standard.set(sort, forKey: "sort"); showSoon() } }
@@ -352,6 +357,7 @@ final class Model: ObservableObject {
         films.close()
         music.stop()
         atlas.forget()
+        (person, inside) = (nil, nil)
         scanner.forget()
         (asking, sure, said, newer) = (nil, nil, nil, nil)
         (vault, vaultLeft, wrong) = ("", [], nil)
@@ -406,6 +412,8 @@ final class Model: ObservableObject {
         before.append(place)
         move(to)
     }
+    /// The same place, under what it's called now.
+    func swap(_ to: Place) { place = to }
     func back() {
         if film { films.close(); return }
         if reading { reader.back(); return }
@@ -462,10 +470,13 @@ final class Model: ObservableObject {
             let o = try await Engine.object("overview")
             var list: [Entry] = []
             var understood: [Understood] = []
+            var person: Person?
+            let request: [String: Any] = ["view": at.view == "home" ? "all" : ["places", "people"].contains(at.view) ? "photos" : at.view, "folder": at.folder, "query": words, "filters": picks.request, "sort": self.sort]
             let vault = o["vault"] as? String ?? ""
             // The map asks for its own, and a locked vault has nothing to show.
-            if !next.start && !next.map && (at.view != "vault" || vault == "open") {
-                let a = try await Engine.object("list", ["view": at.view == "home" ? "all" : at.view == "places" ? "photos" : at.view, "folder": at.folder, "query": words, "filters": picks.request, "sort": self.sort])
+            if !next.start && !next.map && !next.people && (at.view != "vault" || vault == "open") {
+                let a = try await Engine.object("list", request)
+                person = (a["person"] as? [String: Any]).flatMap { Person($0) }
                 understood = (a["understood"] as? [[String: Any]] ?? []).map { Understood(label: $0["label"] as? String ?? "", left: $0["rest"] as? String ?? "") }
                 list = (a["folders"] as? [[String: Any]] ?? []).map { .folder(Folder($0)) } + (a["files"] as? [[String: Any]] ?? []).map { .file(Item($0)) }
             }
@@ -483,7 +494,15 @@ final class Model: ObservableObject {
             self.understood = understood
             self.entries = list
             if !self.chosen.isEmpty { self.chosen.formIntersection(list.map(\.id)) }
+            if at.view == "person" { self.person = person }
+            if words != self.inside?.words { self.inside = nil }
             self.shown = next
+            if words.isEmpty || at.view == "vault" || at.view == "trash" { self.inside = nil; return }
+            // Not for every letter.
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled, self.shown == next else { return }
+            let found = Inside(words, try await Engine.object("smartFound", request))
+            if self.shown == next { self.inside = found }
         }
         await follow()
     }

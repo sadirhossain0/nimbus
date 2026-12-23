@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 
 data class Version(val key: String, val size: Long, val replaced: Long)
 /** Everything there is to know about one file. */
-data class Details(val file: Item, val uploaded: Long?, val taken: Long?, val trashed: Long?, val width: Int, val height: Int, val parts: Int, val missing: Int, val versions: List<Version>)
+data class Details(val file: Item, val uploaded: Long?, val taken: Long?, val trashed: Long?, val width: Int, val height: Int, val parts: Int, val missing: Int, val versions: List<Version>, val who: String? = null)
 
 @Composable
 private fun moment(ms: Long) = DateUtils.formatDateTime(LocalContext.current, ms, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_SHOW_TIME)
@@ -46,6 +46,7 @@ fun DetailsSheet(d: Details, m: Model, close: () -> Unit, save: (Item) -> Unit) 
         Row("Taken", d.taken?.let { moment(it) })
         Row("Uploaded", d.uploaded?.let { moment(it) })
         Row("In the trash since", d.trashed?.let { moment(it) })
+        Row("People", d.who)
         Row("Tags", f.tags.joinToString(" ") { "#$it" })
         Row("Note", f.note)
         if (d.parts > 1) Row("Stored as", "${d.parts} parts" + if (d.missing > 0) ", ${d.missing} missing" else "")

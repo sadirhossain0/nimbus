@@ -105,12 +105,21 @@ sleep 2; send; see "Replace"; shot 25-taken; tap "Replace"; sleep 3
 tap "More for Mine.png"; tap "Details"; see "Dimensions"; adb shell input swipe 150 500 150 150 400; see "Earlier versions"; shot 26-versions
 adb shell input keyevent BACK; sleep 1; tap "Home"; tap "Menu"; tap "Settings"; see "Appearance"; shot 27-settings
 tap "Dark"; tap "Green"; sleep 1; shot 28-settings-green
-adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; sleep 1; shot 29-settings-below
+adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; sleep 1; shot 29-settings-below
 tap "What's new"; shot 30-whats-new; adb shell input keyevent BACK
 tap "Report a problem"; see "What were you doing"; shot 31-report; adb shell input keyevent BACK
 adb shell input keyevent BACK; see "Camera"; shot 32-home-green
 # The private vault: set up, looked through, something deleted for good, locked, and opened again.
-chip "Offline files"; see "No offline files"; shot 49-offline; tap "Home"; chip "Private vault"; see "Your private vault"; shot 50-vault-new; tap "Set up vault"
+chip "Offline files"; see "No offline files"; shot 49-offline; tap "Home"
+# People: turned on, one gets a name, and a photo that isn't them. Then photos by what they show, and words written in files.
+tap "Photos"; tap "People"; see "See your photos by who"; shot 49a-people-off; tap "Turn on"; see "No name yet"; sleep 3; shot 49b-people
+tap "No name yet"; tap "Menu"; tap "Add a name"; see "If someone else"; adb shell input text Maya; shot 49c-name; tap 'Save"'; see "Maya"; shot 49d-person
+hold "IMG_2046.jpg"; tap 'More"'; tap "This isn't Maya"; see "1 photo removed from Maya"; shot 49e-not-maya
+tap "Menu"; tap "Same person as"; see "No name yet"; shot 49f-same; tap "Cancel"; tap "Home"
+tap "Menu"; tap "Settings"; see "Appearance"; adb shell input swipe 150 500 150 200 400; sleep 1; tap "Search inside files"; tap "Search photos by what"; sleep 1; shot 49g-inside
+adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 3
+tap "Search"; adb shell input text mountains; see "Photos showing"; sleep 1; shot 49h-showing; tap "Close search"; tap "Home"
+chip "Private vault"; see "Your private vault"; shot 50-vault-new; tap "Set up vault"
 see "Choose a vault password"; adb shell input text gardengate; adb shell input keyevent ENTER; sleep 1; adb shell input text gardengate; sleep 1; shot 51-vault-password; tap 'Set up vault'
 see "Save your recovery key"; shot 52-recovery-key; tap "I saved my recovery key"; tap "Done"; see "Bank letter.pdf"; sleep 1; shot 53-vault
 tap "More for Bank letter.pdf"; see "Details"; [ -z "$(where "Move to")" ] || fail "a private file can be moved out"; shot 54-vault-menu; tap "Delete for good"; see "The vault has no trash"; shot 55-vault-delete; tap 'Delete for good"'; sleep 2

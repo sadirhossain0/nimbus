@@ -20,6 +20,7 @@ struct Files: View {
                 if model.offline { OfflineBar(model: model) }
                 LeftBar(model: model)
                 Chips(model: model)
+                InsideStrips(model: model)
                 Content(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
                 PickedBar(model: model)
                 MusicBar(music: model.music)
@@ -38,7 +39,7 @@ struct Files: View {
                 }
                 return true
             }
-            .navigationTitle(model.photo?.name ?? (model.film ? "Video" : model.reading ? model.reader.title : model.place.title))
+            .navigationTitle(model.photo?.name ?? (model.film ? "Video" : model.reading ? model.reader.title : model.place.view == "person" ? model.person?.title ?? "No name yet" : model.place.title))
             .navigationSubtitle(subtitle)
             .toolbar { tools }
         }
@@ -69,7 +70,7 @@ struct Files: View {
         if model.film { return "" }
         if model.reading { return model.reader.about }
         if !model.viewing.isEmpty { return model.viewing.count > 1 ? "\(model.at + 1) of \(model.viewing.count)" : "" }
-        guard let s = model.shown, s.place == model.place, !s.start, !s.map else { return "" }
+        guard let s = model.shown, s.place == model.place, !s.start, !s.map, !s.people else { return "" }
         let folders = model.entries.filter { if case .folder = $0 { return true } else { return false } }.count
         let files = model.entries.count - folders
         return folders == 0 ? count(files) : "\(folders == 1 ? "1 folder" : "\(folders) folders"), \(count(files))"
@@ -85,6 +86,7 @@ struct Files: View {
     }
 
     @ViewBuilder private var fileTools: some View {
+        if model.place.view == "person", let p = model.person { PersonMenu(model: model, person: p) }
         if model.place.view == "vault", model.vault == "open" { Button { Task { await model.lockVault() } } label: { Label("Lock Vault", systemImage: "lock") }.help("Lock the vault") }
         Button { model.filtering.toggle() } label: { Label("Filters", systemImage: model.picks.any ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") }
             .disabled(!model.loaded).help("Filters (⇧⌘F)")
@@ -118,7 +120,7 @@ private struct Side: View {
     @Binding var leaving: Bool
 
     var body: some View {
-        List(selection: Binding<Place?>(get: { model.place }, set: { if let p = $0 { model.go(p) } })) {
+        List(selection: Binding<Place?>(get: { model.place.view == "person" ? Place(view: "people") : model.place }, set: { if let p = $0 { model.go(p) } })) {
             ForEach(Place.views.prefix(3), id: \.self) { row($0) }
             Section("Library") { ForEach(Place.views.dropFirst(3), id: \.self) { row($0) } }
             if !model.overview.folders.isEmpty {
@@ -203,6 +205,8 @@ private struct Content: View {
             let home = s.start
             if s.map {
                 PlacesPage(atlas: model.atlas, shown: s)
+            } else if s.people {
+                PeoplePage(model: model)
             } else if s.place.view == "vault", model.vault != "open" {
                 VaultDoor(model: model)
             } else if home ? model.overview.files == 0 && model.overview.folders.isEmpty : model.entries.isEmpty {
@@ -221,7 +225,7 @@ private struct Content: View {
 
     @ViewBuilder private func empty(_ s: Shown) -> some View {
         if !s.words.isEmpty || s.picks.any {
-            Message(symbol: "magnifyingglass", title: "Nothing found", text: s.picks.any || !model.understood.isEmpty ? "No file here is like that." : "No file here is called “\(s.words)”.")
+            Message(symbol: "magnifyingglass", title: model.inside?.any == true ? "No names match" : "Nothing found", text: s.picks.any || !model.understood.isEmpty ? "No file here is like that." : "No file here is called “\(s.words)”.")
         } else if ["home", "folder"].contains(s.place.view) {
             Message(symbol: "arrow.up.doc", title: s.place.view == "home" ? "No files yet" : "This folder is empty", text: "Drop files here, or press Upload.") {
                 Button("Upload…") { model.pick() }
@@ -230,6 +234,8 @@ private struct Content: View {
             Message(symbol: "lock", title: "Your vault is empty", text: "Files you add here are encrypted on this Mac before they're uploaded.") { Button("Upload…") { model.pick() } }
         } else if s.place.view == "offline" {
             Message(symbol: "arrow.down.circle", title: "No offline files", text: "Right-click a file and choose “Keep Offline” to use it without internet.")
+        } else if s.place.view == "person" {
+            Message(symbol: "person.2", title: "Nobody here", text: "This person isn't in your photos any more.")
         } else if s.place.view == "trash" {
             Message(symbol: "trash", title: "The Trash is empty")
         } else {

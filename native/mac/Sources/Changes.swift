@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A window that asks something before files are changed.
 enum Asking: Identifiable {
-    case newFolder(String), renameFolder(Folder), rename(Item), renameMany([Item]), tags([Item]), put([Item], copy: Bool), details(Details), zip([Item]), unpack(Item, [String]?), unfinished, recovery(String), whatsNew(String, [Note]), newer, report
+    case newFolder(String), renameFolder(Folder), rename(Item), renameMany([Item]), tags([Item]), put([Item], copy: Bool), details(Details), zip([Item]), unpack(Item, [String]?), unfinished, recovery(String), whatsNew(String, [Note]), newer, report, person(Person), samePerson(Person, [Person])
     var id: String {
         switch self {
         case .newFolder(let inside): return "new " + inside
@@ -20,13 +20,15 @@ enum Asking: Identifiable {
         case .whatsNew: return "what's new"
         case .newer: return "newer"
         case .report: return "report"
+        case .person(let p): return "person " + p.id
+        case .samePerson: return "same person"
         }
     }
 }
 
 /// Something that takes files away and asks first.
 enum Sure {
-    case folder(Folder), trash([Entry]), forever([Item]), empty, version(String)
+    case folder(Folder), trash([Entry]), forever([Item]), empty, version(String), hide(Person)
     var title: String {
         switch self {
         case .folder(let f): return "Delete “\(f.name)”?"
@@ -34,9 +36,11 @@ enum Sure {
         case .forever(let files): return "Delete \(of(files)) for good?"
         case .empty: return "Empty the Trash?"
         case .version: return "Delete this version?"
+        case .hide(let p): return "Hide \(p.them)?"
         }
     }
     var text: String {
+        if case .hide = self { return "They won't be shown in People. Their photos stay where they are." }
         if case .folder = self { return "Everything in it goes to the Trash." }
         if case .trash = self { return "You can put it back from there." }
         if case .forever(let files) = self, files.first?.vault == true { return "The vault has no trash. This deletes from Telegram and can't be undone." }
@@ -48,6 +52,7 @@ enum Sure {
         case .trash: return "Move to Trash"
         case .forever, .version: return "Delete for Good"
         case .empty: return "Empty Trash"
+        case .hide: return "Hide"
         }
     }
 }
@@ -162,6 +167,7 @@ extension Model {
         case .empty:
             guard await allowed("Empty the Trash") else { return }
             await change("Deleting", "deleteForever", [:]) { _ in Said(words: "Deleted for good") }
+        case .hide(let p): await hide(p, true)
         case .version(let key):
             guard await allowed("Delete forever") else { return }
             await change("Deleting", "deleteVersion", ["key": key]) { _ in Said(words: "Version deleted") }
@@ -230,6 +236,10 @@ struct Acts: View {
                 Button { model.asking = .put(files, copy: true) } label: { Label("Copy to…", systemImage: "doc.on.doc") }.help("Copy to a folder")
                 Button { model.asking = .zip(files) } label: { Label("Make a ZIP…", systemImage: "doc.zipper") }.help("Make a ZIP")
                 }
+            }
+            if model.place.view == "person", let p = model.person, !files.isEmpty {
+                let words = p.name.isEmpty ? "This Is Someone Else" : "This Isn't \(p.name)"
+                Button { Task { await model.not(p, files) } } label: { Label(words, systemImage: "person.crop.circle.badge.xmark") }.help(words)
             }
             if all.count == 1 || files.count == all.count {
                 Button { model.rename(all) } label: { Label("Rename…", systemImage: "pencil") }.help("Rename")
@@ -311,6 +321,8 @@ struct AskSheet: View {
             case .whatsNew(let version, let notes): WhatsNewSheet(version: version, notes: notes, close: close)
             case .newer: NewerSheet(model: model, close: close)
             case .report: ReportSheet(model: model, close: close)
+            case .person(let p): NameSheet(title: p.name.isEmpty ? "Add a Name" : "Rename", yes: "Save", now: p.name, file: false, about: "If someone else already has this name, they're joined into one person.", close: close) { name in await model.name(p, name) }
+            case .samePerson(let p, let others): SameSheet(model: model, person: p, others: others, close: close)
             }
         }
         .padding(20).frame(width: wide ? 480 : 400).tint(model.wear.colour)
@@ -333,7 +345,9 @@ private struct Buttons: View {
 }
 
 private struct NameSheet: View {
-    let title: String, yes: String, now: String, file: Bool, close: () -> Void
+    let title: String, yes: String, now: String, file: Bool
+    var about: String?
+    let close: () -> Void
     let act: (String) async -> Void
     @State private var name = ""
     @FocusState private var focused: Bool
@@ -342,6 +356,7 @@ private struct NameSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(title).font(.headline)
             TextField("Name", text: $name).textFieldStyle(.roundedBorder).focused($focused)
+            if let about { Text(about).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 Spacer()
                 Buttons(yes: yes, fine: !trimmed.isEmpty && trimmed != now, close: close) { let n = trimmed; close(); Task { await act(n) } }

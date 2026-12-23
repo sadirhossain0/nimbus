@@ -22,6 +22,7 @@ struct Details {
         row("Taken", moment(a["taken"]))
         row("Uploaded", moment(a["uploaded"]))
         row("In the Trash since", moment(a["trashed"]))
+        row("People", a["who"] as? String)
         row("Tags", file.tags.map { "#" + $0 }.joined(separator: " "))
         row("Note", file.note)
         if number("parts") > 1 { row("Stored as", number("missing") > 0 ? "\(number("parts")) parts, \(number("missing")) missing" : "\(number("parts")) parts") }
