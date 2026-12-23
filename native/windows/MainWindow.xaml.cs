@@ -277,7 +277,7 @@ public partial class MainWindow : Window
             using (var d = back.RenderOpen()) 
             {
                 // The window's own colour is see-through: Windows draws the material behind it.
-                d.DrawRectangle(dark ? new SolidColorBrush(Color.FromRgb(32, 32, 32)) : Brushes.White, null, new Rect(0, 0, wide, high));
+                d.DrawRectangle(Theme.Dark ? new SolidColorBrush(Color.FromRgb(32, 32, 32)) : Brushes.White, null, new Rect(0, 0, wide, high));
                 d.DrawRectangle(Background, null, new Rect(0, 0, wide, high));
             }
             image.Render(back);
@@ -642,7 +642,7 @@ public partial class MainWindow : Window
             await Task.Delay(400);
             await Shot("49c-people-off");
             foreach (var what in new[] { "people", "photos", "text" }) await Engine.Ask("smartSet", new { what, on = true });
-            for (var i = 0; i < 200 && (await Engine.Ask("people"))!.AsArray().Count < 3; i++) await Task.Delay(100);
+            for (var i = 0; i < 200 && (string)(await Engine.Ask("smart"))!["people"]!["state"]! != "ready"; i++) await Task.Delay(100);
             await Task.Delay(1500);
             await Shot("49d-people");
             var most = (string)(await Engine.Ask("people"))![0]!["id"]!;
