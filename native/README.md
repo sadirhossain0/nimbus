@@ -58,7 +58,8 @@ Ticked: in all four.
 **Looking and playing**
 - [x] Photo viewer with rotate and edit; slideshow; memories
 - [ ] Places on a map
-- [ ] Video and music player that streams, with speed, subtitles and picking up where you stopped
+- [x] Video and music player that streams, with speed, subtitles and picking up where you stopped
+- [ ] Videos a system can't play by itself (converted, as the current desktop app does); play keys and what's playing outside the window on Windows and Linux; a small window for videos there
 - [ ] PDF, text and archive viewing; scanner
 
 **Safe keeping**
@@ -72,6 +73,8 @@ Ticked: in all four.
 **With others**
 - [ ] Shared spaces, album links, upload links, sending to chats, saving from chats, downloader bot
 - [ ] Activity, storage insights and freeing space; missing parts and files stored twice
+
+Linux needs GStreamer with its "good" plugins and libav for playing. On Android, Mac and Windows it's what the system or the app itself brings.
 
 ## Before a native app may replace a current one
 - Sign-in, vault, settings, saved library, watch progress and downloads carry over on update.
