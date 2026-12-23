@@ -154,7 +154,7 @@ fn input(url: &str) -> [String; 6] {
 fn encoder(all: &str, soft: bool) -> &'static [&'static str] {
     let has = |n: &str| all.split_whitespace().any(|w| w == n);
     if cfg!(target_os = "macos") && !soft && has("h264_videotoolbox") {
-        &["-c:v", "h264_videotoolbox", "-b:v", "6M", "-realtime", "1", "-allow_sw", "1"]
+        &["-c:v", "h264_videotoolbox", "-b:v", "6M", "-realtime", "0", "-allow_sw", "1"]
     } else if has("libx264") {
         &["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-profile:v", "high"]
     } else {
