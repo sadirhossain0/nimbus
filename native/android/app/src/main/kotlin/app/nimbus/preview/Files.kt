@@ -205,8 +205,9 @@ private fun Bar(m: Model, filter: () -> Unit) {
         navigationIcon = { if (tabs.none { it.to == m.place }) IconButton(m::back) { Icon(Icons.AutoMirrored.Default.ArrowBack, "Back") } },
         actions = {
             IconButton({ m.search("") }, enabled = m.loaded) { Icon(Icons.Default.Search, "Search") }
+            if (m.place.view == "photos") IconButton({ m.go(Place("places")) }) { Icon(painterResource(R.drawable.ic_place), "Places") }
             // Photos are always a grid in order of time, and the first page has neither.
-            if (m.place.view !in listOf("home", "photos")) {
+            if (m.place.view !in listOf("home", "photos") && (m.place.view != "places" || m.query != null)) {
                 IconButton({ m.look(!m.grid) }) { Icon(painterResource(if (m.grid) R.drawable.ic_document else R.drawable.ic_grid), if (m.grid) "Show as a list" else "Show as tiles") }
                 Box {
                     IconButton({ sorting = true }) { Icon(painterResource(R.drawable.ic_sort), "Sort") }
@@ -227,7 +228,7 @@ private fun Bar(m: Model, filter: () -> Unit) {
                         DropdownMenuItem({ Text("Delete folder") }, { menu = false; m.asking = Asking.DeleteFolder(d) })
                     }
                     if (m.place.view == "trash") DropdownMenuItem({ Text("Empty trash") }, { menu = false; m.asking = Asking.DeleteForever(null) }, enabled = m.listing.files.isNotEmpty())
-                    if (m.place.view != "home") DropdownMenuItem({ Text("Choose all") }, { menu = false; m.chooseAll() }, enabled = m.listing.files.isNotEmpty())
+                    if (m.place.view !in listOf("home", "places")) DropdownMenuItem({ Text("Choose all") }, { menu = false; m.chooseAll() }, enabled = m.listing.files.isNotEmpty())
                     DropdownMenuItem({ Text("Refresh") }, { menu = false; m.refresh() })
                     DropdownMenuItem({ Text("Settings") }, { menu = false; m.pages.add(Page.Settings) })
                     DropdownMenuItem({ Text("Report a problem") }, { menu = false; m.pages.add(Page.Report) })
@@ -310,6 +311,7 @@ private fun Body(m: Model, touch: Touch) {
             val (place, words) = shown
             val none = if (shown.start) m.overview.files == 0 && m.overview.folders.isEmpty() else m.listing.files.isEmpty() && m.listing.folders.isEmpty()
             when {
+                place.view == "places" && !shown.looking -> PlacesPage(m)
                 none && shown.looking -> Message(rememberVectorPainter(Icons.Default.Search), "Nothing found", if (shown.picks.any || m.understood.isNotEmpty()) "No file here is like that." else "No file here is called “$words”.")
                 none && place.view in listOf("home", "folder") -> Message(painterResource(R.drawable.ic_folder), if (place.view == "home") "No files yet" else "This folder is empty", "Press New to add files.")
                 none && place.view == "trash" -> Message(rememberVectorPainter(Icons.Default.Delete), "The trash is empty", null)
@@ -324,7 +326,7 @@ private fun Body(m: Model, touch: Touch) {
 
 /** In a scrolling page, so pulling down refreshes here too. */
 @Composable
-private fun Message(icon: Painter, title: String, text: String?, more: @Composable () -> Unit = {}) = BoxWithConstraints {
+internal fun Message(icon: Painter, title: String, text: String?, more: @Composable () -> Unit = {}) = BoxWithConstraints {
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(32.dp),
         Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
@@ -349,7 +351,7 @@ private fun Home(m: Model, touch: Touch) = LazyVerticalGrid(
     val (day, years) = m.memories
     item("kinds", { GridItemSpan(maxLineSpan) }) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf("recent" to R.drawable.ic_recent, "videos" to R.drawable.ic_video, "music" to R.drawable.ic_audio, "documents" to R.drawable.ic_document, "trash" to R.drawable.ic_restore)) { (view, icon) ->
+            items(listOf("recent" to R.drawable.ic_recent, "places" to R.drawable.ic_place, "videos" to R.drawable.ic_video, "music" to R.drawable.ic_audio, "documents" to R.drawable.ic_document, "trash" to R.drawable.ic_restore)) { (view, icon) ->
                 val to = Place(view)
                 AssistChip({ touch.go(to) }, { Text(to.title) }, leadingIcon = { Icon(painterResource(icon), null, Modifier.size(AssistChipDefaults.IconSize)) })
             }

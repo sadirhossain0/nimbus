@@ -39,5 +39,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-session:1.4.1")
+    // The map of where photos were taken.
+    implementation("org.maplibre.gl:android-sdk:11.13.5")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
 }

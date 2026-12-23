@@ -101,6 +101,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     val films = Films(app, viewModelScope, ::guarded)
     val music = Music(app, viewModelScope, ::guarded)
     val reader = Reader(this)
+    val atlas = Atlas(this)
     internal fun later(work: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) { viewModelScope.launch(block = work) }
     internal fun reload() = show()
     override fun onCleared() { films.close(); music.stop() }
@@ -176,7 +177,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     private suspend fun signedOut() {
         if (!demo) keep.signIn = null
         Pictures.forget()
-        films.close(); music.stop(); reader.close()
+        films.close(); music.stop(); reader.close(); atlas.forget()
         before.clear()
         place = Place("home"); listing = Listing(); listed = null; overview = Overview(); query = null; picks = Picks(); understood = emptyList(); unfinished = emptyList(); details = null; viewing = null; editing = null; memories = "" to emptyList(); asking = null; chosen = emptyMap(); newer = null; pages.clear()
         loaded = false; offline = false; account = ""
@@ -362,8 +363,11 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                     overview = Overview(a.getInt("files"), a.getLong("bytes"), a.getJSONArray("folders").map(::folder), a.getJSONArray("recent").map(::item), a.getJSONObject("counts").getInt("trash"), a.getJSONArray("tags").words(), a.getJSONArray("exts").words())
                     val old = Engine.ask("memories") as JSONObject
                     memories = old.getString("title") to old.getJSONArray("years").map { Memory(it.getString("title"), it.getLong("date"), it.getJSONArray("files").map(::item)) }.filter { it.files.isNotEmpty() }
+                } else if (at.view == "places" && !next.looking) {
+                    // The map asks for its own.
+                    listing = Listing(); understood = emptyList()
                 } else {
-                    val view = if (at.view == "home") "all" else at.view
+                    val view = when (at.view) { "home" -> "all"; "places" -> "photos"; else -> at.view }
                     // Photos are always in order of time, like in every gallery.
                     val a = Engine.ask("list", "view" to view, "folder" to at.folder, "query" to words, "filters" to picks.request(), "sort" to if (view == "photos") "newest" else sort) as JSONObject
                     listing = withContext(Dispatchers.Default) { Listing(a.getJSONArray("folders").map(::folder), a.getJSONArray("files").map(::item)) }
@@ -650,7 +654,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
 }
 
 private fun folder(a: JSONObject) = Folder(a.getString("path"), a.getString("name"), a.getInt("files"), a.getLong("bytes"), a.getString("colour"))
-private fun item(a: JSONObject) = Item(
+internal fun item(a: JSONObject) = Item(
     a.getString("key"), a.getString("name"), a.getString("folder"), a.getLong("size"), a.getLong("date"), a.getString("mime"), a.getString("category"),
     a.getBoolean("favorite"), a.getBoolean("hasThumb"), if (a.isNull("seconds")) 0 else a.getInt("seconds"), a.getBoolean("complete"),
     a.getJSONArray("tags").words(), if (a.isNull("note")) null else a.getString("note"), a.optInt("turn"), if (a.isNull("opens")) null else a.getString("opens"),

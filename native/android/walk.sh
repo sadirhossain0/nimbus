@@ -35,6 +35,8 @@ adb shell input swipe 150 450 150 100 600; see "On this day"; shot 3-home-memori
 adb shell input swipe 150 450 150 100 600; see "IMG_2047.jpg"; shot 3-home-recent
 adb shell input swipe 150 150 150 550 600; adb shell input swipe 150 150 150 550 600; tap "Camera"; see "IMG_2046.jpg"; shot 4-folder
 adb shell input keyevent BACK; tap "Photos"; sleep 2; shot 5-photos
+# Photos on a map. Two of them only say it themselves.
+tap "Places"; see "2 photos"; sleep 4; shot 33-map; tap "2 photos"; sleep 4; shot 34-map-closer; adb shell input keyevent BACK; see "IMG_2047.jpg"
 tap "IMG_2047.jpg"; see "Share"; sleep 1; shot 6-viewer
 # One photo: turned, cropped and saved, then a slideshow that a tap ends.
 tap "Turn"; sleep 1; shot 6b-turned
