@@ -425,9 +425,13 @@ fn add_folders(set: &mut BTreeSet<String>, path: &str) {
 /// Order for names: numbers by value ("Folder 2" before "Folder 10"), capitals alike.
 /// Accented letters come after z here; the apps can sort by the person's language when they show a list.
 pub fn natural(a: &str, b: &str) -> std::cmp::Ordering {
+    natural_lower((&a.to_lowercase(), a), (&b.to_lowercase(), b))
+}
+
+/// The same, for long lists: each name comes with its lowercase form, made once.
+pub fn natural_lower((la, a): (&str, &str), (lb, b): (&str, &str)) -> std::cmp::Ordering {
     use std::cmp::Ordering::*;
-    let (la, lb) = (a.to_lowercase(), b.to_lowercase());
-    let (mut x, mut y) = (la.as_str(), lb.as_str());
+    let (mut x, mut y) = (la, lb);
     loop {
         let (Some(cx), Some(cy)) = (x.chars().next(), y.chars().next()) else {
             return x.len().cmp(&y.len()).then_with(|| a.cmp(b));

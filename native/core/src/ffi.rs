@@ -2,7 +2,7 @@
 //! Swift and C# need no generated code, and a new call needs no change in the bridge.
 //!
 //! Answers are {"ok": …} or {"error": "…", "code": "…", "signedOut": false}. See include/nimbus_core.h.
-use crate::client::{Client, Ops};
+use crate::client::{Client, Ops, Sort, View};
 use crate::telegram::{Api, Error};
 use crate::{config::App, meta, session};
 use serde::Deserialize;
@@ -23,8 +23,9 @@ enum Call {
     CheckSession { session: String },
 
     // One signed-in app. These wait for their answer: call them away from the thread that draws.
-    /// `saved` is what an earlier answer gave to keep. `api` is only for builds without a built-in one.
-    Start { app: App, device: String, saved: Option<String>, api: Option<ApiKey>, #[serde(default)] demo: bool },
+    /// `saved` is what an earlier answer gave to keep. `cache` is a folder of the app's own, emptied on sign-out.
+    /// `known` in the answer: there's a file list from last time to show while refreshing. `api` is only for builds without a built-in one.
+    Start { app: App, device: String, saved: Option<String>, cache: PathBuf, api: Option<ApiKey>, #[serde(default)] demo: bool },
     SendCode { phone: String },
     Code { code: String },
     Password { password: String },
@@ -32,11 +33,13 @@ enum Call {
     Ready,
     SignOut,
     Refresh { op: Option<String> },
-    Browse { folder: String },
-    Thumb { key: String, to: PathBuf },
+    /// view: folder, all, recent, favorites, photos, videos, music, documents. sort: newest, oldest, name, largest.
+    List { #[serde(default)] view: View, #[serde(default)] folder: String, #[serde(default)] query: String, #[serde(default)] sort: Sort },
+    Overview,
+    Thumb { key: String },
     Download { key: String, to: PathBuf, op: Option<String> },
-    /// For opening: goes into `cache` under its own name, and is there at once the next time.
-    Open { key: String, cache: PathBuf, op: Option<String> },
+    /// For opening: goes into the app's folder under its own name, and is there at once the next time.
+    Open { key: String, op: Option<String> },
     Upload { path: PathBuf, name: String, folder: String, op: Option<String> },
     /// Null when nothing with this name is running.
     Progress { op: String },
@@ -81,25 +84,25 @@ fn client() -> Result<Arc<Client>, Fail> {
     CLIENT.lock().unwrap_or_else(PoisonError::into_inner).clone().ok_or_else(|| "The app hasn't started yet.".into())
 }
 
-fn start(app: App, device: String, saved: Option<String>, api: Option<ApiKey>, demo: bool) -> Result<Value, Fail> {
+fn start(app: App, device: String, saved: Option<String>, cache: PathBuf, api: Option<ApiKey>, demo: bool) -> Result<Value, Fail> {
     let built_in = option_env!("NIMBUS_API_ID").and_then(|i| i.trim().parse().ok()).zip(option_env!("NIMBUS_API_HASH").map(|h| h.trim().to_string()).filter(|h| !h.is_empty()));
     let api = api.map(|a| (a.id, a.hash)).or(built_in);
     if demo {
         #[cfg(feature = "demo")]
         {
-            let c = crate::demo::client(app, saved.is_some_and(|s| !s.is_empty()));
-            let signed_in = c.signed_in();
+            let c = crate::demo::client(app, saved.is_some_and(|s| !s.is_empty()), &cache);
+            let answer = json!({ "signedIn": c.signed_in(), "known": c.known() });
             set_client(Some(c));
-            return Ok(json!({ "signedIn": signed_in }));
+            return Ok(answer);
         }
         #[cfg(not(feature = "demo"))]
         return Err("This build has no demo account.".into());
     }
     let (id, hash) = api.ok_or("This build has no Telegram API key.")?;
-    let c = wait(async { Client::start(app, Api { id, hash, device }, saved.as_deref()) })?;
-    let signed_in = c.signed_in();
+    let c = wait(async { Client::start(app, Api { id, hash, device }, saved.as_deref(), &cache) })?;
+    let answer = json!({ "signedIn": c.signed_in(), "known": c.known() });
     set_client(Some(c));
-    Ok(json!({ "signedIn": signed_in }))
+    Ok(answer)
 }
 
 fn run(c: Call) -> Result<Value, Fail> {
@@ -109,7 +112,7 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::BuildCaption { app, name, meta } => json!(meta::build_caption(app, &name, &meta)),
         Call::Assemble { items } => json!(meta::assemble(&items)),
         Call::CheckSession { session } => json!({ "server": session::import(&session)?.home_dc }),
-        Call::Start { app, device, saved, api, demo } => start(app, device, saved, api, demo)?,
+        Call::Start { app, device, saved, cache, api, demo } => start(app, device, saved, cache, api, demo)?,
         Call::SendCode { phone } => wait(client()?.send_code(&phone))?,
         Call::Code { code } => wait(client()?.code(&code))?,
         Call::Password { password } => wait(client()?.password(&password))?,
@@ -122,10 +125,11 @@ fn run(c: Call) -> Result<Value, Fail> {
             r?
         }
         Call::Refresh { op } => wait(client()?.refresh(&OPS.begin(op).op))?,
-        Call::Browse { folder } => client()?.browse(&folder),
-        Call::Thumb { key, to } => wait(client()?.thumbnail(&key, &to))?,
+        Call::List { view, folder, query, sort } => client()?.list(view, &folder, &query, sort),
+        Call::Overview => client()?.overview(),
+        Call::Thumb { key } => wait(client()?.thumbnail(&key))?,
         Call::Download { key, to, op } => wait(client()?.download(&key, &to, &OPS.begin(op).op))?,
-        Call::Open { key, cache, op } => wait(client()?.open(&key, &cache, &OPS.begin(op).op))?,
+        Call::Open { key, op } => wait(client()?.open(&key, &OPS.begin(op).op))?,
         Call::Upload { path, name, folder, op } => wait(client()?.upload(&path, &name, &folder, &OPS.begin(op).op))?,
         Call::Progress { op } => OPS.get(&op).map_or(Value::Null, |o| json!({ "done": o.done.load(Relaxed), "total": o.total.load(Relaxed) })),
         Call::Cancel { op } => json!(OPS.get(&op).map(|o| o.cancelled.store(true, Relaxed)).is_some()),

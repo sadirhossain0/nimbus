@@ -9,11 +9,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 const CHANNEL: i64 = 7;
 
+#[derive(Default)]
 struct Stored {
     caption: String,
     name: String,
     mime: String,
     bytes: Vec<u8>,
+    picture: Option<&'static [u8]>,
+    seconds: Option<f64>,
 }
 
 #[derive(Default)]
@@ -52,9 +55,14 @@ impl Server {
     fn message(&self, id: i32) -> enums::Message {
         let s = &self.messages[id as usize - 1];
         let media = (!s.name.is_empty()).then(|| -> enums::MessageMedia {
+            let mut attributes = vec![types::DocumentAttributeFilename { file_name: s.name.clone() }.into()];
+            if let Some(duration) = s.seconds {
+                attributes.push(types::DocumentAttributeVideo { round_message: false, supports_streaming: true, nosound: false, duration, w: 640, h: 480, preload_prefix_size: None, video_start_ts: None, video_codec: None }.into());
+            }
+            let small = s.picture.map(|p| vec![types::PhotoSize { r#type: "m".into(), w: 320, h: 240, size: p.len() as i32 }.into()]);
             let document = types::Document {
-                id: id.into(), access_hash: 1, file_reference: vec![1], date: 0, mime_type: s.mime.clone(), size: s.bytes.len() as i64, thumbs: None, video_thumbs: None, dc_id: 2,
-                attributes: vec![types::DocumentAttributeFilename { file_name: s.name.clone() }.into()],
+                id: id.into(), access_hash: 1, file_reference: vec![1], date: 0, mime_type: s.mime.clone(), size: s.bytes.len() as i64, thumbs: small, video_thumbs: None, dc_id: 2,
+                attributes,
             };
             types::MessageMediaDocument {
                 nopremium: false, spoiler: false, video: false, round: false, voice: false, document: Some(document.into()), alt_documents: None, video_cover: None, video_timestamp: None, ttl_seconds: None,
@@ -62,7 +70,7 @@ impl Server {
         });
         let peer: enums::Peer = types::PeerChannel { channel_id: CHANNEL }.into();
         built(&[
-            types::Message::CONSTRUCTOR_ID.to_bytes(), (i32::from(media.is_some()) << 9).to_bytes(), 0i32.to_bytes(), id.to_bytes(), peer.to_bytes(), (1_765_000_000 + id * 40_000).to_bytes(), text(&s.caption),
+            types::Message::CONSTRUCTOR_ID.to_bytes(), (i32::from(media.is_some()) << 9).to_bytes(), 0i32.to_bytes(), id.to_bytes(), peer.to_bytes(), (1_798_000_000 - (self.messages.len() as i32 - id) * 40_000).to_bytes(), text(&s.caption),
             media.map(|m| m.to_bytes()).unwrap_or_default(),
         ])
     }
@@ -94,7 +102,8 @@ impl Server {
             f::upload::GetFile::CONSTRUCTOR_ID => {
                 let r: f::upload::GetFile = read(b)?;
                 let enums::InputFileLocation::InputDocumentFileLocation(l) = r.location else { return Err(no(400, "LOCATION_INVALID")) };
-                let all = &self.messages[l.id as usize - 1].bytes;
+                let m = &self.messages[l.id as usize - 1];
+                let all = if l.thumb_size.is_empty() { &m.bytes[..] } else { m.picture.unwrap_or_default() };
                 let from = (r.offset as usize).min(all.len());
                 let bytes = all[from..(from + r.limit as usize).min(all.len())].to_vec();
                 answer::<f::upload::GetFile>(types::upload::File { r#type: enums::storage::FileType::FileUnknown, mtime: 0, bytes }.into())
@@ -121,7 +130,7 @@ impl Server {
                 for i in 0..parts {
                     bytes.extend(self.parts.remove(&(id, i)).ok_or(Error::MissingPart(i as u32))?);
                 }
-                self.messages.push(Stored { caption: r.message, name, mime: d.mime_type, bytes });
+                self.messages.push(Stored { caption: r.message, name, mime: d.mime_type, bytes, ..Default::default() });
                 let got = types::UpdateNewChannelMessage { message: self.message(self.messages.len() as i32), pts: 0, pts_count: 0 };
                 answer::<f::messages::SendMedia>(types::Updates { updates: vec![got.into()], users: vec![], chats: vec![], date: 0, seq: 0 }.into())
             }
@@ -150,23 +159,50 @@ impl Wire for Demo {
     }
 }
 
-pub fn client(app: App, signed_in: bool) -> Client {
-    let file = |folder: &str, name: &str, bytes: Vec<u8>| Stored {
-        caption: crate::meta::build_caption(app, name, &crate::client::upload_details(name, folder, "").meta), name: name.into(), mime: crate::meta::guess_mime(name, ""), bytes,
+const PICTURES: [&[u8]; 8] = [
+    include_bytes!("../demo/dawn.jpg"), include_bytes!("../demo/lake.jpg"), include_bytes!("../demo/desert.jpg"), include_bytes!("../demo/forest.jpg"),
+    include_bytes!("../demo/dusk.jpg"), include_bytes!("../demo/field.jpg"), include_bytes!("../demo/snow.jpg"), include_bytes!("../demo/night.jpg"),
+];
+
+/// NIMBUS_DEMO_FILES=5000 adds that many photos, to see how the apps do with a large library.
+pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
+    let file = |folder: &str, name: &str, bytes: Vec<u8>, fav: bool| {
+        let mut meta = crate::client::upload_details(name, folder, "").meta;
+        if fav {
+            meta.insert("f".into(), 1.into());
+        }
+        Stored { caption: crate::meta::build_caption(app, name, &meta), name: name.into(), mime: crate::meta::guess_mime(name, ""), bytes, ..Default::default() }
     };
+    let photo = |folder: &str, name: &str, n: usize, fav: bool| Stored { picture: Some(PICTURES[n % 8]), ..file(folder, name, PICTURES[n % 8].to_vec(), fav) };
+    let video = |folder: &str, name: &str, n: usize, seconds: f64| Stored { seconds: Some(seconds), ..Stored { picture: Some(PICTURES[n]), ..file(folder, name, vec![0; 9_437_184], false) } };
     let note = |s: &str| s.as_bytes().to_vec();
-    let messages = vec![
-        file("/Documents", "Rental agreement.pdf", vec![0; 184_320]),
-        file("/Documents", "Budget 2026.csv", note("month,rent,food\nJan,900,310\nFeb,900,280\n")),
-        file("/Documents/School", "Biology notes.txt", note("Cells: the smallest unit of life.\n")),
-        file("/Trips/Lisbon", "Packing list.txt", note("Passport\nCharger\nSunscreen\n")),
-        file("/Trips/Lisbon", "Tickets.pdf", vec![0; 92_160]),
-        file("/Music", "Rainy evening.mp3", vec![0; 3_145_728]),
-        file("/", "Welcome.txt", note("This is a demo account. Nothing here is in Telegram.\n")),
-        file("/", "Garden plan.pdf", vec![0; 1_258_291]),
-        file("/", "Recording.wav", vec![0; 12_582_912]),
-    ];
+    let many = std::env::var("NIMBUS_DEMO_FILES").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
+    let mut messages: Vec<Stored> = (0..many).map(|i| photo("/Camera", &format!("IMG_{:05}.jpg", i + 1), i, false)).collect();
+    messages.extend([
+        file("/Documents", "Rental agreement.pdf", vec![0; 184_320], true),
+        file("/Documents", "Budget 2026.csv", note("month,rent,food\nJan,900,310\nFeb,900,280\n"), false),
+        file("/Documents/School", "Biology notes.txt", note("Cells: the smallest unit of life.\n"), false),
+        file("/Work", "Presentation.pptx", vec![0; 2_411_724], false),
+        file("/Work", "Project files.zip", vec![0; 5_242_880], false),
+        file("/Trips/Lisbon", "Packing list.txt", note("Passport\nCharger\nSunscreen\n"), false),
+        file("/Trips/Lisbon", "Tickets.pdf", vec![0; 92_160], false),
+        file("/Music", "Rainy evening.mp3", vec![0; 3_145_728], true),
+        file("/Music", "Long way home.mp3", vec![0; 4_194_304], false),
+        photo("/Trips/Lisbon", "Harbour.jpg", 4, true),
+        photo("/Trips/Lisbon", "Old town.jpg", 2, false),
+        photo("/Camera", "IMG_2041.jpg", 7, false),
+        photo("/Camera", "IMG_2042.jpg", 6, false),
+        photo("/Camera", "IMG_2043.jpg", 5, true),
+        file("/", "Recording.wav", vec![0; 12_582_912], false),
+        file("/", "Garden plan.pdf", vec![0; 1_258_291], false),
+        file("/", "Welcome.txt", note("This is a demo account. Nothing here is in Telegram.\n"), false),
+        photo("/Camera", "IMG_2044.jpg", 3, false),
+        photo("/Camera", "IMG_2045.jpg", 2, false),
+        video("/Camera", "Morning walk.mp4", 1, 45.0),
+        photo("/Camera", "IMG_2046.jpg", 1, false),
+        photo("/Camera", "IMG_2047.jpg", 0, false),
+    ]);
     let wire = Arc::new(Demo(Mutex::new(Server { messages, parts: HashMap::new() })));
     let tg = Telegram::over(app, Api { id: 1, hash: String::new(), device: "Demo".into() }, wire);
-    Client::demo(app, tg, Channel { id: CHANNEL.to_string(), hash: "1".into(), title: "Nimbus Cloud".into() }, signed_in)
+    Client::demo(app, tg, Channel { id: CHANNEL.to_string(), hash: "1".into(), title: "Nimbus Cloud".into() }, signed_in, cache)
 }
