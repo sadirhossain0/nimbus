@@ -14,9 +14,10 @@ enum Shots {
                 exit(1)
             }
         }
-        func shot(_ name: String) async {
+        func isSettings(_ w: NSWindow) -> Bool { w.isVisible && w.identifier?.rawValue.contains("Settings") == true }
+        func shot(_ name: String, settings: Bool = false) async {
             try? await Task.sleep(nanoseconds: 900_000_000)
-            let window = NSApp.windows.first { $0.isVisible && $0.contentView != nil && $0.sheetParent == nil && !$0.className.contains("Popover") }
+            let window = settings ? NSApp.windows.first { isSettings($0) } : NSApp.windows.first { !isSettings($0) && $0.isVisible && $0.contentView != nil && $0.sheetParent == nil && !$0.className.contains("Popover") }
             let popover = NSApp.windows.first { $0.isVisible && $0.className.contains("Popover") }
             guard let view = (window?.attachedSheet ?? popover ?? window)?.contentView?.superview, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return need(false, "no window for \(name)") }
             view.cacheDisplay(in: view.bounds, to: image)
@@ -28,6 +29,11 @@ enum Shots {
         say("Started")
         need(model.step == .phone, "sign-in isn't shown")
         await shot("1-sign-in")
+        model.useQR()
+        for _ in 0..<40 where model.dots.isEmpty { try? await Task.sleep(nanoseconds: 50_000_000) }
+        need(!model.dots.isEmpty && model.trouble == nil, "there's no code to scan")
+        await shot("1b-qr")
+        model.usePhone()
         await model.submit("+1 555 0100")
         need(model.step == .code, "no code step")
         await model.submit("9")
@@ -147,6 +153,23 @@ enum Shots {
         await model.restore(model.pickedFiles)
         need(model.entries.isEmpty && model.trouble == nil, "they aren't restored")
         await shot("15-trash-empty")
+        // Settings, and the windows about versions and problems.
+        model.set("accent", "green")
+        model.openSettings()
+        for tab in ["general", "uploads", "account"] {
+            model.tab = tab
+            await shot("16-settings-\(tab)", settings: true)
+        }
+        NSApp.windows.first { isSettings($0) }?.close()
+        need(model.newer != nil && model.trouble == nil, "the newer version isn't shown")
+        await model.whatsNew()
+        await shot("17-whats-new")
+        model.asking = nil
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        await look(.newer, "18-newer")
+        await look(.report, "19-report")
+        model.set("accent", "system")
+        need(model.trouble == nil, "a window failed")
         await model.signOut()
         need(model.step == .phone, "still signed in")
         print("All screens done")

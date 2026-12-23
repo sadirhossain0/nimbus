@@ -16,6 +16,7 @@ struct Files: View {
             Side(model: model, leaving: $leaving).navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 300)
         } detail: {
             VStack(spacing: 0) {
+                NewerBar(model: model)
                 if model.offline { OfflineBar(model: model) }
                 LeftBar(model: model)
                 Chips(model: model)
@@ -24,7 +25,7 @@ struct Files: View {
                 Jobs(model: model)
             }
             .overlay(alignment: .bottom) { SaidView(model: model).padding(.bottom, model.picked.isEmpty ? 0 : 40).animation(.easeOut(duration: 0.15), value: model.said?.id) }
-            .overlay { if dropping { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: 3).padding(4).allowsHitTesting(false) } }
+            .overlay { if dropping { RoundedRectangle(cornerRadius: 8).strokeBorder(model.wear.colour, lineWidth: 3).padding(4).allowsHitTesting(false) } }
             .onDrop(of: [.fileURL], isTargeted: $dropping) { items in
                 guard model.loaded, !model.inTrash else { return false }
                 Task { @MainActor in
@@ -126,6 +127,9 @@ private struct Side: View {
                 if model.refreshing { ProgressView().controlSize(.small) }
                 Menu {
                     Button("Refresh") { Task { await model.refresh() } }
+                    Button("Settings…") { model.openSettings() }
+                    Button("Report a Problem…") { model.asking = .report }
+                    Divider()
                     Button("Sign Out…") { leaving = true }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Account")
@@ -135,7 +139,7 @@ private struct Side: View {
     }
 
     private func row(_ p: Place) -> some View {
-        Label { Text(p.title) } icon: { Image(systemName: p.symbol).foregroundStyle(Color.accentColor) }.badge(p.view == "all" ? model.overview.files : model.overview.counts[p.view] ?? 0).tag(p)
+        Label { Text(p.title) } icon: { Image(systemName: p.symbol).foregroundStyle(model.wear.colour) }.badge(p.view == "all" ? model.overview.files : model.overview.counts[p.view] ?? 0).tag(p)
     }
 }
 
@@ -284,7 +288,7 @@ private struct Grid: View {
                             }
                         }
                         .padding(6)
-                        .background(model.chosen.contains(e.id) ? Color.accentColor.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 14))
+                        .background(model.chosen.contains(e.id) ? model.wear.colour.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 14))
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2) { Task { await model.open(e) } }
                         .simultaneousGesture(TapGesture().onEnded { model.pick(e, NSEvent.modifierFlags) })

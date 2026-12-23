@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A window that asks something before files are changed.
 enum Asking: Identifiable {
-    case newFolder(String), renameFolder(Folder), rename(Item), renameMany([Item]), tags([Item]), put([Item], copy: Bool), details(Details), unfinished
+    case newFolder(String), renameFolder(Folder), rename(Item), renameMany([Item]), tags([Item]), put([Item], copy: Bool), details(Details), unfinished, whatsNew(String, [Note]), newer, report
     var id: String {
         switch self {
         case .newFolder(let inside): return "new " + inside
@@ -14,6 +14,9 @@ enum Asking: Identifiable {
         case .put(_, let copy): return copy ? "copy" : "move"
         case .details(let d): return "details " + d.file.key
         case .unfinished: return "unfinished"
+        case .whatsNew: return "what's new"
+        case .newer: return "newer"
+        case .report: return "report"
         }
     }
 }
@@ -243,9 +246,18 @@ struct AskSheet: View {
             case .put(let files, let copy): PutSheet(model: model, files: files, copy: copy, close: close)
             case .details(let d): DetailsSheet(model: model, details: d, close: close)
             case .unfinished: UnfinishedSheet(model: model, close: close)
+            case .whatsNew(let version, let notes): WhatsNewSheet(version: version, notes: notes, close: close)
+            case .newer: NewerSheet(model: model, close: close)
+            case .report: ReportSheet(model: model, close: close)
             }
         }
-        .padding(20).frame(width: 400)
+        .padding(20).frame(width: wide ? 480 : 400).tint(model.wear.colour)
+    }
+    private var wide: Bool {
+        switch asking {
+        case .whatsNew, .newer, .report: return true
+        default: return false
+        }
     }
     private func close() { model.asking = nil }
 }

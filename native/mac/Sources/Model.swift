@@ -114,10 +114,17 @@ struct Job: Identifiable {
 
 @MainActor
 final class Model: ObservableObject {
-    enum Step { case loading, phone, code, password, files }
+    enum Step { case loading, phone, qr, code, password, files }
 
     @Published var step = Step.loading
     @Published var hint: String?
+    /// The code to scan: rows of 0 and 1.
+    @Published var dots: [String] = []
+    var scanning: Task<Void, Never>?
+    @Published var wear: Wear
+    /// Which part of the settings is open.
+    @Published var tab = "general"
+    @Published var newer: Newer?
     @Published var busy = false
     @Published var trouble: Trouble?
     @Published private(set) var place = Place(view: "home")
@@ -156,7 +163,10 @@ final class Model: ObservableObject {
     private var ops = 0
     private var showing: Task<Void, Never>?
 
-    init(demo: Bool) { self.demo = demo }
+    init(demo: Bool) {
+        self.demo = demo
+        wear = Wear(Engine.now("settings", ["at": Self.settingsFile]))
+    }
 
     static var cache: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("app.nimbus.cloud.preview", isDirectory: true)
@@ -213,19 +223,22 @@ final class Model: ObservableObject {
         guard !busy else { return }
         busy = true
         await guarded {
-            let a = try await Engine.object(call, fields)
-            switch a["step"] as? String {
-            case "code": self.step = .code
-            case "password":
-                self.hint = a["hint"] as? String
-                self.step = .password
-            default:
-                self.save(a["saved"])
-                self.busy = false
-                self.enter(known: false)
-            }
+            self.next(try await Engine.object(call, fields))
         }
         busy = false
+    }
+
+    func next(_ a: [String: Any]) {
+        switch a["step"] as? String {
+        case "code": step = .code
+        case "password":
+            hint = a["hint"] as? String
+            step = .password
+        default:
+            save(a["saved"])
+            busy = false
+            enter(known: false)
+        }
     }
 
     func submit(_ value: String) async {
@@ -255,7 +268,7 @@ final class Model: ObservableObject {
         query = ""
         (picks, understood, filtering, unfinished) = (Picks(), [], false, [])
         chosen = []
-        (asking, sure, said) = (nil, nil, nil)
+        (asking, sure, said, newer) = (nil, nil, nil, nil)
         account = ""
         loaded = false
         offline = false
@@ -270,6 +283,7 @@ final class Model: ObservableObject {
         loaded = known
         step = .files
         if known { showSoon() }
+        Task { await opened() }
         Task { await refresh() }
     }
 

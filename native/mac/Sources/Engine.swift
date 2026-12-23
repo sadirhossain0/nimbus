@@ -16,14 +16,22 @@ enum Engine {
         let broken = Problem(text: "Something went wrong inside Nimbus.", code: "ENGINE")
         guard let data = try? JSONSerialization.data(withJSONObject: request), let text = String(data: data, encoding: .utf8) else { throw broken }
         // Its own thread: a call waits for Telegram, and Swift's shared ones aren't meant for waiting.
-        let answer: String = await withCheckedContinuation { done in
-            Thread.detachNewThread {
-                let out = nimbus_call(text)!
-                let copy = String(cString: out)
-                nimbus_free(out)
-                done.resume(returning: copy)
-            }
-        }
+        let answer: String = await withCheckedContinuation { done in Thread.detachNewThread { done.resume(returning: call(text)) } }
+        return try read(answer)
+    }
+    /// Only for what doesn't wait for anything, before there's a window.
+    static func now(_ name: String, _ fields: [String: Any]) -> [String: Any] {
+        guard let data = try? JSONSerialization.data(withJSONObject: fields.merging(["call": name]) { $1 }) else { return [:] }
+        return (try? read(call(String(decoding: data, as: UTF8.self)))) as? [String: Any] ?? [:]
+    }
+
+    private static func call(_ text: String) -> String {
+        let out = nimbus_call(text)!
+        defer { nimbus_free(out) }
+        return String(cString: out)
+    }
+    private static func read(_ answer: String) throws -> Any {
+        let broken = Problem(text: "Something went wrong inside Nimbus.", code: "ENGINE")
         guard let all = try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any] else { throw broken }
         if let error = all["error"] as? String {
             throw Problem(text: error, code: all["code"] as? String ?? "", signedOut: all["signedOut"] as? Bool ?? false)
