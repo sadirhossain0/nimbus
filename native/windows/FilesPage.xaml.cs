@@ -65,6 +65,7 @@ public partial class FilesPage : UserControl
         loaded = known;
         Update();
         if (known) await List(true);
+        Opened();
         await Refresh();
     }
 
@@ -404,7 +405,8 @@ public partial class FilesPage : UserControl
         b.ContextMenu!.PlacementTarget = b;
         b.ContextMenu.IsOpen = true;
     }
-    private async void OnSignOut(object sender, RoutedEventArgs e)
+    private async void OnSignOut(object sender, RoutedEventArgs e) => await ConfirmSignOut();
+    private async Task ConfirmSignOut()
     {
         if (MessageBox.Show(Main, "Sign out of this computer?\n\nYour files stay in Telegram.", "Nimbus", MessageBoxButton.OKCancel) == MessageBoxResult.OK) await Main.SignOut();
     }
@@ -447,6 +449,7 @@ public partial class FilesPage : UserControl
             case (ModifierKeys.Control | ModifierKeys.Shift, Key.O): if (loaded && Upload.IsVisible) OnUploadFolder(this, e); break;
             case (ModifierKeys.Control, Key.V) when Keyboard.FocusedElement is not TextBox: Later(Paste); break;
             case (ModifierKeys.Control | ModifierKeys.Shift, Key.F): if (loaded) Later(PickFilters); break;
+            case (ModifierKeys.Control, Key.OemComma): Later(ShowSettings); break;
             case (ModifierKeys.Alt, Key.Enter) when Picked is [FileEntry one]: Later(() => ShowDetails(one)); break;
             case (ModifierKeys.Control, Key.D1): Look(true); break;
             case (ModifierKeys.Control, Key.D2): Look(false); break;

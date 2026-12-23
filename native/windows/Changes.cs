@@ -22,7 +22,7 @@ public sealed class Asking : Window
 {
     public Button Yes { get; }
 
-    public Asking(Window owner, string title, string about, string yes, UIElement? body = null, UIElement? extra = null, string? no = "Cancel")
+    public Asking(Window owner, string title, string about, string yes, UIElement? body = null, UIElement? extra = null, string? no = "Cancel", double wide = 380)
     {
         (Title, Owner, SizeToContent, ResizeMode, WindowStartupLocation, ShowInTaskbar) = (title, owner, SizeToContent.WidthAndHeight, ResizeMode.NoResize, WindowStartupLocation.CenterOwner, false);
         Yes = new Button { Content = yes, MinWidth = 90, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
@@ -30,7 +30,7 @@ public sealed class Asking : Window
         Yes.Click += (_, _) => Finish();
         // Without a second button, Escape presses this one.
         Yes.IsCancel = no == null;
-        var all = new StackPanel { Margin = new Thickness(24), Width = 380 };
+        var all = new StackPanel { Margin = new Thickness(24), Width = wide };
         all.Children.Add(new TextBlock { Text = title, FontSize = 20, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) });
         if (about != "") all.Children.Add(new TextBlock { Text = about, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) });
         if (body != null) all.Children.Add(body);

@@ -6,11 +6,14 @@
         <StackPanel x:Name="SignInPage" Visibility="Collapsed" Width="340" VerticalAlignment="Center">
             <TextBlock x:Name="SignInTitle" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" />
             <TextBlock x:Name="SignInText" Margin="0,8,0,16" TextWrapping="Wrap" Opacity="0.75" />
+            <Border x:Name="Code" Background="White" CornerRadius="8" Padding="16" HorizontalAlignment="Center" Visibility="Collapsed">
+                <Image x:Name="CodeDots" Width="200" Height="200" RenderOptions.EdgeMode="Aliased" AutomationProperties.Name="QR code" />
+            </Border>
             <TextBlock x:Name="FieldLabel" Margin="0,0,0,6" />
             <TextBox x:Name="Plain" KeyDown="OnFieldKey" AutomationProperties.LabeledBy="{Binding ElementName=FieldLabel}" />
             <PasswordBox x:Name="Secret" KeyDown="OnFieldKey" AutomationProperties.LabeledBy="{Binding ElementName=FieldLabel}" />
             <Button x:Name="Next" Style="{DynamicResource AccentButtonStyle}" Margin="0,16,0,0" HorizontalAlignment="Stretch" Click="OnNext" />
-            <Button x:Name="Other" Content="Use another number" Margin="0,8,0,0" HorizontalAlignment="Stretch" Click="OnOther" />
+            <Button x:Name="Other" Margin="0,8,0,0" HorizontalAlignment="Stretch" Click="OnOther" />
         </StackPanel>
 
         <local:FilesPage x:Name="FilesPage" Visibility="Collapsed" />

@@ -112,6 +112,8 @@
                     <Button.ContextMenu>
                         <ContextMenu>
                             <MenuItem Header="Refresh" InputGestureText="F5" Click="OnRefresh" />
+                            <MenuItem Header="Settings" InputGestureText="Ctrl+," Click="OnSettings" />
+                            <MenuItem Header="Report a problem" Click="OnReport" />
                             <MenuItem Header="Sign out" Click="OnSignOut" />
                         </ContextMenu>
                     </Button.ContextMenu>
@@ -198,6 +200,12 @@
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Content="Show" Click="OnUnfinished" />
                         <TextBlock x:Name="LeftText" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </DockPanel>
+                </Border>
+                <Border x:Name="Newer" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,8" Padding="14,8" CornerRadius="6" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="What's new" Click="OnNewer" />
+                        <TextBlock x:Name="NewerText" VerticalAlignment="Center" TextWrapping="Wrap" />
                     </DockPanel>
                 </Border>
                 <Border x:Name="Offline" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,8" Padding="14,8" CornerRadius="6" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">

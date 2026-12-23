@@ -11,17 +11,23 @@ namespace Nimbus;
 /// <summary>The window: starting, signing in and out, and problems. The files themselves are in FilesPage.</summary>
 public partial class MainWindow : Window
 {
-    private enum Step { Phone, Code, Password }
+    private enum Step { Phone, Qr, Code, Password }
 
+    public bool Demo => demo;
     private readonly bool demo = Environment.GetCommandLineArgs().Contains("--demo");
     private Step step;
     private bool busy, toldKeep;
+    /// <summary>Asking whether the code was scanned stops when this goes up.</summary>
+    private int scan;
     /// <summary>During the walk through the screens, problems are read here instead of shown.</summary>
     private Problem? last;
     public bool Walking { get; private set; }
 
     public MainWindow()
     {
+        // Before there's anything on screen. An engine that isn't there is told about later, by Start.
+        try { Theme.Wear(Engine.Now("settings", new { at = Path.Combine(Keep.Folder, "settings.json") })!); }
+        catch (Exception e) when (e is Problem or DllNotFoundException) { }
         InitializeComponent();
         FilesPage.Main = this;
         Loaded += async (_, _) => { await Start(); await WalkIfAsked(); };
@@ -98,18 +104,23 @@ public partial class MainWindow : Window
         step = s;
         (SignInTitle.Text, SignInText.Text, FieldLabel.Text) = s switch
         {
+            Step.Qr => ("Sign in with your phone", "In Telegram on your phone, open Settings, Devices, Link Desktop Device, and point it at this code.", ""),
             Step.Code => ("Enter the code", "Telegram sent a code to your Telegram app.", "Code"),
             Step.Password => ("Enter your password", "Your account has two-step verification." + (hint == null ? "" : $" Hint: {hint}"), "Telegram password"),
             _ => ("Sign in to Nimbus", "Use the phone number of your Telegram account.", "Phone number, like +1 555 0100"),
         };
         Plain.Text = "";
         Secret.Password = "";
-        Plain.Visibility = s == Step.Password ? Visibility.Collapsed : Visibility.Visible;
+        Code.Visibility = s == Step.Qr ? Visibility.Visible : Visibility.Collapsed;
+        FieldLabel.Visibility = Next.Visibility = s == Step.Qr ? Visibility.Collapsed : Visibility.Visible;
+        Other.Content = s switch { Step.Phone => "Use a QR code", Step.Qr => "Use a phone number", _ => "Use another number" };
+        scan++;
+        CodeDots.Source = null;
+        Plain.Visibility = s is Step.Password or Step.Qr ? Visibility.Collapsed : Visibility.Visible;
         Secret.Visibility = s == Step.Password ? Visibility.Visible : Visibility.Collapsed;
         Next.Content = s == Step.Phone ? "Next" : "Sign in";
-        Other.Visibility = s == Step.Phone ? Visibility.Collapsed : Visibility.Visible;
         Show(SignInPage);
-        if (s == Step.Password) Secret.Focus(); else Plain.Focus();
+        if (s == Step.Password) Secret.Focus(); else if (s == Step.Qr) Other.Focus(); else Plain.Focus();
     }
 
     private async Task Submit(string value)
@@ -125,16 +136,52 @@ public partial class MainWindow : Window
                 Step.Code => await Engine.Ask("code", new { code = value }),
                 _ => await Engine.Ask("password", new { password = value }),
             };
-            switch ((string?)a!["step"])
-            {
-                case "code": ShowStep(Step.Code); break;
-                case "password": ShowStep(Step.Password, (string?)a["hint"]); break;
-                default: Save(a["saved"]); Enter(false); break;
-            }
+            NextStep(a!);
         });
         busy = false;
         SignInPage.IsEnabled = true;
         if (SignInPage.IsVisible && step != Step.Password) Plain.Focus();
+    }
+
+    private void NextStep(JsonNode a)
+    {
+        switch ((string?)a["step"])
+        {
+            case "code": ShowStep(Step.Code); break;
+            case "password": ShowStep(Step.Password, (string?)a["hint"]); break;
+            default: Save(a["saved"]); Enter(false); break;
+        }
+    }
+
+    /// <summary>Shows a code, and asks every few seconds whether it was scanned. Each code works for half a minute.</summary>
+    private async Task Scan()
+    {
+        ShowStep(Step.Qr);
+        var mine = scan;
+        if (!await Guarded(async () =>
+        {
+            while (scan == mine)
+            {
+                JsonNode a;
+                try { a = (await Engine.Ask("qr"))!; } catch (Problem) when (scan != mine) { return; }
+                if (scan != mine) return;
+                if ((string?)a["step"] != "qr") { NextStep(a); return; }
+                CodeDots.Source = Dots([.. a["dots"]!.AsArray().Select(d => (string)d!)]);
+                await Task.Delay(3000);
+            }
+        }) && scan == mine) ShowStep(Step.Phone);
+    }
+
+    private static DrawingImage Dots(string[] rows)
+    {
+        var all = new GeometryGroup();
+        // Also the empty edge, so every code is drawn at the same size.
+        for (var y = 0; y < rows.Length; y++)
+            for (var x = 0; x < rows.Length; x++)
+                if (rows[y][x] == '1') all.Children.Add(new RectangleGeometry(new Rect(x, y, 1, 1)));
+        var image = new DrawingImage(new GeometryDrawing(Brushes.Black, null, all));
+        image.Freeze();
+        return image;
     }
 
     private async void OnNext(object sender, RoutedEventArgs e) => await Submit(step == Step.Password ? Secret.Password : Plain.Text);
@@ -144,7 +191,7 @@ public partial class MainWindow : Window
         e.Handled = true;
         await Submit(step == Step.Password ? Secret.Password : Plain.Text);
     }
-    private void OnOther(object sender, RoutedEventArgs e) => ShowStep(Step.Phone);
+    private async void OnOther(object sender, RoutedEventArgs e) { if (step == Step.Phone) await Scan(); else ShowStep(Step.Phone); }
 
     public async Task SignOut()
     {
@@ -220,6 +267,12 @@ public partial class MainWindow : Window
         {
             Need(SignInPage.IsVisible, "sign-in isn't shown");
             await Shot("1-sign-in");
+            var scanning = Scan();
+            await Task.Delay(500);
+            Need(CodeDots.Source != null && last == null, "there's no code to scan");
+            await Shot("1b-qr");
+            ShowStep(Step.Phone);
+            await scanning;
             await Submit("+1 555 0100");
             Need(step == Step.Code, "no code step");
             await Submit("9");
@@ -360,6 +413,29 @@ public partial class MainWindow : Window
             await FilesPage.Restore(Files());
             Need(FilesPage.Entries.Count == 0 && last == null, "they aren't restored");
             await Shot("18-trash-empty");
+            // Settings and the windows from there, with another colour.
+            foreach (var part in new[] { "19-settings", "20-settings-below" }) 
+            {
+                FilesPage.Answer = async w =>
+                {
+                    await Task.Delay(500);
+                    if (part == "19-settings") Under<RadioButton>(w).ElementAt(2).IsChecked = true;
+                    else Under<ScrollViewer>(w).First(x => x.ScrollableHeight > 0).ScrollToEnd();
+                    await Shot(part, w);
+                    return true;
+                };
+                await FilesPage.ShowSettings();
+                Need(last == null, "the settings failed");
+            }
+            Reply("21-whats-new", "");
+            await FilesPage.WhatsNew((await Engine.Ask("about"))!);
+            Reply("22-newer", "");
+            await FilesPage.ShowNewer();
+            Reply("23-report", "It was slow");
+            await FilesPage.Report();
+            await Shot("24-green");
+            await Engine.Ask("settings", new { set = new { accent = "system" } });
+            Need(last == null, "a window failed");
             await SignOut();
             Need(SignInPage.IsVisible, "still signed in");
         }
