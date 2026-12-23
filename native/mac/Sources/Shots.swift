@@ -167,7 +167,7 @@ enum Shots {
         SlidesWindow.close()
         model.back()
         need(model.photo == nil && model.shown?.place == camera, "the photo is still there")
-        let photos = Array(Model.files(model.entries).prefix(3))
+        let photos = Array(Model.files(model.entries).filter { $0.kind == "photo" }.prefix(3))
         await look(.renameMany(photos), "12-rename-many")
         await model.rename(photos, how: ["mode": "number", "text": "Holiday", "start": 1])
         need(model.entries.filter { $0.name.hasPrefix("Holiday") }.count == 3 && model.trouble == nil, "the three have no new names")
