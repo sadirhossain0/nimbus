@@ -156,7 +156,6 @@ pub struct Links {
     fails: u32,
     until: Option<Instant>,
     /// Files that arrived in this library: how many times, and the last in words.
-    news: (u64, String),
     /// Which link each person's chat uses, and when they were told that words aren't saved.
     guests: HashMap<i64, String>,
     told: HashMap<i64, Instant>,
@@ -176,7 +175,7 @@ impl Drop for Links {
 impl Links {
     pub fn new(web: Arc<dyn BotApi>) -> Links {
         Links {
-            web, bot: None, looked: None, status: "starting", saved: 0, admin: None, round: 0, offset: 0, fails: 0, until: None, news: (0, String::new()), guests: HashMap::new(), told: HashMap::new(),
+            web, bot: None, looked: None, status: "starting", saved: 0, admin: None, round: 0, offset: 0, fails: 0, until: None, guests: HashMap::new(), told: HashMap::new(),
             lists: HashMap::new(), one: Default::default(), wake: Default::default(), task: None,
         }
     }
@@ -191,10 +190,6 @@ impl Links {
             self.wake.notify_one();
         }
     }
-}
-/// How many times files arrived, and the last of it in words.
-pub(super) fn news(c: &Client) -> (u64, String) {
-    lock(&c.links).news.clone()
 }
 
 /// Couldn't be finished because the network or Telegram is down: Telegram hands it over again.
@@ -540,9 +535,7 @@ impl Client {
             s.offset = u["update_id"].as_i64().unwrap_or(s.offset - 1) + 1;
         }
         for (label, (n, from)) in arrived {
-            let words = format!("{} from {} arrived in {label}", if n == 1 { "A file".into() } else { format!("{n} files") }, from.join(", "));
-            let mut s = lock(&self.links);
-            s.news = (s.news.0 + 1, words);
+            self.tell(format!("{} from {} arrived in {label}", if n == 1 { "A file".into() } else { format!("{n} files") }, from.join(", ")));
         }
     }
 

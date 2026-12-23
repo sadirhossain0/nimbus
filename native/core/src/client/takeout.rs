@@ -206,6 +206,9 @@ impl Client {
             let mut t = lock(&c.takeout);
             if t.round == round {
                 t.state = "done";
+                let words = if t.failed > 0 { format!("Google Photos: {} came in, {} didn't", t.done, t.failed) } else { "Your Google Photos are in Nimbus".into() };
+                drop(t);
+                c.tell(words);
             }
         });
         Ok(self.takeout())

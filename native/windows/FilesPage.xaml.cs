@@ -436,15 +436,24 @@ public partial class FilesPage : UserControl
                 if (!jobs.Contains(job)) jobs.Add(job);
                 try
                 {
-                    var p = await Engine.Ask("progress", new { op = job.Op });
+                    var p = await Engine.Ask("progress", new { op = job.Op, before = job.Batch.Before, whole = job.Batch.Whole });
+                    job.About = (string?)p?["words"] ?? job.About;
                     if (p != null && (double)p["total"]! > 0) job.Part = Math.Min(1, (double)p["done"]! / (double)p["total"]!);
                 }
                 catch (Problem) { }
             }
         }
         var watch = Watch();
-        await Main.Guarded(() => work(job));
+        var began = DateTime.UtcNow;
+        var fine = await Main.Guarded(() => work(job));
         done = true;
+        // It took a while: what's said about it is also said outside the window.
+        if (DateTime.UtcNow - began > TimeSpan.FromSeconds(10))
+        {
+            if (!fine && Main.LastTrouble is Problem p && p.Code != "CANCELLED") Notice(p.Message);
+            else if (saidAt > began) Notice(SaidText.Text);
+            else longAt = DateTime.UtcNow;
+        }
         jobs.Remove(job);
         await watch;
     }
@@ -489,8 +498,18 @@ public partial class FilesPage : UserControl
         });
     }
 
+    /// <summary>When something was said last, and when something long ended without a word yet.</summary>
+    private DateTime saidAt, longAt;
+    /// <summary>Said by Windows when nobody is looking at Nimbus.</summary>
+    private void Notice(string words)
+    {
+        if (!Main.IsActive && !Main.Walking) Main.Desk.Say(words);
+    }
     public async void Toast(string words, (string, object)? back = null)
     {
+        saidAt = DateTime.UtcNow;
+        if (saidAt - longAt < TimeSpan.FromSeconds(1)) Notice(words);
+        longAt = default;
         undo = back;
         Undo.Visibility = back == null ? Visibility.Collapsed : Visibility.Visible;
         var mine = ++saying;

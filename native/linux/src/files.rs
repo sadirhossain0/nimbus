@@ -7,7 +7,7 @@ use gtk::{gdk, gio, glib};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 mod changes;
 mod chats;
@@ -111,6 +111,8 @@ pub struct Files {
     pub newer: adw::Banner,
     left: adw::Banner,
     sending: Cell<u32>,
+    /// When something that took a while ended: what's said right after it is also said outside the window.
+    long: Cell<Option<Instant>>,
     new_folder: gtk::Button,
     trash_note: adw::Banner,
     copies_note: adw::Banner,
@@ -304,7 +306,7 @@ impl Files {
         let scanner = scan::Scanner::new();
         over.add_named(&scanner.all, Some("scan"));
         Files {
-            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&over)); t }, over, photo, film, music, atlas, scanner, door, people, storage, chats, spaces, copies_note, sorter: sort, lock, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
+            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&over)); t }, over, photo, film, music, atlas, scanner, door, people, storage, chats, spaces, copies_note, sorter: sort, lock, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), long: Cell::new(None), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
             home, store, grid, lines, grid_at, lines_at, places, jobs, jobs_at, drop_area: main.upcast(), place: RefCell::new(Place::view("home")), before: RefCell::default(), likes: Likes::read(), shown: RefCell::default(), loaded: Cell::new(false),
             refreshing: Cell::new(false), turn: Cell::new(0), next_job: Cell::new(0), enter: Cell::new(false), menu,
         }
@@ -359,6 +361,7 @@ impl Files {
         self.likes.get("sort").filter(|s| SORTS.iter().any(|x| x.0 == s)).unwrap_or_else(|| "newest".into())
     }
     pub fn toast(&self, words: &str) {
+        self.after_long(words);
         self.all.add_toast(adw::Toast::new(&glib::markup_escape_text(words)));
     }
 }
@@ -1051,22 +1054,44 @@ impl Ui {
     }
 }
 
+impl Files {
+    /// Said outside the window when nobody is looking at it.
+    pub fn notice(&self, words: &str) {
+        let Some(w) = self.all.root().and_downcast::<gtk::Window>().filter(|w| !w.is_active()) else { return };
+        let n = gio::Notification::new("Nimbus");
+        n.set_body(Some(words));
+        if let Some(app) = w.application() { app.send_notification(Some("finished"), &n) }
+    }
+    pub fn after_long(&self, words: &str) {
+        if self.long.take().is_some_and(|at| at.elapsed() < Duration::from_secs(1)) {
+            self.notice(words);
+        }
+    }
+}
+
 /// One upload or download, with its progress and a way to stop it, at the bottom of the window.
 struct Job {
     op: String,
     row: gtk::Box,
     title: gtk::Label,
     going: Rc<Cell<bool>>,
+    /// Of several files, the bytes of those before this one, and of all of them.
+    batch: Rc<Cell<(u64, Option<u64>)>>,
+    began: Instant,
 }
 impl Job {
     fn new(f: &Files, words: &str) -> Job {
         let n = f.next_job.get() + 1;
         f.next_job.set(n);
         let op = format!("job{n}");
-        let title = gtk::Label::builder().label(words).ellipsize(gtk::pango::EllipsizeMode::Middle).xalign(0.0).build();
+        let title = gtk::Label::builder().label(words).ellipsize(gtk::pango::EllipsizeMode::Middle).xalign(0.0).hexpand(true).build();
+        let about = gtk::Label::builder().css_classes(["caption", "dim-label", "numeric"]).build();
+        let line = gtk::Box::builder().spacing(12).build();
+        line.append(&title);
+        line.append(&about);
         let progress = gtk::ProgressBar::new();
         let texts = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).hexpand(true).valign(gtk::Align::Center).build();
-        texts.append(&title);
+        texts.append(&line);
         texts.append(&progress);
         let cancel = gtk::Button::builder().icon_name("process-stop-symbolic").tooltip_text("Cancel").css_classes(["flat", "circular"]).valign(gtk::Align::Center).build();
         let row = gtk::Box::builder().spacing(12).build();
@@ -1078,13 +1103,15 @@ impl Job {
         let id = op.clone();
         cancel.connect_clicked(move |_| drop(glib::spawn_future_local(ask(json!({ "call": "cancel", "op": id })))));
         let going = Rc::new(Cell::new(true));
-        let (on, id, r, at) = (going.clone(), op.clone(), row.clone(), f.jobs_at.clone());
+        let batch = Rc::new(Cell::new((0, None)));
+        let (on, id, r, at, all) = (going.clone(), op.clone(), row.clone(), f.jobs_at.clone(), batch.clone());
         glib::spawn_future_local(async move {
             glib::timeout_future(Duration::from_millis(250)).await;
             while on.get() {
                 r.set_visible(true);
                 at.set_reveal_child(true);
-                if let Ok(p) = ask(json!({ "call": "progress", "op": id })).await {
+                if let Ok(p) = ask(json!({ "call": "progress", "op": id, "before": all.get().0, "whole": all.get().1 })).await {
+                    if let Some(w) = p["words"].as_str() { about.set_label(w) }
                     if let (Some(d), Some(t)) = (p["done"].as_f64(), p["total"].as_f64().filter(|t| *t > 0.0)) {
                         progress.set_fraction((d / t).min(1.0));
                     }
@@ -1092,13 +1119,14 @@ impl Job {
                 glib::timeout_future(Duration::from_millis(200)).await;
             }
         });
-        Job { op, row, title, going }
+        Job { op, row, title, going, batch, began: Instant::now() }
     }
     fn say(&self, words: &str) {
         self.title.set_label(words);
     }
     fn done(&self, f: &Files) {
         self.going.set(false);
+        if self.began.elapsed() > Duration::from_secs(10) { f.long.set(Some(Instant::now())) }
         f.jobs.remove(&self.row);
         f.jobs_at.set_reveal_child(f.jobs.first_child().is_some());
     }

@@ -52,7 +52,7 @@ extension Model {
                 stored = n
                 // Files people sent through an upload link.
                 let came = a["news"] as? [String: Any], total = came?["n"] as? Int ?? 0
-                if total != news, total > 0, let words = came?["words"] as? String { self.say(Said(words: words)) }
+                if total != news, total > 0, let words = came?["words"] as? String { self.say(Said(words: words)); Notices.say(words) }
                 news = total
                 let bad = a["attention"] as? Bool ?? false
                 if bad, !told, let b = (a["list"] as? [[String: Any]] ?? []).map({ Kept($0) }).first(where: \.bad) {

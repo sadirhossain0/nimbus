@@ -101,12 +101,16 @@ impl Ui {
         f.left.set_revealed(false);
         let (many, mut sent) = (plan.len(), 0);
         let job = Job::new(f, "Uploading");
+        let bytes = |p: &Value| p["size"].as_u64();
+        let whole = plan.iter().map(bytes).sum::<Option<u64>>();
+        let mut wrong = None;
         for (i, p) in plan.iter().enumerate() {
             // The vault can be locked while it's still going: then its names aren't for everyone.
             let vault = p["vault"] == true;
             let name = text(p, "name");
             let said = if vault { "a private file" } else { &name };
             job.say(&if many > 1 { format!("Uploading {said} ({} of {many})", i + 1) } else { format!("Uploading {said}") });
+            if whole.is_some() { job.batch.set((plan[..i].iter().filter_map(bytes).sum(), whole)) }
             let path = PathBuf::from(text(p, "path"));
             let film = if gio::content_type_guess(Some(&path), &[]).0.starts_with("video/") { self.film(&path).await } else { None };
             let (thumb, video) = film.unzip();
@@ -116,7 +120,7 @@ impl Ui {
                 let _ = std::fs::remove_file(t);
             }
             if let Err(p) = r {
-                if cancelled(&p) { f.toast("Upload stopped") } else { self.trouble(p) }
+                wrong = Some(p);
                 break;
             }
             sent += 1;
@@ -124,6 +128,10 @@ impl Ui {
         }
         job.done(f);
         f.sending.set(f.sending.get() - 1);
+        // The last one said is what's said outside the window: what went wrong, if anything did.
+        if let Some(p) = wrong {
+            if cancelled(&p) { f.toast("Upload stopped") } else { self.trouble(p) }
+        }
         if sent > 0 {
             f.toast(&format!("Uploaded {}", count(sent as u64)));
         }

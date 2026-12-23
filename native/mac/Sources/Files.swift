@@ -195,7 +195,10 @@ private struct Jobs: View {
                 ForEach(going) { j in
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(j.title).lineLimit(1).truncationMode(.middle)
+                            HStack(spacing: 12) {
+                                Text(j.title).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+                                Text(j.about).font(.callout.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
+                            }
                             ProgressView(value: j.part ?? 0)
                         }
                         Button { model.cancel(j.id) } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary).help("Cancel").accessibilityLabel("Cancel")

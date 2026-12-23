@@ -136,6 +136,7 @@ impl Ui {
         if p.code == "CANCELLED" {
             return;
         }
+        self.files.after_long(&p.text);
         let d = adw::AlertDialog::new(None, Some(&p.text));
         d.add_responses(&[("copy", "Copy details"), ("ok", "OK")]);
         d.set_default_response(Some("ok"));

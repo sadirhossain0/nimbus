@@ -287,6 +287,7 @@ impl Ui {
             let n = b["news"]["n"].as_u64().unwrap_or(0);
             if news.replace(n) != n && n > 0 {
                 ui.files.toast(&text(&b["news"], "words"));
+                ui.files.notice(&text(&b["news"], "words"));
             }
             let bad = b["attention"] == true;
             if bad && !told.get() {

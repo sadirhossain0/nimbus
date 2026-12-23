@@ -627,7 +627,11 @@ impl Telegram {
                 return Err(e);
             }
             let wait = match e {
-                Error::Telegram { value: Some(s), ref name, .. } if name.starts_with("FLOOD") => u64::from(s).min(60),
+                Error::Telegram { value: Some(s), ref name, .. } if name.starts_with("FLOOD") => {
+                    let s = u64::from(s).min(60);
+                    crate::pace::asked_to_wait(s);
+                    s
+                }
                 _ => tries,
             };
             tokio::time::sleep(Duration::from_secs(wait)).await;

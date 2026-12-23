@@ -445,6 +445,7 @@ impl Client {
 
     /// One step of one of them, and what comes of it going wrong.
     async fn chat_step(&self, id: &str) {
+        let going = lock(&self.chats).job(id).is_some_and(|j| j.state == State::Running);
         let r = self.chat_try(id).await;
         let mut all = lock(&self.chats);
         let Some(j) = all.job(id) else { return };
@@ -469,6 +470,13 @@ impl Client {
                 } else {
                     j.until = Some(Instant::now() + Duration::from_secs(2 << j.tries));
                 }
+            }
+        }
+        if let Some(j) = all.job(id).filter(|_| going) {
+            match j.state {
+                State::Done => self.tell(format!("Everything from {} is copied", j.title)),
+                State::Error => self.tell(format!("Copying from {} stopped: {}", j.title, j.error)),
+                _ => {}
             }
         }
         if all.jobs.iter().any(|j| j.state == State::Stopping && j.pending.is_empty() && j.batch.is_none()) {

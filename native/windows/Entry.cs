@@ -131,6 +131,11 @@ public sealed class Job(string op, string title) : INotifyPropertyChanged
     public string Title { get => title; set { title = value; Changed(nameof(Title)); } }
     private double part;
     public double Part { get => part; set { part = value; Changed(nameof(Part)); } }
+    private string about = "";
+    /// <summary>How far it is and how long it still takes, in words.</summary>
+    public string About { get => about; set { about = value; Changed(nameof(About)); } }
+    /// <summary>Of several files, the bytes of those before this one, and of all of them.</summary>
+    public (long Before, long? Whole) Batch { get; set; }
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Changed(string what) => PropertyChanged?.Invoke(this, new(what));
 }

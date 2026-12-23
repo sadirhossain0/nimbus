@@ -183,6 +183,7 @@ impl Client {
         for _ in 0..20 {
             match ask().await {
                 Err(Error::Telegram { name, value: Some(s), .. }) if name.starts_with("FLOOD") && s <= 60 => {
+                    crate::pace::asked_to_wait(u64::from(s) + 1);
                     op.or_cancelled(async { tokio::time::sleep(std::time::Duration::from_secs(u64::from(s) + 1)).await; Ok(()) }).await?;
                 }
                 x => return x,

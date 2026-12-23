@@ -136,6 +136,7 @@ async fn a_whole_group_is_copied_by_topic() {
     let n = |f: &str| files(&c, "folder", f).len();
     assert_eq!((n("/Street/Rain"), n("/Street/Trains"), n("/Street/General")), (40, 35, 55));
     assert_eq!(c.chat_copies()["stored"], 130);
+    assert_eq!(c.backups()["news"], json!({ "n": 1, "words": "Everything from Street recordings is copied" }));
     assert_eq!(c.chat_copy_set(&id, Turn::Stop)["list"], json!([]));
 
     // One that can't be copied from ends with the reason.
@@ -143,6 +144,7 @@ async fn a_whole_group_is_copied_by_topic() {
     c.chat_take_all(&closed, Kind::Photo, "", None, "/Members", false).await.unwrap();
     let e = until(&c, "refused", |j| j["state"] == "error").await;
     assert!(e["about"].as_str().unwrap().contains("doesn't allow forwarding"));
+    assert!(c.backups()["news"]["words"].as_str().unwrap().starts_with("Copying from Members only stopped: "));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

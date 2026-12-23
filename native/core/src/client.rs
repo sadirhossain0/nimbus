@@ -3,6 +3,7 @@
 //! Calls wait for their answer, so apps make them away from the thread that draws. Long ones take an
 //! `op` name; `progress` and `cancel` with the same name work from any other thread meanwhile.
 use crate::config::{App, CHUNK};
+use crate::pace::Pace;
 use crate::meta::{self, Category, CloudFile, Library, Meta, RawItem};
 use crate::telegram::{Account, Api, Channel, Error, Qr, SignIn, Stored, Telegram};
 use crate::search::{self, Filters};
@@ -211,6 +212,8 @@ pub struct Client {
     second: Mutex<second::Second>,
     chats: Mutex<chats::Chats>,
     takeout: Mutex<takeout::Takeout>,
+    /// How many things happened that the person should hear of, and the last one in words.
+    news: Mutex<(u64, String)>,
     smart: Mutex<smart::Smart>,
     /// Faces are put together by one at a time.
     grouping: Mutex<()>,
@@ -280,7 +283,7 @@ impl Client {
         let mirror = Mutex::new(library_copy::Mirror::at(home.join("library-copy.json")));
         let second = Mutex::new(second::Second::at(home.join("second-copy.json")));
         let chats = Mutex::new(chats::Chats::at(home.join("chat-copies.json")));
-        Client { spaces: Mutex::new(spaces::Spaces::at(home.join("spaces.json"))), links: Mutex::new(links::Links::new(Arc::new(links::Web))), chats, smart: Mutex::new(smart::Smart::at(home.join("smart"))), grouping: Mutex::default(), takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), checked: AtomicU64::new(0), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        Client { news: Default::default(), spaces: Mutex::new(spaces::Spaces::at(home.join("spaces.json"))), links: Mutex::new(links::Links::new(Arc::new(links::Web))), chats, smart: Mutex::new(smart::Smart::at(home.join("smart"))), grouping: Mutex::default(), takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), checked: AtomicU64::new(0), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -376,6 +379,11 @@ impl Client {
         let _ = private_folder(&self.cache).and_then(|()| std::fs::write(beside(&to), bytes)).and_then(|()| std::fs::rename(beside(&to), &to));
     }
 
+    /// Something long is finished, or files arrived: the app says so, also outside its window.
+    fn tell(&self, words: String) {
+        let mut n = lock(&self.news);
+        *n = (n.0 + 1, words);
+    }
     fn forget(&self) {
         let _ = std::fs::remove_file(self.cache.join(LIST));
         send::remove_unfinished(&self.cache);
@@ -795,8 +803,22 @@ fn disk(e: &std::io::Error) -> Error {
 
 /// Running operations by the name the app gave them.
 #[derive(Default)]
-pub struct Ops(Mutex<HashMap<String, Arc<Op>>>);
+pub struct Ops(Mutex<HashMap<String, Arc<Op>>>, Mutex<HashMap<String, Pace>>);
 impl Ops {
+    /// Null when nothing by that name runs. Between two of several files, what was known goes on.
+    pub fn progress(&self, name: &str, before: u64, whole: Option<u64>) -> Value {
+        let Some(o) = self.get(name) else { return Value::Null };
+        let total = whole.unwrap_or_else(|| o.total.load(Relaxed));
+        let done = before + o.done.load(Relaxed);
+        let done = if total > 0 { done.min(total) } else { done };
+        let now = std::time::Instant::now();
+        let mut all = lock(&self.1);
+        all.retain(|_, p| !p.old(now));
+        let p = all.entry(name.into()).or_default();
+        p.add(now, done);
+        let left = p.left(now, done, total);
+        json!({ "done": done, "total": total, "words": crate::pace::words(done, total, left) })
+    }
     pub fn get(&self, name: &str) -> Option<Arc<Op>> {
         lock(&self.0).get(name).cloned()
     }

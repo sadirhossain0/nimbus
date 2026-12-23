@@ -134,7 +134,7 @@ pub fn style() {
         .memory { padding: 28px 12px 10px; color: white; background: linear-gradient(transparent, rgba(0,0,0,.75)); }
         .photo-page { background: black; color: white; } .photo-page headerbar { background: black; color: white; box-shadow: none; } .photo-page .go { background: alpha(black, .45); color: white; }
         .film-page { background: black; color: white; } .film-page headerbar { background: linear-gradient(rgba(0,0,0,.7), transparent); color: white; box-shadow: none; } .film-tools { padding: 24px 14px 10px; color: white; background: linear-gradient(transparent, rgba(0,0,0,.75)); }
-        .film-page.quiet, .film-page.quiet * { cursor: none; } .film-tools scale trough { background: alpha(white, .3); } .film-tools scale highlight { background: white; }
+        .film-tools scale trough { background: alpha(white, .3); } .film-tools scale highlight { background: white; }
         .subtitles { font-size: 1.5em; font-weight: 600; color: white; background: rgba(0,0,0,.6); border-radius: 8px; padding: 4px 12px; }
         .time { font-feature-settings: \"tnum\"; } .now-playing { min-height: 3px; } .now-playing progress, .now-playing trough { min-height: 3px; border-radius: 0; }
         .recovery { padding: 14px; font-size: 1.1em; }

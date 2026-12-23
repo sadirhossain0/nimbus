@@ -76,6 +76,12 @@ data class Shown(val place: Place, val words: String, val picks: Picks) {
 class Transfer(val op: String, title: String) {
     var title by mutableStateOf(title)
     var part by mutableStateOf<Float?>(null)
+    /** How far it is and how long it still takes, in words. */
+    var about by mutableStateOf("")
+    /** Of several files, the bytes of those before this one, and of all of them. */
+    var batch: Pair<Long, Long>? = null
+    /** It takes a while: worth asking whether the phone may say when it's done. */
+    var long by mutableStateOf(false)
     /** Not at once: files that are already on the phone open without anything flashing up. */
     var visible by mutableStateOf(false)
 }
@@ -129,7 +135,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     internal fun reload() = show()
     override fun onCleared() { films.close(); music.stop(); Going.mine = { null } }
     init {
-        Going.mine = { transfers.firstOrNull { it.visible }?.let { Going.Work(it.title, it.part) } }
+        Going.mine = { transfers.firstOrNull { it.visible }?.let { Going.Work(it.title, it.part, it.about) } }
         // Photos that were just backed up appear in the lists.
         viewModelScope.launch {
             var (seen, times) = 0L to 0
@@ -140,7 +146,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                 // Files people sent through an upload link.
                 if (step == Step.Files && loaded) runCatching { (Engine.ask("backups") as JSONObject).getJSONObject("news") }.getOrNull()?.let {
                     val n = it.getLong("n")
-                    if (n != news && n > 0) { said = Said(it.getString("words")); show() }
+                    if (n != news && n > 0) { said = Said(it.getString("words")); if (!Going.shown) Notices.finished(app, "Nimbus", it.getString("words")); show() }
                     news = n
                 }
                 CameraBackup.tick(app, ++times % 20 == 0); val n = CameraBackup.now?.stored ?: 0; if (n != seen) { seen = n; if (step == Step.Files && loaded) show() }
@@ -594,17 +600,19 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         val t = Transfer("job${++ops}", title)
         transfers.add(t)
         viewModelScope.launch {
+            val since = android.os.SystemClock.elapsedRealtime()
             val watch = launch {
                 delay(250)
                 while (true) {
                     t.visible = true
-                    (runCatching { Engine.ask("progress", "op" to t.op) }.getOrNull() as? JSONObject)?.let { p ->
+                    (runCatching { Engine.ask("progress", "op" to t.op, "before" to (t.batch?.first ?: 0), "whole" to t.batch?.second) }.getOrNull() as? JSONObject)?.let { p ->
                         if (p.getLong("total") > 0) t.part = (p.getLong("done").toFloat() / p.getLong("total")).coerceAtMost(1f)
+                        t.about = p.getString("words")
                     }
+                    t.long = android.os.SystemClock.elapsedRealtime() - since > 10_000
                     delay(200)
                 }
             }
-            val since = android.os.SystemClock.elapsedRealtime()
             val fine = guarded { work(t) }
             watch.cancel()
             transfers.remove(t)
@@ -707,10 +715,12 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         unfinished = emptyList(); vaultLeft = emptyList()
         transfer(app.getString(R.string.uploading, "")) { t ->
             try {
+                val sizes = plan.mapNotNull { if (it.isNull("size")) null else it.getLong("size") }
                 for ((i, p) in plan.withIndex()) {
+                    if (sizes.size == plan.size) t.batch = sizes.take(i).sum() to sizes.sum()
                     // The vault can be locked while it's still going: then its names aren't for everyone.
                     val name = if (p.optBoolean("vault")) "a private file" else p.getString("name")
-                    t.part = null
+                    if (t.batch == null) t.part = null
                     t.title = app.getString(R.string.uploading, name) + if (plan.size > 1) " (${i + 1} of ${plan.size})" else ""
                     one(p, t.op)
                     show()

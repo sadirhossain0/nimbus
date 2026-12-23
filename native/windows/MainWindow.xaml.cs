@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private int scan;
     /// <summary>During the walk through the screens, problems are read here instead of shown.</summary>
     private Problem? last;
+    public Problem? LastTrouble => last;
     public bool Walking { get; private set; }
 
     public MainWindow()

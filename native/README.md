@@ -79,7 +79,7 @@ Ticked: in all four.
 - [x] Upload links through your own bot, album links (private or public), downloader bot
 - [x] Shared spaces
 - [x] Storage: what takes the room and how to free it, missing parts, files stored twice, and whether everything is backed up
-- [ ] Activity: how long is left, and a notice when something long is finished
+- [x] Activity: how long is left, and a notice when something long is finished
 
 Linux needs GStreamer with its "good" plugins and libav for playing, and libshumate for the map. On Android, Mac and Windows it's what the system or the app itself brings.
 

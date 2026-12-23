@@ -306,7 +306,13 @@ enum Call {
     VaultDropUnfinished,
 
     /// Null when nothing with this name is running.
-    Progress { op: String },
+    /// How far it is. For files that go one after the other: the bytes of those `before`, and of all of them.
+    Progress {
+        op: String,
+        #[serde(default)]
+        before: u64,
+        whole: Option<u64>,
+    },
     Cancel { op: String },
 }
 
@@ -584,7 +590,7 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::VaultPassword { password } => wait(client()?.vault_password(&password))?,
         Call::VaultDelete { keys, op } => wait(client()?.vault_delete(&keys, &OPS.begin(op).op))?,
         Call::VaultDropUnfinished => wait(client()?.vault_drop_unfinished())?,
-        Call::Progress { op } => OPS.get(&op).map_or(Value::Null, |o| json!({ "done": o.done.load(Relaxed), "total": o.total.load(Relaxed) })),
+        Call::Progress { op, before, whole } => OPS.progress(&op, before, whole),
         Call::Cancel { op } => json!(OPS.get(&op).map(|o| o.cancelled.store(true, Relaxed)).is_some()),
     })
 }

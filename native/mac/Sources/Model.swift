@@ -157,6 +157,10 @@ struct Job: Identifiable {
     let id: String
     var title: String
     var part: Double?
+    /// How far it is and how long it still takes, in words.
+    var about = ""
+    /// Of several files, the bytes of those before this one, and of all of them.
+    var batch: (before: Int64, whole: Int64)?
     /// Not at once: files that are already on the Mac open without anything flashing up.
     var visible = false
 }
@@ -565,23 +569,35 @@ final class Model: ObservableObject {
         ops += 1
         let op = "job\(ops)"
         jobs.append(Job(id: op, title: title))
+        let began = Date()
         let watch = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 250_000_000)
-                let p = try? await Engine.object("progress", ["op": op])
+                var fields: [String: Any] = ["op": op]
+                if let b = jobs.first(where: { $0.id == op })?.batch { (fields["before"], fields["whole"]) = (b.before, b.whole) }
+                let p = try? await Engine.object("progress", fields)
                 guard !Task.isCancelled, let i = jobs.firstIndex(where: { $0.id == op }) else { continue }
                 jobs[i].visible = true
+                if let words = p?["words"] as? String { jobs[i].about = words }
+                // macOS asks once whether Nimbus may say when something is done.
+                if Date().timeIntervalSince(began) > 10 { Notices.ask(demo) }
                 if let total = (p?["total"] as? NSNumber)?.doubleValue, total > 0 { jobs[i].part = min(1, ((p?["done"] as? NSNumber)?.doubleValue ?? 0) / total) }
             }
         }
-        await guarded { try await work(op) }
+        let fine = await guarded { try await work(op) }
         watch.cancel()
+        // It took a while, and nobody is looking.
+        if Date().timeIntervalSince(began) > 10, !demo { Notices.say(fine ? said?.words ?? "Finished: \(title)" : trouble?.text ?? "It didn't finish: \(title)") }
         jobs.removeAll { $0.id == op }
     }
 
+    func batch(_ op: String, _ before: Int64, _ whole: Int64) {
+        if let i = jobs.firstIndex(where: { $0.id == op }) { jobs[i].batch = (before, whole) }
+    }
     func retitle(_ op: String, _ title: String) {
         guard let i = jobs.firstIndex(where: { $0.id == op }) else { return }
-        (jobs[i].title, jobs[i].part) = (title, nil)
+        jobs[i].title = title
+        if jobs[i].batch == nil { jobs[i].part = nil }
     }
 
     func cancel(_ op: String) { Task { _ = try? await Engine.ask("cancel", ["op": op]) } }

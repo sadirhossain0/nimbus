@@ -189,7 +189,7 @@ impl Client {
                 "level": v.level, "title": v.title, "detail": v.detail, "fix": v.fix, "skipped": n.skipped.words(), "finished": x.finished, "runs": x.runs,
             })
         }).collect();
-        let (times, words) = links::news(self);
+        let (times, words) = lock(&self.news).clone();
         json!({ "news": { "n": times, "words": words }, "attention": list.iter().any(|v| v["level"] == "stopped" || v["level"] == "problem"), "busy": list.iter().any(|v| v["busy"] == true), "list": list, "stored": b.stored + (lock(&self.takeout).stored() + lock(&self.chats).stored()) as u64 + self.links_saved() })
     }
 

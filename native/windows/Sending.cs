@@ -43,6 +43,9 @@ public partial class FilesPage
         sending++;
         Left.Visibility = Visibility.Collapsed;
         var sent = 0;
+        long? Bytes(JsonNode p) => (long?)p["size"];
+        long? whole = plan.All(p => Bytes(p) != null) ? plan.Sum(p => Bytes(p)!.Value) : null;
+        var before = 0L;
         await Run("Uploading", async job =>
         {
             foreach (var p in plan)
@@ -52,7 +55,8 @@ public partial class FilesPage
                 var hidden = (bool?)p["vault"] ?? false;
                 var said = hidden ? "a private file" : name;
                 job.Title = plan.Count > 1 ? $"Uploading {said} ({sent + 1} of {plan.Count})" : $"Uploading {said}";
-                job.Part = 0;
+                if (whole != null) job.Batch = (before, whole); else job.Part = 0;
+                before += Bytes(p) ?? 0;
                 var film = await Film.Look(path);
                 try { await Engine.Ask("upload", new { path, name, folder = (string)p["folder"]!, replace = (string?)p["existing"], vault = hidden, thumb = film?.Picture, video = film?.Video, op = job.Op }); }
                 catch (Problem x) when (x.Code == "CANCELLED") { Toast("Upload stopped"); return; }

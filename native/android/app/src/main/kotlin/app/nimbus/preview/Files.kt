@@ -330,6 +330,12 @@ private fun ChosenBar(m: Model) {
 
 @Composable
 private fun Transfers(m: Model, last: Boolean) {
+    val context = LocalContext.current
+    val permission = android.Manifest.permission.POST_NOTIFICATIONS
+    val asked = remember { context.getSharedPreferences("notices", android.content.Context.MODE_PRIVATE) }
+    // Android asks once or twice at most, so after that there's no button for it.
+    var may by remember { mutableStateOf(android.os.Build.VERSION.SDK_INT < 33 || asked.getBoolean("asked", false) || context.checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { may = true; asked.edit().putBoolean("asked", true).apply() }
     val going = m.transfers.filter { it.visible }
     AnimatedVisibility(going.isNotEmpty()) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -338,12 +344,14 @@ private fun Transfers(m: Model, last: Boolean) {
                     Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
                             Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                            if (t.about.isNotEmpty()) Text(t.about, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             val part = t.part
                             if (part == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else LinearProgressIndicator({ part }, Modifier.fillMaxWidth())
                         }
                         IconButton({ m.cancel(t) }) { Icon(Icons.Default.Close, "Cancel") }
                     }
                 }
+                if (!may && going.any { it.long }) TextButton({ ask.launch(permission) }, Modifier.padding(start = 4.dp)) { Text("Tell me when it's done") }
             }
         }
     }

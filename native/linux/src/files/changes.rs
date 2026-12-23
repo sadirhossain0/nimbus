@@ -182,6 +182,7 @@ impl Ui {
             job.done(&ui.files);
             match r {
                 Ok(a) => if let Some(d) = done(&ui, &a) {
+                    ui.files.after_long(&d.words);
                     let t = adw::Toast::builder().title(glib::markup_escape_text(&d.words)).priority(adw::ToastPriority::High).build();
                     if let Some(undo) = d.undo {
                         t.set_button_label(Some("Undo"));

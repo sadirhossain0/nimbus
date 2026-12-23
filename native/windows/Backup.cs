@@ -218,7 +218,7 @@ public partial class FilesPage
             if (more && loaded) await List(false);
             // Files people sent through an upload link.
             var came = (long)b["news"]!["n"]!;
-            if (came != news && came > 0) Toast((string)b["news"]!["words"]!);
+            if (came != news && came > 0) { var words = (string)b["news"]!["words"]!; Toast(words); Notice(words); }
             news = came;
             var bad = (bool)b["attention"]!;
             if (bad && !told && b["list"]!.AsArray().FirstOrDefault(v => (string?)v!["level"] is "problem" or "stopped") is JsonNode v) Toast($"Backup of {v["name"]}: {((string)v["title"]!).ToLower()}. See Settings, Backup.");

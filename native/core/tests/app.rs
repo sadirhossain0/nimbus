@@ -352,7 +352,15 @@ fn from_sign_in_to_upload() {
     let mut seen = 0;
     for _ in 0..200 {
         std::thread::sleep(std::time::Duration::from_millis(5));
-        seen = ok(json!({ "call": "progress", "op": "d" }))["done"].as_u64().unwrap_or(0);
+        let p = ok(json!({ "call": "progress", "op": "d" }));
+        seen = p["done"].as_u64().unwrap_or(0);
+        if seen > 0 {
+            assert!(p["words"].as_str().unwrap().contains('%'));
+            // As the second file of two: how far all of it is.
+            let whole = p["total"].as_u64().unwrap() * 2;
+            let both = ok(json!({ "call": "progress", "op": "d", "before": whole / 2, "whole": whole }));
+            assert!(both["done"].as_u64().unwrap() >= whole / 2 + seen && both["total"] == whole);
+        }
         if seen > 0 {
             break;
         }

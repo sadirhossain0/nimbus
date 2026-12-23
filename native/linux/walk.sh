@@ -230,6 +230,9 @@ for N in 1 2; do
 done
 shot 25-folder-sent
 xdotool type "first.txt"; sleep 1; key Return; sleep 1; key Escape; shot 26-first
+# Two large files: how far all of it is, and how long it still takes.
+mkdir -p "$HOME_DIR/Raw"; truncate -s 200M "$HOME_DIR/Raw/Ferry crossing.raw" "$HOME_DIR/Raw/Harbour lights.raw"
+key ctrl+shift+o; at "Upload a folder"; xdotool type --delay 60 "$HOME_DIR/Raw"; sleep 1; key shift+End; key Delete; key Return; sleep 7; shot 26b-how-long
 fi
 kill -0 $APP
 if grep -E "CRITICAL|panicked" "$OUT/log-$LOOK-$HALF.txt"; then exit 1; fi

@@ -290,6 +290,7 @@ impl Film {
         self.all.set_reveal_top_bars(on);
         self.all.set_reveal_bottom_bars(on);
         if on { self.all.remove_css_class("quiet") } else { self.all.add_css_class("quiet") }
+        self.all.set_cursor_from_name(if on { None } else { Some("none") });
     }
     /// The bars, the time and the line being said, as they are now.
     fn draw(&self) {

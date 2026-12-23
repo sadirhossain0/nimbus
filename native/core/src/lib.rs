@@ -9,6 +9,7 @@ pub mod ffi;
 mod jni_bridge;
 mod js;
 pub mod meta;
+mod pace;
 mod picture;
 pub mod retouch;
 pub mod scan;
