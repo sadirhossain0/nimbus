@@ -126,7 +126,16 @@ see "Sign in to Nimbus"; tap "Phone number"; adb shell input text "+15550100"; a
 see "Enter the code"; tap "Code"; adb shell input text 12345; adb shell input keyevent ENTER
 see "Nimbus is locked"; shot 59-locked; tap '1"'; tap '1"'; tap '1"'; tap '1"'; tap 'Unlock"'; sleep 2; shot 60-wrong-pin; pin; tap 'Unlock"'; see "Camera"
 # Camera backup: turned on, two photos go up, a third one by itself, and they're taken off the phone again.
-photo() { adb push "$OUT/$1.png" "/sdcard/DCIM/Camera/$2.png" >/dev/null; adb shell content call --uri content://media --method scan_file --arg "/sdcard/DCIM/Camera/$2.png" >/dev/null 2>&1 || true; }
+# The phone lists new photos once they're scanned: by one of these, depending on its version.
+photo() {
+  local to="/storage/emulated/0/DCIM/Camera/$2.png"; adb push "$OUT/$1.png" "$to" >/dev/null
+  for _ in $(seq 10); do
+    adb shell content call --uri content://media --method scan_file --arg "$to" >/dev/null 2>&1 || true
+    adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$to" >/dev/null 2>&1 || true
+    sleep 1; case "$(adb shell content query --uri content://media/external/images/media --projection _display_name </dev/null || true)" in *"$2.png"*) return ;; esac
+  done
+  fail "the phone doesn't list $2.png"
+}
 adb shell mkdir -p /sdcard/DCIM/Camera; photo 3-home Beach; photo 4-folder Harbour
 tap "Menu"; tap "Settings"; see "Appearance"; adb shell input swipe 150 500 150 200 400; sleep 1; tap "Camera backup"; see "Back up this phone"; shot 61-camera-off
 tap "Back up this phone"; sleep 2; shot 62-camera-access; tap "Allow all"; see "Back up which photos"; shot 63-camera-which; tap "All of them"; sleep 2; [ -z "$(where 'Allow"')" ] || tap 'Allow"'
