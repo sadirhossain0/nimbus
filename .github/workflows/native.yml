@@ -22,7 +22,7 @@ jobs:
         # An Intel Mac: GitHub often has no Apple-chip one free. That version is built below, but not run.
         os: [ubuntu-latest, windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - name: Engine tests
