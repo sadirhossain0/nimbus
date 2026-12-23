@@ -15,6 +15,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -268,6 +270,8 @@ fun CarryPage(m: Model) = PageFrame("Copies and import", m, side = false) {
 private fun SecondSignIn(c: Carry, step: Carry.Step) {
     // Not saved: the system would write a password to disk.
     var value by remember(step) { mutableStateOf("") }
+    val focus = remember(step) { FocusRequester() }
+    if (step != Carry.Step.Intro && step != Carry.Step.Qr) LaunchedEffect(step) { focus.requestFocus() }
     val go = { if (step == Carry.Step.Intro) c.show(Carry.Step.Phone) else c.submit(value) }
     AlertDialog(
         { }, title = { Text(if (step == Carry.Step.Intro) "Copy on another account" else "Sign in with your other account") },
@@ -283,7 +287,7 @@ private fun SecondSignIn(c: Carry, step: Carry.Step) {
             })
             if (step == Carry.Step.Qr) Dots(c.dots, Modifier.widthIn(max = 240.dp).fillMaxWidth().align(Alignment.CenterHorizontally))
             else if (step != Carry.Step.Intro) OutlinedTextField(
-                value, { value = it }, Modifier.fillMaxWidth(), enabled = !c.waiting, singleLine = true, isError = c.problem != null,
+                value, { value = it }, Modifier.fillMaxWidth().focusRequester(focus), enabled = !c.waiting, singleLine = true, isError = c.problem != null,
                 label = { Text(when (step) { Carry.Step.Phone -> "Other phone number"; Carry.Step.Code -> "Code"; else -> "Password" }) },
                 visualTransformation = if (step == Carry.Step.Password) PasswordVisualTransformation() else VisualTransformation.None,
                 keyboardOptions = KeyboardOptions(keyboardType = when (step) { Carry.Step.Phone -> KeyboardType.Phone; Carry.Step.Code -> KeyboardType.Number; else -> KeyboardType.Password }, imeAction = ImeAction.Done),
