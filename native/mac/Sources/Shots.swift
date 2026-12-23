@@ -424,6 +424,31 @@ enum Shots {
         _ = try? await Engine.ask("deleteFolder", ["path": "/Street recordings"])
         _ = try? await Engine.ask("deleteForever")
         await model.show()
+        // Links: a folder's link and what someone sends with it, then an album of the photos.
+        let trips = Folder(["path": "/Trips", "name": "Trips"])
+        model.asking = .uploadLink(trips)
+        await shot("49w-no-bot")
+        model.asking = nil
+        _ = try? await Engine.ask("uploadBotConnect", ["token": "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw8"])
+        _ = try? await Engine.ask("uploadLinkMake", ["folder": "/Trips", "name": "Lisbon photos", "days": 7])
+        var news: [String: Any]?
+        for _ in 0..<200 where news?["words"] as? String != "2 files from Sam Lee arrived in Lisbon photos" {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            news = (try? await Engine.object("backups"))?["news"] as? [String: Any]
+        }
+        need(news?["n"] as? Int == 2, "nothing was sent with the link")
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        model.asking = .uploadLink(trips)
+        await shot("49x-upload-link")
+        model.asking = nil
+        _ = try? await Engine.ask("albumMake", ["folder": "/Camera", "title": "Summer", "public": true, "op": "walk"])
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        model.asking = .album("/Camera", "Camera")
+        await shot("49y-album")
+        model.asking = nil
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        await model.show()
+        need(model.trouble == nil, "the links failed")
         // The private vault: set up, looked at, something deleted for good, locked, and opened again.
         /// Types into the window with password fields, and presses its button.
         func typed(_ words: [String], _ name: String? = nil) async {
@@ -523,7 +548,7 @@ enum Shots {
         // Settings, and the windows about versions and problems.
         model.set("accent", "green")
         model.openSettings()
-        for tab in ["general", "uploads", "backup", "drive", "search", "protection", "account"] {
+        for tab in ["general", "uploads", "backup", "sharing", "drive", "search", "protection", "account"] {
             model.tab = tab
             await shot("16-settings-\(tab)", settings: true)
             if tab == "backup" {

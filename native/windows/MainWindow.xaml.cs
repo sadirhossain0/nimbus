@@ -729,6 +729,28 @@ public partial class MainWindow : Window
             await FilesPage.Send([(FileEntry)One("Welcome.txt")]);
             await Shot("49v-sent");
             Need((int)(await Engine.Ask("chatFiles", new { chat = Chat("Alex Morgan") }))!["files"]!.AsArray().Count == 1 && last == null, "nothing arrived");
+            // Links: no bot yet, a link for a folder and what someone sends with it, then an album of the photos.
+            FilesPage.Answer = async w => { await Task.Delay(300); await Shot("49w-sharing", w); return true; };
+            await FilesPage.ShowSharing();
+            await Engine.Ask("uploadBotConnect", new { token = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw8" });
+            var asked = 0;
+            FilesPage.Answer = async w => { await Task.Delay(300); await Shot($"49x-upload-link-{++asked}", w); return true; };
+            await FilesPage.UploadLink("/Trips", "Trips");
+            for (var i = 0; i < 200 && (int)(await Engine.Ask("backups"))!["news"]!["n"]! == 0; i++) await Task.Delay(100);
+            Need(last == null && (string)(await Engine.Ask("backups"))!["news"]!["words"]! == "2 files from Sam Lee arrived in Trips", "nothing was sent with the link");
+            asked = 0;
+            FilesPage.Answer = async w =>
+            {
+                await Task.Delay(300);
+                if (++asked == 1) Under<RadioButton>(w).Last().IsChecked = true;
+                await Task.Delay(300);
+                await Shot($"49y-album-{asked}", w);
+                return true;
+            };
+            await FilesPage.AlbumLink("/Camera", "Camera");
+            Need(last == null && (bool)(await Engine.Ask("albumOf", new { folder = "/Camera" }))!["album"]!["public"]!, "no album was made");
+            FilesPage.Answer = async w => { await Task.Delay(500); await Shot("49z-links", w); return true; };
+            await FilesPage.ShowSharing();
             FilesPage.Answer = null;
             await Engine.Ask("deleteFolder", new { path = "/Street recordings" });
             await Engine.Ask("deleteForever");
@@ -779,7 +801,7 @@ public partial class MainWindow : Window
             FilesPage.Go(vault);
             await At(vault);
             await Shot("50-vault-new");
-            var asked = 0;
+            asked = 0;
             FilesPage.Answer = async w =>
             {
                 await Task.Delay(300);

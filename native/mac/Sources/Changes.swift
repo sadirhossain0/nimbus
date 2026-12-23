@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A window that asks something before files are changed.
 enum Asking: Identifiable {
-    case newFolder(String), renameFolder(Folder), rename(Item), renameMany([Item]), tags([Item]), put([Item], copy: Bool), details(Details), zip([Item]), unpack(Item, [String]?), unfinished, recovery(String), whatsNew(String, [Note]), newer, report, person(Person), send([Item], what: String, note: String), takeAll(Chats.Whole), take([Item]), samePerson(Person, [Person])
+    case newFolder(String), renameFolder(Folder), rename(Item), renameMany([Item]), tags([Item]), put([Item], copy: Bool), details(Details), zip([Item]), unpack(Item, [String]?), unfinished, recovery(String), whatsNew(String, [Note]), newer, report, person(Person), send([Item], what: String, note: String), takeAll(Chats.Whole), take([Item]), samePerson(Person, [Person]), uploadLink(Folder), album(String, String)
     var id: String {
         switch self {
         case .newFolder(let inside): return "new " + inside
@@ -25,6 +25,8 @@ enum Asking: Identifiable {
         case .send: return "send"
         case .takeAll: return "take all"
         case .take: return "take"
+        case .uploadLink(let f): return "upload link " + f.path
+        case .album(let path, _): return "album " + path
         }
     }
 }
@@ -258,6 +260,10 @@ struct Acts: View {
             if all.count == 1 || files.count == all.count {
                 Button { model.rename(all) } label: { Label("Rename…", systemImage: "pencil") }.help("Rename")
             }
+            if all.count == 1, case .folder(let d) = all[0] {
+                Button { model.asking = .uploadLink(d) } label: { Label("Upload Link…", systemImage: "square.and.arrow.down.on.square") }.help("Let people send files into this folder")
+                Button { model.asking = .album(d.path, d.name) } label: { Label("Album Link…", systemImage: "photo.on.rectangle.angled") }.help("Share the photos in this folder")
+            }
             if all.count == 1, let f = files.first {
                 Button { Task { await model.details(f) } } label: { Label("Get Info", systemImage: "info.circle") }.help("Get Info (⌘I)")
             }
@@ -339,6 +345,8 @@ struct AskSheet: View {
             case .send(let files, let what, let note): SendSheet(model: model, files: files, what: what, note: note, close: close)
             case .takeAll(let w): TakeAllSheet(model: model, whole: w, close: close)
             case .take(let files): PutSheet(title: "Copy \(of(files)) to…", yes: "Copy", from: nil, also: true, close: close) { to in await model.takeFromChat(files, to) }
+            case .uploadLink(let f): UploadLinkSheet(model: model, folder: f, close: close)
+            case .album(let path, let name): AlbumSheet(model: model, folder: path, name: name, close: close)
             case .samePerson(let p, let others): SameSheet(model: model, person: p, others: others, close: close)
             }
         }
@@ -346,7 +354,7 @@ struct AskSheet: View {
     }
     private var wide: Bool {
         switch asking {
-        case .whatsNew, .newer, .report: return true
+        case .whatsNew, .newer, .report, .uploadLink, .album: return true
         default: return false
         }
     }

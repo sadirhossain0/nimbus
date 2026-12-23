@@ -166,6 +166,11 @@ public partial class FilesPage
         }
         if (place.View == "person" && files.Count > 0) yield return (PersonName == "" ? "This is someone else" : $"This isn't {PersonName}", "\uE711", async () => await NotPerson(files));
         if (all.Count == 1 || files.Count == all.Count) yield return ("Rename… (F2)", "\uE8AC", async () => await Rename(all));
+        if (all is [FolderEntry folder])
+        {
+            yield return ("Upload link…", "\uE898", async () => await UploadLink(folder.Id, folder.Name));
+            yield return ("Album link…", "\uE8B9", async () => await AlbumLink(folder.Id, folder.Name));
+        }
         yield return (files is [{ Vault: true }, ..] ? "Delete for good… (Delete)" : "Move to trash (Delete)", "\uE74D", async () => await Trash(all));
     }
 

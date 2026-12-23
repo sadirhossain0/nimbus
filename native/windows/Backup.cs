@@ -205,7 +205,7 @@ public partial class FilesPage
     private void FollowBackups()
     {
         if (following != null) return;
-        var (stored, told) = (0L, false);
+        var (stored, news, told) = (0L, 0L, false);
         following = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         following.Tick += async (_, _) =>
         {
@@ -216,6 +216,10 @@ public partial class FilesPage
             var more = n != stored && n > 0;
             stored = n;
             if (more && loaded) await List(false);
+            // Files people sent through an upload link.
+            var came = (long)b["news"]!["n"]!;
+            if (came != news && came > 0) Toast((string)b["news"]!["words"]!);
+            news = came;
             var bad = (bool)b["attention"]!;
             if (bad && !told && b["list"]!.AsArray().FirstOrDefault(v => (string?)v!["level"] is "problem" or "stopped") is JsonNode v) Toast($"Backup of {v["name"]}: {((string)v["title"]!).ToLower()}. See Settings, Backup.");
             told = bad;
