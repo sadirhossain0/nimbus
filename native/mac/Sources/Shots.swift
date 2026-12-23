@@ -309,6 +309,18 @@ enum Shots {
         await scan.save()
         need(!model.scanning && model.trouble == nil && model.entries.contains { $0.name.hasPrefix("Scan ") && $0.name.hasSuffix(".pdf") }, "the scan isn't stored")
         await shot("43-scanned")
+        // A file kept on this Mac, and not any more.
+        let (all, offline) = (Place(view: "all"), Place(view: "offline"))
+        model.go(all)
+        await at(all)
+        if case .file(let f)? = model.entries.first(where: { $0.name == "Welcome.txt" }) { await model.keepOffline([f]) }
+        model.go(offline)
+        await at(offline)
+        need(model.entries.count == 1 && model.trouble == nil, "\(model.entries.count) files are kept offline")
+        await shot("49-offline")
+        await model.keepOffline(Model.files(model.entries))
+        need(model.entries.isEmpty && model.trouble == nil, "the offline copy is still there")
+        await shot("49b-no-offline")
         // The private vault: set up, looked at, something deleted for good, locked, and opened again.
         /// Types into the window with password fields, and presses its button.
         func typed(_ words: [String], _ name: String? = nil) async {

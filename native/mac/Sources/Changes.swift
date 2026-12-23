@@ -117,6 +117,15 @@ extension Model {
         let on = files.contains { !$0.favorite }
         await change("Changing Favorites", "favorite", ["keys": files.map(\.key), "on": on]) { _ in Said(words: on ? "Added to Favorites" : "Removed from Favorites") }
     }
+    /// Copies on this Mac, or none of them any more if they're all here.
+    func keepOffline(_ files: [Item]) async {
+        let one = files.count == 1
+        if files.allSatisfy(\.offline) {
+            await change("Removing Offline Copies", "dropOffline", ["keys": files.map(\.key)]) { _ in Said(words: one ? "Offline copy removed" : "Offline copies removed") }
+        } else {
+            await change("Saving for Offline", "keepOffline", ["keys": files.map(\.key)]) { _ in Said(words: one ? "“\(files[0].name)” opens without internet now" : "\(count(files.count)) open without internet now") }
+        }
+    }
     func trash(_ all: [Entry]) async {
         let files = Self.files(all)
         if files.first?.vault == true { sure = .forever(files) }
@@ -215,6 +224,7 @@ struct Acts: View {
                 let on = files.allSatisfy(\.favorite)
                 Button { Task { await model.favorite(files) } } label: { Label(on ? "Remove from Favorites" : "Add to Favorites", systemImage: on ? "star.fill" : "star") }.help(on ? "Remove from Favorites" : "Add to Favorites")
                 Button { model.asking = .tags(files) } label: { Label(files.count == 1 ? "Tags and Note…" : "Add Tags…", systemImage: "tag") }.help("Tags")
+                if files.allSatisfy(\.complete) { OfflineAct(model: model, files: files) }
                 if !files[0].vault {
                 Button { model.asking = .put(files, copy: false) } label: { Label("Move to…", systemImage: "folder") }.help("Move to another folder")
                 Button { model.asking = .put(files, copy: true) } label: { Label("Copy to…", systemImage: "doc.on.doc") }.help("Copy to a folder")
@@ -233,6 +243,15 @@ struct Acts: View {
                 Button { Task { await model.trash(all) } } label: { Label("Move to Trash", systemImage: "trash") }.help("Move to Trash (⌘⌫)")
             }
         }
+    }
+}
+
+private struct OfflineAct: View {
+    let model: Model, files: [Item]
+    var body: some View {
+        let here = files.allSatisfy(\.offline)
+        let words = !here ? "Keep Offline" : files.count == 1 ? "Remove Offline Copy" : "Remove Offline Copies"
+        Button { Task { await model.keepOffline(files) } } label: { Label(words, systemImage: here ? "minus.circle" : "arrow.down.circle") }.help(words)
     }
 }
 

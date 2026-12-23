@@ -602,6 +602,17 @@ public partial class MainWindow : Window
             await Ready(() => read.PdfDrawn, "the PDF in the locked ZIP");
             read.Close();
             Need(last == null, "reading failed");
+            // A file kept on this computer, and not any more.
+            FilesPage.Go(new("all"));
+            await At(new("all"));
+            await FilesPage.KeepOffline([(FileEntry)One("Welcome.txt")]);
+            FilesPage.Go(new("offline"));
+            await At(new("offline"));
+            Need(FilesPage.Entries is [FileEntry { Offline: true }] && last == null, $"{FilesPage.Entries.Count} files are kept offline");
+            await Shot("49-offline");
+            await FilesPage.KeepOffline([(FileEntry)One("Welcome.txt")]);
+            Need(FilesPage.Entries.Count == 0 && last == null, "the offline copy is still there");
+            await Shot("49b-no-offline");
             // The private vault: set up, a photo, locked, and opened again. Then a PIN.
             Place vault = new("vault");
             FilesPage.Go(vault);

@@ -21,7 +21,7 @@ mod sending;
 mod vault;
 
 /// Name for the engine ("home" is only here), words for people, icon, and its number in the overview.
-const PLACES: [(&str, &str, &str, &str); 11] = [
+const PLACES: [(&str, &str, &str, &str); 12] = [
     ("home", "Home", "user-home-symbolic", ""),
     ("recent", "Recent", "document-open-recent-symbolic", ""),
     ("favorites", "Favorites", "starred-symbolic", "favorites"),
@@ -32,6 +32,7 @@ const PLACES: [(&str, &str, &str, &str); 11] = [
     ("music", "Music", "audio-x-generic-symbolic", "music"),
     ("documents", "Documents", "x-office-document-symbolic", "documents"),
     ("vault", "Private vault", "system-lock-screen-symbolic", ""),
+    ("offline", "Offline files", "folder-download-symbolic", "offline"),
     ("trash", "Trash", "user-trash-symbolic", "trash"),
 ];
 const SORTS: [(&str, &str); 4] = [("newest", "Newest first"), ("oldest", "Oldest first"), ("name", "Name"), ("largest", "Largest first")];
@@ -525,7 +526,7 @@ impl Ui {
     // ---- showing -------------------------------------------------------------------------------
 
     /// `top`: a new place or order, so from the start of the list.
-    fn show(self: &Rc<Self>, top: bool) {
+    pub(crate) fn show(self: &Rc<Self>, top: bool) {
         let f = &self.files;
         if !f.loaded.get() {
             return;
@@ -601,6 +602,8 @@ impl Ui {
                     ("folder-symbolic", "This folder is empty".into(), "Drop files here, or press Upload.".into())
                 } else if vault {
                     ("system-lock-screen-symbolic", "Your vault is empty".into(), "Files you add here are encrypted on this computer before they're uploaded.".into())
+                } else if place.view == "offline" {
+                    ("folder-download-symbolic", "No offline files".into(), "Right-click a file and choose “Keep offline” to use it without internet.".into())
                 } else if place.view == "trash" {
                     ("user-trash-symbolic", "The trash is empty".into(), String::new())
                 } else {
@@ -658,7 +661,7 @@ impl Ui {
         }
         *f.side_places.borrow_mut() = places;
         f.side.set_header_func(|row, _| {
-            let words = match row.index() { 3 => "Library", 11 => "Folders", _ => return row.set_header(gtk::Widget::NONE) };
+            let words = match row.index() as usize { 3 => "Library", n if n == PLACES.len() => "Folders", _ => return row.set_header(gtk::Widget::NONE) };
             row.set_header(Some(&gtk::Label::builder().label(words).xalign(0.0).css_classes(["caption-heading", "dim-label"]).margin_top(14).margin_bottom(4).margin_start(12).build()));
         });
         f.total.set_label(&format!("{} · {}", size(&over["bytes"]), count(over["files"].as_u64().unwrap_or(0))));
@@ -774,6 +777,9 @@ impl Ui {
             if !files.is_empty() {
                 add("favorite", if files.iter().all(|f| f.favorite) { "Remove from favorites" } else { "Add to favorites" }, given(|ui, f| ui.favorite(f)));
                 add("tags", if files.len() == 1 { "Tags and note…" } else { "Add tags…" }, given(|ui, f| ui.ask_tags(f)));
+                if files.iter().all(|f| f.complete) {
+                    add("offline", if files.iter().all(|f| f.offline) { if files.len() == 1 { "Remove offline copy" } else { "Remove offline copies" } } else { "Keep offline" }, given(|ui, f| ui.keep_offline(f)));
+                }
                 if !e.vault {
                 add("move", "Move to…", given(|ui, f| ui.ask_place(f, false)));
                 add("copy", "Copy to…", given(|ui, f| ui.ask_place(f, true)));

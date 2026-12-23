@@ -205,6 +205,7 @@ private fun Settings(m: Model) = PageFrame("Settings", m, side = false) {
 
     Heading("This device")
     Line("Pictures and opened files", m.kept?.let { "${size(it)}, kept here so they show at once" } ?: "Kept here so they show at once") { TextButton({ m.countKept(true) }, enabled = (m.kept ?: 0) > 0) { Text("Clear") } }
+    Line("Offline files", if (m.here.first == 0) "None. Open a file's menu and choose “Keep offline”." else "${count(m.here.first)}, ${size(m.here.second)}") { if (m.here.first > 0) TextButton(m::dropOffline) { Text("Remove all") } }
 
     Heading("About")
     Line("Check for a new version", when { m.checking -> "Checking…"; m.newest -> "Nimbus ${m.version} is the newest version"; else -> "This is Nimbus ${m.version}" }, { m.checkForNewer() })

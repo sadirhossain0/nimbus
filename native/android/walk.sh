@@ -51,6 +51,8 @@ adb shell input keyevent BACK; tap "Search"; adb shell input text Rainy; tap "Ra
 tap 'Rainy evening"'; sleep 1; shot 6l-now-playing; adb shell input keyevent BACK; sleep 1; tap "Stop"
 tap "Close search"; tap "Home"; tap "Search"; adb shell input text welcome; see "Welcome.txt"; shot 7-search
 tap "More for Welcome.txt"; see "Save a copy"; shot 8-menu
+# A copy on this phone.
+tap "Keep offline"; see "“Welcome.txt” opens without"; tap "More for Welcome.txt"; see "Remove offline copy"; shot 8a-offline
 tap "Open"; see "This is a demo"; shot 8b-text; adb shell input keyevent BACK; sleep 1
 # Reading: a PDF, what's in a ZIP, and a new ZIP with a password.
 find_file() { tap "Close search"; tap "Search"; adb shell input text "$1"; }
@@ -106,7 +108,7 @@ tap "What's new"; shot 30-whats-new; adb shell input keyevent BACK
 tap "Report a problem"; see "What were you doing"; shot 31-report; adb shell input keyevent BACK
 adb shell input keyevent BACK; see "Camera"; shot 32-home-green
 # The private vault: set up, looked through, something deleted for good, locked, and opened again.
-see "Places"; adb shell input swipe 290 ${P#* } 20 ${P#* } 500; tap "Private vault"; see "Your private vault"; shot 50-vault-new; tap "Set up vault"
+see "Places"; adb shell input swipe 290 ${P#* } 20 ${P#* } 500; tap "Offline files"; see "No offline files"; shot 49-offline; tap "Home"; see "Places"; adb shell input swipe 290 ${P#* } 20 ${P#* } 500; tap "Private vault"; see "Your private vault"; shot 50-vault-new; tap "Set up vault"
 see "Choose a vault password"; adb shell input text gardengate; adb shell input keyevent ENTER; sleep 1; adb shell input text gardengate; sleep 1; shot 51-vault-password; tap 'Set up vault'
 see "Save your recovery key"; shot 52-recovery-key; tap "I saved my recovery key"; tap "Done"; see "Bank letter.pdf"; sleep 1; shot 53-vault
 tap "More for Bank letter.pdf"; see "Details"; [ -z "$(where "Move to")" ] || fail "a private file can be moved out"; shot 54-vault-menu; tap "Delete for good"; see "The vault has no trash"; shot 55-vault-delete; tap 'Delete for good"'; sleep 2

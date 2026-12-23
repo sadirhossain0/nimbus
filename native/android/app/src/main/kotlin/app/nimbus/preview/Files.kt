@@ -273,6 +273,7 @@ private fun ChosenBar(m: Model) {
                 IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                 DropdownMenu(menu, { menu = false }) {
                     if (m.place.view != "trash") {
+                        if (files.all { it.complete }) Entry(offlineWords(files)) { m.keepOffline(files) }
                         if (m.place.view != "vault") {
                             Entry("Copy to…") { m.asking = Asking.Put(files, true) }
                             Entry("Make a ZIP…") { m.asking = Asking.Zip(files) }
@@ -327,6 +328,7 @@ private fun Body(m: Model, touch: Touch) {
                 none && shown.looking -> Message(rememberVectorPainter(Icons.Default.Search), "Nothing found", if (shown.picks.any || m.understood.isNotEmpty()) "No file here is like that." else "No file here is called “$words”.")
                 none && place.view in listOf("home", "folder") -> Message(painterResource(R.drawable.ic_folder), if (place.view == "home") "No files yet" else "This folder is empty", "Press New to add files.")
                 none && place.view == "vault" -> Message(rememberVectorPainter(Icons.Default.Lock), "Your vault is empty", "Files you add here are encrypted on this phone before they're uploaded.")
+                none && place.view == "offline" -> Message(painterResource(R.drawable.ic_offline), "No offline files", "Open a file's menu and choose “Keep offline” to use it without internet.")
                 none && place.view == "trash" -> Message(rememberVectorPainter(Icons.Default.Delete), "The trash is empty", null)
                 none -> Message(painterResource(R.drawable.ic_file), "No ${place.title.lowercase()} yet", null)
                 shown.start -> Home(m, touch)
@@ -364,7 +366,7 @@ private fun Home(m: Model, touch: Touch) = LazyVerticalGrid(
     val (day, years) = m.memories
     item("kinds", { GridItemSpan(maxLineSpan) }) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf("recent" to R.drawable.ic_recent, "places" to R.drawable.ic_place, "videos" to R.drawable.ic_video, "music" to R.drawable.ic_audio, "documents" to R.drawable.ic_document, "vault" to R.drawable.ic_lock, "trash" to R.drawable.ic_restore)) { (view, icon) ->
+            items(listOf("recent" to R.drawable.ic_recent, "places" to R.drawable.ic_place, "videos" to R.drawable.ic_video, "music" to R.drawable.ic_audio, "documents" to R.drawable.ic_document, "vault" to R.drawable.ic_lock, "offline" to R.drawable.ic_offline, "trash" to R.drawable.ic_restore)) { (view, icon) ->
                 val to = Place(view)
                 AssistChip({ touch.go(to) }, { Text(to.title) }, leadingIcon = { Icon(painterResource(icon), null, Modifier.size(AssistChipDefaults.IconSize)) })
             }
@@ -545,6 +547,7 @@ private fun ItemSheet(f: Item, m: Model, close: () -> Unit, save: () -> Unit) = 
         if (f.complete) {
             if (!f.vault) Do("Share", rememberVectorPainter(Icons.Default.Share)) { m.hand(f, After.Share) }
             Do("Save a copy", painterResource(R.drawable.ic_save), save)
+            Do(offlineWords(one), painterResource(R.drawable.ic_offline)) { m.keepOffline(one) }
         }
         Do(if (f.favorite) "Remove from favorites" else "Add to favorites", star(f.favorite)) { m.favorite(one) }
         Do("Rename", rememberVectorPainter(Icons.Default.Edit)) { m.asking = Asking.Rename(f) }
@@ -559,7 +562,8 @@ private fun ItemSheet(f: Item, m: Model, close: () -> Unit, save: () -> Unit) = 
 
 // ---- words -------------------------------------------------------------------------------------
 
+private fun offlineWords(files: List<Item>) = if (!files.all { it.offline }) "Keep offline" else if (files.size == 1) "Remove offline copy" else "Remove offline copies"
 private fun tint(d: Folder) = Color(android.graphics.Color.parseColor(d.colour))
 @Composable fun size(bytes: Long): String = Formatter.formatShortFileSize(LocalContext.current, bytes)
 @Composable private fun about(f: Item) =
-    (if (f.favorite) "★ " else "") + size(f.size) + " · " + DateUtils.formatDateTime(LocalContext.current, f.date, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_ABBREV_MONTH)
+    (if (f.favorite) "★ " else "") + size(f.size) + " · " + if (f.offline) "Offline" else DateUtils.formatDateTime(LocalContext.current, f.date, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_ABBREV_MONTH)

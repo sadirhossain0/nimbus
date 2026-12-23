@@ -317,6 +317,7 @@ struct ReportSheet: View {
 struct SettingsView: View {
     @ObservedObject var model: Model
     @State private var kept: Int64?
+    @State private var here = (files: 0, bytes: Int64(0))
     @State private var leaving = false
 
     private static let splits = [(100, "100 MB"), (500, "500 MB"), (1024, "1 GB"), (1536, "1.5 GB"), (1990, "1.9 GB"), (3990, "3.9 GB (Telegram Premium)")]
@@ -362,6 +363,12 @@ struct SettingsView: View {
                 } label: {
                     Text("Pictures and opened files")
                     Text("\(kept.map { size($0) } ?? "…"), kept on this Mac so they show at once").font(.caption).foregroundStyle(.secondary)
+                }
+                LabeledContent {
+                    Button("Remove All") { Task { if await model.guarded({ _ = try await Engine.ask("dropOffline") }) { await count(); await model.show() } } }.disabled(here.files == 0)
+                } label: {
+                    Text("Offline files")
+                    Text(here.files == 0 ? "None. Right-click a file and choose “Keep Offline”." : "\(Nimbus.count(here.files)), \(size(here.bytes))").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Section("Playing") {
@@ -414,6 +421,10 @@ struct SettingsView: View {
     }
 
     private func count(clear: Bool = false) async {
-        await model.guarded { kept = (try await Engine.object("kept", ["clear": clear])["bytes"] as? NSNumber)?.int64Value }
+        await model.guarded {
+            kept = (try await Engine.object("kept", ["clear": clear])["bytes"] as? NSNumber)?.int64Value
+            let o = try await Engine.object("overview")["offline"] as? [String: Any] ?? [:]
+            here = (o["files"] as? Int ?? 0, (o["bytes"] as? NSNumber)?.int64Value ?? 0)
+        }
     }
 }

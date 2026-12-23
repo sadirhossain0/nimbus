@@ -36,6 +36,8 @@ data class Item(
     val opens: String? = null,
     /** In the private vault. */
     val vault: Boolean = false,
+    /** There's a copy on this phone. */
+    val offline: Boolean = false,
 )
 data class Listing(val folders: List<Folder> = emptyList(), val files: List<Item> = emptyList())
 data class Overview(val files: Int = 0, val bytes: Long = 0, val folders: List<Folder> = emptyList(), val recent: List<Item> = emptyList(), val trash: Int = 0, val tags: List<String> = emptyList(), val exts: List<String> = emptyList())
@@ -46,7 +48,7 @@ data class Said(val text: String, val undo: (() -> Unit)? = null)
 /** Where the person is: the first page, a kind of file, or a folder. The engine knows every view but "home". */
 data class Place(val view: String, val folder: String = "/") {
     val title get() = when (view) {
-        "home" -> "Nimbus"; "vault" -> "Private vault"; "folder" -> if (folder == "/") "Files" else folder.substringAfterLast('/')
+        "home" -> "Nimbus"; "vault" -> "Private vault"; "offline" -> "Offline files"; "folder" -> if (folder == "/") "Files" else folder.substringAfterLast('/')
         else -> view.replaceFirstChar { it.uppercase() }
     }
 }
@@ -126,6 +128,8 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     /** Someone asked, and there's nothing newer. */
     var newest by mutableStateOf(false); private set
     var kept by mutableStateOf<Long?>(null); private set
+    /** How many files have a copy on this phone, and the room they take. */
+    var here by mutableStateOf(0 to 0L); private set
     /** The code to scan: rows of 0 and 1. */
     var dots by mutableStateOf<List<String>>(emptyList()); private set
     private var scanning: Job? = null
@@ -246,7 +250,11 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     // ---- settings, versions and problems ---------------------------------------------------
 
     fun set(name: String, value: Any) { viewModelScope.launch { guarded { wear = Wear(Engine.ask("settings", "set" to JSONObject().put(name, value)) as JSONObject) } } }
-    fun countKept(clear: Boolean) { viewModelScope.launch { guarded { kept = (Engine.ask("kept", "clear" to clear) as JSONObject).getLong("bytes") } } }
+    fun countKept(clear: Boolean) { viewModelScope.launch { guarded {
+        kept = (Engine.ask("kept", "clear" to clear) as JSONObject).getLong("bytes")
+        here = (Engine.ask("overview") as JSONObject).getJSONObject("offline").let { it.getInt("files") to it.getLong("bytes") }
+    } } }
+    fun dropOffline() { viewModelScope.launch { guarded { Engine.ask("dropOffline"); here = 0 to 0L; said = Said("Removed from this phone. The files are still in Telegram.") }; show() } }
 
     /** Once the files are on screen: the notes after an update, and a look for a newer version twice a day. */
     private fun opened() {
@@ -715,6 +723,11 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         val on = files.any { !it.favorite }
         change("Changing favorites", if (on) "Added to favorites" else "Removed from favorites", "favorite", "keys" to keys(files), "on" to on)
     }
+    /** Copies on this phone, or none of them any more if they're all here. */
+    fun keepOffline(files: List<Item>) {
+        if (files.all { it.offline }) change("Removing offline copies", if (files.size == 1) "Offline copy removed" else "Offline copies removed", "dropOffline", "keys" to keys(files))
+        else change("Saving for offline", "${of(files)} ${if (files.size == 1) "opens" else "open"} without internet now", "keepOffline", "keys" to keys(files))
+    }
     fun tag(files: List<Item>, tags: List<String>, note: String?) = change("Saving", null, "tag", "keys" to keys(files), "tags" to JSONArray(tags), "note" to note)
     fun trash(files: List<Item>) {
         if (files.firstOrNull()?.vault == true) asking = Asking.DeleteForever(files) else if (wear.confirmDelete) asking = Asking.Trash(files) else trashNow(files)
@@ -763,7 +776,7 @@ internal fun item(a: JSONObject) = Item(
     a.getString("key"), a.getString("name"), a.getString("folder"), a.getLong("size"), a.getLong("date"), a.getString("mime"), a.getString("category"),
     a.getBoolean("favorite"), a.getBoolean("hasThumb"), if (a.isNull("seconds")) 0 else a.getInt("seconds"), a.getBoolean("complete"),
     a.getJSONArray("tags").words(), if (a.isNull("note")) null else a.getString("note"), a.optInt("turn"), if (a.isNull("opens")) null else a.getString("opens"),
-    a.optBoolean("vault"),
+    a.optBoolean("vault"), a.optBoolean("offline"),
 )
 internal fun <T> JSONArray.map(f: (JSONObject) -> T): List<T> = (0 until length()).map { f(getJSONObject(it)) }
 internal fun JSONArray.words(): List<String> = (0 until length()).map { getString(it) }

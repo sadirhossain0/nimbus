@@ -65,7 +65,8 @@ Ticked: in all four.
 
 **Safe keeping**
 - [x] Vault with recovery key; app lock
-- [ ] Files kept offline; camera and folder backup, and their health; folder mirror; Nimbus as a drive; tray; widget
+- [x] Files kept offline
+- [ ] Camera and folder backup, and their health; folder mirror; Nimbus as a drive; tray; widget
 - [ ] A copy of the library; a copy on a second account; Google Photos import; settings backup
 
 **Finding**

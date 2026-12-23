@@ -26,6 +26,8 @@ pub struct Entry {
     pub turn: i64,
     /// In the private vault.
     pub vault: bool,
+    /// There's a copy on this computer.
+    pub offline: bool,
     /// An earlier version of a file.
     pub older: bool,
     seconds: Option<u64>,
@@ -46,7 +48,7 @@ pub fn size(n: &Value) -> String {
 impl Entry {
     pub fn folder(f: &Value) -> Shared {
         Rc::new(Entry {
-            id: text(f, "path"), is_folder: true, name: text(f, "name"), folder: String::new(), size: count(f["files"].as_u64().unwrap_or(0)), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, vault: false, older: false,
+            id: text(f, "path"), is_folder: true, name: text(f, "name"), folder: String::new(), size: count(f["files"].as_u64().unwrap_or(0)), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, vault: false, offline: false, older: false,
             seconds: None, kind: "folder".into(), opens: String::new(), colour: text(f, "colour"),
         })
     }
@@ -55,12 +57,12 @@ impl Entry {
         Rc::new(Entry {
             id: text(f, "key"), is_folder: false, name: text(f, "name"), folder: text(f, "folder"), size: size(&f["size"]), date: date.trim().into(), complete: f["complete"] == true, thumb: f["hasThumb"] == true,
             favorite: f["favorite"] == true, tags: f["tags"].as_array().map(|t| t.iter().filter_map(|t| t.as_str().map(Into::into)).collect()).unwrap_or_default(),
-            note: f["note"].as_str().map(Into::into), turn: f["turn"].as_i64().unwrap_or(0), vault: f["vault"] == true, older: false, seconds: f["seconds"].as_u64(), kind: text(f, "category"), opens: text(f, "opens"), colour: String::new(),
+            note: f["note"].as_str().map(Into::into), turn: f["turn"].as_i64().unwrap_or(0), vault: f["vault"] == true, offline: f["offline"] == true, older: false, seconds: f["seconds"].as_u64(), kind: text(f, "category"), opens: text(f, "opens"), colour: String::new(),
         })
     }
     /// One of its earlier versions, to open or save.
     pub fn version(&self, key: &str) -> Shared {
-        Rc::new(Entry { id: key.into(), is_folder: false, name: self.name.clone(), folder: self.folder.clone(), size: String::new(), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, vault: self.vault, older: true, seconds: None, kind: self.kind.clone(), opens: self.opens.clone(), colour: String::new() })
+        Rc::new(Entry { id: key.into(), is_folder: false, name: self.name.clone(), folder: self.folder.clone(), size: String::new(), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, vault: self.vault, offline: false, older: true, seconds: None, kind: self.kind.clone(), opens: self.opens.clone(), colour: String::new() })
     }
     pub fn boxed(self: Rc<Self>) -> glib::BoxedAnyObject {
         glib::BoxedAnyObject::new(self)
@@ -98,7 +100,7 @@ impl Entry {
         if self.is_folder { format!("tint-{}", self.colour.trim_start_matches('#')) } else { format!("kind-{}", self.kind) }
     }
     fn about(&self) -> String {
-        if !self.complete { "Parts are missing".into() } else if self.is_folder { self.size.clone() } else { format!("{}{} · {}", if self.favorite { "★ " } else { "" }, self.size, self.date) }
+        if !self.complete { "Parts are missing".into() } else if self.is_folder { self.size.clone() } else { format!("{}{} · {}", if self.favorite { "★ " } else { "" }, self.size, if self.offline { "Offline" } else { &self.date }) }
     }
 }
 
@@ -292,7 +294,7 @@ impl Line {
         self.place.set_visible(places && !e.is_folder);
         self.place.set_label(if e.folder == "/" { "My files" } else { e.folder.trim_start_matches('/') });
         self.date.set_label(&if e.favorite { format!("★ {}", e.date) } else { e.date.clone() });
-        self.size.set_label(if e.complete { &e.size } else { "Parts missing" });
+        self.size.set_label(&if !e.complete { "Parts missing".into() } else if e.offline { format!("{} · Offline", e.size) } else { e.size.clone() });
     }
 }
 

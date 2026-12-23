@@ -66,6 +66,10 @@ key Escape; key Escape; sleep 0.5; xdotool mousemove 330 180 click 1; sleep 0.4;
 elif [ $HALF = 7 ]; then
 # Photos on a map. Two of them only say it themselves.
 xdotool mousemove 80 334 click 1; at "Places"; sleep 5; shot 95-map
+# A file kept on this computer.
+xdotool mousemove 80 80 click 1; at "Home"; xdotool type "welcome"; sleep 1; xdotool mousemove 330 180 click 1; sleep 0.4; xdotool click 3; sleep 0.8; key Down Down Down Down Down Down; shot 95b-menu; key Return; sleep 1.5; shot 95c-kept
+[ -s "$XDG_CONFIG_HOME/app.nimbus.cloud.Preview/offline/index.json" ] || [ -s "$XDG_CACHE_HOME/app.nimbus.cloud.Preview/offline/index.json" ] || { shot failed; echo "Nothing is kept offline"; exit 1; }
+key Escape Escape; xdotool mousemove 80 483 click 1; at "Offline files"; sleep 0.8; shot 95d-offline; xdotool mousemove 80 334 click 1; at "Places"; sleep 2
 python3 -c 'import json,sys; f=json.load(open(sys.argv[1])); sys.exit(len([x for x in f.values() if x]) != 2)' "$XDG_CACHE_HOME/app.nimbus.cloud.Preview/places.json" || { shot failed; echo "The photos weren't read"; exit 1; }
 xdotool mousemove 720 180 click 1; sleep 3; shot 96-closer; xdotool mousemove 300 600; key ctrl+f; xdotool type "imgx"; key Escape; key Escape; at "Places"
 elif [ $HALF = 8 ]; then
@@ -121,11 +125,11 @@ xdotool keydown ctrl; xdotool mousemove 530 180 click 1; xdotool keyup ctrl; sho
 key F2; xdotool type "Holiday"; shot 12-rename-many; key Escape
 xdotool click 3; shot 13-menu; key Escape
 key Delete; shot 14-trash-sure; key Return; shot 14-in-trash
-xdotool mousemove 80 483 click 1; at "Trash"; shot 15-trash
+xdotool mousemove 80 520 click 1; at "Trash"; shot 15-trash
 key ctrl+a; shot 16-trash-chosen
 # The left button of the bar puts them back.
 xdotool mousemove 972 696 click 1; sleep 1.5; shot 17-restored
-xdotool mousemove 80 554 click 1; at "Camera"; xdotool mousemove 530 180 click 1; sleep 0.5; xdotool click 3; sleep 0.8; key Down Down Down Down Return; xdotool type "sea "; shot 18-tags; key Escape
+xdotool mousemove 80 591 click 1; at "Camera"; xdotool mousemove 530 180 click 1; sleep 0.5; xdotool click 3; sleep 0.8; key Down Down Down Down Return; xdotool type "sea "; shot 18-tags; key Escape
 xdotool click 3; sleep 0.8; key Down Down Down Down Down Return; shot 19-move; key Escape
 else
 # Filters: the chips say what's looked for, typed or picked. Then the details of a file.

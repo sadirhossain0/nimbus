@@ -13,7 +13,7 @@ public partial class FilesPage : UserControl
 {
     /// <summary>Name for the engine ("home" is only here), icon, and its number in the overview.</summary>
     private static readonly (string View, string Icon)[] Views =
-        [("home", "\uE80F"), ("recent", "\uE81C"), ("favorites", "\uE734"), ("all", "\uE8FD"), ("photos", "\uE91B"), ("videos", "\uE714"), ("places", "\uE707"), ("music", "\uE8D6"), ("documents", "\uE8A5"), ("vault", "\uE72E"), ("trash", "\uE74D")];
+        [("home", "\uE80F"), ("recent", "\uE81C"), ("favorites", "\uE734"), ("all", "\uE8FD"), ("photos", "\uE91B"), ("videos", "\uE714"), ("places", "\uE707"), ("music", "\uE8D6"), ("documents", "\uE8A5"), ("vault", "\uE72E"), ("offline", "\uE896"), ("trash", "\uE74D")];
     private static readonly (string Id, string Words)[] Orders = [("newest", "Newest first"), ("oldest", "Oldest first"), ("name", "Name"), ("largest", "Largest first")];
 
     public MainWindow Main { get; set; } = null!;
@@ -289,6 +289,7 @@ public partial class FilesPage : UserControl
             else if (words != "" || filters.Any) Say("\uE721", "Nothing found", filters.Any || list["understood"]?.AsArray().Count > 0 ? "No file here is like that." : $"No file here is called “{words}”.");
             else if (at.View is "home" or "folder") Say("\uE8B7", home ? "No files yet" : "This folder is empty", "Drop files here, or press Upload.");
             else if (at.View == "vault") Say("\uE72E", "Your vault is empty", "Files you add here are encrypted on this computer before they're uploaded.");
+            else if (at.View == "offline") Say("\uE896", "No offline files", "Right-click a file and choose “Keep offline” to use it without internet.");
             else if (at.View == "trash") Say("\uE74D", "The trash is empty", "");
             else Say(Views.First(v => v.View == at.View).Icon, $"No {at.Title.ToLower()} yet", "");
             Lay(top);

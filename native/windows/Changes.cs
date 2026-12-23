@@ -144,6 +144,11 @@ public partial class FilesPage
             var on = files.All(f => f.Favorite);
             yield return (on ? "Remove from favorites" : "Add to favorites", on ? "\uE735" : "\uE734", async () => await Favorite(files));
             yield return (files.Count == 1 ? "Tags and note…" : "Add tags…", "\uE8EC", async () => await EditTags(files));
+            if (files.All(f => f.Complete))
+            {
+                var here = files.All(f => f.Offline);
+                yield return (!here ? "Keep offline" : files.Count == 1 ? "Remove offline copy" : "Remove offline copies", here ? "\uE738" : "\uE896", async () => await KeepOffline(files));
+            }
             if (!files[0].Vault)
             {
                 yield return ("Move to…", "\uE8DE", async () => await Put(files, false));
@@ -174,6 +179,13 @@ public partial class FilesPage
     {
         var on = files.Any(f => !f.Favorite);
         await Change("Changing favorites", "favorite", new { keys = Keys(files), on }, _ => Toast(on ? "Added to favorites" : "Removed from favorites"));
+    }
+
+    /// <summary>Copies on this computer, or none of them any more if they're all here.</summary>
+    public async Task KeepOffline(IReadOnlyList<FileEntry> files)
+    {
+        if (files.All(f => f.Offline)) await Change("Removing offline copies", "dropOffline", new { keys = Keys(files) }, _ => Toast(files.Count == 1 ? "Offline copy removed" : "Offline copies removed"));
+        else await Change("Saving for offline", "keepOffline", new { keys = Keys(files) }, _ => Toast(files.Count == 1 ? $"“{files[0].Name}” opens without internet now" : $"{Nimbus.Words.Count(files.Count)} open without internet now"));
     }
 
     public async Task Trash(IReadOnlyList<Entry> all)

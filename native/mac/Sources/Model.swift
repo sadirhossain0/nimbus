@@ -21,6 +21,8 @@ struct Item: Identifiable, Hashable {
     let opens: String
     /// In the private vault.
     let vault: Bool
+    /// There's a copy on this Mac.
+    let offline: Bool
     /// How far the photo was turned here: 0, 90, 180 or 270.
     var turn: Int
     /// An earlier version of a file.
@@ -44,6 +46,7 @@ struct Item: Identifiable, Hashable {
         note = a["note"] as? String ?? ""
         opens = a["opens"] as? String ?? ""
         vault = a["vault"] as? Bool ?? false
+        offline = a["offline"] as? Bool ?? false
     }
     /// An earlier version of this file, to open or save.
     func version(_ key: String) -> Item {
@@ -74,12 +77,13 @@ enum Entry: Identifiable, Hashable {
 struct Place: Hashable {
     var view: String
     var folder = "/"
-    static let views = ["home", "recent", "favorites", "all", "photos", "videos", "places", "music", "documents", "vault", "trash"].map { Place(view: $0) }
+    static let views = ["home", "recent", "favorites", "all", "photos", "videos", "places", "music", "documents", "vault", "offline", "trash"].map { Place(view: $0) }
     var title: String {
         switch view {
         case "folder": return folder == "/" ? "My Files" : (folder as NSString).lastPathComponent
         case "all": return "All Files"
         case "vault": return "Private Vault"
+        case "offline": return "Offline Files"
         default: return view.capitalized
         }
     }
@@ -95,6 +99,7 @@ struct Place: Hashable {
         case "music": return "music.note"
         case "documents": return "doc.text"
         case "vault": return "lock"
+        case "offline": return "arrow.down.circle"
         case "trash": return "trash"
         default: return "folder"
         }

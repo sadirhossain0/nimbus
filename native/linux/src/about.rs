@@ -276,6 +276,24 @@ impl Ui {
         };
         count(false);
         clear.connect_clicked(move |_| count(true));
+        let here = now(json!({ "call": "overview" })).map(|o| o["offline"].clone()).unwrap_or_default();
+        let n = here["files"].as_u64().unwrap_or(0);
+        let offline = adw::ActionRow::builder().title("Offline files").subtitle(if n == 0 { "None yet. Right-click a file and choose “Keep offline”.".to_string() } else { format!("{}, {}", crate::items::count(n), crate::items::size(&here["bytes"])) }).build();
+        if n > 0 {
+            let b = gtk::Button::builder().label("Remove all").valign(gtk::Align::Center).build();
+            offline.add_suffix(&b);
+            let (ui, row) = (self.clone(), offline.clone());
+            b.connect_clicked(move |b| {
+                let (ui, row, b) = (ui.clone(), row.clone(), b.clone());
+                glib::spawn_future_local(async move {
+                    match ask(json!({ "call": "dropOffline" })).await {
+                        Ok(_) => { b.set_visible(false); row.set_subtitle("Removed from this computer. The files are still in Telegram."); ui.show(false); }
+                        Err(p) => ui.trouble(p),
+                    }
+                });
+            });
+        }
+        g.add(&offline);
 
         let g = group("About");
         let about = now(json!({ "call": "about" })).unwrap_or_default();

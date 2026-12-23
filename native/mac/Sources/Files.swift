@@ -228,6 +228,8 @@ private struct Content: View {
             }
         } else if s.place.view == "vault" {
             Message(symbol: "lock", title: "Your vault is empty", text: "Files you add here are encrypted on this Mac before they're uploaded.") { Button("Upload…") { model.pick() } }
+        } else if s.place.view == "offline" {
+            Message(symbol: "arrow.down.circle", title: "No offline files", text: "Right-click a file and choose “Keep Offline” to use it without internet.")
         } else if s.place.view == "trash" {
             Message(symbol: "trash", title: "The Trash is empty")
         } else {
@@ -384,6 +386,7 @@ private struct Tile: View {
             Text(file.name).lineLimit(1).truncationMode(.middle)
             HStack(spacing: 4) {
                 if file.favorite { Image(systemName: "star.fill").foregroundStyle(.yellow).accessibilityLabel("Favorite") }
+                if file.offline { Image(systemName: "arrow.down.circle.fill").accessibilityLabel("Kept offline").help("Kept offline") }
                 Text(file.complete ? "\(size(file.size)) · \(file.date.formatted(.dateTime.day().month().year()))" : "Parts are missing").lineLimit(1)
             }
             .font(.caption).foregroundStyle(.secondary)
@@ -411,6 +414,7 @@ private struct Lines: View {
                     Text(e.name).lineLimit(1).truncationMode(.middle)
                     if case .file(let f) = e {
                         if f.favorite { Image(systemName: "star.fill").font(.caption).foregroundStyle(.yellow).accessibilityLabel("Favorite") }
+                        if f.offline { Image(systemName: "arrow.down.circle.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Kept offline").help("Kept offline") }
                         if places, f.folder != "/" { Text(f.folder.dropFirst()).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     }
                 }

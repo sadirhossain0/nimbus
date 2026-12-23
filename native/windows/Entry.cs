@@ -19,6 +19,7 @@ public sealed record Place(string View, string Folder = "/")
         "folder" => Folder == "/" ? "My files" : Folder[(Folder.LastIndexOf('/') + 1)..],
         "all" => "All files",
         "vault" => "Private vault",
+        "offline" => "Offline files",
         _ => char.ToUpperInvariant(View[0]) + View[1..],
     };
 }
@@ -40,6 +41,8 @@ public sealed record FileEntry(string Id, string Name, string About, string Fold
 {
     /// <summary>In the private vault.</summary>
     public bool Vault { get; init; }
+    /// <summary>There's a copy on this computer.</summary>
+    public bool Offline { get; init; }
     /// <summary>An earlier version of a file.</summary>
     public bool Older { get; init; }
     /// <summary>What it opens with in this app; nothing: another app.</summary>
@@ -55,8 +58,9 @@ public sealed record FileEntry(string Id, string Name, string About, string Fold
         var date = DateTimeOffset.FromUnixTimeMilliseconds((long)a["date"]!).LocalDateTime.ToString("d");
         var complete = (bool)a["complete"]!;
         var size = complete ? Words.Size((long)a["size"]!) : "Parts missing";
-        return new((string)a["key"]!, (string)a["name"]!, $"{size} · {date}", (string)a["folder"]!, (string)a["category"]!, size, date, (int?)a["seconds"] ?? 0, (bool)a["favorite"]!, (bool)a["hasThumb"]!, complete,
-            [.. a["tags"]?.AsArray().Select(t => (string)t!) ?? []], (string?)a["note"] ?? "", (int?)a["turn"] ?? 0) { Opens = (string?)a["opens"] ?? "", Vault = (bool?)a["vault"] ?? false };
+        var here = (bool?)a["offline"] ?? false;
+        return new((string)a["key"]!, (string)a["name"]!, $"{size} · {(here ? "Offline" : date)}", (string)a["folder"]!, (string)a["category"]!, here ? $"{size} · Offline" : size, date, (int?)a["seconds"] ?? 0, (bool)a["favorite"]!, (bool)a["hasThumb"]!, complete,
+            [.. a["tags"]?.AsArray().Select(t => (string)t!) ?? []], (string?)a["note"] ?? "", (int?)a["turn"] ?? 0) { Opens = (string?)a["opens"] ?? "", Vault = (bool?)a["vault"] ?? false, Offline = here };
     }
 }
 

@@ -256,6 +256,18 @@ public partial class FilesPage
             await Main.Guarded(async () => kept.Text = $"{Nimbus.Words.Size((long)(await Engine.Ask("kept", new { clear }))!["bytes"]!)}, kept here so they show at once");
         }
         kept = Row("Pictures and opened files", "Kept here so they show at once", Press("Clear", async () => await Count(true)));
+        var here = (await Engine.Ask("overview"))?["offline"];
+        var many = (int?)here?["files"] ?? 0;
+        TextBlock offline = null!;
+        Button? none = null;
+        if (many > 0) none = Press("Remove all", async () =>
+        {
+            if (!await Main.Guarded(() => Engine.Ask("dropOffline"))) return;
+            none!.Visibility = Visibility.Collapsed;
+            offline.Text = "Removed from this computer. The files are still in Telegram.";
+            await List(false);
+        });
+        offline = Row("Offline files", many == 0 ? "None yet. Right-click a file and choose “Keep offline”." : $"{Nimbus.Words.Count(many)}, {Nimbus.Words.Size((long)here!["bytes"]!)}", none ?? new FrameworkElement());
 
         Heading("About");
         TextBlock state = null!;

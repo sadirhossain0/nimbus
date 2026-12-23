@@ -184,6 +184,18 @@ impl Ui {
         let on = files.iter().any(|f| !f.favorite);
         self.change("Changing favorites", json!({ "call": "favorite", "keys": keys(&files), "on": on }), Self::said(if on { "Added to favorites" } else { "Removed from favorites" }.into()));
     }
+    /// Copies on this computer, or none of them any more if they're all here.
+    pub(super) fn keep_offline(self: &Rc<Self>, files: Vec<Shared>) {
+        if files.is_empty() {
+            return;
+        }
+        if files.iter().all(|f| f.offline) {
+            let words = if files.len() == 1 { "Offline copy removed" } else { "Offline copies removed" };
+            return self.change("Removing offline copies", json!({ "call": "dropOffline", "keys": keys(&files) }), Self::said(words.into()));
+        }
+        let words = format!("{} opens without internet now", of(&files));
+        self.change("Saving for offline", json!({ "call": "keepOffline", "keys": keys(&files) }), Self::said(if files.len() == 1 { words } else { words.replace("opens", "open") }));
+    }
     pub(super) fn restore(self: &Rc<Self>, files: Vec<Shared>) {
         if !files.is_empty() && self.files.in_trash() {
             self.change("Restoring", json!({ "call": "restore", "keys": keys(&files) }), Self::said(format!("{} restored", of(&files))));

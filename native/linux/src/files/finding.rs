@@ -16,6 +16,7 @@ pub struct Picks {
     ext: Option<String>,
     tag: Option<String>,
     favorites: bool,
+    offline: bool,
     since: Option<String>,
     until: Option<String>,
 }
@@ -28,7 +29,7 @@ impl Picks {
         let list = |x: &Option<String>| x.iter().cloned().collect::<Vec<_>>();
         json!({
             "cats": (self.kind > 0).then(|| KINDS[self.kind].0).into_iter().collect::<Vec<_>>(), "when": (self.when > 0 && !days).then(|| WHEN[self.when].to_lowercase()),
-            "minSize": SIZES[self.size].1, "maxSize": SIZES[self.size].2, "exts": list(&self.ext), "tags": list(&self.tag), "fav": self.favorites,
+            "minSize": SIZES[self.size].1, "maxSize": SIZES[self.size].2, "exts": list(&self.ext), "tags": list(&self.tag), "fav": self.favorites, "offline": self.offline,
             "since": self.since.as_ref().filter(|_| days), "until": self.until.as_ref().filter(|_| days),
         })
     }
@@ -56,6 +57,7 @@ impl Picks {
         add(self.ext.is_some(), format!(".{}", self.ext.clone().unwrap_or_default()), &|p| p.ext = None);
         add(self.tag.is_some(), format!("#{}", self.tag.clone().unwrap_or_default()), &|p| p.tag = None);
         add(self.favorites, "Favorites".into(), &|p| p.favorites = false);
+        add(self.offline, "Available offline".into(), &|p| p.offline = false);
         all
     }
 }
@@ -121,11 +123,12 @@ impl Ui {
         let ext = row("File type", &exts, place(&exts, &now.ext));
         let tag = row("Tag", &tags, place(&tags, &now.tag));
         let favorites = adw::SwitchRow::builder().title("Favorites only").active(now.favorites).build();
+        let offline = adw::SwitchRow::builder().title("Available offline").active(now.offline).build();
         let since = Day::new("From", now.since.clone());
         let until = Day::new("Until", now.until.clone());
 
         let group = adw::PreferencesGroup::builder().margin_start(18).margin_end(18).margin_top(6).margin_bottom(18).valign(gtk::Align::Start).build();
-        for w in [kind.upcast_ref::<gtk::Widget>(), when.upcast_ref(), since.row.upcast_ref(), until.row.upcast_ref(), size.upcast_ref(), ext.upcast_ref(), tag.upcast_ref(), favorites.upcast_ref()] {
+        for w in [kind.upcast_ref::<gtk::Widget>(), when.upcast_ref(), since.row.upcast_ref(), until.row.upcast_ref(), size.upcast_ref(), ext.upcast_ref(), tag.upcast_ref(), favorites.upcast_ref(), offline.upcast_ref()] {
             group.add(w);
         }
         tag.set_visible(tags.len() > 1);
@@ -138,12 +141,12 @@ impl Ui {
 
         // The files behind the window follow every change.
         let changed = {
-            let (kind, when, size, ext, tag, favorites, since, until, clear) = (kind.clone(), when.clone(), size.clone(), ext.clone(), tag.clone(), favorites.clone(), since.clone(), until.clone(), clear.clone());
+            let (kind, when, size, ext, tag, favorites, offline, since, until, clear) = (kind.clone(), when.clone(), size.clone(), ext.clone(), tag.clone(), favorites.clone(), offline.clone(), since.clone(), until.clone(), clear.clone());
             let ui = Rc::downgrade(self);
             Rc::new(move || {
                 let Some(ui) = ui.upgrade() else { return };
                 let of = |all: &[String], r: &adw::ComboRow| Some(r.selected() as usize).filter(|i| *i > 0).and_then(|i| all.get(i).cloned());
-                let p = Picks { kind: kind.selected() as usize, when: when.selected() as usize, size: size.selected() as usize, ext: of(&exts, &ext), tag: of(&tags, &tag), favorites: favorites.is_active(), since: since.day.borrow().clone(), until: until.day.borrow().clone() };
+                let p = Picks { kind: kind.selected() as usize, when: when.selected() as usize, size: size.selected() as usize, ext: of(&exts, &ext), tag: of(&tags, &tag), favorites: favorites.is_active(), offline: offline.is_active(), since: since.day.borrow().clone(), until: until.day.borrow().clone() };
                 let days = p.when == WHEN.len() - 1;
                 since.row.set_visible(days);
                 until.row.set_visible(days);
@@ -158,6 +161,8 @@ impl Ui {
         }
         let c = changed.clone();
         favorites.connect_active_notify(move |_| c());
+        let c = changed.clone();
+        offline.connect_active_notify(move |_| c());
         since.connect(changed.clone());
         until.connect(changed);
         clear.connect_clicked(move |_| {
@@ -165,6 +170,7 @@ impl Ui {
                 r.set_selected(0);
             }
             favorites.set_active(false);
+            offline.set_active(false);
         });
         d.present(Some(&self.window));
     }
