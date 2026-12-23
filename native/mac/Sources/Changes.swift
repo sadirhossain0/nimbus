@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A window that asks something before files are changed.
 enum Asking: Identifiable {
-    case newFolder(String), renameFolder(Folder), rename(Item), renameMany([Item]), tags([Item]), put([Item], copy: Bool), details(Details), unfinished, whatsNew(String, [Note]), newer, report
+    case newFolder(String), renameFolder(Folder), rename(Item), renameMany([Item]), tags([Item]), put([Item], copy: Bool), details(Details), zip([Item]), unpack(Item, [String]?), unfinished, whatsNew(String, [Note]), newer, report
     var id: String {
         switch self {
         case .newFolder(let inside): return "new " + inside
@@ -13,6 +13,8 @@ enum Asking: Identifiable {
         case .tags: return "tags"
         case .put(_, let copy): return copy ? "copy" : "move"
         case .details(let d): return "details " + d.file.key
+        case .zip: return "zip"
+        case .unpack: return "unpack"
         case .unfinished: return "unfinished"
         case .whatsNew: return "what's new"
         case .newer: return "newer"
@@ -59,7 +61,7 @@ extension Model {
     var inTrash: Bool { place.view == "trash" }
     var canAdd: Bool { loaded && ["home", "folder"].contains(place.view) }
     /// Whether there are tiles or lines to choose from.
-    var listing: Bool { step == .files && shown?.start == false }
+    var listing: Bool { step == .files && !reading && shown?.start == false }
     /// While a photo is open, that one: the menus are about what's on screen.
     var picked: [Entry] { viewing.indices.contains(at) ? [.file(viewing[at])] : listing ? entries.filter { chosen.contains($0.id) } : [] }
     var pickedFiles: [Item] { Self.files(picked) }
@@ -186,6 +188,7 @@ struct Acts: View {
                 Button { model.asking = .tags(files) } label: { Label(files.count == 1 ? "Tags and Note…" : "Add Tags…", systemImage: "tag") }.help("Tags")
                 Button { model.asking = .put(files, copy: false) } label: { Label("Move to…", systemImage: "folder") }.help("Move to another folder")
                 Button { model.asking = .put(files, copy: true) } label: { Label("Copy to…", systemImage: "doc.on.doc") }.help("Copy to a folder")
+                Button { model.asking = .zip(files) } label: { Label("Make a ZIP…", systemImage: "doc.zipper") }.help("Make a ZIP")
             }
             if all.count == 1 || files.count == all.count {
                 Button { model.rename(all) } label: { Label("Rename…", systemImage: "pencil") }.help("Rename")
@@ -244,7 +247,10 @@ struct AskSheet: View {
             case .rename(let f): NameSheet(title: "Rename", yes: "Rename", now: f.name, file: true, close: close) { name in await model.rename(f, name) }
             case .renameMany(let files): ManySheet(model: model, files: files, close: close)
             case .tags(let files): TagsSheet(model: model, files: files, close: close)
-            case .put(let files, let copy): PutSheet(model: model, files: files, copy: copy, close: close)
+            case .put(let files, let copy): 
+                PutSheet(title: "\(copy ? "Copy" : "Move") \(of(files)) to…", yes: copy ? "Copy" : "Move", from: Set(files.map(\.folder)).count == 1 ? files[0].folder : nil, also: copy, close: close) { to in await model.put(files, in: to, copy: copy) }
+            case .zip(let files): ZipSheet(model: model, files: files, close: close)
+            case .unpack(let f, let paths): PutSheet(title: "Put in…", yes: "Put Here", from: nil, also: true, close: close) { to in await model.reader.take(f, paths, ["folder": to]) }
             case .details(let d): DetailsSheet(model: model, details: d, close: close)
             case .unfinished: UnfinishedSheet(model: model, close: close)
             case .whatsNew(let version, let notes): WhatsNewSheet(version: version, notes: notes, close: close)
@@ -397,8 +403,9 @@ private struct ManySheet: View {
 
 /// Every folder, each a little further in than the one it's in.
 private struct PutSheet: View {
-    @ObservedObject var model: Model
-    let files: [Item], copy: Bool, close: () -> Void
+    /// `from` is where new folders go at first. It can only be picked with `also`.
+    let title: String, yes: String, from: String?, also: Bool, close: () -> Void
+    let act: (String) async -> Void
     @State private var all: [String] = []
     @State private var to: String?
     @State private var naming = false
@@ -406,13 +413,12 @@ private struct PutSheet: View {
     @State private var problem: String?
 
     var body: some View {
-        let from = Set(files.map(\.folder)).count == 1 ? files[0].folder : nil
         VStack(alignment: .leading, spacing: 12) {
-            Text("\(copy ? "Copy" : "Move") \(of(files)) to…").font(.headline).lineLimit(1).truncationMode(.middle)
+            Text(title).font(.headline).lineLimit(1).truncationMode(.middle)
             List(all, id: \.self, selection: $to) { p in
                 Label(placeName(p), systemImage: p == "/" ? "house" : "folder")
                     .padding(.leading, p == "/" ? 0 : CGFloat(p.filter { $0 == "/" }.count) * 16)
-                    .foregroundStyle(!copy && p == from ? .tertiary : .primary)
+                    .foregroundStyle(!also && p == from ? .tertiary : .primary)
             }
             .frame(height: 280)
             if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
@@ -424,10 +430,10 @@ private struct PutSheet: View {
                     Button("New Folder") { naming = true }
                 }
                 Spacer()
-                Buttons(yes: copy ? "Copy" : "Move", fine: !naming && to != nil && (copy || to != from), close: close) {
+                Buttons(yes: yes, fine: !naming && to != nil && (also || to != from), close: close) {
                     guard let to else { return }
                     close()
-                    Task { await model.put(files, in: to, copy: copy) }
+                    Task { await act(to) }
                 }
             }
         }

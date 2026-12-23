@@ -17,6 +17,8 @@ struct Folder: Identifiable, Hashable {
 struct Item: Identifiable, Hashable {
     private(set) var key: String, complete: Bool
     let name: String, folder: String, kind: String, size: Int64, date: Date, seconds: Int, favorite: Bool, hasThumb: Bool, tags: [String], note: String
+    /// What it opens with in this app. Nothing: another app.
+    let opens: String
     /// How far the photo was turned here: 0, 90, 180 or 270.
     var turn: Int
     /// An earlier version of a file.
@@ -38,6 +40,7 @@ struct Item: Identifiable, Hashable {
         complete = a["complete"] as? Bool ?? true
         tags = a["tags"] as? [String] ?? []
         note = a["note"] as? String ?? ""
+        opens = a["opens"] as? String ?? ""
     }
     /// An earlier version of this file, to open or save.
     func version(_ key: String) -> Item {
@@ -165,6 +168,9 @@ final class Model: ObservableObject {
     @Published var at = 0
     /// Whether there's a film on screen. The rest about it is in `films`.
     @Published var film = false
+    /// Whether a PDF, a text or an archive is open. The rest about it is in `reader`.
+    @Published var reading = false
+    private(set) lazy var reader = Reader(self)
     private(set) lazy var films = Films(self)
     private(set) lazy var music = Music(self)
     /// The photo being edited.
@@ -193,7 +199,7 @@ final class Model: ObservableObject {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("app.nimbus.cloud.preview", isDirectory: true)
     }
     var ready: Bool { step == .files }
-    var canGoBack: Bool { ready && (film || !viewing.isEmpty || !query.isEmpty || picks.any || !before.isEmpty) }
+    var canGoBack: Bool { ready && (film || reading || !viewing.isEmpty || !query.isEmpty || picks.any || !before.isEmpty) }
 
     // MARK: Start and problems
 
@@ -342,6 +348,7 @@ final class Model: ObservableObject {
     }
     func back() {
         if film { films.close(); return }
+        if reading { reader.back(); return }
         if !viewing.isEmpty { viewing = []; return }
         if !query.isEmpty || picks.any { (query, picks) = ("", Picks()); return }
         if let p = before.popLast() { move(p) }
@@ -353,6 +360,7 @@ final class Model: ObservableObject {
     }
     private func move(_ to: Place) {
         if film { films.close() }
+        if reading { reader.close() }
         viewing = []
         place = to
         chosen = []
@@ -457,6 +465,7 @@ final class Model: ObservableObject {
             if f.kind == "photo", f.complete, !f.older { view(f, in: shown?.start == true ? overview.recent : Self.files(entries)); return }
             if f.kind == "video", f.complete, !f.older { music.pause(); film = true; await films.open(f, in: shown?.start == true ? overview.recent : Self.files(entries)); return }
             if f.kind == "audio", f.complete, !f.older { await music.open(f, in: shown?.start == true ? overview.recent : Self.files(entries)); return }
+            if await reader.open(f) { return }
             await openOutside(f)
         }
     }

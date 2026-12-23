@@ -76,7 +76,7 @@ jobs:
         run: |
           BIN="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           rustup target add aarch64-linux-android armv7-linux-androideabi
-          export CC_aarch64_linux_android="$BIN/aarch64-linux-android26-clang" CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android26-clang"
-          export CC_armv7_linux_androideabi="$BIN/armv7a-linux-androideabi26-clang" CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$BIN/armv7a-linux-androideabi26-clang"
+          export CC_aarch64_linux_android="$BIN/aarch64-linux-android26-clang" CXX_aarch64_linux_android="$BIN/aarch64-linux-android26-clang++" CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android26-clang"
+          export CC_armv7_linux_androideabi="$BIN/armv7a-linux-androideabi26-clang" CXX_armv7_linux_androideabi="$BIN/armv7a-linux-androideabi26-clang++" CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$BIN/armv7a-linux-androideabi26-clang"
           cargo build --release --locked --features jni --target aarch64-linux-android --target armv7-linux-androideabi
           ls -l target/*-linux-android*/release/*.so

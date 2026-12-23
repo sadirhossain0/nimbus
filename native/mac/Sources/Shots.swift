@@ -211,6 +211,51 @@ enum Shots {
         model.music.whole = true
         await shot("24-now-playing")
         model.music.stop()
+        // Reading: a PDF, text, an archive, and a ZIP with a password.
+        let everything = Place(view: "all")
+        model.go(everything)
+        await at(everything)
+        func named(_ name: String) -> Item {
+            let f = Model.files(model.entries).first { $0.name == name }
+            need(f != nil, "\(name) isn't there")
+            return f!
+        }
+        let (read, plan) = (model.reader, named("Garden plan.pdf"))
+        await model.open(.file(plan))
+        need(read.about == "3 pages" && model.trouble == nil, "the PDF isn't open")
+        await shot("25-pdf")
+        model.back()
+        await model.open(.file(named("Welcome.txt")))
+        if case .text(let t)? = read.levels.last?.page { need(t.count > 20, "the text is empty") } else { need(false, "the text isn't open") }
+        await shot("26-text")
+        model.back()
+        need(!model.reading, "the text is still there")
+        await model.open(.file(named("Project files.zip")))
+        need(read.about == "5 files" && model.trouble == nil, "the archive isn't open: \(read.about)")
+        await shot("27-archive")
+        func tap(_ name: String) async {
+            guard case .archive(let a)? = read.levels.last?.page, let x = a.all.first(where: { $0.name == name }) else { return need(false, "\(name) isn't in the archive") }
+            await read.open(x)
+        }
+        await tap("Drawings")
+        await ready("the folder in the archive") { read.about == "2 files" }
+        await tap("Sizes.csv")
+        if case .text? = read.levels.last?.page {} else { need(false, "the file in the archive isn't open") }
+        await shot("28-inside")
+        model.back()
+        model.back()
+        await ready("the archive again") { read.about == "5 files" }
+        model.back()
+        await look(.zip([plan]), "29-zip")
+        await model.pack([plan], "Mine", "blue", to: nil)
+        read.answer = "blue"
+        await model.open(.file(named("Mine.zip")))
+        need(read.about == "1 file, with a password" && model.trouble == nil, "the locked ZIP isn't open: \(read.about)")
+        await tap("Garden plan.pdf")
+        need(read.about == "3 pages" && model.trouble == nil, "the PDF in the locked ZIP isn't open")
+        model.back()
+        await look(.unpack(named("Mine.zip"), nil), "30-put")
+        read.close()
         // Settings, and the windows about versions and problems.
         model.set("accent", "green")
         model.openSettings()

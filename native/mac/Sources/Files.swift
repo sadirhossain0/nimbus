@@ -25,8 +25,8 @@ struct Files: View {
                 MusicBar(music: model.music)
                 Jobs(model: model)
             }
-            .accessibilityHidden(model.film || !model.viewing.isEmpty)
-            .overlay { if !model.viewing.isEmpty { PhotoPage(model: model) } else if model.film { FilmPage(films: model.films) } }
+            .accessibilityHidden(model.film || model.reading || !model.viewing.isEmpty)
+            .overlay { if !model.viewing.isEmpty { PhotoPage(model: model) } else if model.film { FilmPage(films: model.films) } else if model.reading { ReadPage(reader: model.reader) } }
             .overlay(alignment: .bottom) { SaidView(model: model).padding(.bottom, model.picked.isEmpty || !model.viewing.isEmpty ? 0 : 40).animation(.easeOut(duration: 0.15), value: model.said?.id) }
             .overlay { if dropping { RoundedRectangle(cornerRadius: 8).strokeBorder(model.wear.colour, lineWidth: 3).padding(4).allowsHitTesting(false) } }
             .onDrop(of: [.fileURL], isTargeted: $dropping) { items in
@@ -38,7 +38,7 @@ struct Files: View {
                 }
                 return true
             }
-            .navigationTitle(model.photo?.name ?? (model.film ? "Video" : model.place.title))
+            .navigationTitle(model.photo?.name ?? (model.film ? "Video" : model.reading ? model.reader.title : model.place.title))
             .navigationSubtitle(subtitle)
             .toolbar { tools }
         }
@@ -66,6 +66,7 @@ struct Files: View {
 
     private var subtitle: String {
         if model.film { return "" }
+        if model.reading { return model.reader.about }
         if !model.viewing.isEmpty { return model.viewing.count > 1 ? "\(model.at + 1) of \(model.viewing.count)" : "" }
         guard let s = model.shown, s.place == model.place, !s.start else { return "" }
         let folders = model.entries.filter { if case .folder = $0 { return true } else { return false } }.count
@@ -78,7 +79,7 @@ struct Files: View {
             Button { model.back() } label: { Label("Back", systemImage: "chevron.left") }.disabled(!model.canGoBack).help("Back")
         }
         ToolbarItemGroup {
-            if model.photo != nil { PhotoTools(model: model) } else if model.film { FilmTools(films: model.films) } else { fileTools }
+            if model.photo != nil { PhotoTools(model: model) } else if model.film { FilmTools(films: model.films) } else if model.reading { ReadTools(reader: model.reader, model: model) } else { fileTools }
         }
     }
 
@@ -323,7 +324,7 @@ private struct Grid: View {
 
     /// Arrows, Return and Space, unless they're meant for a text field, the side list or a dialog.
     private func press(_ e: NSEvent, _ scroll: ScrollViewProxy) -> Bool {
-        guard let w = e.window, w.isKeyWindow, w.attachedSheet == nil, !model.filtering, model.preview == nil, !model.film, model.viewing.isEmpty, e.modifierFlags.intersection([.option, .control]).isEmpty else { return false }
+        guard let w = e.window, w.isKeyWindow, w.attachedSheet == nil, !model.filtering, model.preview == nil, !model.film, !model.reading, model.viewing.isEmpty, e.modifierFlags.intersection([.option, .control]).isEmpty else { return false }
         let held = e.modifierFlags.intersection([.command, .shift])
         guard !(w.firstResponder is NSText), !(w.firstResponder is NSTableView), !model.entries.isEmpty else { return false }
         if held == .command, e.charactersIgnoringModifiers == "a" { model.pickAll(); return true }
@@ -425,7 +426,7 @@ private struct Lines: View {
         }
         .onAppear {
             keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
-                guard e.keyCode == 49, let w = e.window, w.isKeyWindow, !(w.firstResponder is NSText), !model.filtering, model.preview == nil, !model.film, model.viewing.isEmpty, model.chosen.count == 1, case .file(let f)? = find(model.chosen) else { return e }
+                guard e.keyCode == 49, let w = e.window, w.isKeyWindow, !(w.firstResponder is NSText), !model.filtering, model.preview == nil, !model.film, !model.reading, model.viewing.isEmpty, model.chosen.count == 1, case .file(let f)? = find(model.chosen) else { return e }
                 Task { await model.peek(f) }
                 return nil
             }

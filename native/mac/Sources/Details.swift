@@ -59,6 +59,7 @@ struct DetailsSheet: View {
                             }
                         }
                     }
+                    if details.file.complete { CheckRow(file: details.file) }
                     if !details.versions.isEmpty { versions }
                 }
                 .frame(maxWidth: .infinity)
