@@ -26,6 +26,8 @@ mod place;
 mod play;
 pub use play::{turn_to, Queue};
 mod read;
+mod scan;
+pub use scan::Page;
 mod send;
 pub use send::{Found, Upload};
 
@@ -138,6 +140,7 @@ pub struct Client {
     /// Files being fetched: asked for twice at once, the second waits and then finds it there.
     fetching: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     easel: photo::Easel,
+    desk: scan::Desk,
     archive: Mutex<read::Opened>,
     /// Each turn starts from where the one before ended.
     turning: tokio::sync::Mutex<()>,
@@ -179,7 +182,7 @@ impl Client {
     }
 
     pub fn over(app: App, tg: Telegram, cache: &Path) -> Client {
-        Client { tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        Client { tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -287,6 +290,7 @@ impl Client {
         send::remove_unfinished(&self.cache);
         self.forget_playing();
         self.forget_places();
+        self.scan_close();
         for f in [PICTURES, OPENED, EASEL] {
             let _ = std::fs::remove_dir_all(self.cache.join(f));
         }

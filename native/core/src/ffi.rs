@@ -5,7 +5,8 @@
 use crate::about;
 use crate::search::Picked;
 use crate::retouch::{self, Drag, Edit};
-use crate::client::{self, Queue, Upload, Client, Naming, Ops, Sort, View};
+use crate::scan::{self, Look, Quad};
+use crate::client::{self, Page, Queue, Upload, Client, Naming, Ops, Sort, View};
 use crate::telegram::{Api, Error};
 use crate::{config::App, meta, session};
 use serde::Deserialize;
@@ -126,6 +127,22 @@ enum Call {
     Pack { keys: Vec<String>, name: String, password: Option<String>, to: Option<PathBuf>, folder: Option<String>, op: Option<String> },
     /// Whether the file is still what was stored: `same` is true, false, or null when no checksum was kept.
     Check { key: String, op: Option<String> },
+
+    // Scanning paper. A page has an `id`, its `photo` (small), `width`, `height`, four `corners` (parts of the picture: top left,
+    // top right, bottom right, bottom left), whether they were `found`, a `look`, and a `name` for the PDF.
+    /// The code SCAN_PICTURE means: the engine can't read this kind. Try again with a JPEG the system made of it.
+    ScanAdd { path: Option<PathBuf>, fd: Option<i32> },
+    /// Answers with the page that replaces it.
+    ScanTurn { id: String, corners: Quad },
+    /// Where the corners are after dragging one (`at`: 0 to 3) `to` a place. Answers at once.
+    ScanCorner { corners: Quad, at: usize, to: [f64; 2] },
+    /// The finished page: `path`, `width`, `height`. `look` is color, gray, bw or photo.
+    ScanPage { id: String, corners: Quad, look: Look },
+    /// Finished pages as one PDF in `folder`; then the scan is over. Answers like `upload`.
+    ScanSave { pages: Vec<Page>, name: String, folder: String, op: Option<String> },
+    /// Throws the photos away.
+    ScanClose,
+
     /// Null when nothing with this name is running.
     Progress { op: String },
     Cancel { op: String },
@@ -276,6 +293,12 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Trash { keys, op } => wait(client()?.trash(&keys, &OPS.begin(op).op))?,
         Call::Restore { keys, folders, op } => wait(client()?.restore(&keys, &folders, &OPS.begin(op).op))?,
         Call::DeleteForever { keys, op } => wait(client()?.delete_forever(keys.as_deref(), &OPS.begin(op).op))?,
+        Call::ScanAdd { path, fd } => wait(client()?.scan_add(path, fd))?,
+        Call::ScanTurn { id, corners } => wait(client()?.scan_turn(&id, corners))?,
+        Call::ScanCorner { corners, at, to } => json!(scan::moved(corners, at, to)),
+        Call::ScanPage { id, corners, look } => wait(client()?.scan_page(&id, corners, look))?,
+        Call::ScanSave { pages, name, folder, op } => wait(client()?.scan_save(pages, &name, &folder, as_chosen, &OPS.begin(op).op))?,
+        Call::ScanClose => { client()?.scan_close(); Value::Null }
         Call::Progress { op } => OPS.get(&op).map_or(Value::Null, |o| json!({ "done": o.done.load(Relaxed), "total": o.total.load(Relaxed) })),
         Call::Cancel { op } => json!(OPS.get(&op).map(|o| o.cancelled.store(true, Relaxed)).is_some()),
     })
