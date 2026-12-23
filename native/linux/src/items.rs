@@ -30,6 +30,10 @@ pub struct Entry {
     pub offline: bool,
     /// In a Telegram chat, not stored. Its note is what was written with it.
     pub chat: bool,
+    /// In a shared space: who added it, and whether this account may change it and delete it.
+    pub by: String,
+    pub mine: bool,
+    pub can_remove: bool,
     /// An earlier version of a file.
     pub older: bool,
     /// Stored twice, and this isn't the one to keep.
@@ -52,7 +56,7 @@ pub fn size(n: &Value) -> String {
 impl Entry {
     pub fn folder(f: &Value) -> Shared {
         Rc::new(Entry {
-            id: text(f, "path"), is_folder: true, name: text(f, "name"), folder: String::new(), size: count(f["files"].as_u64().unwrap_or(0)), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, vault: false, offline: false, chat: false, copy: false, older: false,
+            id: text(f, "path"), is_folder: true, name: text(f, "name"), folder: String::new(), size: count(f["files"].as_u64().unwrap_or(0)), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, vault: false, offline: false, chat: text(f, "path").starts_with("/space:"), by: String::new(), mine: false, can_remove: false, copy: false, older: false,
             seconds: None, kind: "folder".into(), opens: String::new(), colour: text(f, "colour"),
         })
     }
@@ -61,12 +65,12 @@ impl Entry {
         Rc::new(Entry {
             id: text(f, "key"), is_folder: false, name: text(f, "name"), folder: text(f, "folder"), size: size(&f["size"]), date: date.trim().into(), complete: f["complete"] == true, thumb: f["hasThumb"] == true,
             favorite: f["favorite"] == true, tags: f["tags"].as_array().map(|t| t.iter().filter_map(|t| t.as_str().map(Into::into)).collect()).unwrap_or_default(),
-            note: f["note"].as_str().or(f["text"].as_str().filter(|t| !t.is_empty())).map(Into::into), chat: f["chat"] == true, turn: f["turn"].as_i64().unwrap_or(0), vault: f["vault"] == true, offline: f["offline"] == true, copy: f["copy"] == true, older: false, seconds: f["seconds"].as_u64(), kind: text(f, "category"), opens: text(f, "opens"), colour: String::new(),
+            note: f["note"].as_str().or(f["text"].as_str().filter(|t| !t.is_empty())).map(Into::into), chat: f["chat"] == true, by: text(&f["space"], "by"), mine: f["space"]["mine"] == true, can_remove: f["space"]["remove"] == true, turn: f["turn"].as_i64().unwrap_or(0), vault: f["vault"] == true, offline: f["offline"] == true, copy: f["copy"] == true, older: false, seconds: f["seconds"].as_u64(), kind: text(f, "category"), opens: text(f, "opens"), colour: String::new(),
         })
     }
     /// One of its earlier versions, to open or save.
     pub fn version(&self, key: &str) -> Shared {
-        Rc::new(Entry { id: key.into(), is_folder: false, name: self.name.clone(), folder: self.folder.clone(), size: String::new(), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, vault: self.vault, offline: false, chat: false, copy: false, older: true, seconds: None, kind: self.kind.clone(), opens: self.opens.clone(), colour: String::new() })
+        Rc::new(Entry { id: key.into(), is_folder: false, name: self.name.clone(), folder: self.folder.clone(), size: String::new(), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, vault: self.vault, offline: false, chat: false, by: String::new(), mine: false, can_remove: false, copy: false, older: true, seconds: None, kind: self.kind.clone(), opens: self.opens.clone(), colour: String::new() })
     }
     pub fn boxed(self: Rc<Self>) -> glib::BoxedAnyObject {
         glib::BoxedAnyObject::new(self)
@@ -104,7 +108,7 @@ impl Entry {
         if self.is_folder { format!("tint-{}", self.colour.trim_start_matches('#')) } else { format!("kind-{}", self.kind) }
     }
     fn about(&self) -> String {
-        if !self.complete { "Parts are missing".into() } else if self.is_folder { self.size.clone() } else { format!("{}{} · {}", if self.favorite { "★ " } else { "" }, self.size, if self.copy { "Extra copy" } else if self.offline { "Offline" } else { &self.date }) }
+        if !self.complete { "Parts are missing".into() } else if self.is_folder { self.size.clone() } else if !self.by.is_empty() { format!("{} · {} · {}", self.by, self.size, self.date) } else { format!("{}{} · {}", if self.favorite { "★ " } else { "" }, self.size, if self.copy { "Extra copy" } else if self.offline { "Offline" } else { &self.date }) }
     }
 }
 

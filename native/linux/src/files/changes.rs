@@ -55,10 +55,10 @@ impl Ui {
     pub(super) fn connect_changes(self: &Rc<Self>) {
         let f = &self.files;
         self.action("new-folder", |ui| if ui.showing_files() && ui.files.new_folder.is_visible() { ui.ask_new_folder() });
-        self.action("rename", |ui| if ui.can_change() { ui.ask_rename(ui.files.chosen()) });
-        self.action("trash", |ui| if ui.can_change() { ui.trash(ui.files.chosen()) });
+        self.action("rename", |ui| if ui.in_space() { ui.rename_shared(ui.files.chosen()) } else if ui.can_change() { ui.ask_rename(ui.files.chosen()) });
+        self.action("trash", |ui| if ui.in_space() { ui.ask_remove_shared(ui.files.chosen_files()) } else if ui.can_change() { ui.trash(ui.files.chosen()) });
         self.action("favorite", |ui| if ui.can_change() { ui.favorite(ui.files.chosen_files()) });
-        self.action("move", |ui| if ui.can_change() { ui.ask_place(ui.files.chosen_files(), false) });
+        self.action("move", |ui| if ui.in_space() { ui.move_shared(ui.files.chosen_files()) } else if ui.can_change() { ui.ask_place(ui.files.chosen_files(), false) });
         self.action("copy-to", |ui| if ui.can_change() { ui.ask_place(ui.files.chosen_files(), true) });
         self.action("zip", |ui| if ui.can_change() { ui.ask_zip(ui.files.chosen_files()) });
         self.action("tags", |ui| if ui.can_change() { ui.ask_tags(ui.files.chosen_files()) });
@@ -88,6 +88,8 @@ impl Ui {
             let theirs = ui.files.place.borrow().chat().is_some();
             match key {
                 _ if all.is_empty() || theirs && key != gdk::Key::Escape => return glib::Propagation::Proceed,
+                gdk::Key::Delete if ui.in_space() => ui.ask_remove_shared(ui.files.chosen_files()),
+                gdk::Key::F2 if ui.in_space() => ui.rename_shared(all),
                 gdk::Key::Delete if ui.files.in_trash() => ui.ask_delete_forever(Some(all)),
                 gdk::Key::Delete => ui.trash(all),
                 gdk::Key::F2 if !ui.files.in_trash() => ui.ask_rename(all),
@@ -100,7 +102,7 @@ impl Ui {
     }
     /// Keys for changes mean the files, not a text being typed, and not something in the trash.
     fn can_change(&self) -> bool {
-        self.showing_files() && self.files.listing() && !self.files.in_trash() && self.files.place.borrow().chat().is_none() && !self.files.chosen().is_empty()
+        self.showing_files() && self.files.listing() && !self.files.in_trash() && !self.in_space() && self.files.place.borrow().chat().is_none() && !self.files.chosen().is_empty()
     }
 
     /// The bar with what can be done, while anything is chosen.
@@ -128,6 +130,16 @@ impl Ui {
         if f.in_trash() {
             add("edit-undo-symbolic", "Restore", "restore");
             add("edit-delete-symbolic", "Delete for good", "delete-forever");
+        } else if self.in_space() {
+            if !files.is_empty() {
+                add("document-save-symbolic", if files.len() == 1 { "Save a copy…" } else { "Save copies…" }, "save-all");
+                add("edit-copy-symbolic", "Copy to my files…", "take");
+                if folders == 0 && files.iter().all(|f| f.mine) {
+                    add("go-jump-symbolic", "Move to…", "move");
+                    if files.len() == 1 { add("document-edit-symbolic", "Rename (F2)", "rename") }
+                }
+                if files.iter().all(|f| f.can_remove) { add("user-trash-symbolic", "Delete (Delete)", "trash") }
+            }
         } else if f.place.borrow().chat().is_some() {
             add("document-save-symbolic", if files.len() == 1 { "Save a copy…" } else { "Save copies…" }, "save-all");
             add("edit-copy-symbolic", "Copy to Nimbus…", "take");
@@ -140,6 +152,7 @@ impl Ui {
                 add("edit-copy-symbolic", "Copy to…", "copy-to");
                 add("package-x-generic-symbolic", "Make a ZIP…", "zip");
                 add("document-send-symbolic", "Send to a chat…", "send-to");
+                add("system-users-symbolic", "Add to a space…", "space-add");
                 }
                 if files.len() > 1 { add("document-save-symbolic", "Save copies…", "save-all") }
                 add("user-bookmarks-symbolic", if files.len() == 1 { "Tags and note…" } else { "Add tags…" }, "tags");
@@ -150,7 +163,7 @@ impl Ui {
             let private = files.first().is_some_and(|f| f.vault);
             add(if private { "edit-delete-symbolic" } else { "user-trash-symbolic" }, if private { "Delete for good (Delete)" } else { "Move to trash (Delete)" }, "trash");
         }
-        if let ([_], 0, None) = (&files[..], folders, f.place.borrow().chat()) {
+        if let ([_], 0, None, false) = (&files[..], folders, f.place.borrow().chat(), self.in_space()) {
             add("help-about-symbolic", "Details (Alt+Enter)", "details");
         }
         add("window-close-symbolic", "Choose nothing", "choose-none");
@@ -254,7 +267,7 @@ impl Ui {
     }
 
     /// Asks for one name. The ending of a file's name isn't selected, so typing keeps it.
-    fn ask_name(self: &Rc<Self>, title: &str, now: &str, stem: usize, words: &str, then: impl Fn(&Rc<Ui>, &str) + 'static) {
+    pub(super) fn ask_name(self: &Rc<Self>, title: &str, now: &str, stem: usize, words: &str, then: impl Fn(&Rc<Ui>, &str) + 'static) {
         let e = gtk::Entry::builder().text(now).activates_default(true).build();
         e.update_property(&[gtk::accessible::Property::Label("Name")]);
         let field = e.clone();
@@ -396,26 +409,32 @@ impl Ui {
             return;
         }
         let from = files.iter().all(|f| f.folder == files[0].folder).then(|| files[0].folder.clone());
+        // From different folders of a shared space: that space's are shown all the same.
+        let from = from.map(|f| (f, copy)).or_else(|| files[0].folder.starts_with("/space:").then(|| (files[0].folder.split('/').take(2).collect::<Vec<_>>().join("/"), true)));
         let title = format!("{} {}", if copy { "Copy" } else { "Move" }, of(&files));
-        self.pick_folder(&title, if copy { "Copy" } else { "Move" }, from.map(|f| (f, copy)), move |ui, to| {
-            let words = format!("{} {} to {}", of(&files), if copy { "copied" } else { "moved" }, place_name(to));
+        self.pick_folder(&title, if copy { "Copy" } else { "Move" }, from, move |ui, to| {
+            let words = format!("{} {} to {}", of(&files), if copy { "copied" } else { "moved" }, if to.starts_with("/space:") { ui.space_title(&Place::folder(to)).0 } else { place_name(to).into() });
             ui.change(if copy { "Copying" } else { "Moving" }, json!({ "call": if copy { "copy" } else { "move" }, "keys": keys(&files), "folder": to }), Self::said(words));
         });
     }
     /// Every folder, each a little further in than the one it's in. `from`: where new folders go at first, and whether that one can be picked too.
     pub(crate) fn pick_folder(self: &Rc<Self>, title: &str, words: &str, from: Option<(String, bool)>, then: impl Fn(&Rc<Ui>, &str) + 'static) {
         let (ui, title, words) = (self.clone(), title.to_string(), words.to_string());
+        // In a shared space, that one's.
+        let space = from.as_ref().map(|f| f.0.clone()).filter(|p| p.starts_with("/space:"));
+        let top = space.as_ref().map_or("My files".into(), |p| self.space_title(&Place::folder(&p.split('/').take(2).collect::<Vec<_>>().join("/"))).0);
         glib::spawn_future_local(async move {
-            let all = match simple("folders").await {
+            let all = match ask(json!({ "call": "folders", "space": space })).await {
                 Ok(a) => a.as_array().cloned().unwrap_or_default().iter().filter_map(|p| p.as_str().map(String::from)).collect::<Vec<_>>(),
                 Err(p) => return ui.trouble(p),
             };
             let list = gtk::ListBox::builder().css_classes(["navigation-sidebar"]).build();
             for p in &all {
-                let depth = if p == "/" { 0 } else { p.matches('/').count() as i32 };
+                let (root, base) = if space.is_some() { (p.matches('/').count() == 1, 1) } else { (p == "/", 0) };
+                let depth = if root { 0 } else { p.matches('/').count() as i32 - base };
                 let row = gtk::Box::builder().spacing(10).margin_start(depth * 18).build();
-                row.append(&gtk::Image::from_icon_name(if p == "/" { "user-home-symbolic" } else { "folder-symbolic" }));
-                row.append(&gtk::Label::builder().label(place_name(p)).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build());
+                row.append(&gtk::Image::from_icon_name(if root { "user-home-symbolic" } else { "folder-symbolic" }));
+                row.append(&gtk::Label::builder().label(if root { &top } else { place_name(p) }).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build());
                 let here = from.as_ref().is_some_and(|f| !f.1 && f.0 == *p);
                 list.append(&gtk::ListBoxRow::builder().child(&row).sensitive(!here).selectable(!here).build());
             }
@@ -445,7 +464,7 @@ impl Ui {
             new.connect_clicked(move |_| {
                 let inside = l.selected_row().and_then(|r| all.get(r.index() as usize).cloned()).or(from.as_ref().map(|f| f.0.clone())).unwrap_or("/".into());
                 let put = put.clone();
-                me.ask_name(&format!("New folder in {}", place_name(&inside)), "", 0, "Create", move |ui, name| {
+                me.ask_name(&format!("New folder in {}", if inside.starts_with("/space:") { me.space_title(&Place::folder(&inside)).0 } else { place_name(&inside).into() }), "", 0, "Create", move |ui, name| {
                     let put = put.clone();
                     ui.change("Making a folder", json!({ "call": "newFolder", "folder": inside, "name": name }), move |_, a| { put(&text(a, "path")); None });
                 });

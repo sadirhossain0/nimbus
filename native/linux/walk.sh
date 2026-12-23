@@ -5,7 +5,7 @@
 set -euo pipefail; ALL=()
 if [ -z "${WALKING:-}" ]; then
   # Fourteen parts, each with a computer of its own, so it's done sooner. Eight at once: with more, a small machine can't keep up with the typing.
-  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; while [ $(jobs -rp | wc -l) -ge 8 ]; do sleep 0.5; done; done; done
+  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; while [ $(jobs -rp | wc -l) -ge 8 ]; do sleep 0.5; done; done; done
   for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
   exit ${BAD:-0}
 fi
@@ -137,7 +137,7 @@ key alt+Left; at "Telegram chats"; sleep 1; xdotool mousemove 640 238 click 1; a
 xdotool mousemove 530 230 click 1; sleep 0.5; xdotool keydown ctrl; xdotool mousemove 730 230 click 1; xdotool keyup ctrl; shot 165-two-chosen
 xdotool mousemove 530 230 click --repeat 2 --delay 80 1; sleep 1.5; shot 166-photo; key F10; shot 167-menu; key Escape Escape; sleep 0.6
 key ctrl+a; xdotool mousemove 530 230 click 3; sleep 0.8; key Down Return; sleep 1; shot 168-copy-to; key Down Return; sleep 2; shot 169-copied
-key Escape; xdotool mousemove 80 75 click 1; at "Home"; xdotool type "welcome"; sleep 1.2; xdotool mousemove 330 180 click 1; sleep 0.4; xdotool click 3; sleep 0.8; shot 170-menu; key Up Up Up Return; sleep 1.5; shot 171-send
+key Escape; xdotool mousemove 80 75 click 1; at "Home"; xdotool type "welcome"; sleep 1.2; xdotool mousemove 330 180 click 1; sleep 0.4; xdotool click 3; sleep 0.8; shot 170-menu; key Up Up Up Up Return; sleep 1.5; shot 171-send
 xdotool type "alex"; sleep 0.8; key Return; sleep 0.8; shot 172-sure; key Return; sleep 1.2; shot 173-sent
 elif [ $HALF = 15 ]; then
 # Links: a bot from settings, a link for a folder and what someone sends with it, then an album of the photos.
@@ -147,9 +147,20 @@ xdotool mousemove 360 130 click 3; sleep 0.8; key Down Down Return; sleep 1; sho
 sleep 4; shot 186-arrived
 key ctrl+comma; xdotool mousemove 598 68 click 1; sleep 1; shot 187-links; key Escape
 xdotool mousemove 360 130 click 3; sleep 0.8; key Down Down Down Return; sleep 1; shot 188-album; key Escape
+elif [ $HALF = 16 ]; then
+# Shared spaces: the list, one of them and its files, then a new one, joining by link, and adding a file.
+xdotool mousemove 80 600 click --repeat 30 5; sleep 0.6; xdotool mousemove 80 440 click 1; at "Shared spaces"; sleep 1; shot 190-spaces
+xdotool mousemove 640 272 click 1; at "Summer trip"; sleep 1.5; shot 191-space
+key ctrl+a; sleep 0.4; shot 192-chosen; key Escape
+xdotool mousemove 778 24 click 1; sleep 0.8; shot 192b-what; key Return; sleep 1; shot 192c-invite; key Escape; xdotool mousemove 778 24 click 1; sleep 0.8; key Down Return; sleep 1; shot 192d-people; key Escape
+xdotool mousemove 360 180 click --repeat 2 --delay 80 1; sleep 1.5; shot 193-folder; xdotool mousemove 520 180 click 1; sleep 0.4; xdotool click 3; sleep 0.8; shot 194-menu; key Up Return; sleep 0.8; shot 195-delete; key Escape Escape
+key alt+Left; sleep 1; key alt+Left; at "Shared spaces"
+xdotool mousemove 640 143 click 1; sleep 0.8; xdotool type "Allotment"; shot 196-new; key Return; at "Allotment"; sleep 1; shot 197-made
+key alt+Left; at "Shared spaces"; sleep 0.8; xdotool mousemove 560 200 click 1; sleep 0.4; xdotool type "t.me/+recipes"; key Return; at "Recipes"; sleep 1; shot 198-joined
+xdotool mousemove 80 300 click --repeat 60 4; sleep 0.6; xdotool mousemove 80 80 click 1; at "Home"; xdotool type "welcome"; sleep 1.2; xdotool mousemove 330 180 click 1; sleep 0.4; xdotool click 3; sleep 0.8; key Up Up Up Return; sleep 1; shot 199-add; key Return; sleep 1.5; shot 199b-added
 elif [ $HALF = 13 ]; then
 # Storage: what takes the room. One file is stored twice and goes from there, another is in the trash.
-xdotool type "tickets"; sleep 1; xdotool mousemove 330 180 click 1; sleep 0.8; xdotool mousemove 828 696 click 1; sleep 1; key Down Down; shot 150-copy; key Return; sleep 1.5
+xdotool type "tickets"; sleep 1; xdotool mousemove 330 180 click 1; sleep 0.8; xdotool mousemove 748 696 click 1; sleep 1; key Down Down; shot 150-copy; key Return; sleep 1.5
 key ctrl+f; key ctrl+a; xdotool type "budget"; sleep 1; xdotool mousemove 330 180 click 1; sleep 0.5; key Delete; shot 150b-delete; xdotool mousemove 613 418 click 1; sleep 1; key Escape; key Escape
 xdotool mousemove 80 594 click 1; at "Storage"; sleep 0.8; shot 151-storage; xdotool mousemove 640 500 click --repeat 10 5; shot 152-kinds; xdotool click --repeat 40 5; shot 153-largest
 xdotool click --repeat 60 4; sleep 0.6; xdotool mousemove 640 346 click 1; at "Stored twice"; sleep 0.8; shot 154-twice; xdotool mousemove 1000 64 click 1; shot 155-copies
