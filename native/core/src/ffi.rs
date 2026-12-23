@@ -2,7 +2,8 @@
 //! Swift and C# need no generated code, and a new call needs no change in the bridge.
 //!
 //! Answers are {"ok": …} or {"error": "…", "code": "…", "signedOut": false}. See include/nimbus_core.h.
-use crate::client::{Client, Naming, Ops, Sort, View};
+use crate::search::Picked;
+use crate::client::{Upload, Client, Naming, Ops, Sort, View};
 use crate::telegram::{Api, Error};
 use crate::{config::App, meta, session};
 use serde::Deserialize;
@@ -33,15 +34,25 @@ enum Call {
     Ready,
     SignOut,
     Refresh { op: Option<String> },
+    /// `understood` in the answer: what of the query was taken as a filter, each with the text that's left without it.
     /// view: folder, all, recent, favorites, photos, videos, music, documents, trash. sort: newest, oldest, name, largest.
-    List { #[serde(default)] view: View, #[serde(default)] folder: String, #[serde(default)] query: String, #[serde(default)] sort: Sort },
+    List { #[serde(default)] view: View, #[serde(default)] folder: String, #[serde(default)] query: String, #[serde(default)] filters: Picked, #[serde(default)] sort: Sort },
     Overview,
     Folders,
     Thumb { key: String },
     Download { key: String, to: PathBuf, op: Option<String> },
     /// For opening: goes into the app's folder under its own name, and is there at once the next time.
     Open { key: String, op: Option<String> },
-    Upload { path: PathBuf, name: String, folder: String, op: Option<String> },
+    Upload { #[serde(flatten)] file: Upload, op: Option<String> },
+    /// The files in what was picked or dropped, also in folders, and the folder each goes to.
+    Plan { paths: Vec<PathBuf>, folder: String },
+    /// Uploads that stopped half-way. `upload` with the same file goes on.
+    Unfinished,
+    DropUnfinished { name: String, folder: String, changed: i64 },
+    Details { key: String },
+    /// Earlier versions: `open` and `download` take their keys too.
+    RestoreVersion { key: String },
+    DeleteVersion { key: String },
 
     // Changes to stored files. `keys` are files; progress counts files. After an error the list can still have
     // changed: what was done before it stays done.
@@ -145,13 +156,19 @@ fn run(c: Call) -> Result<Value, Fail> {
             r?
         }
         Call::Refresh { op } => wait(client()?.refresh(&OPS.begin(op).op))?,
-        Call::List { view, folder, query, sort } => client()?.list(view, &folder, &query, sort),
+        Call::List { view, folder, query, filters, sort } => client()?.list(view, &folder, &query, filters.filters(), sort),
         Call::Overview => client()?.overview(),
         Call::Folders => client()?.folders(),
         Call::Thumb { key } => wait(client()?.thumbnail(&key))?,
         Call::Download { key, to, op } => wait(client()?.download(&key, &to, &OPS.begin(op).op))?,
         Call::Open { key, op } => wait(client()?.open(&key, &OPS.begin(op).op))?,
-        Call::Upload { path, name, folder, op } => wait(client()?.upload(&path, &name, &folder, &OPS.begin(op).op))?,
+        Call::Upload { file, op } => wait(client()?.upload(file, &OPS.begin(op).op))?,
+        Call::Plan { paths, folder } => client()?.plan(&paths, &folder)?,
+        Call::Unfinished => client()?.unfinished(),
+        Call::DropUnfinished { name, folder, changed } => { wait(client()?.drop_unfinished(&name, &folder, changed))? }
+        Call::Details { key } => client()?.details(&key)?,
+        Call::RestoreVersion { key } => wait(client()?.restore_version(&key))?,
+        Call::DeleteVersion { key } => wait(client()?.delete_version(&key))?,
         Call::NewFolder { folder, name } => wait(client()?.new_folder(&folder, &name))?,
         Call::RenameFolder { path, name, op } => wait(client()?.rename_folder(&path, &name, &OPS.begin(op).op))?,
         Call::DeleteFolder { path, op } => wait(client()?.delete_folder(&path, &OPS.begin(op).op))?,

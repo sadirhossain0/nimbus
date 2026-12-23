@@ -12,12 +12,14 @@ const MAX_TAGS: usize = 10;
 const MAX_NOTE: usize = 300;
 /// Messages asked for or deleted in one request.
 const PAGE: usize = 100;
+/// Earlier versions kept of a file.
+const VERSIONS: usize = 10;
 
 /// Details to set, or with None to take out.
 type Patch<'a> = &'a [(&'a str, Option<Value>)];
 type Key = (String, i64);
 
-fn key_of(i: &RawItem) -> Key {
+pub(super) fn key_of(i: &RawItem) -> Key {
     (i.src.clone(), i.id)
 }
 fn parts_of(f: &CloudFile) -> impl Iterator<Item = &RawItem> {
@@ -29,7 +31,7 @@ fn is_folder_marker(i: &RawItem) -> bool {
 fn path_of(i: &RawItem) -> String {
     meta::norm_path(i.meta.as_ref().and_then(|m| m.get("p")).and_then(Value::as_str).unwrap_or("/"))
 }
-fn now() -> i64 {
+pub(super) fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 fn too_much() -> Error {
@@ -375,8 +377,7 @@ impl Client {
                 break;
             }
             for f in some {
-                let _ = std::fs::remove_file(self.cache.join(PICTURES).join(plain(&f.key)));
-                let _ = std::fs::remove_dir_all(self.cache.join(OPENED).join(plain(&f.key)));
+                self.unkeep(f);
             }
             op.done.fetch_add(some.len() as u64, Relaxed);
             removed.extend(keys);
@@ -384,7 +385,7 @@ impl Client {
         self.put(vec![], removed);
         result
     }
-    async fn erase(&self, keys: &[Key], op: &Op) -> Res<()> {
+    pub(super) async fn erase(&self, keys: &[Key], op: &Op) -> Res<()> {
         for src in ["main", "saved"] {
             let ids: Vec<i64> = keys.iter().filter(|k| k.0 == src).map(|k| k.1).collect();
             for some in ids.chunks(PAGE) {
@@ -392,6 +393,90 @@ impl Client {
             }
         }
         Ok(())
+    }
+
+    // ---- earlier versions ------------------------------------------------------------------------
+
+    /// `older` was replaced by `newer`: it's kept as an earlier version, the ten newest of them.
+    pub(super) async fn keep_as_version(&self, older: &str, newer: &str) -> Res<()> {
+        let files = self.files(&[older.to_string(), newer.to_string()])?;
+        let (old, new) = (&files[0], &files[1]);
+        let line = old.lineage.clone().or(new.lineage.clone()).unwrap_or_else(|| hex(&crate::telegram::random::<5>()));
+        // The new one goes on with the old one's favorite, tags and note.
+        let mut carry = vec![("vl", Some(json!(line)))];
+        if old.fav && !new.fav {
+            carry.push(("f", Some(json!(1))));
+        }
+        if !old.tags.is_empty() && new.tags.is_empty() {
+            carry.push(("tg", Some(json!(old.tags))));
+        }
+        if let (Some(n), None) = (&old.note, &new.note) {
+            carry.push(("nt", Some(json!(n))));
+        }
+        let op = Op::default();
+        self.each(&files[1..], &op, |_| carry.clone()).await?;
+        let at = now();
+        self.each(&files[..1], &op, |_| vec![("vl", Some(json!(line))), ("vo", Some(json!(at)))]).await?;
+        let mut all = self.versions_of(&line);
+        if all.len() > VERSIONS {
+            let _ = self.remove_all(&all.split_off(VERSIONS), &op).await;
+        }
+        Ok(())
+    }
+    /// Newest first.
+    fn versions_of(&self, line: &str) -> Vec<CloudFile> {
+        let mut v: Vec<CloudFile> = lock(&self.library).versions.iter().filter(|v| v.lineage.as_deref() == Some(line)).cloned().collect();
+        v.sort_by_key(|v| std::cmp::Reverse(v.old));
+        v
+    }
+    async fn remove_all(&self, files: &[CloudFile], op: &Op) -> Res<()> {
+        let _one = self.editing.lock().await;
+        let keys: Vec<Key> = files.iter().flat_map(parts_of).map(key_of).collect();
+        self.erase(&keys, op).await?;
+        for f in files {
+            self.unkeep(f);
+        }
+        self.put(vec![], keys);
+        Ok(())
+    }
+    fn unkeep(&self, f: &CloudFile) {
+        let _ = std::fs::remove_file(self.cache.join(PICTURES).join(plain(&f.key)));
+        let _ = std::fs::remove_dir_all(self.cache.join(OPENED).join(plain(&f.key)));
+    }
+
+    /// Everything there is to know about a file, with its earlier versions.
+    pub fn details(&self, key: &str) -> Res<Value> {
+        let f = self.file(key)?;
+        let mut v = shown(&f);
+        let m = f.media.as_ref();
+        let size = |k: &str| m.and_then(|m| m[k].as_i64()).filter(|n| *n > 0);
+        let turned = matches!(f.rot, Some(90 | 270));
+        let (w, h) = if turned { (size("h"), size("w")) } else { (size("w"), size("h")) };
+        for (k, x) in [("uploaded", json!(f.date)), ("taken", json!(f.taken)), ("width", json!(w)), ("height", json!(h)), ("place", json!(f.geo)), ("parts", json!(f.part_count)), ("missing", json!(f.missing.len())), ("hash", json!(f.hash)), ("from", json!(f.from))] {
+            v[k] = x;
+        }
+        v["versions"] = json!(f.lineage.as_deref().filter(|l| !l.is_empty() && f.old.is_none()).map(|l| self.versions_of(l)).unwrap_or_default().iter().map(|o| json!({ "key": o.key, "size": o.size, "uploaded": o.date, "replaced": o.old })).collect::<Vec<_>>());
+        Ok(v)
+    }
+
+    /// Makes an earlier version the current one again. The current one becomes an earlier version.
+    pub async fn restore_version(&self, key: &str) -> Res<Value> {
+        let (old, new) = {
+            let lib = lock(&self.library);
+            let old = lib.versions.iter().find(|v| v.key == key).ok_or_else(gone)?;
+            let new = lib.files.iter().find(|f| f.lineage.is_some() && f.lineage == old.lineage).ok_or_else(gone)?;
+            (old.clone(), new.clone())
+        };
+        let (line, op) = (old.lineage.clone(), Op::default());
+        // The current one first: stopped in between, the newest earlier version shows, so nothing is lost.
+        let at = now();
+        self.each(std::slice::from_ref(&new), &op, |_| vec![("vl", Some(json!(line))), ("vo", Some(json!(at)))]).await?;
+        self.each(std::slice::from_ref(&old), &op, |_| vec![("vl", Some(json!(line))), ("vo", None), ("p", Some(json!(new.folder))), ("n", Some(json!(new.name))), ("x", None)]).await?;
+        Ok(json!({ "key": old.key }))
+    }
+    pub async fn delete_version(&self, key: &str) -> Res<Value> {
+        let v = lock(&self.library).versions.iter().find(|v| v.key == key).cloned().ok_or_else(gone)?;
+        self.remove_all(&[v], &Op::default()).await.map(|()| Value::Null)
     }
 
     pub async fn copy_files(&self, keys: &[String], folder: &str, op: &Op) -> Res<Value> {

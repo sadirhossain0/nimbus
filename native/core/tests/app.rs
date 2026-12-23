@@ -180,6 +180,103 @@ fn from_sign_in_to_upload() {
         assert!(e["error"].as_str().unwrap().contains(says), "{path}: {e}");
     }
 
+    // A photo gets a small picture and its size; a video gets what the app says about it.
+    let shot = dir.join("shot.png");
+    std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/demo/lake.jpg"), dir.join("shot.jpg")).unwrap();
+    std::fs::rename(dir.join("shot.jpg"), &shot).unwrap();
+    let up = |v: Value| { let mut a = json!({ "call": "upload", "folder": "/Sent" }); a.as_object_mut().unwrap().extend(v.as_object().unwrap().clone()); ok(a)["key"].clone() };
+    let pic = up(json!({ "path": shot, "name": "Lake.jpg" }));
+    let small = ok(json!({ "call": "thumb", "key": pic }));
+    assert!(std::fs::read(small.as_str().unwrap()).unwrap().starts_with(&[0xff, 0xd8]));
+    let film = up(json!({ "path": mine, "name": "Clip.mp4", "thumb": small, "video": [640, 480, 12.5] }));
+    let d = ok(json!({ "call": "details", "key": film }));
+    assert_eq!((d["width"].as_i64(), d["height"].as_i64(), d["parts"].as_i64(), d["versions"].clone()), (Some(640), Some(480), Some(1), json!([])));
+
+    // Parts: one file to the person, the same bytes back.
+    let parts = up(json!({ "path": mine, "name": "Big.bin", "partMB": 1 }));
+    assert!(parts.as_str().unwrap().starts_with("g:main:"));
+    let d = ok(json!({ "call": "details", "key": parts }));
+    assert_eq!((d["parts"].as_i64(), d["missing"].as_i64(), d["size"].as_i64()), (Some(3), Some(0), Some(3_000_000)));
+    ok(json!({ "call": "download", "key": parts, "to": back }));
+    assert!(std::fs::read(&back).unwrap() == bytes);
+    assert_eq!(ok(json!({ "call": "unfinished" })), json!([]));
+    same_in_telegram();
+
+    // Stopped half-way, it's listed, and goes on without sending everything again.
+    let long: Vec<u8> = (0..20_000_000u32).map(|i| (i * 13 % 247) as u8).collect();
+    let from = dir.join("long.bin");
+    std::fs::write(&from, &long).unwrap();
+    let ask_long = json!({ "call": "upload", "path": from, "name": "Long.bin", "folder": "/Sent", "partMB": 6, "op": "l" });
+    let stop = || {
+        let first = ask_long.clone();
+        let t = std::thread::spawn(move || ask(first));
+        for _ in 0..1000 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            if ok(json!({ "call": "progress", "op": "l" }))["done"].as_u64().unwrap_or(0) > 9_000_000 {
+                break;
+            }
+        }
+        ok(json!({ "call": "cancel", "op": "l" }));
+        assert_eq!(t.join().unwrap()["code"], "CANCELLED");
+    };
+    stop();
+    assert_eq!(ok(json!({ "call": "unfinished" })).as_array().unwrap().len(), 1);
+    assert_eq!(files(json!({ "call": "list", "view": "all", "query": "long.bin" })), none(), "half a file isn't shown");
+    let whole = ok(ask_long.clone())["key"].clone();
+    ok(json!({ "call": "download", "key": whole, "to": back }));
+    assert!(std::fs::read(&back).unwrap() == long);
+    let d = ok(json!({ "call": "details", "key": whole }));
+    let sum = { use sha2::Digest; sha2::Sha256::digest(&long).iter().map(|b| format!("{b:02x}")).collect::<String>() };
+    assert_eq!((d["parts"].as_i64(), d["hash"].as_str()), (Some(4), Some(sum.as_str())));
+    assert_eq!(ok(json!({ "call": "unfinished" })), json!([]));
+    stop();
+    let left = ok(json!({ "call": "unfinished" }));
+    assert_eq!((left.as_array().unwrap().len(), left[0]["there"].as_bool(), left[0]["name"].as_str()), (1, Some(true), Some("Long.bin")));
+    assert!(left[0]["done"].as_u64().unwrap() > 8_000_000, "{left}");
+    // Kept over a restart.
+    ok(json!({ "call": "start", "app": "nimbus", "device": "Test", "saved": ready["saved"], "cache": cache, "demo": true }));
+    assert_eq!(ok(json!({ "call": "unfinished" })), left);
+    ok(json!({ "call": "dropUnfinished", "name": "Long.bin", "folder": "/Sent", "changed": left[0]["changed"] }));
+    assert_eq!(ok(json!({ "call": "unfinished" })), json!([]));
+
+    // What was picked, with what's inside folders, and what's there already.
+    std::fs::create_dir_all(dir.join("Pack/In")).unwrap();
+    for (n, b) in [("Pack/a.txt", "a"), ("Pack/In/b.txt", "b"), ("Pack/empty.txt", ""), ("Pack/.DS_Store", "x")] {
+        std::fs::write(dir.join(n), b).unwrap();
+    }
+    ok(json!({ "call": "refresh" }));
+    let plan = ok(json!({ "call": "plan", "paths": [dir.join("Pack"), &mine], "folder": "/Up" }));
+    let got: Vec<_> = plan.as_array().unwrap().iter().map(|p| (p["folder"].as_str().unwrap(), p["name"].as_str().unwrap())).collect();
+    assert_eq!(got, [("/Up/Pack/In", "b.txt"), ("/Up/Pack", "a.txt"), ("/Up", "local.bin")]);
+
+    // Replacing keeps the older one as a version, and back again.
+    let text = |s: &str| { let p = dir.join("v.txt"); std::fs::write(&p, s).unwrap(); p };
+    let read = |k: &Value| std::fs::read_to_string(ok(json!({ "call": "open", "key": k }))["path"].as_str().unwrap()).unwrap();
+    let v1 = up(json!({ "path": text("one"), "name": "V.txt" }));
+    ok(json!({ "call": "favorite", "keys": [v1], "on": true }));
+    assert_eq!(ok(json!({ "call": "plan", "paths": [dir.join("v.txt")], "folder": "/Sent" }))[0]["existing"], v1);
+    assert_eq!(up(json!({ "path": text("one"), "name": "V.txt", "replace": v1 })), v1, "the same file isn't stored again");
+    let v2 = up(json!({ "path": text("two!"), "name": "V.txt", "replace": v1 }));
+    let l = ok(json!({ "call": "list", "folder": "/Sent", "query": "v.txt" }));
+    assert_eq!((names(&l["files"]).len(), &l["files"][0]["key"], &l["files"][0]["favorite"]), (1, &v2, &json!(true)));
+    assert_eq!(ok(json!({ "call": "details", "key": v2 }))["versions"][0]["key"], v1);
+    assert_eq!((read(&v1), read(&v2)), ("one".into(), "two!".into()));
+    same_in_telegram();
+    ok(json!({ "call": "restoreVersion", "key": v1 }));
+    let d = ok(json!({ "call": "details", "key": v1 }));
+    assert_eq!((d["versions"].as_array().unwrap().len(), &d["versions"][0]["key"]), (1, &v2));
+    ok(json!({ "call": "deleteVersion", "key": v2 }));
+    assert_eq!(ok(json!({ "call": "details", "key": v1 }))["versions"], json!([]));
+    same_in_telegram();
+
+    // Filters, typed and picked.
+    let l = ok(json!({ "call": "list", "view": "all", "query": "starred documents" }));
+    assert_eq!((names(&l["files"]).contains(&"V.txt".to_string()), &l["understood"][0]["label"]), (true, &json!("Favorites")));
+    assert_eq!(files(json!({ "call": "list", "view": "all", "filters": { "exts": ["zip"], "minSize": 5_000_000 } })), ["Project files.zip"]);
+    assert_eq!(files(json!({ "call": "list", "filters": { "since": "2026-12-23", "exts": ["txt"] } })), ["V.txt"]);
+    assert_eq!(files(json!({ "call": "list", "view": "all", "filters": { "until": "2001-01-01" } })), none());
+    assert_eq!(ok(json!({ "call": "overview" }))["exts"][0], "jpg");
+
     // Stop a download from another thread.
     let big = dir.join("Recording.wav");
     let ask_big = json!({ "call": "download", "key": top["files"][2]["key"], "to": big, "op": "d" });
@@ -229,10 +326,10 @@ fn large_libraries_are_quick() {
     let start = t.elapsed();
     assert!(c.known());
     let t = std::time::Instant::now();
-    assert_eq!(c.list(View::All, "/", "", Sort::Name)["files"].as_array().unwrap().len(), 20_000);
+    assert_eq!(c.list(View::All, "/", "", Default::default(), Sort::Name)["files"].as_array().unwrap().len(), 20_000);
     let all = t.elapsed();
     let t = std::time::Instant::now();
-    assert_eq!(c.list(View::Folder, "/", "img_1999", Sort::Newest)["files"].as_array().unwrap().len(), 11);
+    assert_eq!(c.list(View::Folder, "/", "img_1999", Default::default(), Sort::Newest)["files"].as_array().unwrap().len(), 11);
     let search = t.elapsed();
     let t = std::time::Instant::now();
     c.overview();
@@ -292,7 +389,7 @@ fn changes_dont_undo_what_others_did() {
         let c = nimbus_core::demo::client(App::Nimbus, true, &dir);
         let op = Op::default();
         let meta = |v: Value| -> Meta { v.as_object().unwrap().clone() };
-        let show = |folder: &str| c.list(View::Folder, folder, "", Sort::Name)["files"].as_array().unwrap().clone();
+        let show = |folder: &str| c.list(View::Folder, folder, "", Default::default(), Sort::Name)["files"].as_array().unwrap().clone();
         c.refresh(&op).await.unwrap();
         let f = show("/Work")[0].clone();
         let key = f["key"].as_str().unwrap().to_string();

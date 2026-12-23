@@ -4,7 +4,8 @@
 //! `op` name; `progress` and `cancel` with the same name work from any other thread meanwhile.
 use crate::config::{App, CHUNK};
 use crate::meta::{self, Category, CloudFile, Library, Meta, RawItem};
-use crate::telegram::{Account, Api, Channel, Error, Qr, SignIn, Stored, Telegram, Upload};
+use crate::telegram::{Account, Api, Channel, Error, Qr, SignIn, Stored, Telegram};
+use crate::search::{self, Filters};
 use crate::session;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -20,11 +21,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 mod edit;
 pub use edit::{norm_tag, patched, Naming};
 use edit::Change;
+mod send;
+pub use send::Upload;
 
 /// Pieces on their way at the same time.
 const AT_ONCE: usize = 4;
-/// Larger files are stored in several messages, which native apps can read but not write yet.
-const ONE_MESSAGE: u64 = 1990 * 1024 * 1024;
 
 type Res<T> = Result<T, Error>;
 fn other(t: &str) -> Error {
@@ -126,6 +127,7 @@ pub struct Client {
     /// This app's own folder for the last file list, small pictures and opened files.
     cache: PathBuf,
     known: AtomicBool,
+    unfinished: Mutex<Vec<send::Unfinished>>,
     /// Small pictures on their way: a few at a time, so they don't hold up a file being opened.
     pictures: tokio::sync::Semaphore,
     /// Files being fetched: asked for twice at once, the second waits and then finds it there.
@@ -167,7 +169,7 @@ impl Client {
     }
 
     pub fn over(app: App, tg: Telegram, cache: &Path) -> Client {
-        Client { tg, app, cache: cache.into(), known: AtomicBool::new(false), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        Client { tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -247,6 +249,7 @@ impl Client {
 
     /// Shows the files as they were last time, before Telegram has answered.
     fn read_list(&self) {
+        self.read_unfinished();
         let list = std::fs::read(self.cache.join(LIST)).ok().and_then(|b| serde_json::from_slice::<List>(&b).ok());
         let same = |l: &List| lock(&self.channel).as_ref().is_some_and(|c| c.id == l.channel);
         if let Some(l) = list.filter(same) {
@@ -266,6 +269,7 @@ impl Client {
 
     fn forget(&self) {
         let _ = std::fs::remove_file(self.cache.join(LIST));
+        send::remove_unfinished(&self.cache);
         for f in [PICTURES, OPENED] {
             let _ = std::fs::remove_dir_all(self.cache.join(f));
         }
@@ -297,27 +301,33 @@ impl Client {
     }
 
     fn sort(&self) {
-        *lock(&self.library) = meta::assemble(&lock(&self.items));
+        let mut lib = meta::assemble(&lock(&self.items));
+        // A file that's still on its way in parts isn't one yet.
+        let going: std::collections::HashSet<String> = lock(&self.unfinished).iter().filter_map(send::Unfinished::key).collect();
+        lib.files.retain(|f| !going.contains(&f.key));
+        *lock(&self.library) = lib;
     }
 
     /// One screen's folders and files, in order. With words to look for, everything under the folder that has them all.
     /// Old versions and vault files aren't part of this.
-    pub fn list(&self, view: View, folder: &str, query: &str, sort: Sort) -> Value {
+    pub fn list(&self, view: View, folder: &str, query: &str, filters: Filters, sort: Sort) -> Value {
         let folder = meta::norm_path(folder);
-        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        let typed = search::parse(query, chrono::Local::now().date_naive());
+        let (words, filters) = (typed.words, filters.and(typed.filters));
+        let looking = !words.is_empty() || filters.any();
         let has = |name: &str| { let n = name.to_lowercase(); words.iter().all(|w| n.contains(w.as_str())) };
         let lib = lock(&self.library);
         let in_folder = view == View::Folder;
 
-        let folders: Vec<Value> = if in_folder || (view == View::All && !words.is_empty()) {
+        let folders: Vec<Value> = if !filters.any() && (in_folder || (view == View::All && looking)) {
             let base = if in_folder { folder.as_str() } else { "/" };
             let pick = |p: &&String| p.as_str() != "/" && if words.is_empty() { meta::parent_path(p) == base } else { under(p, base) && p.as_str() != base && has(last(p)) };
             described(&lib, lib.folders.iter().filter(pick))
         } else {
             vec![]
         };
-        let mut files: Vec<&CloudFile> = lib.files.iter().filter(|f| view.shows(f) && (!in_folder || if words.is_empty() { f.folder == folder } else { under(&f.folder, &folder) }))
-            .filter(|f| words.is_empty() || has(&f.name) || f.tags.iter().any(|t| has(t))).collect();
+        let mut files: Vec<&CloudFile> = lib.files.iter().filter(|f| view.shows(f) && (!in_folder || if looking { under(&f.folder, &folder) } else { f.folder == folder }))
+            .filter(|f| filters.fits(f, when(f)) && search::has_words(f, &words)).collect();
         match sort {
             Sort::Newest => files.sort_by_key(|f| std::cmp::Reverse(when(f))),
             Sort::Oldest => files.sort_by_key(|f| when(f)),
@@ -334,7 +344,7 @@ impl Client {
         if view == View::Recent {
             files.truncate(200);
         }
-        json!({ "path": folder, "parent": (in_folder && folder != "/").then(|| meta::parent_path(&folder)), "folders": folders, "files": files.into_iter().map(shown).collect::<Vec<_>>() })
+        json!({ "path": folder, "parent": (in_folder && folder != "/").then(|| meta::parent_path(&folder)), "folders": folders, "files": files.into_iter().map(shown).collect::<Vec<_>>(), "understood": typed.parts })
     }
 
     /// For the first screen and the side list: how much there is of everything, the top folders, and what's new.
@@ -346,11 +356,18 @@ impl Client {
         let mut tags: Vec<&String> = files.iter().flat_map(|f| &f.tags).collect();
         tags.sort();
         tags.dedup();
+        let mut kinds: HashMap<String, usize> = HashMap::new();
+        for f in &files {
+            *kinds.entry(meta::ext_of(&f.name)).or_default() += 1;
+        }
+        kinds.remove("");
+        let mut exts: Vec<(String, usize)> = kinds.into_iter().collect();
+        exts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         let mut recent = files.clone();
         recent.sort_by_key(|f| std::cmp::Reverse(f.date));
         json!({
             "files": files.len(), "bytes": files.iter().map(|f| f.size).sum::<i64>(),
-            "counts": { "favorites": count(View::Favorites), "photos": count(View::Photos), "videos": count(View::Videos), "music": count(View::Music), "documents": count(View::Documents), "trash": trash }, "tags": tags,
+            "counts": { "favorites": count(View::Favorites), "photos": count(View::Photos), "videos": count(View::Videos), "music": count(View::Music), "documents": count(View::Documents), "trash": trash }, "tags": tags, "exts": exts.into_iter().take(14).map(|e| e.0).collect::<Vec<_>>(),
             "folders": described(&lib, lib.folders.iter().filter(|p| p.as_str() != "/" && meta::parent_path(p) == "/")),
             "recent": recent.into_iter().take(12).map(shown).collect::<Vec<_>>(),
         })
@@ -362,7 +379,7 @@ impl Client {
     }
 
     fn file(&self, key: &str) -> Res<CloudFile> {
-        lock(&self.library).files.iter().find(|f| f.key == key).cloned().ok_or_else(|| other("This file no longer exists in Telegram."))
+        { let lib = lock(&self.library); lib.files.iter().chain(&lib.versions).find(|f| f.key == key).cloned() }.ok_or_else(|| other("This file no longer exists in Telegram."))
     }
 
     /// Where a file's small picture is on this device, fetched the first time. Null: it has none.
@@ -456,71 +473,6 @@ impl Client {
         }
     }
 
-    /// Stores the file at `path` as `name` in a folder.
-    pub async fn upload(&self, path: &Path, name: &str, folder: &str, op: &Op) -> Res<Value> {
-        // Not cancelled once Telegram is storing it: it would be there without this app knowing.
-        let (up, mut file, stored) = op.or_cancelled(self.send(path, name, folder, op)).await?;
-        let size = up.size;
-        let mut tries = 0;
-        let item = loop {
-            match self.tg.finish_upload(&up, &stored).await {
-                Err(Error::MissingPart(i)) if tries < 5 && (i as i32) < up.parts => {
-                    tries += 1;
-                    let bytes = piece(&mut file, i as i32, size)?;
-                    self.tg.upload_part(&up, i as i32, &bytes).await?;
-                }
-                x => break x?,
-            }
-        };
-        let key = format!("m:{}:{}", item.src, item.id);
-        self.put(vec![item], vec![]);
-        Ok(json!({ "key": key }))
-    }
-
-    async fn send(&self, path: &Path, name: &str, folder: &str, op: &Op) -> Res<(Upload, std::fs::File, Stored)> {
-        let name = name.trim();
-        if name.is_empty() {
-            return Err(other("This file has no name."));
-        }
-        // Asked before opening: Windows doesn't open folders, and gives another reason for it.
-        let info = std::fs::metadata(path).map_err(|e| disk(&e))?;
-        let size = info.len();
-        if !info.is_file() {
-            return Err(other("Only files can be uploaded, not folders."));
-        }
-        let mut file = std::fs::File::open(path).map_err(|e| disk(&e))?;
-        if size == 0 {
-            return Err(other("This file is empty, and Telegram can't store empty files."));
-        }
-        if size > ONE_MESSAGE {
-            return Err(other("This test version can't upload files over 1.9 GB yet. Use the regular Nimbus for this one."));
-        }
-        op.total.store(size, Relaxed);
-
-        let up = Telegram::begin_upload(size);
-        let mut hash = Sha256::new();
-        let mut going = FuturesOrdered::new();
-        let mut next = 0;
-        while next < up.parts || !going.is_empty() {
-            while next < up.parts && going.len() < AT_ONCE {
-                let bytes = piece(&mut file, next, size)?;
-                hash.update(&bytes);
-                let (tg, up, i) = (&self.tg, &up, next);
-                going.push_back(async move { tg.upload_part(up, i, &bytes).await.map(|()| bytes.len() as u64) });
-                next += 1;
-            }
-            op.done.fetch_add(going.next().await.transpose()?.unwrap_or(0), Relaxed);
-        }
-        drop(going);
-        // Changed while it was being read: what's in Telegram would be neither the old file nor the new one.
-        let now = std::fs::metadata(path).map_err(|e| disk(&e))?;
-        if now.len() != size || now.modified().ok() != info.modified().ok() {
-            return Err(other("This file changed while it was uploading. Try again."));
-        }
-
-        Ok((up, file, upload_details(name, folder, &hex(&hash.finalize()))))
-    }
-
     /// Text for "Copy details": nothing private.
     pub fn about(&self) -> String {
         format!("{} engine {}", self.app.name(), env!("CARGO_PKG_VERSION"))
@@ -595,13 +547,6 @@ fn described<'a>(lib: &Library, folders: impl Iterator<Item = &'a String>) -> Ve
 pub fn upload_details(name: &str, folder: &str, hash: &str) -> Stored {
     let meta: Meta = [("v", json!(1)), ("p", json!(meta::norm_path(folder))), ("h", json!(hash))].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
     Stored { name: name.into(), display_name: name.into(), mime: meta::guess_mime(name, ""), meta, ..Default::default() }
-}
-
-fn piece(f: &mut std::fs::File, index: i32, size: u64) -> Res<Vec<u8>> {
-    let at = index as u64 * CHUNK as u64;
-    let mut b = vec![0; (size - at).min(CHUNK as u64) as usize];
-    f.seek(SeekFrom::Start(at)).and_then(|_| f.read_exact(&mut b)).map_err(|e| disk(&e))?;
-    Ok(b)
 }
 
 /// A name every system accepts, and that can't lead out of its folder.

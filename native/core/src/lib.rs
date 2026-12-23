@@ -8,6 +8,8 @@ pub mod ffi;
 mod jni_bridge;
 mod js;
 pub mod meta;
+mod picture;
+pub mod search;
 pub mod session;
 pub mod telegram;
 pub mod vault;
