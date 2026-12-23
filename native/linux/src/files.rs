@@ -69,6 +69,8 @@ pub struct Files {
     look: gtk::Button,
     upload: adw::SplitButton,
     /// Uploads that stopped half-way.
+    /// There is a newer version.
+    pub newer: adw::Banner,
     left: adw::Banner,
     sending: Cell<u32>,
     new_folder: gtk::Button,
@@ -128,6 +130,8 @@ impl Files {
         let menu = gio::Menu::new();
         menu.append(Some("Refresh"), Some("win.refresh"));
         menu.append(Some("Keyboard shortcuts"), Some("win.keys"));
+        menu.append(Some("Settings"), Some("win.settings"));
+        menu.append(Some("Report a problem"), Some("win.report"));
         menu.append(Some("Sign out"), Some("win.sign-out"));
         let more = gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text("Menu").menu_model(&menu).primary(true).build();
         let side_bar = adw::HeaderBar::builder().title_widget(&account).build();
@@ -211,6 +215,8 @@ impl Files {
         main.add_top_bar(&offline);
         let left = adw::Banner::builder().button_label("Show").build();
         main.add_top_bar(&left);
+        let newer = adw::Banner::builder().button_label("What's new").build();
+        main.add_top_bar(&newer);
         let chosen_words = gtk::Label::builder().margin_start(8).css_classes(["heading"]).ellipsize(gtk::pango::EllipsizeMode::End).build();
         let chosen_acts = gtk::Box::builder().spacing(2).build();
         let chosen_bar = gtk::ActionBar::new();
@@ -225,7 +231,7 @@ impl Files {
         split.bind_property("collapsed", &show_side, "visible").sync_create().build();
         split.bind_property("show-sidebar", &show_side, "active").bidirectional().sync_create().build();
         Files {
-            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&split)); t }, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
+            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&split)); t }, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
             home, store, grid, lines, grid_at, lines_at, places, jobs, jobs_at, drop_area: main.upcast(), place: RefCell::new(Place::view("home")), before: RefCell::default(), likes: Likes::read(), shown: RefCell::default(), loaded: Cell::new(false),
             refreshing: Cell::new(false), turn: Cell::new(0), next_job: Cell::new(0), enter: Cell::new(false), menu,
         }
@@ -255,6 +261,9 @@ impl Files {
         self.shown.take();
     }
 
+    pub fn whose(&self) -> String {
+        Some(self.account.subtitle().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Telegram account".into())
+    }
     fn as_grid(&self) -> bool {
         self.likes.get("look").as_deref() != Some("list")
     }
@@ -747,8 +756,8 @@ impl Ui {
         });
     }
 
-    fn keys(self: &Rc<Self>) {
-        let all = [("Search", "<Ctrl>f"), ("Filters", "<Ctrl><Shift>f"), ("Upload", "<Ctrl>o"), ("Paste files or a picture", "<Ctrl>v"), ("New folder", "<Ctrl><Shift>n"), ("Details", "<Alt>Return"), ("Rename", "F2"), ("Move to trash", "Delete"), ("Choose all", "<Ctrl>a"), ("Refresh", "F5"), ("Back", "<Alt>Left"), ("Up to the folder around", "<Alt>Up"), ("Tiles", "<Ctrl>1"), ("List", "<Ctrl>2"), ("Close", "<Ctrl>w")];
+    pub fn keys(self: &Rc<Self>) {
+        let all = [("Search", "<Ctrl>f"), ("Filters", "<Ctrl><Shift>f"), ("Upload", "<Ctrl>o"), ("Paste files or a picture", "<Ctrl>v"), ("New folder", "<Ctrl><Shift>n"), ("Details", "<Alt>Return"), ("Rename", "F2"), ("Move to trash", "Delete"), ("Choose all", "<Ctrl>a"), ("Settings", "<Ctrl>comma"), ("Refresh", "F5"), ("Back", "<Alt>Left"), ("Up to the folder around", "<Alt>Up"), ("Tiles", "<Ctrl>1"), ("List", "<Ctrl>2"), ("Close", "<Ctrl>w")];
         let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).valign(gtk::Align::Start).margin_start(18).margin_end(18).margin_top(6).margin_bottom(18).build();
         for (words, key) in all {
             let r = adw::ActionRow::builder().title(words).build();

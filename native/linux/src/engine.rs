@@ -17,10 +17,18 @@ impl Problem {
     }
 }
 
+fn broken() -> Problem {
+    Problem::new("Something went wrong inside Nimbus.", "ENGINE")
+}
 pub async fn ask(request: Value) -> Result<Value, Problem> {
-    let broken = || Problem::new("Something went wrong inside Nimbus.", "ENGINE");
-    let answer = gio::spawn_blocking(move || nimbus_core::ffi::call(&request.to_string())).await.map_err(|_| broken())?;
-    let mut a: Value = serde_json::from_str(&answer).map_err(|_| broken())?;
+    read(&gio::spawn_blocking(move || nimbus_core::ffi::call(&request.to_string())).await.map_err(|_| broken())?)
+}
+/// Only for the calls that don't wait for anything: settings and what's known about the app.
+pub fn now(request: Value) -> Result<Value, Problem> {
+    read(&nimbus_core::ffi::call(&request.to_string()))
+}
+fn read(answer: &str) -> Result<Value, Problem> {
+    let mut a: Value = serde_json::from_str(answer).map_err(|_| broken())?;
     match a["error"].as_str() {
         Some(e) => Err(Problem { text: e.into(), code: text(&a, "code"), signed_out: a["signedOut"] == true }),
         None => Ok(a["ok"].take()),

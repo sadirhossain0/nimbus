@@ -92,6 +92,12 @@ pub fn style() {
         .kind-photo { color: #2bb3c9; } .kind-video { color: #9a6bf2; } .kind-audio { color: #e45fa5; } .kind-document { color: #4b8df8; } .kind-archive { color: #f08a3c; }
         .folder-card { padding: 14px; } .small-pill { padding: 2px 10px; font-weight: normal; font-size: .9em; }
         .side-count { opacity: .55; font-size: .9em; }
+        .colour { min-width: 26px; min-height: 26px; padding: 3px; border-radius: 99px; } .colour > radio, .colour > check { min-width: 24px; min-height: 24px; margin: 0; padding: 0; border: none; box-shadow: none; border-radius: 99px; color: white; -gtk-icon-size: 14px; }
+        .colour:checked { box-shadow: 0 0 0 2px alpha(currentColor, .7); }
+        .colour-system > radio, .colour-system > check { background: linear-gradient(135deg, #ffffff 50%, #303030 50%); color: transparent; }
+        .colour-blue > radio, .colour-blue > check { background: #2e6bd6; } .colour-green > radio, .colour-green > check { background: #147a59; } .colour-purple > radio, .colour-purple > check { background: #6f4ee0; }
+        .colour-orange > radio, .colour-orange > check { background: #b9561a; } .colour-pink > radio, .colour-pink > check { background: #c13a70; }
+        .code { background: white; border-radius: 16px; }
         .drop-here { box-shadow: inset 0 0 0 3px @accent_bg_color; }",
     );
     for c in ["4b8df8", "f2b538", "ef5b6b", "34c17b", "9a6bf2", "f08a3c", "2bb3c9", "e45fa5"] {

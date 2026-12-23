@@ -5,12 +5,13 @@ use crate::items;
 use adw::prelude::*;
 use gtk::{gio, glib};
 use serde_json::json;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Step {
     Phone,
+    Qr,
     Code,
     Password,
 }
@@ -26,7 +27,14 @@ pub struct Ui {
     other: gtk::Button,
     step: Cell<Step>,
     pub files: Files,
-    demo: bool,
+    pub demo: bool,
+    /// A newer version, as the engine described it.
+    pub newer: RefCell<serde_json::Value>,
+    /// The code to scan: rows of dots.
+    code: gtk::DrawingArea,
+    dots: Rc<RefCell<Vec<String>>>,
+    /// Asking whether the code was scanned stops when this goes up.
+    scan: Cell<u32>,
     told_keyring: Cell<bool>,
 }
 
@@ -42,9 +50,26 @@ impl Ui {
         form.append(&plain);
         form.append(&secret);
         let next = gtk::Button::builder().css_classes(["suggested-action", "pill"]).halign(gtk::Align::Center).build();
-        let other = gtk::Button::builder().label("Use another number").css_classes(["flat"]).halign(gtk::Align::Center).build();
+        let other = gtk::Button::builder().css_classes(["flat"]).halign(gtk::Align::Center).build();
         let column = gtk::Box::new(gtk::Orientation::Vertical, 18);
-        for w in [form.upcast_ref::<gtk::Widget>(), next.upcast_ref(), other.upcast_ref()] {
+        let code = gtk::DrawingArea::builder().content_width(232).content_height(232).halign(gtk::Align::Center).css_classes(["code"]).build();
+        code.update_property(&[gtk::accessible::Property::Label("QR code")]);
+        let dots: Rc<RefCell<Vec<String>>> = Rc::default();
+        let d = dots.clone();
+        code.set_draw_func(move |_, cr, w, _| {
+            let d = d.borrow();
+            // Whole points, so there are no thin lines between the dots.
+            let one = (f64::from(w) / (d.len() as f64 + 6.0)).floor();
+            let edge = ((f64::from(w) - one * d.len() as f64) / 2.0).floor();
+            cr.set_source_rgb(0.0, 0.0, 0.0);
+            for (y, row) in d.iter().enumerate() {
+                for (x, _) in row.bytes().enumerate().filter(|b| b.1 == b'1') {
+                    cr.rectangle(edge + x as f64 * one, edge + y as f64 * one, one, one);
+                }
+            }
+            let _ = cr.fill();
+        });
+        for w in [code.upcast_ref::<gtk::Widget>(), form.upcast_ref(), next.upcast_ref(), other.upcast_ref()] {
             column.append(w);
         }
         let form_page = adw::StatusPage::builder().child(&adw::Clamp::builder().maximum_size(420).child(&column).build()).build();
@@ -63,15 +88,16 @@ impl Ui {
         let window = adw::ApplicationWindow::builder().application(app).title("Nimbus Preview").default_width(1080).default_height(720).width_request(360).height_request(300).content(&pages).build();
         files.fold_when_narrow(&window);
 
-        let ui = Rc::new(Ui { window, pages, form, form_page, plain, secret, next, other, step: Cell::new(Step::Phone), files, demo, told_keyring: Cell::new(false) });
+        let ui = Rc::new(Ui { window, pages, form, form_page, plain, secret, next, other, step: Cell::new(Step::Phone), files, demo, newer: RefCell::default(), code, dots, scan: Cell::new(0), told_keyring: Cell::new(false) });
         ui.on(&ui.next, |ui| ui.submit());
-        ui.on(&ui.other, |ui| ui.show_step(Step::Phone, None));
+        ui.on(&ui.other, |ui| ui.show_step(if ui.step.get() == Step::Phone { Step::Qr } else { Step::Phone }, None));
         let weak = Rc::downgrade(&ui);
         ui.plain.connect_entry_activated(move |_| if let Some(ui) = weak.upgrade() { ui.submit() });
         let weak = Rc::downgrade(&ui);
         ui.secret.connect_entry_activated(move |_| if let Some(ui) = weak.upgrade() { ui.submit() });
         ui.action("sign-out", |ui| ui.confirm_sign_out());
         ui.connect_files();
+        ui.connect_about();
         ui
     }
 
@@ -138,6 +164,7 @@ impl Ui {
     fn enter(self: &Rc<Self>, known: bool) {
         self.pages.set_visible_child_name("files");
         self.open_library(known);
+        self.opened();
     }
 
     pub fn save(self: &Rc<Self>, saved: String) {
@@ -166,17 +193,27 @@ impl Ui {
         });
     }
 
-    fn show_step(&self, step: Step, hint: Option<&str>) {
+    fn show_step(self: &Rc<Self>, step: Step, hint: Option<&str>) {
         self.step.set(step);
         let (title, about, field) = match step {
             Step::Phone => ("Sign in to Nimbus", "Use the phone number of your Telegram account.".to_string(), "Phone number, like +1 555 0100"),
+            Step::Qr => ("Sign in with your phone", "In Telegram on your phone, open Settings, Devices, Link Desktop Device, and point it at this code.".into(), ""),
             Step::Code => ("Enter the code", "Telegram sent a code to your Telegram app.".into(), "Code"),
             Step::Password => ("Enter your password", format!("Your account has two-step verification.{}", hint.map(|h| format!(" Hint: {h}")).unwrap_or_default()), ""),
         };
         self.form_page.set_title(title);
         self.form_page.set_description(Some(&glib::markup_escape_text(&about)));
         self.next.set_label(if step == Step::Phone { "Next" } else { "Sign in" });
-        self.other.set_visible(step != Step::Phone);
+        self.other.set_label(match step { Step::Phone => "Use a QR code", Step::Qr => "Use a phone number", _ => "Use another number" });
+        self.form.set_visible(step != Step::Qr);
+        self.next.set_visible(step != Step::Qr);
+        self.code.set_visible(step == Step::Qr);
+        self.scan.set(self.scan.get() + 1);
+        if step == Step::Qr {
+            self.dots.borrow_mut().clear();
+            self.code.queue_draw();
+            self.wait_for_scan();
+        }
         self.plain.set_visible(step != Step::Password);
         self.secret.set_visible(step == Step::Password);
         if step != Step::Password {
@@ -185,16 +222,56 @@ impl Ui {
         self.plain.set_text("");
         self.secret.set_text("");
         self.pages.set_visible_child_name("sign-in");
-        if step == Step::Password { self.secret.grab_focus() } else { self.plain.grab_focus() };
+        match step { Step::Password => self.secret.grab_focus(), Step::Qr => self.other.grab_focus(), _ => self.plain.grab_focus() };
+    }
+
+    /// Shows the code, and asks every few seconds whether it was scanned. Each code works for half a minute.
+    fn wait_for_scan(self: &Rc<Self>) {
+        let (ui, turn) = (self.clone(), self.scan.get());
+        glib::spawn_future_local(async move {
+            loop {
+                let r = simple("qr").await;
+                if ui.scan.get() != turn {
+                    return;
+                }
+                match r {
+                    Ok(a) if a["step"] == "qr" => {
+                        *ui.dots.borrow_mut() = a["dots"].as_array().into_iter().flatten().filter_map(|d| d.as_str().map(Into::into)).collect();
+                        ui.code.queue_draw();
+                    }
+                    Ok(a) => return ui.next_step(&a),
+                    Err(p) => {
+                        ui.show_step(Step::Phone, None);
+                        return ui.trouble(p);
+                    }
+                }
+                glib::timeout_future_seconds(3).await;
+                if ui.scan.get() != turn {
+                    return;
+                }
+            }
+        });
+    }
+
+    fn next_step(self: &Rc<Self>, a: &serde_json::Value) {
+        match a["step"].as_str() {
+            Some("code") => self.show_step(Step::Code, None),
+            Some("password") => self.show_step(Step::Password, a["hint"].as_str()),
+            _ => {
+                self.save(text(a, "saved"));
+                self.enter(false);
+            }
+        }
     }
 
     fn submit(self: &Rc<Self>) {
         let step = self.step.get();
         let value = if step == Step::Password { self.secret.text() } else { self.plain.text() };
-        if value.trim().is_empty() || !self.next.is_sensitive() {
+        if step == Step::Qr || value.trim().is_empty() || !self.next.is_sensitive() {
             return;
         }
         let request = match step {
+            Step::Qr => return,
             Step::Phone => json!({ "call": "sendCode", "phone": value.as_str() }),
             Step::Code => json!({ "call": "code", "code": value.as_str() }),
             Step::Password => json!({ "call": "password", "password": value.as_str() }),
@@ -205,14 +282,7 @@ impl Ui {
             let r = ask(request).await;
             ui.busy(false);
             match r {
-                Ok(a) => match a["step"].as_str() {
-                    Some("code") => ui.show_step(Step::Code, None),
-                    Some("password") => ui.show_step(Step::Password, a["hint"].as_str()),
-                    _ => {
-                        ui.save(text(&a, "saved"));
-                        ui.enter(false);
-                    }
-                },
+                Ok(a) => ui.next_step(&a),
                 Err(p) => ui.trouble(p),
             }
         });
@@ -229,7 +299,7 @@ impl Ui {
         }
     }
 
-    fn confirm_sign_out(self: &Rc<Self>) {
+    pub fn confirm_sign_out(self: &Rc<Self>) {
         let d = adw::AlertDialog::new(Some("Sign out of this computer?"), Some("Your files stay in Telegram."));
         d.add_responses(&[("cancel", "Cancel"), ("out", "Sign out")]);
         d.set_response_appearance("out", adw::ResponseAppearance::Destructive);

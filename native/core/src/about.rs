@@ -26,7 +26,7 @@ fn now() -> i64 {
 pub struct Settings {
     /// system, light or dark.
     pub theme: String,
-    /// "system", or a colour like #0b61a4.
+    /// "system", or a name from ACCENTS.
     pub accent: String,
     #[serde(rename = "splitMB")]
     pub split_mb: u64,
@@ -44,13 +44,19 @@ impl Default for Settings {
     }
 }
 
+/// The colours to pick from, the same as in the current app. White is readable on `fill`; `light` and `dark` are for each theme.
+const ACCENTS: [[&str; 5]; 5] = [
+    ["blue", "Blue", "#2e6bd6", "#0b61a4", "#9ecaff"], ["green", "Green", "#147a59", "#006b55", "#7fd8be"], ["purple", "Purple", "#6f4ee0", "#6750a4", "#d0bcff"],
+    ["orange", "Orange", "#b9561a", "#9a4600", "#ffb68e"], ["pink", "Pink", "#c13a70", "#984061", "#ffb0c8"],
+];
+
 static KEPT: Mutex<Option<(PathBuf, Settings)>> = Mutex::new(None);
 
 pub fn settings() -> Settings {
     lock(&KEPT).as_ref().map(|k| k.1.clone()).unwrap_or_default()
 }
 
-/// Changes what's in `set`, and answers with all of them. `at` is needed once: a file of the app's own, that stays after sign-out.
+/// Changes what's in `set`, and answers with all of them, and the `accents` to pick from. `at` is needed once: a file of the app's own, that stays after sign-out.
 pub fn set(at: Option<PathBuf>, set: Map<String, Value>) -> Result<Value, String> {
     let mut kept = lock(&KEPT);
     if let Some(at) = at {
@@ -65,7 +71,9 @@ pub fn set(at: Option<PathBuf>, set: Map<String, Value>) -> Result<Value, String
         write(at, &new)?;
         *s = new;
     }
-    Ok(json!(s))
+    let mut all = json!(s);
+    all["accents"] = ACCENTS.map(|[id, name, fill, light, dark]| json!({ "id": id, "name": name, "fill": fill, "light": light, "dark": dark })).into();
+    Ok(all)
 }
 fn write(at: &Path, s: &Settings) -> Result<(), String> {
     let part = at.with_extension("part");
@@ -189,6 +197,11 @@ pub fn about(opened: bool) -> Value {
 
 /// Reads GitHub's answer to `ask`: whether there's a newer version, what's new in all since this one, and the file for this computer.
 pub fn releases(answer: &str) -> Result<Value, String> {
+    #[cfg(feature = "demo")]
+    if answer == "demo" {
+        let r = |v: &str, body: &str| json!({ "tag_name": v, "body": body, "published_at": "2026-12-20T10:00:00Z", "html_url": format!("https://github.com/{REPO}/releases/tag/{v}"), "assets": [] });
+        return releases(&json!([r("v99.1.0", "- **Fixed:** a made-up problem."), r("v99.0.0", "- **Something new:** press *New* to see it.\n- And something smaller.")]).to_string());
+    }
     let odd = || "GitHub's answer couldn't be read. Try again later.".to_string();
     let all: Vec<Value> = serde_json::from_str(answer).map_err(|_| odd())?;
     let mine = version();

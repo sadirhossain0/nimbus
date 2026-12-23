@@ -4,13 +4,17 @@
 # Needs xvfb, xdotool, imagemagick and dbus. The window's title says where it is.
 set -euo pipefail; ALL=()
 if [ -z "${WALKING:-}" ]; then
-  # Two halves, each with a computer of its own, so it's done in half the time.
-  for LOOK in light dark; do for HALF in 1 2; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; done; done
+  # Three parts, each with a computer of its own, so it's done sooner.
+  for LOOK in light dark; do for HALF in 1 2 3; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; done; done
   for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
   exit ${BAD:-0}
 fi
 mkdir -p "$2"; OUT="$(cd "$2" && pwd)"; HOME_DIR=$(mktemp -d)
 export GSK_RENDERER=cairo XDG_CACHE_HOME="$HOME_DIR/cache" XDG_CONFIG_HOME="$HOME_DIR/config" ADW_DEBUG_COLOR_SCHEME="prefer-$LOOK"
+mkdir -p "$HOME_DIR/config/app.nimbus.cloud.Preview"
+# The third part is someone who just updated, and there's a newer version already.
+[ $HALF = 3 ] && LIKES='{"seen":"0.9.0"}' || LIKES='{"autoUpdate":false}'
+echo "$LIKES" > "$HOME_DIR/config/app.nimbus.cloud.Preview/settings.json"
 "$1" --demo > "$OUT/log-$LOOK-$HALF.txt" 2>&1 & APP=$!
 trap 'kill $APP 2>/dev/null || true; rm -rf "$HOME_DIR"' EXIT
 shot() { sleep 1.3; import -window root "$OUT/$LOOK-$1.png"; }
@@ -19,11 +23,17 @@ key() { xdotool key "$@"; sleep 0.8; }
 at "Nimbus Preview"; W=$(xdotool search --onlyvisible --name "^Nimbus Preview" | head -1)
 xdotool windowmove "$W" 0 0 windowsize "$W" 1080 720; sleep 1; xdotool windowfocus "$W"
 if [ $HALF = 1 ]; then shot 1-sign-in; fi
+if [ $HALF = 3 ]; then key Tab Tab Return; shot 27-qr; key Return; fi
 xdotool type "+1 555 0100"; key Return; sleep 0.6
 if [ $HALF = 1 ]; then xdotool type "9"; key Return; shot 2-wrong-code; key Return; key ctrl+a; fi
 xdotool type "12345"; key Return
 at "Home"
-if [ $HALF = 1 ]; then
+if [ $HALF = 3 ]; then
+shot 28-updated; key Escape; shot 29-newer-banner
+key ctrl+comma; shot 30-settings; xdotool mousemove 655 349 click 1; sleep 0.5; shot 31-green; key Escape
+key ctrl+comma; for _ in 1 2 3 4 5 6 7 8 9 10; do xdotool click --repeat 8 5; done; xdotool mousemove 540 400 click --repeat 30 5; shot 32-settings-below; key Escape
+key F10; shot 33-menu; key Down Down Down Return; xdotool type "It was slow"; shot 34-report; key Escape
+elif [ $HALF = 1 ]; then
 shot 3-home
 # The first folder card, and back again.
 xdotool mousemove 360 130 click 1; at "Camera"; shot 4-photos
