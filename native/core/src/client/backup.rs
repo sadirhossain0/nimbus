@@ -301,10 +301,8 @@ impl Client {
             let (i, touched, wake) = { let b = lock(&self.backups); (id.clone(), b.touched.clone(), b.wake.clone()) };
             let w = notify::recommended_watcher(move |e: notify::Result<notify::Event>| {
                 // Reading a file isn't a change.
-                if e.is_ok_and(|e| !e.kind.is_access()) {
-                    if lock(&touched).insert(i.clone()) {
-                        wake.notify_one();
-                    }
+                if e.is_ok_and(|e| !e.kind.is_access()) && lock(&touched).insert(i.clone()) {
+                    wake.notify_one();
                 }
             });
             // Going through a large folder takes a while: not while holding up the others.
@@ -426,7 +424,7 @@ impl Client {
                     done.insert(f.rel, (f.size, f.changed));
                 }
                 _ if stopped || end => {}
-                Err(e) if matches!(e, Error::Offline) => {
+                Err(Error::Offline) => {
                     run.hold = Some("Waiting for a connection".into());
                     b.soon(id, Duration::from_secs(60));
                     end = true;
