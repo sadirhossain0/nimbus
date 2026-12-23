@@ -36,6 +36,8 @@ mod scan;
 pub use scan::Page;
 mod second;
 mod send;
+mod smart;
+pub use smart::Kind;
 mod takeout;
 pub use takeout::Export;
 mod vault;
@@ -188,6 +190,9 @@ pub struct Client {
     mirror: Mutex<library_copy::Mirror>,
     second: Mutex<second::Second>,
     takeout: Mutex<takeout::Takeout>,
+    smart: Mutex<smart::Smart>,
+    /// Faces are put together by one at a time.
+    grouping: Mutex<()>,
     /// Whose account it is, the way the current app writes that.
     whose: Mutex<Option<String>>,
     /// Goes up whenever the library changes.
@@ -228,6 +233,8 @@ impl Client {
         *lock(&c.drive) = drive::Drive::at(cache.join("drive.json"));
         *lock(&c.mirror) = library_copy::Mirror::at(cache.join("library-copy.json"));
         *lock(&c.second) = second::Second::at(cache.join("second-copy.json"));
+        *lock(&c.smart) = smart::Smart::at(cache.join("smart"));
+        lock(&c.smart).made_up = true;
         *lock(&c.channel) = Some(channel);
         c.signed_in.store(signed_in, Relaxed);
         if signed_in {
@@ -247,7 +254,7 @@ impl Client {
         let (offline, backups) = (Mutex::new(offline::Offline::at(home.join("offline"))), Mutex::new(backup::Backups::at(home.join("backup"))));
         let mirror = Mutex::new(library_copy::Mirror::at(home.join("library-copy.json")));
         let second = Mutex::new(second::Second::at(home.join("second-copy.json")));
-        Client { takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        Client { smart: Mutex::new(smart::Smart::at(home.join("smart"))), grouping: Mutex::default(), takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -357,6 +364,7 @@ impl Client {
         self.library_copy_stop();
         self.forget_second();
         self.forget_takeout();
+        self.forget_smart();
         *lock(&self.whose) = None;
         self.fresh.store(false, Relaxed);
         for f in [PICTURES, OPENED, EASEL] {
@@ -506,6 +514,10 @@ impl Client {
 
     /// Where a file's small picture is on this device, fetched the first time. Null: it has none.
     pub async fn thumbnail(&self, key: &str) -> Res<Value> {
+        // A person's face, as `people` names it.
+        if let Some(face) = key.strip_prefix("face:") {
+            return self.face_picture(face).await;
+        }
         let f = self.file(key)?;
         let Some(p) = f.parts.first().filter(|p| p.has_thumb) else { return Ok(Value::Null) };
         let private = vault::sealed(&f);

@@ -32,6 +32,21 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: native/core
         run: cargo test --locked --test telegram -- --ignored
+      - name: Keep the models between runs
+        if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/models
+          key: models-${{ hashFiles('native/core/src/client/smart.rs') }}
+          restore-keys: models-
+      - name: Find things with the real models
+        if: runner.os == 'Linux'
+        working-directory: native/core
+        env:
+          NIMBUS_MODELS: ${{ runner.temp }}/models
+        run: |
+          cargo test --release --locked --features demo --lib fetches -- --ignored
+          cargo test --release --locked --features demo --test models -- --ignored
       # Throwaway accounts on Telegram's own test servers. Pull requests from forks get no key and skip this.
       - name: Sign in, upload and download on Telegram's test network
         if: runner.os == 'Linux'

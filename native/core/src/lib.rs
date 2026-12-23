@@ -14,6 +14,7 @@ pub mod retouch;
 pub mod scan;
 pub mod search;
 pub mod session;
+pub mod smart;
 mod takeout;
 pub mod telegram;
 pub mod vault;
