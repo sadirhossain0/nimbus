@@ -315,6 +315,9 @@ struct ReportSheet: View {
 }
 
 /// The window behind ⌘,
+/// `count`, where something else has that name.
+private func inFiles(_ n: Int) -> String { count(n) }
+
 struct SettingsView: View {
     @ObservedObject var model: Model
     @State private var kept: Int64?
@@ -372,7 +375,7 @@ struct SettingsView: View {
                     Button("Remove All") { Task { if await model.guarded({ _ = try await Engine.ask("dropOffline") }) { await count(); await model.show() } } }.disabled(here.files == 0)
                 } label: {
                     Text("Offline files")
-                    Text(here.files == 0 ? "None. Right-click a file and choose “Keep Offline”." : "\(Nimbus.count(here.files)), \(size(here.bytes))").font(.caption).foregroundStyle(.secondary)
+                    Text(here.files == 0 ? "None. Right-click a file and choose “Keep Offline”." : "\(inFiles(here.files)), \(size(here.bytes))").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Section("Playing") {
