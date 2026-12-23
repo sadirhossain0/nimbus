@@ -150,10 +150,10 @@ fn command(program: &Path) -> Command {
 fn input(url: &str) -> [String; 6] {
     ["-protocol_whitelist", "http,tcp", "-format_whitelist", FORMATS, "-i", url].map(Into::into)
 }
-/// This computer's own video hardware first, else x264 at a quick setting.
-fn encoder(all: &str) -> &'static [&'static str] {
+/// This computer's own video hardware first, else x264 at a quick setting. `soft`: the hardware was tried, and made nothing.
+fn encoder(all: &str, soft: bool) -> &'static [&'static str] {
     let has = |n: &str| all.split_whitespace().any(|w| w == n);
-    if cfg!(target_os = "macos") && has("h264_videotoolbox") {
+    if cfg!(target_os = "macos") && !soft && has("h264_videotoolbox") {
         &["-c:v", "h264_videotoolbox", "-b:v", "6M", "-realtime", "1", "-allow_sw", "1"]
     } else if has("libx264") {
         &["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-profile:v", "high"]
@@ -332,6 +332,10 @@ struct Made {
     turn: u64,
     /// How often it stopped early lately.
     fails: Vec<Instant>,
+    /// The hardware's encoder made nothing: the other one is used.
+    soft: bool,
+    /// What ffmpeg said last.
+    said: String,
 }
 pub struct Converted {
     key: String,
@@ -340,7 +344,7 @@ pub struct Converted {
     copy: bool,
     starts: Vec<f64>,
     program: PathBuf,
-    encoder: &'static [&'static str],
+    encoders: String,
     sound: AtomicU64,
     made: Mutex<Made>,
     /// Goes up whenever `made` changes.
@@ -365,7 +369,7 @@ impl Converted {
     fn tell(&self) {
         self.news.send_modify(|n| *n += 1);
     }
-    fn arguments(&self, from: usize) -> Vec<String> {
+    fn arguments(&self, from: usize, soft: bool) -> Vec<String> {
         let at = self.starts[from];
         let mut a: Vec<String> = vec!["-loglevel".into(), "error".into()];
         if at > 0.0 {
@@ -379,7 +383,7 @@ impl Converted {
         if self.copy {
             a.extend(["-c:v", "copy", "-bsf:v", "h264_mp4toannexb"].map(Into::into));
         } else {
-            a.extend(self.encoder.iter().map(|s| s.to_string()));
+            a.extend(encoder(&self.encoders, soft).iter().map(|s| s.to_string()));
             a.extend(["-pix_fmt", "yuv420p", "-vf", "scale='trunc(min(1920,iw)/2)*2':-2", "-bf", "0", "-force_key_frames"].map(Into::into));
             a.push(format!("expr:gte(t,n_forced*{PIECE})"));
         }
@@ -438,10 +442,24 @@ impl Converted {
 /// Makes pieces from `from` on, a few more than were asked for.
 async fn run(me: std::sync::Weak<Converted>, from: usize, turn: u64) {
     let Some((mut child, starts, mut news)) = me.upgrade().and_then(|c| {
-        let child = command(&c.program).args(c.arguments(from)).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+        let soft = lock(&c.made).soft;
+        let child = command(&c.program).args(c.arguments(from, soft)).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
         Some((child.ok()?, c.starts[from..].to_vec(), c.news.subscribe()))
     }) else { return stopped(&me, turn, true) };
     let Some(mut out) = child.stdout.take() else { return stopped(&me, turn, true) };
+    if let Some(mut words) = child.stderr.take() {
+        let me = me.clone();
+        // Always read, or ffmpeg waits for someone to.
+        tokio::spawn(async move {
+            let mut b = [0; 2048];
+            while let Ok(n @ 1..) = words.read(&mut b).await {
+                let Some(c) = me.upgrade() else { return };
+                let said = &mut lock(&c.made).said;
+                said.push_str(&String::from_utf8_lossy(&b[..n]));
+                if said.len() > 4000 { *said = said.chars().skip(said.chars().count() - 1000).collect() }
+            }
+        });
+    }
     let mut knife = Knife::new(starts);
     let mut bytes = vec![0; 64 * 1024];
     let put = |all: Vec<Vec<u8>>| -> bool {
@@ -499,8 +517,11 @@ fn stopped(me: &std::sync::Weak<Converted>, turn: u64, badly: bool) {
     {
         let mut m = lock(&c.made);
         if m.turn != turn { return }
+        let nothing = m.ready.is_empty();
         m.next = None;
         if badly { m.fails.push(Instant::now()) }
+        // Listed isn't the same as there: some computers' video hardware is busy or missing.
+        if badly && nothing && !c.copy { m.soft = true }
     }
     c.tell();
 }
@@ -536,7 +557,7 @@ impl Client {
         let own = if needs == Needs::Sound && plain && inside.container == "matroska" { self.film_cuts(&f, inside.long).await } else { None };
         let encoders = command(&program).arg("-encoders").stderr(Stdio::null()).output().await.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
         let made = Arc::new(Converted {
-            key: key.into(), url: url.clone(), copy: own.is_some(), starts: own.unwrap_or_else(|| even(inside.long)), program, encoder: encoder(&encoders),
+            key: key.into(), url: url.clone(), copy: own.is_some(), starts: own.unwrap_or_else(|| even(inside.long)), program, encoders,
             sound: AtomicU64::new(was.map_or(0, |w| w.sound.load(Relaxed))), made: Mutex::default(), news: watch::channel(0).0, inside,
         });
         let i = &made.inside;
@@ -551,6 +572,11 @@ impl Client {
     pub fn convert_sound(&self, track: usize) {
         let c = lock(&self.streams).converted.clone();
         if let Some(c) = c.filter(|c| track < c.inside.sounds.len()) { c.hear(track) }
+    }
+    /// What ffmpeg said about it last, for finding out why something doesn't play.
+    #[cfg(feature = "demo")]
+    pub fn convert_said(&self) -> String {
+        lock(&self.streams).converted.as_ref().map(|c| { let m = lock(&c.made); format!("soft {} fails {} {}", m.soft, m.fails.len(), m.said) }).unwrap_or_default()
     }
     /// Nobody watches it any more.
     pub fn convert_stop(&self) {

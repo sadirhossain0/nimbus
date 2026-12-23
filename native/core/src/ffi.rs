@@ -265,6 +265,8 @@ enum Call {
     /// Another of its `sounds`: open the address again after this.
     ConvertSound { track: usize },
     ConvertStop,
+    #[cfg(feature = "demo")]
+    ConvertSaid,
     /// Every few seconds while playing, and when leaving: `at` seconds of `of`.
     Stopped { key: String, at: f64, of: f64 },
     /// Lines with `from`, `to` and `text`, of a stored file or one on this device.
@@ -591,6 +593,8 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Stream { key } => wait(client()?.stream(&key))?,
         Call::Convert { key, again } => wait(client()?.convert(&key, again))?,
         Call::ConvertSound { track } => { client()?.convert_sound(track); Value::Null }
+        #[cfg(feature = "demo")]
+        Call::ConvertSaid => json!(client()?.convert_said()),
         Call::ConvertStop => { client()?.convert_stop(); Value::Null }
         Call::Stopped { key, at, of } => client()?.stopped(&key, at, of)?,
         Call::Subtitles { key, path, op } => wait(client()?.subtitles(key.as_deref(), path.as_deref(), &OPS.begin(op).op))?,

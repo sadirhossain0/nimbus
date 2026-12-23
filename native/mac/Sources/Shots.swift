@@ -650,6 +650,7 @@ enum Shots {
                 await at(videos)
                 for case .file(let f) in model.entries where f.name == name { Task { await model.open(.file(f)) } }
                 await playing(model.films.deck, past: 1.5, name)
+                if model.films.deck?.at ?? 0 <= 1.5 { print("The converter said: \((try? await Engine.ask("convertSaid")) ?? "")") }
                 need(model.films.converted == why && model.films.sounds.count == sounds, "\(name) is \(model.films.converted ?? "not converted"), \(model.films.sounds)")
                 let film = model.films.deck
                 need(abs((film?.long ?? 0) - 40) < 0.5, "\(name) is \(film?.long ?? 0) long")

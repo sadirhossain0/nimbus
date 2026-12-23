@@ -386,6 +386,13 @@ async fn reply(me: &std::sync::Weak<Client>, s: &mut TcpStream, head: &str) -> O
         _ => send_file(me, s, &f, asked, method == "GET", "").await,
     }
 }
+/// Something that's stopped when nobody waits for it any more.
+struct Going<T>(tokio::task::JoinHandle<T>);
+impl<T> Drop for Going<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
 /// A file, or the part of it that's asked for.
 pub(super) async fn send_file(me: &std::sync::Weak<Client>, s: &mut TcpStream, f: &CloudFile, asked: Option<&str>, whole: bool, extra: &str) -> Option<()> {
     let size = f.size.max(0) as u64;
@@ -407,7 +414,13 @@ pub(super) async fn send_file(me: &std::sync::Weak<Client>, s: &mut TcpStream, f
         s.write_all(say.as_bytes()).await.ok()?;
         return Some(());
     }
-    let get = |b: vault::Bit| async move { me.upgrade()?.piece(&b).await.ok().map(|p| (p, b.wanted)) };
+    // Each is fetched on its own, also while this player doesn't take what it has. A player that jumps opens the next connection
+    // before it closes this one: it would wait for a piece that this one has begun, and never goes on with.
+    let get = |b: vault::Bit| {
+        let me = me.clone();
+        let mut going = Going(tokio::spawn(async move { me.upgrade()?.piece(&b).await.ok().map(|p| (p, b.wanted)) }));
+        async move { (&mut going.0).await.ok().flatten() }
+    };
     let mut coming: FuturesOrdered<_> = left.by_ref().take(1).map(get).collect();
     let mut gone = [0; 1];
     loop {
