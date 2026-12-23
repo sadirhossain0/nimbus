@@ -2,10 +2,11 @@
 # Goes through the demo account with a real keyboard and mouse on a virtual screen, and saves pictures, in light and dark.
 #   cargo build --features demo && ./walk.sh target/debug/nimbus-linux FOLDER
 # Needs xvfb, xdotool, imagemagick and dbus. The window's title says where it is.
-set -euo pipefail
+set -euo pipefail; ALL=()
 if [ -z "${WALKING:-}" ]; then
-  for LOOK in light dark; do export LOOK; WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@"; done
-  exit
+  for LOOK in light dark; do LOOK=$LOOK WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 2; done
+  for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
+  exit ${BAD:-0}
 fi
 mkdir -p "$2"; OUT="$(cd "$2" && pwd)"; HOME_DIR=$(mktemp -d)
 export GSK_RENDERER=cairo XDG_CACHE_HOME="$HOME_DIR/cache" XDG_CONFIG_HOME="$HOME_DIR/config" ADW_DEBUG_COLOR_SCHEME="prefer-$LOOK"
@@ -35,6 +36,20 @@ key Escape; key alt+Left; at "Home"; key ctrl+o; at "Upload files"; xdotool type
 key shift+End; key Delete; key Return; at "Home"; sleep 1; shot 7-uploaded
 xdotool type "upload test"; key Return; sleep 1.5
 grep -q "sent from" "$XDG_CACHE_HOME"/app.nimbus.cloud.Preview/open/*/"Upload test.txt" || { shot failed; echo "The upload isn't there"; exit 1; }
+# Change things: a folder, a new name, choosing two, tags, moving, the trash and back.
+key Escape; key alt+Left; at "Home"; key ctrl+shift+n; xdotool type "Receipts"; shot 8-new-folder; key Return; sleep 0.6; shot 9-folder-made
+xdotool mousemove 360 130 click 1; at "Camera"; key ctrl+1
+xdotool mousemove 330 180 click 1; sleep 0.5; key F2; xdotool type "Harbour"; shot 10-rename; key Return; sleep 0.8
+xdotool keydown ctrl; xdotool mousemove 530 180 click 1; xdotool keyup ctrl; shot 11-two-chosen
+key F2; xdotool type "Holiday"; shot 12-rename-many; key Escape
+xdotool click 3; shot 13-menu; key Escape
+key Delete; shot 14-in-trash
+xdotool mousemove 80 409 click 1; at "Trash"; shot 15-trash
+key ctrl+a; shot 16-trash-chosen
+# The left button of the bar puts them back.
+xdotool mousemove 972 696 click 1; sleep 1.5; shot 17-restored
+xdotool mousemove 80 480 click 1; at "Camera"; xdotool mousemove 530 180 click 1; sleep 0.5; xdotool click 3; sleep 0.8; key Down Down Down Return; xdotool type "sea "; shot 18-tags; key Escape
+xdotool click 3; sleep 0.8; key Down Down Down Down Return; shot 19-move; key Escape
 kill -0 $APP
 if grep -E "CRITICAL|panicked" "$OUT/log-$LOOK.txt"; then exit 1; fi
 echo "All screens done ($LOOK)"

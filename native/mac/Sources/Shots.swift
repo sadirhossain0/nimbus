@@ -16,7 +16,8 @@ enum Shots {
         }
         func shot(_ name: String) async {
             try? await Task.sleep(nanoseconds: 900_000_000)
-            guard let view = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil })?.contentView?.superview, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return need(false, "no window for \(name)") }
+            let window = NSApp.windows.first { $0.isVisible && $0.contentView != nil && $0.sheetParent == nil }
+            guard let view = (window?.attachedSheet ?? window)?.contentView?.superview, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return need(false, "no window for \(name)") }
             view.cacheDisplay(in: view.bounds, to: image)
             say(name)
             need((try? image.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(name + ".png"))) != nil, "couldn't save \(name)")
@@ -48,7 +49,7 @@ enum Shots {
             await shot("3-home-\(look)")
             model.go(camera)
             await at(camera)
-            model.chosen = model.entries.first?.id
+            model.chosen = Set(model.entries.prefix(2).map(\.id))
             await shot("4-grid-\(look)")
             model.look = .list
             await shot("5-list-\(look)")
@@ -71,6 +72,46 @@ enum Shots {
         for e in model.entries where e.name == "Upload test.txt" { await model.open(e) }
         need(model.trouble == nil, "opening failed")
         await shot("7-after-upload")
+
+        // Changing things. Each window is shown once; what it would do is asked of the model.
+        func look(_ a: Asking, _ name: String) async {
+            model.asking = a
+            await shot(name)
+            model.asking = nil
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        func one(_ name: String) -> Entry? { model.entries.first { $0.name == name } }
+        await look(.newFolder("/Documents"), "8-new-folder")
+        await model.newFolder("Receipts", in: "/Documents")
+        need(one("Receipts") != nil && model.trouble == nil, "the folder isn't there")
+        if case .folder(let f)? = one("Receipts") { await model.rename(f, "Bills") }
+        need(one("Bills") != nil && model.trouble == nil, "the folder has no new name")
+        if case .file(let f)? = one("Upload test.txt") {
+            await look(.rename(f), "9-rename")
+            await model.rename(f, "Sent.txt")
+            await look(.tags([f]), "10-tags")
+            await model.tag([f], "sea home", note: "Hello")
+            await look(.put([f], copy: false), "11-move")
+            need(one("Sent.txt") != nil && model.trouble == nil, "the file has no new name")
+            await model.put([f], in: "/Documents/Bills", copy: false)
+        }
+        need(one("Sent.txt") == nil && model.trouble == nil, "the file didn't move")
+        model.go(camera)
+        await at(camera)
+        let photos = Array(Model.files(model.entries).prefix(3))
+        await look(.renameMany(photos), "12-rename-many")
+        await model.rename(photos, how: ["mode": "number", "text": "Holiday", "start": 1])
+        need(model.entries.filter { $0.name.hasPrefix("Holiday") }.count == 3 && model.trouble == nil, "the three have no new names")
+        await model.trash(photos.map { .file($0) })
+        await shot("13-in-trash")
+        let trash = Place(view: "trash")
+        model.go(trash)
+        await at(trash)
+        model.pickAll()
+        await shot("14-trash")
+        await model.restore(model.pickedFiles)
+        need(model.entries.isEmpty && model.trouble == nil, "they aren't restored")
+        await shot("15-trash-empty")
         await model.signOut()
         need(model.step == .phone, "still signed in")
         print("All screens done")

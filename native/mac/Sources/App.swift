@@ -21,10 +21,14 @@ struct NimbusApp: App {
         .defaultSize(width: 1080, height: 720)
         .commands {
             CommandGroup(replacing: .newItem) {
+                Button("New Folder") { model.asking = .newFolder(model.place.folder) }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!model.canAdd)
                 Button("Upload…") { model.pick() }.keyboardShortcut("o").disabled(!model.loaded)
                 Button("Refresh") { Task { await model.refresh() } }.keyboardShortcut("r").disabled(!model.ready || model.refreshing)
             }
             CommandGroup(after: .pasteboard) {
+                Divider()
+                Button("Rename…") { model.rename(model.picked) }.disabled(model.picked.isEmpty || model.inTrash)
+                Button("Move to Trash") { let all = model.picked; Task { await model.trash(all) } }.keyboardShortcut(.delete).disabled(model.picked.isEmpty || model.inTrash)
                 Divider()
                 Button("Find") { model.find() }.keyboardShortcut("f").disabled(!model.ready)
             }

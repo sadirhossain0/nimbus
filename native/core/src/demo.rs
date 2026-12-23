@@ -9,8 +9,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 const CHANNEL: i64 = 7;
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Stored {
+    gone: bool,
     caption: String,
     name: String,
     mime: String,
@@ -22,6 +23,8 @@ struct Stored {
 #[derive(Default)]
 struct Server {
     messages: Vec<Stored>,
+    /// How many there were at first: later ones are newer, and the dates of these don't move.
+    first: i32,
     parts: HashMap<(i64, i32), Vec<u8>>,
 }
 
@@ -53,7 +56,10 @@ fn user() -> enums::User {
 
 impl Server {
     fn message(&self, id: i32) -> enums::Message {
-        let s = &self.messages[id as usize - 1];
+        let peer: enums::Peer = types::PeerChannel { channel_id: CHANNEL }.into();
+        let Some(s) = self.messages.get((id as usize).wrapping_sub(1)).filter(|s| !s.gone) else {
+            return types::MessageEmpty { id, peer_id: Some(peer) }.into();
+        };
         let media = (!s.name.is_empty()).then(|| -> enums::MessageMedia {
             let mut attributes = vec![types::DocumentAttributeFilename { file_name: s.name.clone() }.into()];
             if let Some(duration) = s.seconds {
@@ -68,15 +74,24 @@ impl Server {
                 nopremium: false, spoiler: false, video: false, round: false, voice: false, document: Some(document.into()), alt_documents: None, video_cover: None, video_timestamp: None, ttl_seconds: None,
             }.into()
         });
-        let peer: enums::Peer = types::PeerChannel { channel_id: CHANNEL }.into();
         built(&[
-            types::Message::CONSTRUCTOR_ID.to_bytes(), (i32::from(media.is_some()) << 9).to_bytes(), 0i32.to_bytes(), id.to_bytes(), peer.to_bytes(), (1_798_000_000 - (self.messages.len() as i32 - id) * 40_000).to_bytes(), text(&s.caption),
+            types::Message::CONSTRUCTOR_ID.to_bytes(), (i32::from(media.is_some()) << 9).to_bytes(), 0i32.to_bytes(), id.to_bytes(), peer.to_bytes(), (1_798_000_000 - (self.first - id) * 40_000).to_bytes(), text(&s.caption),
             media.map(|m| m.to_bytes()).unwrap_or_default(),
         ])
     }
 
     fn page(&self, messages: Vec<enums::Message>) -> enums::messages::Messages {
         types::messages::MessagesSlice { inexact: false, count: self.messages.len() as i32, next_rate: None, offset_id_offset: None, search_flood: None, messages, topics: vec![], chats: vec![], users: vec![] }.into()
+    }
+
+    fn just_stored(&mut self, s: Stored) -> enums::Updates {
+        self.messages.push(s);
+        let got = types::UpdateNewChannelMessage { message: self.message(self.messages.len() as i32), pts: 0, pts_count: 0 };
+        types::Updates { updates: vec![got.into()], users: vec![], chats: vec![], date: 0, seq: 0 }.into()
+    }
+
+    fn at(&mut self, id: i32) -> Result<&mut Stored, Error> {
+        self.messages.get_mut((id as usize).wrapping_sub(1)).filter(|m| !m.gone).ok_or_else(|| no(400, "MESSAGE_ID_INVALID"))
     }
 
     fn answer(&mut self, id: u32, b: &[u8]) -> Result<Vec<u8>, Error> {
@@ -96,13 +111,13 @@ impl Server {
             f::messages::GetHistory::CONSTRUCTOR_ID => {
                 let r: f::messages::GetHistory = read(b)?;
                 let top = if r.offset_id == 0 { self.messages.len() as i32 + 1 } else { r.offset_id };
-                answer::<f::messages::GetHistory>(self.page((1..top).rev().take(100).map(|i| self.message(i)).collect()))
+                answer::<f::messages::GetHistory>(self.page((1..top).rev().filter(|i| !self.messages[*i as usize - 1].gone).take(100).map(|i| self.message(i)).collect()))
             }
             f::messages::Search::CONSTRUCTOR_ID => answer::<f::messages::Search>(self.page(vec![])),
             f::upload::GetFile::CONSTRUCTOR_ID => {
                 let r: f::upload::GetFile = read(b)?;
                 let enums::InputFileLocation::InputDocumentFileLocation(l) = r.location else { return Err(no(400, "LOCATION_INVALID")) };
-                let m = &self.messages[l.id as usize - 1];
+                let m = &*self.at(l.id as i32)?;
                 let all = if l.thumb_size.is_empty() { &m.bytes[..] } else { m.picture.unwrap_or_default() };
                 let from = (r.offset as usize).min(all.len());
                 let bytes = all[from..(from + r.limit as usize).min(all.len())].to_vec();
@@ -130,9 +145,37 @@ impl Server {
                 for i in 0..parts {
                     bytes.extend(self.parts.remove(&(id, i)).ok_or(Error::MissingPart(i as u32))?);
                 }
-                self.messages.push(Stored { caption: r.message, name, mime: d.mime_type, bytes, ..Default::default() });
-                let got = types::UpdateNewChannelMessage { message: self.message(self.messages.len() as i32), pts: 0, pts_count: 0 };
-                answer::<f::messages::SendMedia>(types::Updates { updates: vec![got.into()], users: vec![], chats: vec![], date: 0, seq: 0 }.into())
+                answer::<f::messages::SendMedia>(self.just_stored(Stored { caption: r.message, name, mime: d.mime_type, bytes, ..Default::default() }))
+            }
+            f::messages::SendMessage::CONSTRUCTOR_ID => {
+                let r: f::messages::SendMessage = read(b)?;
+                answer::<f::messages::SendMessage>(self.just_stored(Stored { caption: r.message, ..Default::default() }))
+            }
+            f::messages::ForwardMessages::CONSTRUCTOR_ID => {
+                let r: f::messages::ForwardMessages = read(b)?;
+                let same = self.at(r.id[0])?.clone();
+                answer::<f::messages::ForwardMessages>(self.just_stored(same))
+            }
+            f::messages::EditMessage::CONSTRUCTOR_ID => {
+                let r: f::messages::EditMessage = read(b)?;
+                self.at(r.id)?.caption = r.message.unwrap_or_default();
+                answer::<f::messages::EditMessage>(types::Updates { updates: vec![], users: vec![], chats: vec![], date: 0, seq: 0 }.into())
+            }
+            f::channels::GetMessages::CONSTRUCTOR_ID => {
+                let r: f::channels::GetMessages = read(b)?;
+                let ids = r.id.into_iter().filter_map(|i| match i {
+                    enums::InputMessage::Id(i) => Some(i.id),
+                    _ => None,
+                });
+                answer::<f::channels::GetMessages>(self.page(ids.map(|i| self.message(i)).collect()))
+            }
+            f::channels::DeleteMessages::CONSTRUCTOR_ID => {
+                for i in read::<f::channels::DeleteMessages>(b)?.id {
+                    if let Ok(m) = self.at(i) {
+                        *m = Stored { gone: true, ..Default::default() };
+                    }
+                }
+                answer::<f::channels::DeleteMessages>(types::messages::AffectedMessages { pts: 0, pts_count: 0 }.into())
             }
             _ => Err(no(400, "METHOD_INVALID")),
         }
@@ -203,7 +246,7 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
         photo("/Camera", "IMG_2046.jpg", 1, false),
         photo("/Camera", "IMG_2047.jpg", 0, false),
     ]);
-    let wire = Arc::new(Demo(Mutex::new(Server { messages, parts: HashMap::new() })));
+    let wire = Arc::new(Demo(Mutex::new(Server { first: messages.len() as i32, messages, parts: HashMap::new() })));
     let tg = Telegram::over(app, Api { id: 1, hash: String::new(), device: "Demo".into() }, wire);
     Client::demo(app, tg, Channel { id: CHANNEL.to_string(), hash: "1".into(), title: "Nimbus Cloud".into() }, signed_in, cache)
 }

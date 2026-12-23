@@ -13,7 +13,7 @@ public partial class FilesPage : UserControl
 {
     /// <summary>Name for the engine ("home" is only here), icon, and its number in the overview.</summary>
     private static readonly (string View, string Icon)[] Views =
-        [("home", "\uE80F"), ("recent", "\uE81C"), ("favorites", "\uE734"), ("all", "\uE8FD"), ("photos", "\uE91B"), ("videos", "\uE714"), ("music", "\uE8D6"), ("documents", "\uE8A5")];
+        [("home", "\uE80F"), ("recent", "\uE81C"), ("favorites", "\uE734"), ("all", "\uE8FD"), ("photos", "\uE91B"), ("videos", "\uE714"), ("music", "\uE8D6"), ("documents", "\uE8A5"), ("trash", "\uE74D")];
     private static readonly (string Id, string Words)[] Orders = [("newest", "Newest first"), ("oldest", "Oldest first"), ("name", "Name"), ("largest", "Largest first")];
 
     public MainWindow Main { get; set; } = null!;
@@ -29,6 +29,8 @@ public partial class FilesPage : UserControl
     /// <summary>Which listing was asked for last: a slow earlier answer must not replace a later one.</summary>
     private int turn, ops, saying, across = 4;
     private string side = "";
+    /// <summary>Tags used before.</summary>
+    private string[] known = [];
 
     public FilesPage()
     {
@@ -70,6 +72,8 @@ public partial class FilesPage : UserControl
         before.Clear();
         SearchBox.Text = "";
         (loaded, Shown, Entries, side) = (false, null, [], "");
+        Pick([]);
+        TrashNote.Visibility = Visibility.Collapsed;
         Rows.ItemsSource = null;
         Side.ItemsSource = null;
         AccountName.Text = Total.Text = "";
@@ -112,6 +116,8 @@ public partial class FilesPage : UserControl
         Busy.Visibility = refreshing ? Visibility.Visible : Visibility.Hidden;
         SearchHint.Visibility = SearchBox.Text == "" ? Visibility.Visible : Visibility.Collapsed;
         LookButton.Visibility = Sort.Visibility = place.View == "home" && Words == "" ? Visibility.Collapsed : Visibility.Visible;
+        Upload.Visibility = FolderButton.Visibility = place.View is "home" or "folder" ? Visibility.Visible : Visibility.Collapsed;
+        FolderButton.IsEnabled = loaded;
         LookButton.Content = likes.Grid ? "\uE8FD" : "\uE80A";
         LookButton.ToolTip = likes.Grid ? "Show as a list (Ctrl+2)" : "Show as tiles (Ctrl+1)";
         System.Windows.Automation.AutomationProperties.SetName(LookButton, likes.Grid ? "Show as a list" : "Show as tiles");
@@ -177,9 +183,13 @@ public partial class FilesPage : UserControl
             if (mine != turn) return;
             ShowSide(over);
             (Entries, Shown) = (entries, (at, words));
+            known = [.. over["tags"]?.AsArray().Select(t => (string)t!) ?? []];
+            Pick(top || home ? [] : Chosen.Ids.Intersect(entries.Select(e => e.Id)).ToList());
+            TrashNote.Visibility = at.View == "trash" && entries.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             if (entries.Count > 0) Note.Visibility = Visibility.Collapsed;
             else if (words != "") Say("\uE721", "Nothing found", $"No file here is called “{words}”.");
             else if (at.View is "home" or "folder") Say("\uE8B7", home ? "No files yet" : "This folder is empty", "Drop files here, or press Upload.");
+            else if (at.View == "trash") Say("\uE74D", "The trash is empty", "");
             else Say(Views.First(v => v.View == at.View).Icon, $"No {at.Title.ToLower()} yet", "");
             Lay(top);
         });
@@ -278,6 +288,8 @@ public partial class FilesPage : UserControl
     public async Task Open(Entry e)
     {
         if (e is not FileEntry f) { Go(new("folder", e.Id)); return; }
+        // In the trash nothing opens.
+        if (InTrash) return;
         await Run($"Opening {f.Name}", async job =>
         {
             var path = await Fetch(f, job);
@@ -318,12 +330,14 @@ public partial class FilesPage : UserControl
         });
     }
 
-    private async void Toast(string words)
+    private async void Toast(string words, (string, object)? back = null)
     {
+        undo = back;
+        Undo.Visibility = back == null ? Visibility.Collapsed : Visibility.Visible;
         var mine = ++saying;
         SaidText.Text = words;
         Said.Visibility = Visibility.Visible;
-        await Task.Delay(3000);
+        await Task.Delay(back == null ? 3000 : 8000);
         if (mine == saying) Said.Visibility = Visibility.Collapsed;
     }
 
@@ -333,18 +347,25 @@ public partial class FilesPage : UserControl
     {
         var c = (Cell)sender;
         // On the first page a click opens; in a folder it chooses, like in File Explorer.
-        if (c.ByMouse && Shown is not { Place.View: "home", Words: "" }) c.Focus();
+        if (c.ByMouse && Listing)
+        {
+            c.Focus();
+            if (c.DataContext is Entry picked) Pick(picked, Keyboard.Modifiers);
+        }
         else if (c.DataContext is Entry x) await Open(x);
     }
     private async void OnCellTwice(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.Left && Shown is not { Place.View: "home", Words: "" } && ((Cell)sender).DataContext is Entry x) await Open(x);
+        if (e.ChangedButton == MouseButton.Left && Listing && Keyboard.Modifiers == ModifierKeys.None && ((Cell)sender).DataContext is Entry x) await Open(x);
     }
     private void OnCellMenu(object sender, ContextMenuEventArgs e)
     {
         var c = (Cell)sender;
         if (c.DataContext is not Entry x) return;
         c.Focus();
+        // On something that's chosen it's for everything chosen. Else for this one.
+        if (Listing && !Chosen.Ids.Contains(x.Id)) Pick(x, ModifierKeys.None);
+        IReadOnlyList<Entry> all = Listing ? Picked : [x];
         var menu = new ContextMenu { PlacementTarget = c };
         void Add(string words, string icon, Action act)
         {
@@ -352,11 +373,19 @@ public partial class FilesPage : UserControl
             m.Click += (_, _) => act();
             menu.Items.Add(m);
         }
-        Add("Open", "\uE8E5", async () => await Open(x));
-        if (x is FileEntry f)
+        if (all.Count == 1 && !InTrash) Add("Open", "\uE8E5", async () => await Open(x));
+        if (all.Count == 1 && !InTrash && x is FileEntry f)
         {
             Add("Save a copy…", "\uE792", async () => await SaveCopy(f));
             if (place != new Place("folder", f.Folder)) Add("Show in its folder", "\uE8B7", () => Go(new("folder", f.Folder)));
+        }
+        if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+        foreach (var (words, icon, act) in Acts(all))
+        {
+            // The key goes to the right, where menus have it.
+            var key = words.IndexOf(" (");
+            Add(key < 0 ? words : words[..key], icon, act);
+            if (key >= 0) ((MenuItem)menu.Items[^1]!).InputGestureText = words[(key + 2)..^1];
         }
         menu.IsOpen = true;
         e.Handled = true;
@@ -401,6 +430,9 @@ public partial class FilesPage : UserControl
         e.Handled = true;
     }
 
+    /// <summary>After the key itself is done with, so that it doesn't land in the window that opens.</summary>
+    private void Later(Func<Task> act) => Dispatcher.InvokeAsync(async () => await act());
+
     private void OnWindowKey(object sender, KeyEventArgs e)
     {
         if (!IsVisible) return;
@@ -409,7 +441,12 @@ public partial class FilesPage : UserControl
         {
             case (ModifierKeys.None, Key.F5) or (ModifierKeys.Control, Key.R): OnRefresh(this, e); break;
             case (ModifierKeys.Control, Key.F): SearchBox.Focus(); SearchBox.SelectAll(); break;
-            case (ModifierKeys.Control, Key.O): if (loaded) OnUpload(this, e); break;
+            case (ModifierKeys.Control | ModifierKeys.Shift, Key.N): if (loaded && FolderButton.IsVisible) OnNewFolder(this, e); break;
+            case (ModifierKeys.Control, Key.A) when Listing && Keyboard.FocusedElement is not TextBox: Pick(Entries.Select(x => x.Id)); break;
+            case (ModifierKeys.None, Key.Escape) when Chosen.Ids.Count > 0 && Keyboard.FocusedElement is not (TextBox or MenuItem): Pick([]); break;
+            case (ModifierKeys.None, Key.F2) when !InTrash && Picked.Count > 0: Later(() => Rename(Picked)); break;
+            case (ModifierKeys.None, Key.Delete) when Picked.Count > 0 && Keyboard.FocusedElement is not TextBox: Later(() => InTrash ? DeleteForever(FilesOf(Picked)) : Trash(Picked)); break;
+            case (ModifierKeys.Control, Key.O): if (loaded && Upload.IsVisible) OnUpload(this, e); break;
             case (ModifierKeys.Control, Key.D1): Look(true); break;
             case (ModifierKeys.Control, Key.D2): Look(false); break;
             case (ModifierKeys.Alt, Key.Left): GoBack(); break;

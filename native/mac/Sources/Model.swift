@@ -15,7 +15,7 @@ struct Folder: Identifiable, Hashable {
 }
 
 struct Item: Identifiable, Hashable {
-    let key: String, name: String, folder: String, kind: String, size: Int64, date: Date, seconds: Int, favorite: Bool, hasThumb: Bool, complete: Bool
+    let key: String, name: String, folder: String, kind: String, size: Int64, date: Date, seconds: Int, favorite: Bool, hasThumb: Bool, complete: Bool, tags: [String], note: String
     var id: String { key }
     init(_ a: [String: Any]) {
         key = a["key"] as? String ?? ""
@@ -28,6 +28,8 @@ struct Item: Identifiable, Hashable {
         favorite = a["favorite"] as? Bool ?? false
         hasThumb = a["hasThumb"] as? Bool ?? false
         complete = a["complete"] as? Bool ?? true
+        tags = a["tags"] as? [String] ?? []
+        note = a["note"] as? String ?? ""
     }
 }
 
@@ -52,7 +54,7 @@ enum Entry: Identifiable, Hashable {
 struct Place: Hashable {
     var view: String
     var folder = "/"
-    static let views = ["home", "recent", "favorites", "all", "photos", "videos", "music", "documents"].map { Place(view: $0) }
+    static let views = ["home", "recent", "favorites", "all", "photos", "videos", "music", "documents", "trash"].map { Place(view: $0) }
     var title: String {
         switch view {
         case "folder": return folder == "/" ? "My Files" : (folder as NSString).lastPathComponent
@@ -70,6 +72,7 @@ struct Place: Hashable {
         case "videos": return "film"
         case "music": return "music.note"
         case "documents": return "doc.text"
+        case "trash": return "trash"
         default: return "folder"
         }
     }
@@ -78,7 +81,7 @@ struct Place: Hashable {
 struct Shown: Hashable { let place: Place, words: String }
 
 struct Overview {
-    var files = 0, bytes: Int64 = 0, counts: [String: Int] = [:], folders: [Folder] = [], recent: [Item] = []
+    var files = 0, bytes: Int64 = 0, counts: [String: Int] = [:], folders: [Folder] = [], recent: [Item] = [], tags: [String] = []
 }
 
 enum Look: String { case grid, list }
@@ -112,7 +115,12 @@ final class Model: ObservableObject {
     @Published private(set) var overview = Overview()
     @Published private(set) var entries: [Entry] = []
     @Published var query = "" { didSet { if query != oldValue { showSoon(after: 0.12) } } }
-    @Published var chosen: Entry.ID?
+    @Published var chosen: Set<Entry.ID> = []
+    /// Where choosing a row of files with Shift starts.
+    var anchor: Entry.ID?
+    @Published var asking: Asking?
+    @Published var sure: Sure?
+    @Published var said: Said?
     @Published private(set) var account = ""
     @Published private(set) var loaded = false
     @Published private(set) var refreshing = false
@@ -226,7 +234,8 @@ final class Model: ObservableObject {
         overview = Overview()
         entries = []
         query = ""
-        chosen = nil
+        chosen = []
+        (asking, sure, said) = (nil, nil, nil)
         account = ""
         loaded = false
         offline = false
@@ -283,7 +292,7 @@ final class Model: ObservableObject {
     }
     private func move(_ to: Place) {
         place = to
-        chosen = nil
+        chosen = []
         query = ""
         showSoon()
     }
@@ -302,7 +311,17 @@ final class Model: ObservableObject {
         }
     }
 
-    private func show() async {
+    /// A folder has another name, or is gone: so do the places that were in it.
+    func moved(_ from: String, _ to: String?) {
+        func inside(_ p: Place) -> Bool { p.folder == from || p.folder.hasPrefix(from + "/") }
+        func renamed(_ p: Place) -> Place { inside(p) ? Place(view: p.view, folder: (to ?? "") + p.folder.dropFirst(from.count)) : p }
+        before = to == nil ? before.filter { !inside($0) } : before.map(renamed)
+        guard inside(place) else { return }
+        let up = (from as NSString).deletingLastPathComponent
+        place = to != nil ? renamed(place) : up == "/" || up.isEmpty ? Place(view: "home") : Place(view: "folder", folder: up)
+    }
+
+    func show() async {
         let (at, words) = (place, query.trimmingCharacters(in: .whitespaces))
         await guarded {
             // The side list counts files, so it needs this wherever the person is.
@@ -316,15 +335,16 @@ final class Model: ObservableObject {
             guard at == self.place, words == self.query.trimmingCharacters(in: .whitespaces) else { return }
             self.overview = Overview(
                 files: o["files"] as? Int ?? 0, bytes: (o["bytes"] as? NSNumber)?.int64Value ?? 0, counts: o["counts"] as? [String: Int] ?? [:],
-                folders: (o["folders"] as? [[String: Any]] ?? []).map { Folder($0) }, recent: (o["recent"] as? [[String: Any]] ?? []).map { Item($0) })
+                folders: (o["folders"] as? [[String: Any]] ?? []).map { Folder($0) }, recent: (o["recent"] as? [[String: Any]] ?? []).map { Item($0) }, tags: o["tags"] as? [String] ?? [])
             self.entries = list
+            if !self.chosen.isEmpty { self.chosen.formIntersection(list.map(\.id)) }
             self.shown = Shown(place: at, words: words)
         }
     }
 
     // MARK: Uploads and downloads
 
-    private func job(_ title: String, _ work: @escaping (String) async throws -> Void) async {
+    func job(_ title: String, _ work: @escaping (String) async throws -> Void) async {
         ops += 1
         let op = "job\(ops)"
         jobs.append(Job(id: op, title: title))
@@ -353,6 +373,8 @@ final class Model: ObservableObject {
         switch entry {
         case .folder(let f): go(Place(view: "folder", folder: f.path))
         case .file(let f):
+            // In the trash nothing opens.
+            if inTrash { return }
             await job("Opening \(f.name)") { op in
                 let url = try await self.fetch(f, op)
                 if !self.demo, !NSWorkspace.shared.open(url) { throw Engine.Problem(text: "No app on this Mac can open this kind of file.", code: "NO_APP") }

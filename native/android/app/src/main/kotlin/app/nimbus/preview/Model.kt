@@ -27,11 +27,13 @@ enum class Step { Loading, Phone, Code, Password, Files }
 data class Folder(val path: String, val name: String, val files: Int, val bytes: Long, val colour: String)
 data class Item(
     val key: String, val name: String, val folder: String, val size: Long, val date: Long, val mime: String, val kind: String,
-    val favorite: Boolean, val thumb: Boolean, val seconds: Int, val complete: Boolean,
+    val favorite: Boolean, val thumb: Boolean, val seconds: Int, val complete: Boolean, val tags: List<String>, val note: String?,
 )
 data class Listing(val folders: List<Folder> = emptyList(), val files: List<Item> = emptyList())
-data class Overview(val files: Int = 0, val bytes: Long = 0, val folders: List<Folder> = emptyList(), val recent: List<Item> = emptyList())
+data class Overview(val files: Int = 0, val bytes: Long = 0, val folders: List<Folder> = emptyList(), val recent: List<Item> = emptyList(), val trash: Int = 0, val tags: List<String> = emptyList())
 data class Trouble(val text: String, val details: String)
+/** A short word about something that worked, and how to take it back. */
+data class Said(val text: String, val undo: (() -> Unit)? = null)
 
 /** Where the person is: the first page, a kind of file, or a folder. The engine knows every view but "home". */
 data class Place(val view: String, val folder: String = "/") {
@@ -56,12 +58,14 @@ class Model(private val app: Application) : AndroidViewModel(app) {
     var busy by mutableStateOf(false); private set
     var hint by mutableStateOf<String?>(null); private set
     var trouble by mutableStateOf<Trouble?>(null)
-    /** A short word about something that worked. */
-    var said by mutableStateOf<String?>(null)
+    var said by mutableStateOf<Said?>(null)
+    var asking by mutableStateOf<Asking?>(null)
+    /** Chosen files, by key. While there are any, a tap chooses instead of opening. */
+    var chosen by mutableStateOf<Map<String, Item>>(emptyMap()); private set
 
     var place by mutableStateOf(Place("home")); private set
     private val before = mutableStateListOf<Place>()
-    val canGoBack get() = before.isNotEmpty()
+    val canGoBack get() = before.isNotEmpty() || chosen.isNotEmpty()
     var overview by mutableStateOf(Overview()); private set
     var listing by mutableStateOf(Listing()); private set
     /** What's on screen now: the place, and what was searched for. It follows `place` once the answer is there. */
@@ -123,7 +127,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
         if (!demo) keep.signIn = null
         Pictures.forget()
         before.clear()
-        place = Place("home"); listing = Listing(); listed = null; overview = Overview(); query = null; viewing = null
+        place = Place("home"); listing = Listing(); listed = null; overview = Overview(); query = null; viewing = null; asking = null; chosen = emptyMap()
         loaded = false; offline = false; account = ""
         step = Step.Phone
         // Starting without a sign-in also empties what's kept of the last one.
@@ -195,6 +199,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
     // ---- going around ----------------------------------------------------------------------
 
     fun go(to: Place) {
+        chosen = emptyMap()
         if (to == place) return
         before.add(place)
         place = to
@@ -203,6 +208,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
     }
     /** A tab at the bottom: a fresh start there, with Back leading to the first page. */
     fun tab(to: Place) {
+        chosen = emptyMap()
         before.clear()
         if (to.view != "home") before.add(Place("home"))
         place = to
@@ -210,6 +216,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
         show()
     }
     fun back() {
+        if (chosen.isNotEmpty()) { chosen = emptyMap(); return }
         if (query != null) { query = null; show(); return }
         place = before.removeLastOrNull() ?: return
         show()
@@ -227,7 +234,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
             guarded {
                 if (at.view == "home" && words.isEmpty()) {
                     val a = Engine.ask("overview") as JSONObject
-                    overview = Overview(a.getInt("files"), a.getLong("bytes"), a.getJSONArray("folders").map(::folder), a.getJSONArray("recent").map(::item))
+                    overview = Overview(a.getInt("files"), a.getLong("bytes"), a.getJSONArray("folders").map(::folder), a.getJSONArray("recent").map(::item), a.getJSONObject("counts").getInt("trash"), a.getJSONArray("tags").words())
                 } else {
                     val view = if (at.view == "home") "all" else at.view
                     // Photos are always in order of time, like in every gallery.
@@ -235,6 +242,8 @@ class Model(private val app: Application) : AndroidViewModel(app) {
                     listing = withContext(Dispatchers.Default) { Listing(a.getJSONArray("folders").map(::folder), a.getJSONArray("files").map(::item)) }
                 }
                 listed = at to words
+                if (chosen.isNotEmpty()) chosen = onScreen().filter { it.key in chosen }.associateBy { it.key }
+                viewing = viewing?.let { (photos, first) -> onScreen().associateBy { it.key }.let { new -> photos.map { new[it.key] ?: it } to first } }
             }
         }
     }
@@ -266,8 +275,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
         when {
             !f.complete -> trouble = Trouble("Parts of this file are missing in Telegram, so it can't be opened.", "MISSING")
             f.kind == "photo" -> {
-                val around = if (listed?.let { it.first.view == "home" && it.second.isEmpty() } == true) overview.recent else listing.files
-                val photos = around.filter { it.kind == "photo" && it.complete }
+                val photos = onScreen().filter { it.kind == "photo" && it.complete }
                 viewing = photos to photos.indexOfFirst { it.key == f.key }.coerceAtLeast(0)
             }
             else -> hand(f, After.Open)
@@ -286,7 +294,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
         withContext(Dispatchers.IO) {
             readable { (app.contentResolver.openOutputStream(to) ?: throw IOException()).use { o -> from.inputStream().use { i -> i.copyTo(o) } } }
         }
-        said = app.getString(R.string.saved, f.name)
+        said = Said(app.getString(R.string.saved, f.name))
     }
 
     /** Files another app shared with this one: stored once the files are there. */
@@ -312,9 +320,73 @@ class Model(private val app: Application) : AndroidViewModel(app) {
                 }
                 show()
             }
-            said = if (uris.size == 1) "Uploaded 1 file" else "Uploaded ${uris.size} files"
+            said = Said("Uploaded ${count(uris.size)}")
         }
     }
+
+    // ---- changes ---------------------------------------------------------------------------
+
+    private fun onScreen() = if (listed?.let { it.first.view == "home" && it.second.isEmpty() } == true) overview.recent else listing.files
+
+    fun choose(f: Item) { chosen = if (f.key in chosen) chosen - f.key else chosen + (f.key to f) }
+    fun chooseAll() { chosen = onScreen().associateBy { it.key } }
+    fun chooseNone() { chosen = emptyMap() }
+
+    private fun keys(files: List<Item>) = JSONArray(files.map { it.key })
+
+    /** Asks the engine for a change, and shows what's there after it: also after a problem half-way. */
+    private fun change(title: String, words: String?, call: String, vararg fields: Pair<String, Any?>, undo: ((Any?) -> Unit)? = null, then: (Any?) -> Unit = {}) {
+        chosen = emptyMap()
+        transfer(title) { t ->
+            try {
+                val a = Engine.ask(call, *fields, "op" to t.op)
+                if (words != null) said = Said(words, undo?.let { u -> { u(a) } })
+                then(a)
+            } finally {
+                show()
+            }
+        }
+    }
+    private fun of(files: List<Item>) = if (files.size == 1) "“${files[0].name}”" else count(files.size)
+
+    fun newFolder(inside: String, name: String, then: ((String) -> Unit)?) = change("Making a folder", if (then == null) "Folder made" else null, "newFolder", "folder" to inside, "name" to name) { a ->
+        then?.invoke((a as JSONObject).getString("path"))
+    }
+    fun renameFolder(d: Folder, name: String) = change("Renaming", null, "renameFolder", "path" to d.path, "name" to name) { a ->
+        val to = (a as JSONObject).getString("path")
+        fun moved(p: Place) = if (p.folder == d.path || p.folder.startsWith(d.path + "/")) p.copy(folder = to + p.folder.drop(d.path.length)) else p
+        place = moved(place)
+        before.replaceAll(::moved)
+    }
+    fun deleteFolder(d: Folder) = change("Moving to the trash", "“${d.name}” moved to the trash", "deleteFolder", "path" to d.path, undo = { a ->
+        change("Restoring", null, "restore", "keys" to (a as JSONObject).getJSONArray("keys"), "folders" to a.getJSONArray("folders"))
+    }) {
+        before.removeAll { it.folder == d.path || it.folder.startsWith(d.path + "/") }
+        if (place.folder == d.path) place = d.path.substringBeforeLast('/').let { if (it.isEmpty()) Place("folder") else Place("folder", it) }
+    }
+    fun rename(f: Item, name: String) = change("Renaming", null, "rename", "key" to f.key, "name" to name)
+    fun put(files: List<Item>, to: String, copy: Boolean) {
+        val where = if (to == "/") "My files" else to.substringAfterLast('/')
+        change(if (copy) "Copying" else "Moving", "${of(files)} ${if (copy) "copied" else "moved"} to $where", if (copy) "copy" else "move", "keys" to keys(files), "folder" to to)
+    }
+    fun favorite(files: List<Item>) {
+        val on = files.any { !it.favorite }
+        change("Changing favorites", if (on) "Added to favorites" else "Removed from favorites", "favorite", "keys" to keys(files), "on" to on)
+    }
+    fun tag(files: List<Item>, tags: List<String>, note: String?) = change("Saving", null, "tag", "keys" to keys(files), "tags" to JSONArray(tags), "note" to note)
+    fun trash(files: List<Item>) = change("Moving to the trash", "${of(files)} moved to the trash", "trash", "keys" to keys(files), undo = { restore(files, null) })
+    fun restore(files: List<Item>, words: String? = "${of(files)} restored") = change("Restoring", words, "restore", "keys" to keys(files))
+    /** Null: all of the trash. */
+    fun deleteForever(files: List<Item>?) = change("Deleting", "Deleted for good", "deleteForever", "keys" to files?.let(::keys))
+
+    data class Names(val names: List<Pair<String, String>>, val changes: Int, val problem: String?)
+    suspend fun newNames(files: List<Item>, how: Map<String, Any>): Names? = try {
+        val a = Engine.ask("renameMany", "keys" to keys(files), "how" to JSONObject(how)) as JSONObject
+        Names(a.getJSONArray("names").map { it.getString("from") to it.getString("to") }, a.getInt("changes"), if (a.isNull("problem")) null else a.getString("problem"))
+    } catch (e: Engine.Problem) { null }
+    fun renameMany(files: List<Item>, how: Map<String, Any>) = change("Renaming", "Renamed ${count(files.size)}", "renameMany", "keys" to keys(files), "how" to JSONObject(how), "go" to true)
+
+    suspend fun folders(): List<String> = try { (Engine.ask("folders") as JSONArray).words() } catch (e: Engine.Problem) { emptyList() }
 
     private fun nameOf(uri: Uri) = runCatching {
         app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
@@ -329,5 +401,8 @@ private fun folder(a: JSONObject) = Folder(a.getString("path"), a.getString("nam
 private fun item(a: JSONObject) = Item(
     a.getString("key"), a.getString("name"), a.getString("folder"), a.getLong("size"), a.getLong("date"), a.getString("mime"), a.getString("category"),
     a.getBoolean("favorite"), a.getBoolean("hasThumb"), if (a.isNull("seconds")) 0 else a.getInt("seconds"), a.getBoolean("complete"),
+    a.getJSONArray("tags").words(), if (a.isNull("note")) null else a.getString("note"),
 )
 private fun <T> JSONArray.map(f: (JSONObject) -> T): List<T> = (0 until length()).map { f(getJSONObject(it)) }
+private fun JSONArray.words(): List<String> = (0 until length()).map { getString(it) }
+fun count(n: Int) = if (n == 1) "1 file" else "$n files"

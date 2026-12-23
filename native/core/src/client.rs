@@ -17,6 +17,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+mod edit;
+pub use edit::{norm_tag, patched, Naming};
+use edit::Change;
+
 /// Pieces on their way at the same time.
 const AT_ONCE: usize = 4;
 /// Larger files are stored in several messages, which native apps can read but not write yet.
@@ -68,10 +72,16 @@ pub enum View {
     Videos,
     Music,
     Documents,
+    /// Newest in the trash first, whatever the order asked for.
+    Trash,
 }
 impl View {
     fn shows(self, f: &CloudFile) -> bool {
+        if f.trashed.is_some() != (self == View::Trash) {
+            return false;
+        }
         match self {
+            View::Trash => true,
             View::Folder | View::All | View::Recent => true,
             View::Favorites => f.fav,
             View::Photos => f.category == Category::Photo,
@@ -108,8 +118,10 @@ pub struct Client {
     /// The phone number and Telegram's name for the code it sent.
     sent: Mutex<Option<(String, String)>>,
     items: Mutex<Vec<RawItem>>,
-    /// Stored since the last refresh started, which may have looked before they were there.
-    added: Mutex<Vec<RawItem>>,
+    /// Stored, changed or removed since the last refresh started, which may have looked before that.
+    since: Mutex<Vec<Change>>,
+    /// One change at a time: two to the same file at once would undo each other.
+    editing: tokio::sync::Mutex<()>,
     library: Mutex<Library>,
     /// This app's own folder for the last file list, small pictures and opened files.
     cache: PathBuf,
@@ -155,7 +167,7 @@ impl Client {
     }
 
     pub fn over(app: App, tg: Telegram, cache: &Path) -> Client {
-        Client { tg, app, cache: cache.into(), known: AtomicBool::new(false), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), added: Mutex::default(), library: Mutex::default() }
+        Client { tg, app, cache: cache.into(), known: AtomicBool::new(false), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -267,16 +279,17 @@ impl Client {
     // ---- the library --------------------------------------------------------------------------
 
     pub async fn refresh(&self, op: &Op) -> Res<Value> {
-        lock(&self.added).clear();
+        lock(&self.since).clear();
         let mut items = op.or_cancelled(self.tg.list(&|n| op.done.store(n as u64, Relaxed))).await?;
-        for a in lock(&self.added).drain(..) {
-            if !items.iter().any(|i| i.src == a.src && i.id == a.id) {
-                items.insert(0, a);
-            }
-        }
-        let changed = !self.known.swap(true, Relaxed) || *lock(&self.items) != items;
+        let changed = {
+            let mut since = lock(&self.since);
+            edit::apply(&mut items, since.drain(..));
+            let mut mine = lock(&self.items);
+            let changed = !self.known.swap(true, Relaxed) || *mine != items;
+            *mine = items;
+            changed
+        };
         if changed {
-            *lock(&self.items) = items;
             self.sort();
             self.keep_list();
         }
@@ -288,7 +301,7 @@ impl Client {
     }
 
     /// One screen's folders and files, in order. With words to look for, everything under the folder that has them all.
-    /// Trash, old versions and vault files aren't part of this.
+    /// Old versions and vault files aren't part of this.
     pub fn list(&self, view: View, folder: &str, query: &str, sort: Sort) -> Value {
         let folder = meta::norm_path(folder);
         let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
@@ -303,7 +316,7 @@ impl Client {
         } else {
             vec![]
         };
-        let mut files: Vec<&CloudFile> = lib.files.iter().filter(|f| f.trashed.is_none() && view.shows(f) && (!in_folder || if words.is_empty() { f.folder == folder } else { under(&f.folder, &folder) }))
+        let mut files: Vec<&CloudFile> = lib.files.iter().filter(|f| view.shows(f) && (!in_folder || if words.is_empty() { f.folder == folder } else { under(&f.folder, &folder) }))
             .filter(|f| words.is_empty() || has(&f.name) || f.tags.iter().any(|t| has(t))).collect();
         match sort {
             Sort::Newest => files.sort_by_key(|f| std::cmp::Reverse(when(f))),
@@ -314,6 +327,9 @@ impl Client {
                 named.sort_by(|a, b| meta::natural_lower((&a.0, &a.1.name), (&b.0, &b.1.name)));
                 files = named.into_iter().map(|n| n.1).collect();
             }
+        }
+        if view == View::Trash {
+            files.sort_by_key(|f| std::cmp::Reverse(f.trashed));
         }
         if view == View::Recent {
             files.truncate(200);
@@ -326,14 +342,23 @@ impl Client {
         let lib = lock(&self.library);
         let files: Vec<&CloudFile> = lib.files.iter().filter(|f| f.trashed.is_none()).collect();
         let count = |v: View| files.iter().filter(|f| v.shows(f)).count();
+        let trash = lib.files.len() - files.len();
+        let mut tags: Vec<&String> = files.iter().flat_map(|f| &f.tags).collect();
+        tags.sort();
+        tags.dedup();
         let mut recent = files.clone();
         recent.sort_by_key(|f| std::cmp::Reverse(f.date));
         json!({
             "files": files.len(), "bytes": files.iter().map(|f| f.size).sum::<i64>(),
-            "counts": { "favorites": count(View::Favorites), "photos": count(View::Photos), "videos": count(View::Videos), "music": count(View::Music), "documents": count(View::Documents) },
+            "counts": { "favorites": count(View::Favorites), "photos": count(View::Photos), "videos": count(View::Videos), "music": count(View::Music), "documents": count(View::Documents), "trash": trash }, "tags": tags,
             "folders": described(&lib, lib.folders.iter().filter(|p| p.as_str() != "/" && meta::parent_path(p) == "/")),
             "recent": recent.into_iter().take(12).map(shown).collect::<Vec<_>>(),
         })
+    }
+
+    /// Every folder's path, each after the one it's in: for choosing where to put something.
+    pub fn folders(&self) -> Value {
+        json!(lock(&self.library).folders)
     }
 
     fn file(&self, key: &str) -> Res<CloudFile> {
@@ -448,10 +473,7 @@ impl Client {
             }
         };
         let key = format!("m:{}:{}", item.src, item.id);
-        lock(&self.added).push(item.clone());
-        lock(&self.items).insert(0, item);
-        self.sort();
-        self.keep_list();
+        self.put(vec![item], vec![]);
         Ok(json!({ "key": key }))
     }
 
@@ -541,7 +563,7 @@ fn when(f: &CloudFile) -> i64 {
 
 fn shown(f: &CloudFile) -> Value {
     json!({
-        "key": f.key, "name": f.name, "size": f.size, "mime": f.mime, "category": f.category, "date": when(f), "folder": f.folder, "favorite": f.fav,
+        "key": f.key, "name": f.name, "size": f.size, "mime": f.mime, "category": f.category, "date": when(f), "folder": f.folder, "favorite": f.fav, "tags": f.tags, "note": f.note, "trashed": f.trashed,
         "hasThumb": f.parts.first().is_some_and(|p| p.has_thumb), "seconds": f.media.as_ref().and_then(|m| m["dur"].as_i64()), "complete": f.missing.is_empty(),
     })
 }

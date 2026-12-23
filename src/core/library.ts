@@ -409,6 +409,10 @@ export async function copyFiles(files: CloudFile[], folder: string) {
       if (group) meta.g = group;
       if (f.partCount === 1 && f.name !== part.name) meta.n = f.name;
       delete meta.x;
+      // A file of its own: not an earlier version of the other, nor the same upload-link file stored twice (which would hide it).
+      delete meta.vl;
+      delete meta.vo;
+      delete meta.ul;
       added.push(await backend!.copy(part, meta, meta.n || part.name));
     }
   }

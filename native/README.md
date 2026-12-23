@@ -48,8 +48,8 @@ Ticked: in all four.
 - [x] Small pictures, tiles or a list, sorting, search by name and tag, light and dark
 - [x] The list from last time at once, also without internet
 - [x] Upload several files, open, save a copy, progress and cancel
-- [ ] New folder, rename, move, copy, trash with undo, restore, empty the trash
-- [ ] Favorites, tags and notes; choosing many files at once; renaming many
+- [x] New folder, rename, move, copy, trash with undo, restore, empty the trash
+- [x] Favorites, tags and notes; choosing many files at once; renaming many
 - [ ] Upload folders and pasted pictures, files over Telegram's limit in parts, picking up after an interruption
 - [ ] Small pictures for files these apps upload; filters; what's in a file (details); earlier versions
 - [ ] Sign in with a QR code; appearance and other settings; new-version check; what's new; report a problem

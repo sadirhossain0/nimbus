@@ -17,8 +17,10 @@ struct Files: View {
             VStack(spacing: 0) {
                 if model.offline { OfflineBar(model: model) }
                 Content(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
+                PickedBar(model: model)
                 Jobs(model: model)
             }
+            .overlay(alignment: .bottom) { SaidView(model: model).padding(.bottom, model.picked.isEmpty ? 0 : 40).animation(.easeOut(duration: 0.15), value: model.said?.id) }
             .overlay { if dropping { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: 3).padding(4).allowsHitTesting(false) } }
             .onDrop(of: [.fileURL], isTargeted: $dropping) { items in
                 guard model.loaded else { return false }
@@ -35,6 +37,11 @@ struct Files: View {
         }
         .searchable(text: $model.query, placement: .toolbar, prompt: "Search names and tags")
         .quickLookPreview($model.preview)
+        .sheet(item: $model.asking) { AskSheet(model: model, asking: $0) }
+        .alert(model.sure?.title ?? "", isPresented: Binding(get: { model.sure != nil }, set: { if !$0 { model.sure = nil } }), presenting: model.sure) { s in
+            Button(s.yes, role: .destructive) { Task { await model.go(ahead: s) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text($0.text) }
         .confirmationDialog("Sign out of this Mac?", isPresented: $leaving) {
             Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
         } message: { Text("Your files stay in Telegram.") }
@@ -66,7 +73,12 @@ struct Files: View {
                 }
                 .pickerStyle(.inline)
             } label: { Label("Sort", systemImage: "arrow.up.arrow.down") }.help("Sort")
-            Button { model.pick() } label: { Label("Upload", systemImage: "arrow.up.doc") }.disabled(!model.loaded).help("Upload files to this folder")
+            if model.place.view == "trash" {
+                Button("Empty Trash") { model.sure = .empty }.disabled(model.overview.counts["trash"] ?? 0 == 0).help("Delete everything here for good")
+            } else {
+                Button { model.asking = .newFolder(model.place.folder) } label: { Label("New Folder", systemImage: "folder.badge.plus") }.disabled(!model.canAdd).help("New folder")
+                Button { model.pick() } label: { Label("Upload", systemImage: "arrow.up.doc") }.disabled(!model.loaded).help("Upload files to this folder")
+            }
         }
     }
 }
@@ -177,6 +189,8 @@ private struct Content: View {
             Message(symbol: "arrow.up.doc", title: s.place.view == "home" ? "No files yet" : "This folder is empty", text: "Drop files here, or press Upload.") {
                 Button("Upload…") { model.pick() }
             }
+        } else if s.place.view == "trash" {
+            Message(symbol: "trash", title: "The Trash is empty")
         } else {
             Message(symbol: s.place.symbol, title: "No \(s.place.title.lowercased()) yet")
         }
@@ -217,7 +231,7 @@ private struct Home: View {
                     Text("Folders").font(.title3.bold())
                     LazyVGrid(columns: columns, spacing: 16) {
                         ForEach(model.overview.folders) { f in
-                            Button { model.go(Place(view: "folder", folder: f.path)) } label: { FolderCard(folder: f) }.buttonStyle(.plain)
+                            Button { model.go(Place(view: "folder", folder: f.path)) } label: { FolderCard(folder: f) }.buttonStyle(.plain).contextMenu { Choices(model: model, all: [.folder(f)]) }
                         }
                     }
                     .padding(.bottom, 12)
@@ -226,7 +240,7 @@ private struct Home: View {
                     Text("Recent").font(.title3.bold())
                     LazyVGrid(columns: columns, spacing: 16) {
                         ForEach(model.overview.recent) { f in
-                            Button { Task { await model.open(.file(f)) } } label: { Tile(file: f) }.buttonStyle(.plain).contextMenu { Choices(model: model, entry: .file(f)) }
+                            Button { Task { await model.open(.file(f)) } } label: { Tile(file: f) }.buttonStyle(.plain).contextMenu { Choices(model: model, all: [.file(f)]) }
                         }
                     }
                 }
@@ -241,6 +255,7 @@ private struct Grid: View {
     @ObservedObject var model: Model
     @State private var keys: Any?
     @State private var across = 1
+    @State private var cursor: Entry.ID?
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -254,15 +269,17 @@ private struct Grid: View {
                             }
                         }
                         .padding(6)
-                        .background(model.chosen == e.id ? Color.accentColor.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 14))
+                        .background(model.chosen.contains(e.id) ? Color.accentColor.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 14))
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2) { Task { await model.open(e) } }
-                        .simultaneousGesture(TapGesture().onEnded { model.chosen = e.id })
-                        .contextMenu { Choices(model: model, entry: e) }
+                        .simultaneousGesture(TapGesture().onEnded { model.pick(e, NSEvent.modifierFlags) })
+                        .contextMenu { Choices(model: model, all: model.chosen.contains(e.id) ? model.picked : [e]) }
                         .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityAction { Task { await model.open(e) } }
                     }
                 }
                 .padding(14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .background { Color.clear.contentShape(Rectangle()).onTapGesture { model.chosen = [] } }
                 .background(GeometryReader { g in
                     Color.clear.onAppear { fit(g.size.width) }.onChange(of: g.size.width) { fit($0) }
                 })
@@ -276,9 +293,14 @@ private struct Grid: View {
 
     /// Arrows, Return and Space, unless they're meant for a text field, the side list or a dialog.
     private func press(_ e: NSEvent, _ scroll: ScrollViewProxy) -> Bool {
-        guard let w = e.window, w.isKeyWindow, w.attachedSheet == nil, model.preview == nil, e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return false }
+        guard let w = e.window, w.isKeyWindow, w.attachedSheet == nil, model.preview == nil, e.modifierFlags.intersection([.option, .control]).isEmpty else { return false }
+        let held = e.modifierFlags.intersection([.command, .shift])
         guard !(w.firstResponder is NSText), !(w.firstResponder is NSTableView), !model.entries.isEmpty else { return false }
-        let now = model.entries.firstIndex { $0.id == model.chosen }
+        if held == .command, e.charactersIgnoringModifiers == "a" { model.pickAll(); return true }
+        if held.isEmpty, e.keyCode == 53, !model.chosen.isEmpty { model.chosen = []; return true }
+        if held.contains(.command) { return false }
+        // The last one moved to: with Shift that isn't where the row started.
+        let now = model.entries.firstIndex { $0.id == (model.chosen.count > 1 ? cursor : model.chosen.first) }
         let step: Int
         switch e.keyCode {
         case 123: step = -1
@@ -286,14 +308,15 @@ private struct Grid: View {
         case 125: step = across
         case 126: step = -across
         case 36, 49:
-            guard let now else { return false }
+            guard let now, held.isEmpty, model.chosen.count == 1 else { return false }
             let entry = model.entries[now]
             Task { if e.keyCode == 49, case .file(let f) = entry { await model.peek(f) } else { await model.open(entry) } }
             return true
         default: return false
         }
         let to = now.map { min(max($0 + step, 0), model.entries.count - 1) } ?? 0
-        model.chosen = model.entries[to].id
+        cursor = model.entries[to].id
+        model.pick(model.entries[to], held)
         withAnimation(.easeOut(duration: 0.15)) { scroll.scrollTo(model.entries[to].id) }
         return true
     }
@@ -365,13 +388,14 @@ private struct Lines: View {
             .width(min: 70, ideal: 100, max: 160)
         }
         .contextMenu(forSelectionType: Entry.ID.self) { ids in
-            if let e = find(ids) { Choices(model: model, entry: e) }
+            let all = model.entries.filter { ids.contains($0.id) }
+            if !all.isEmpty { Choices(model: model, all: all) }
         } primaryAction: { ids in
             if let e = find(ids) { Task { await model.open(e) } }
         }
         .onAppear {
             keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
-                guard e.keyCode == 49, let w = e.window, w.isKeyWindow, !(w.firstResponder is NSText), model.preview == nil, let id = model.chosen, case .file(let f)? = find([id]) else { return e }
+                guard e.keyCode == 49, let w = e.window, w.isKeyWindow, !(w.firstResponder is NSText), model.preview == nil, model.chosen.count == 1, case .file(let f)? = find(model.chosen) else { return e }
                 Task { await model.peek(f) }
                 return nil
             }
@@ -384,19 +408,20 @@ private struct Lines: View {
 
 private struct Choices: View {
     let model: Model
-    let entry: Entry
+    let all: [Entry]
     var body: some View {
-        Button("Open") { Task { await model.open(entry) } }
-        if case .file(let f) = entry {
-            Button("Quick Look") { Task { await model.peek(f) } }
-            Divider()
-            Button("Save a Copy…") { model.saveCopy(f) }
-            Button("Share…") { Task { await model.share(f) } }
-            if model.place != Place(view: "folder", folder: f.folder) {
+        if all.count == 1, !model.inTrash {
+            Button("Open") { Task { await model.open(all[0]) } }
+            if case .file(let f) = all[0] {
+                Button("Quick Look") { Task { await model.peek(f) } }
                 Divider()
-                Button("Show in Its Folder") { model.go(Place(view: "folder", folder: f.folder)) }
+                Button("Save a Copy…") { model.saveCopy(f) }
+                Button("Share…") { Task { await model.share(f) } }
+                if model.place != Place(view: "folder", folder: f.folder) { Button("Show in Its Folder") { model.go(Place(view: "folder", folder: f.folder)) } }
             }
+            Divider()
         }
+        Acts(model: model, all: all).labelStyle(.titleOnly)
     }
 }
 
