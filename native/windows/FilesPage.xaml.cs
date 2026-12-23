@@ -13,7 +13,7 @@ public partial class FilesPage : UserControl
 {
     /// <summary>Name for the engine ("home" is only here), icon, and its number in the overview.</summary>
     private static readonly (string View, string Icon)[] Views =
-        [("home", "\uE80F"), ("recent", "\uE81C"), ("favorites", "\uE734"), ("all", "\uE8FD"), ("photos", "\uE91B"), ("videos", "\uE714"), ("places", "\uE707"), ("music", "\uE8D6"), ("documents", "\uE8A5"), ("trash", "\uE74D")];
+        [("home", "\uE80F"), ("recent", "\uE81C"), ("favorites", "\uE734"), ("all", "\uE8FD"), ("photos", "\uE91B"), ("videos", "\uE714"), ("places", "\uE707"), ("music", "\uE8D6"), ("documents", "\uE8A5"), ("vault", "\uE72E"), ("trash", "\uE74D")];
     private static readonly (string Id, string Words)[] Orders = [("newest", "Newest first"), ("oldest", "Oldest first"), ("name", "Name"), ("largest", "Largest first")];
 
     public MainWindow Main { get; set; } = null!;
@@ -112,6 +112,10 @@ public partial class FilesPage : UserControl
         if (Photo.IsVisible) Photo.Close();
         if (Films.IsVisible) Films.Close();
         if (Read.IsVisible) Read.Close();
+        vault = "";
+        if (word != null) word.Password = "";
+        shut?.Say("");
+        ShowDoor(false);
         Scan.Forget();
         Music.Stop();
         Map.Forget();
@@ -164,9 +168,11 @@ public partial class FilesPage : UserControl
         UploadMore.IsEnabled = FilterButton.IsEnabled = Upload.IsEnabled = SearchBox.IsEnabled = loaded;
         Busy.Visibility = refreshing ? Visibility.Visible : Visibility.Hidden;
         SearchHint.Visibility = SearchBox.Text == "" ? Visibility.Visible : Visibility.Collapsed;
-        LookButton.Visibility = Sort.Visibility = AtStart || OnMap ? Visibility.Collapsed : Visibility.Visible;
+        LookButton.Visibility = Sort.Visibility = AtStart || OnMap || InVault && !VaultOpen ? Visibility.Collapsed : Visibility.Visible;
         FilterButton.SetResourceReference(ForegroundProperty, picks.Any ? "AccentTextFillColorPrimaryBrush" : "TextFillColorPrimaryBrush");
-        Upload.Visibility = UploadMore.Visibility = FolderButton.Visibility = place.View is "home" or "folder" ? Visibility.Visible : Visibility.Collapsed;
+        FolderButton.Visibility = place.View is "home" or "folder" ? Visibility.Visible : Visibility.Collapsed;
+        LockButton.Visibility = InVault && VaultOpen ? Visibility.Visible : Visibility.Collapsed;
+        Upload.Visibility = UploadMore.Visibility = place.View is "home" or "folder" || InVault && VaultOpen ? Visibility.Visible : Visibility.Collapsed;
         FolderButton.IsEnabled = loaded;
         LookButton.Content = likes.Grid ? "\uE8FD" : "\uE80A";
         LookButton.ToolTip = likes.Grid ? "Show as a list (Ctrl+2)" : "Show as tiles (Ctrl+1)";
@@ -234,6 +240,21 @@ public partial class FilesPage : UserControl
         await Main.Guarded(async () =>
         {
             var over = (await Engine.Ask("overview"))!;
+            if (mine != turn) return;
+            vault = (string?)over["vault"] ?? "none";
+            Update();
+            ShowDoor(at.View == "vault" && !VaultOpen);
+            if (at.View == "vault" && !VaultOpen)
+            {
+                ShowSide(over);
+                ShowChips(null);
+                (Entries, Shown, filtered) = ([], (at, words), false);
+                Pick([]);
+                TrashNote.Visibility = Note.Visibility = Visibility.Collapsed;
+                Map.Leave();
+                Lay(true);
+                return;
+            }
             var home = at.View == "home" && words == "" && !filters.Any;
             if (at.View == "places" && words == "" && !filters.Any)
             {
@@ -267,6 +288,7 @@ public partial class FilesPage : UserControl
             if (entries.Count > 0) Note.Visibility = Visibility.Collapsed;
             else if (words != "" || filters.Any) Say("\uE721", "Nothing found", filters.Any || list["understood"]?.AsArray().Count > 0 ? "No file here is like that." : $"No file here is called “{words}”.");
             else if (at.View is "home" or "folder") Say("\uE8B7", home ? "No files yet" : "This folder is empty", "Drop files here, or press Upload.");
+            else if (at.View == "vault") Say("\uE72E", "Your vault is empty", "Files you add here are encrypted on this computer before they're uploaded.");
             else if (at.View == "trash") Say("\uE74D", "The trash is empty", "");
             else Say(Views.First(v => v.View == at.View).Icon, $"No {at.Title.ToLower()} yet", "");
             Lay(top);
@@ -289,7 +311,7 @@ public partial class FilesPage : UserControl
             if (home && files.Count > 0) rows.Add(new Heading("Recent"));
             Bands(files);
         }
-        else rows.AddRange(Entries.Select(e => e is FolderEntry f ? (object)new FolderLine(f) : new FileLine((FileEntry)e, at.View != "folder" || words != "" || filtered)));
+        else rows.AddRange(Entries.Select(e => e is FolderEntry f ? (object)new FolderLine(f) : new FileLine((FileEntry)e, at.View != "vault" && (at.View != "folder" || words != "" || filtered))));
         var scroll = Rows.Template.FindName("Scroll", Rows) as ScrollViewer;
         var was = top ? 0 : scroll?.VerticalOffset ?? 0;
         Rows.ItemsSource = rows;
@@ -469,7 +491,7 @@ public partial class FilesPage : UserControl
         if (all.Count == 1 && !InTrash && x is FileEntry f)
         {
             Add("Save a copy…", "\uE792", async () => await SaveCopy(f));
-            if (place != new Place("folder", f.Folder)) Add("Show in its folder", "\uE8B7", () => Go(new("folder", f.Folder)));
+            if (!f.Vault && place != new Place("folder", f.Folder)) Add("Show in its folder", "\uE8B7", () => Go(new("folder", f.Folder)));
         }
         if (menu.Items.Count > 0) menu.Items.Add(new Separator());
         foreach (var (words, icon, act) in Acts(all))
@@ -500,7 +522,8 @@ public partial class FilesPage : UserControl
         b.ContextMenu.IsOpen = true;
     }
     private async void OnSignOut(object sender, RoutedEventArgs e) => await ConfirmSignOut();
-    private async Task ConfirmSignOut()
+    private async Task ConfirmSignOut() { if (await Allowed("Sign out")) await SignOutWindow(); }
+    public async Task SignOutWindow()
     {
         if (MessageBox.Show(Main, "Sign out of this computer?\n\nYour files stay in Telegram.", "Nimbus", MessageBoxButton.OKCancel) == MessageBoxResult.OK) await Main.SignOut();
     }

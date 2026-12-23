@@ -18,6 +18,7 @@ public sealed record Place(string View, string Folder = "/")
     {
         "folder" => Folder == "/" ? "My files" : Folder[(Folder.LastIndexOf('/') + 1)..],
         "all" => "All files",
+        "vault" => "Private vault",
         _ => char.ToUpperInvariant(View[0]) + View[1..],
     };
 }
@@ -37,6 +38,8 @@ public sealed record FolderEntry(string Id, string Name, string About, Brush Tin
 
 public sealed record FileEntry(string Id, string Name, string About, string Folder, string Kind, string Size, string Date, int Seconds, bool Favorite, bool HasThumb, bool Complete, string[] Tags, string Note, int Turn = 0) : Entry(Id, Name, About)
 {
+    /// <summary>In the private vault.</summary>
+    public bool Vault { get; init; }
     /// <summary>An earlier version of a file.</summary>
     public bool Older { get; init; }
     /// <summary>What it opens with in this app; nothing: another app.</summary>
@@ -53,7 +56,7 @@ public sealed record FileEntry(string Id, string Name, string About, string Fold
         var complete = (bool)a["complete"]!;
         var size = complete ? Words.Size((long)a["size"]!) : "Parts missing";
         return new((string)a["key"]!, (string)a["name"]!, $"{size} · {date}", (string)a["folder"]!, (string)a["category"]!, size, date, (int?)a["seconds"] ?? 0, (bool)a["favorite"]!, (bool)a["hasThumb"]!, complete,
-            [.. a["tags"]?.AsArray().Select(t => (string)t!) ?? []], (string?)a["note"] ?? "", (int?)a["turn"] ?? 0) { Opens = (string?)a["opens"] ?? "" };
+            [.. a["tags"]?.AsArray().Select(t => (string)t!) ?? []], (string?)a["note"] ?? "", (int?)a["turn"] ?? 0) { Opens = (string?)a["opens"] ?? "", Vault = (bool?)a["vault"] ?? false };
     }
 }
 

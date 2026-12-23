@@ -342,6 +342,8 @@ public sealed class ReadPage : Grid
             nimbus.IsEnabled = here.IsEnabled = count > 0;
         }
         Count();
+        // Out of the vault nothing goes back unencrypted.
+        if (f.Vault) nimbus.Visibility = Visibility.Collapsed;
         void Add(JsonNode x, bool isFolder)
         {
             var (path, name) = ((string)x["path"]!, (string)x["name"]!);

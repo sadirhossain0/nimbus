@@ -53,7 +53,7 @@ public sealed class PhotoPage : Grid
     private readonly DockPanel bar = new() { Background = Brushes.Black, Height = 48 };
     private readonly TextBlock title = new() { FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis }, number = new() { FontSize = 12, Opacity = 0.7 }, sorry = new() { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, MaxWidth = 420, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly ProgressBar wait = new() { IsIndeterminate = true, Width = 160, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button star, before, after;
+    private readonly Button star, edit, before, after;
     private readonly DispatcherTimer slides = new() { Interval = TimeSpan.FromSeconds(4) };
     private List<FileEntry> list = [];
     private int at, turn, turns;
@@ -89,7 +89,7 @@ public sealed class PhotoPage : Grid
         var more = Act("\uE712", "More", () => { });
         more.Click += (_, _) => More(more);
         Side(more, Dock.Right);
-        Side(Act("\uE70F", "Edit (E)", () => page.Edit(Now!)), Dock.Right);
+        Side(edit = Act("\uE70F", "Edit (E)", () => page.Edit(Now!)), Dock.Right);
         Side(Act("\uE7AD", "Turn (R)", Turn), Dock.Right);
         star = Act("\uE734", "Add to favorites (S)", () => page.Star(Now!));
         Side(star, Dock.Right);
@@ -168,8 +168,8 @@ public sealed class PhotoPage : Grid
         Add("Details", "", async () => await page.ShowDetails(f));
         menu.Items.Add(new Separator());
         Add("Tags and note…", "", async () => await page.EditTags([f]));
-        Add("Move to…", "", async () => await page.Put([f], false));
-        Add("Move to trash", "Delete", async () => await page.Trash([f]));
+        if (!f.Vault) Add("Move to…", "", async () => await page.Put([f], false));
+        Add(f.Vault ? "Delete for good…" : "Move to trash", "Delete", async () => await page.Trash([f]));
         menu.IsOpen = true;
     }
 
@@ -218,6 +218,7 @@ public sealed class PhotoPage : Grid
         number.Text = $"{at + 1} of {list.Count}";
         number.Visibility = list.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         star.Content = f.Favorite ? "\uE735" : "\uE734";
+        edit.Visibility = f.Vault ? Visibility.Collapsed : Visibility.Visible;
         star.ToolTip = f.Favorite ? "Remove from favorites (S)" : "Add to favorites (S)";
         AutomationProperties.SetName(star, f.Favorite ? "Remove from favorites" : "Add to favorites");
         AutomationProperties.SetName(picture, f.Name);
@@ -364,7 +365,7 @@ public sealed class PhotoPage : Grid
             case Key.F5: Slides(); break;
             case Key.F11 or Key.F: Fill(!Full); break;
             case Key.R: Turn(); break;
-            case Key.E when Now is FileEntry f: page.Edit(f); break;
+            case Key.E when Now is FileEntry { Vault: false } f: page.Edit(f); break;
             case Key.S when Now is FileEntry f: page.Star(f); break;
             case Key.Add or Key.OemPlus: Closer(1.4, middle); break;
             case Key.Subtract or Key.OemMinus: Closer(1 / 1.4, middle); break;

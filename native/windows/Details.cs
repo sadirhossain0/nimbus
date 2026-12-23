@@ -35,7 +35,7 @@ public partial class FilesPage
         Row("Size", f.Size);
         if (d!["width"] is JsonNode wide && d["height"] is JsonNode high) Row("Dimensions", $"{wide} × {high}");
         if (f.Seconds > 0) Row("Length", TimeSpan.FromSeconds(f.Seconds).ToString(f.Seconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss"));
-        Row("Folder", f.Folder == "/" ? "My files" : f.Place);
+        Row("Folder", f.Vault ? "Private vault" : f.Folder == "/" ? "My files" : f.Place);
         Row("Taken", Moment(d["taken"]));
         Row("Uploaded", Moment(d["uploaded"]));
         Row("In the trash since", Moment(d["trashed"]));
@@ -64,7 +64,7 @@ public partial class FilesPage
                 ("Make it the current one", "\uE7A7", () => Change("Restoring", "restoreVersion", new { key }, _ => Toast("The earlier version is the current one again"))),
                 ("Delete for good…", "\uE74D", async () =>
                 {
-                    if (await Ask("Delete this version?", "This deletes from Telegram and can't be undone.", "Delete for good")) await Change("Deleting", "deleteVersion", new { key }, _ => Toast("Version deleted"));
+                    if (await Ask("Delete this version?", "This deletes from Telegram and can't be undone.", "Delete for good") && await Allowed("Delete forever")) await Change("Deleting", "deleteVersion", new { key }, _ => Toast("Version deleted"));
                 }),
             ], act => { then = act; w.Finish(); }));
         }

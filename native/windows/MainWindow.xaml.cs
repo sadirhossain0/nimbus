@@ -30,6 +30,8 @@ public partial class MainWindow : Window
         catch (Exception e) when (e is Problem or DllNotFoundException) { }
         InitializeComponent();
         FilesPage.Main = this;
+        StateChanged += (_, _) => FilesPage.Away(WindowState == WindowState.Minimized);
+        Microsoft.Win32.SystemEvents.SessionSwitch += (_, e) => Dispatcher.InvokeAsync(() => FilesPage.Away(e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock || WindowState == WindowState.Minimized));
         Loaded += async (_, _) => { await Start(); await WalkIfAsked(); };
     }
 
@@ -46,7 +48,7 @@ public partial class MainWindow : Window
     private Task<bool> Begin(string? saved) => Guarded(async () =>
     {
         var a = await Engine.Ask("start", new { app = "nimbus", device = Environment.MachineName, saved, cache = Keep.Cache, demo });
-        if ((bool)a!["signedIn"]!) Enter((bool)a["known"]!); else ShowStep(Step.Phone);
+        if ((bool)a!["signedIn"]!) OpenOrLock((bool)a["known"]!); else ShowStep(Step.Phone);
     });
 
     /// <summary>Shows what went wrong instead of throwing.</summary>
@@ -94,7 +96,7 @@ public partial class MainWindow : Window
 
     private void Show(UIElement page)
     {
-        foreach (UIElement p in new UIElement[] { Loading, SignInPage, FilesPage }) p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
+        foreach (UIElement p in new UIElement[] { Loading, SignInPage, LockPage, FilesPage }) p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // ---- sign-in ---------------------------------------------------------------------------------
@@ -149,7 +151,7 @@ public partial class MainWindow : Window
         {
             case "code": ShowStep(Step.Code); break;
             case "password": ShowStep(Step.Password, (string?)a["hint"]); break;
-            default: Save(a["saved"]); Enter(false); break;
+            default: Save(a["saved"]); OpenOrLock(false); break;
         }
     }
 
@@ -444,6 +446,7 @@ public partial class MainWindow : Window
             Reply("15-rename-many", "Holiday");
             await FilesPage.Rename(photos[..3]);
             Need(FilesPage.Entries.Count(x => x.Name.StartsWith("Holiday")) == 3 && last == null, "the three have no new names");
+            Reply("15b-trash-sure", "");
             await FilesPage.Trash(Files()[..2]);
             await Shot("16-in-trash");
             Place trash = new("trash");
@@ -599,6 +602,49 @@ public partial class MainWindow : Window
             await Ready(() => read.PdfDrawn, "the PDF in the locked ZIP");
             read.Close();
             Need(last == null, "reading failed");
+            // The private vault: set up, a photo, locked, and opened again. Then a PIN.
+            Place vault = new("vault");
+            FilesPage.Go(vault);
+            await At(vault);
+            await Shot("50-vault-new");
+            var asked = 0;
+            FilesPage.Answer = async w =>
+            {
+                await Task.Delay(300);
+                foreach (var b in Under<PasswordBox>(w)) b.Password = "garden gate";
+                if (Under<CheckBox>(w).FirstOrDefault() is CheckBox saved) { saved.RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); saved.IsChecked = true; }
+                await Shot($"51-vault-{++asked}", w);
+                return true;
+            };
+            await FilesPage.MakeVault();
+            Need(asked == 2 && FilesPage.Entries.Count == 5 && last == null, $"the vault has {FilesPage.Entries.Count} files");
+            await Shot("52-vault");
+            await FilesPage.Open(One("The ring.jpg"));
+            await Ready(() => viewer.IsVisible && viewer.IsReady, "the private photo");
+            await FilesPage.LockVault();
+            Need(!viewer.IsVisible && FilesPage.Entries.Count == 0 && !FilesPage.VaultOpen && last == null, "the vault didn't lock");
+            await FilesPage.OpenVault("wrong");
+            Need(!FilesPage.VaultOpen && last == null, "a wrong password opened the vault");
+            await Shot("53-vault-locked");
+            await FilesPage.OpenVault("garden gate");
+            Need(FilesPage.Entries.Count == 5 && last == null, "the vault didn't open");
+            string Pin(Asking w) => string.Join(" ", Under<PasswordBox>(w).Select(b => b.Password = "2580"));
+            FilesPage.Answer = async w => { await Task.Delay(300); Pin(w); await Shot("54-pin", w); return w.Yes.IsEnabled; };
+            await FilesPage.ChoosePin();
+            await Engine.Ask("settings", new { set = new { protect = true, lockOnOpen = true } });
+            Need(FilesPage.Setting("pin") && last == null, "there's no PIN");
+            asked = 0;
+            FilesPage.Answer = async w => { await Task.Delay(300); Pin(w); await Shot($"55-delete-{++asked}", w); return true; };
+            await FilesPage.Trash([One("The ring.jpg")]);
+            Need(asked == 2 && FilesPage.Entries.Count == 4 && last == null, "the private photo isn't deleted");
+            FilesPage.Answer = async w => { await Task.Delay(300); Under<ScrollViewer>(w).First(x => x.ScrollableHeight > 0).ScrollToVerticalOffset(230); await Shot("56-protection", w); return true; };
+            await FilesPage.ShowSettings();
+            OpenOrLock(false);
+            await TryPin("1111");
+            Need(LockPage.IsVisible, "a wrong PIN opened it");
+            await Shot("57-locked");
+            await TryPin("2580");
+            Need(FilesPage.IsVisible, "the PIN doesn't open it");
             await SignOut();
             Need(SignInPage.IsVisible, "still signed in");
         }

@@ -237,6 +237,9 @@ public partial class FilesPage
         }
         Row("Colour", "The first is the one Windows uses", colours);
 
+        Heading("Protection");
+        Protection(s, Row, Leave, Tick);
+
         Heading("Uploads");
         Row("Split files larger than", "Bigger files are stored in parts and joined when you open them", Pick(Splits.Select(x => x.Words), Math.Max(0, Array.FindIndex(Splits, x => x.MB == (int)s["splitMB"]!)), async i => await Set(new { splitMB = Splits[i].MB })));
         Row("Make small pictures", "For photos and videos", Tick("thumbnails", on => new { thumbnails = on }));
