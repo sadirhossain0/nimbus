@@ -171,7 +171,7 @@ extension Model {
         }
     }
     func usePhone() {
-        scanning?.cancel()
+        asksCode?.cancel()
         step = .phone
     }
 }
