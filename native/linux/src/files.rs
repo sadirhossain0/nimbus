@@ -12,19 +12,21 @@ use std::time::Duration;
 mod changes;
 mod details;
 mod finding;
+mod map;
 mod photo;
 mod play;
 mod read;
 mod sending;
 
 /// Name for the engine ("home" is only here), words for people, icon, and its number in the overview.
-const PLACES: [(&str, &str, &str, &str); 9] = [
+const PLACES: [(&str, &str, &str, &str); 10] = [
     ("home", "Home", "user-home-symbolic", ""),
     ("recent", "Recent", "document-open-recent-symbolic", ""),
     ("favorites", "Favorites", "starred-symbolic", "favorites"),
     ("all", "All files", "view-list-symbolic", "files"),
     ("photos", "Photos", "image-x-generic-symbolic", "photos"),
     ("videos", "Videos", "video-x-generic-symbolic", "videos"),
+    ("places", "Places", "mark-location-symbolic", ""),
     ("music", "Music", "audio-x-generic-symbolic", "music"),
     ("documents", "Documents", "x-office-document-symbolic", "documents"),
     ("trash", "Trash", "user-trash-symbolic", "trash"),
@@ -58,6 +60,7 @@ pub struct Files {
     pub photo: photo::Viewer,
     pub film: play::Film,
     pub music: play::Music,
+    atlas: map::Atlas,
     split: adw::OverlaySplitView,
     side: gtk::ListBox,
     side_places: RefCell<Vec<Place>>,
@@ -212,6 +215,8 @@ impl Files {
         content.add_named(&grid_at, Some("grid"));
         content.add_named(&lines_at, Some("lines"));
         content.add_named(&nothing, Some("nothing"));
+        let atlas = map::Atlas::new();
+        content.add_named(&atlas.all, Some("places"));
         content.add_named(&adw::StatusPage::builder().icon_name("network-offline-symbolic").title("Your files couldn't be loaded").child(&again).build(), Some("failed"));
 
         let jobs = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).margin_start(12).margin_end(12).margin_top(8).margin_bottom(8).build();
@@ -247,7 +252,7 @@ impl Files {
         over.add_named(&photo.desk.all, Some("edit"));
         over.add_named(&film.all, Some("film"));
         Files {
-            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&over)); t }, over, photo, film, music, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
+            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&over)); t }, over, photo, film, music, atlas, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
             home, store, grid, lines, grid_at, lines_at, places, jobs, jobs_at, drop_area: main.upcast(), place: RefCell::new(Place::view("home")), before: RefCell::default(), likes: Likes::read(), shown: RefCell::default(), loaded: Cell::new(false),
             refreshing: Cell::new(false), turn: Cell::new(0), next_job: Cell::new(0), enter: Cell::new(false), menu,
         }
@@ -278,6 +283,7 @@ impl Files {
         self.photo.forget();
         self.film.forget();
         self.music.forget();
+        self.atlas.forget();
         self.over.set_visible_child_name("files");
     }
     /// Whether a viewer is over the files.
@@ -305,6 +311,7 @@ impl Ui {
         let f = &self.files;
         self.connect_photos();
         self.connect_playing();
+        self.connect_map();
         self.on(&f.back, |ui| ui.back());
         self.on(&f.again, |ui| ui.refresh());
         let ui = Rc::downgrade(self);
@@ -445,6 +452,7 @@ impl Ui {
         if from != to {
             f.before.borrow_mut().push(from);
         }
+        f.atlas.leave();
         // What was looked for belongs to the place before.
         if f.search.is_active() {
             f.search.set_active(false);
@@ -459,6 +467,7 @@ impl Ui {
         }
         let Some(p) = f.before.borrow_mut().pop() else { return };
         *f.place.borrow_mut() = p;
+        f.atlas.leave();
         self.title();
         self.show(true);
     }
@@ -498,15 +507,15 @@ impl Ui {
         let words = if f.search.is_active() { f.search_box.text().trim().to_string() } else { String::new() };
         let picks = if f.search.is_active() { f.picks.borrow().clone() } else { Default::default() };
         let home = place.view == "home" && words.is_empty() && !picks.any();
-        let grid = f.as_grid();
-        f.look.set_visible(!home);
+        let (grid, map) = (f.as_grid(), place.view == "places" && words.is_empty() && !picks.any());
+        f.look.set_visible(!home && !map);
         let folder = matches!(place.view.as_str(), "home" | "folder");
         f.upload.set_visible(folder);
         f.new_folder.set_visible(folder);
         f.trash_note.set_revealed(false);
         f.look.set_icon_name(if grid { "view-list-symbolic" } else { "view-grid-symbolic" });
         f.look.set_tooltip_text(Some(if grid { "Show as a list" } else { "Show as tiles" }));
-        let view = if place.view == "home" { "all" } else { &place.view };
+        let view = match &*place.view { "home" => "all", "places" => "photos", v => v };
         let request = json!({ "call": "list", "view": view, "folder": place.folder, "query": words, "filters": picks.request(), "sort": f.sort() });
         let ui = self.clone();
         glib::spawn_future_local(async move {
@@ -515,7 +524,7 @@ impl Ui {
                 if home {
                     over["memories"] = simple("memories").await?;
                 }
-                Ok::<_, Problem>((over, if home { Value::Null } else { ask(request).await? }))
+                Ok::<_, Problem>((over, if home || map { Value::Null } else { ask(request).await? }))
             };
             let r = r.await;
             let f = &ui.files;
@@ -530,6 +539,10 @@ impl Ui {
             ui.show_chips(&picks, &list["understood"]);
             if home {
                 return ui.show_home(&over);
+            }
+            if map {
+                ui.show_map();
+                return ui.show_chosen();
             }
             let none = vec![];
             let of = |k: &str| list[k].as_array().unwrap_or(&none).clone();
@@ -603,7 +616,7 @@ impl Ui {
         }
         *f.side_places.borrow_mut() = places;
         f.side.set_header_func(|row, _| {
-            let words = match row.index() { 3 => "Library", 9 => "Folders", _ => return row.set_header(gtk::Widget::NONE) };
+            let words = match row.index() { 3 => "Library", 10 => "Folders", _ => return row.set_header(gtk::Widget::NONE) };
             row.set_header(Some(&gtk::Label::builder().label(words).xalign(0.0).css_classes(["caption-heading", "dim-label"]).margin_top(14).margin_bottom(4).margin_start(12).build()));
         });
         f.total.set_label(&format!("{} · {}", size(&over["bytes"]), count(over["files"].as_u64().unwrap_or(0))));

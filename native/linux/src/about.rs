@@ -75,16 +75,19 @@ fn room(w: &impl IsA<gtk::Widget>) {
     w.set_margin_bottom(24);
 }
 
+/// With the certificates this computer trusts, and its proxy.
+pub fn web() -> ureq::Agent {
+    let tls = ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
+    ureq::Agent::config_builder().tls_config(tls).timeout_global(Some(Duration::from_secs(20))).build().new_agent()
+}
+
 /// GitHub's answer. The demo account has one of its own.
 async fn fetch(url: String, demo: bool) -> Result<String, Problem> {
     if demo {
         return Ok("demo".into());
     }
     gio::spawn_blocking(move || {
-        // The certificates this computer trusts, and its proxy.
-        let tls = ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
-        let web = ureq::Agent::config_builder().tls_config(tls).timeout_global(Some(Duration::from_secs(20))).build().new_agent();
-        let r = web.get(&url).header("User-Agent", "Nimbus").header("Accept", "application/vnd.github+json").call();
+        let r = web().get(&url).header("User-Agent", "Nimbus").header("Accept", "application/vnd.github+json").call();
         r.and_then(|mut r| r.body_mut().read_to_string()).map_err(|e| Problem::new("Couldn't check for a new version. Try again later.", &format!("UPDATE {e}")))
     }).await.unwrap_or_else(|_| Err(Problem::new("Couldn't check for a new version. Try again later.", "UPDATE")))
 }

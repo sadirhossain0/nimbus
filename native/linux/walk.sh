@@ -4,8 +4,8 @@
 # Needs xvfb, xdotool, imagemagick and dbus. The window's title says where it is.
 set -euo pipefail; ALL=()
 if [ -z "${WALKING:-}" ]; then
-  # Six parts, each with a computer of its own, so it's done sooner.
-  for LOOK in light dark; do for HALF in 1 2 3 4 5 6; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; done; done
+  # Seven parts, each with a computer of its own, so it's done sooner.
+  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; done; done
   for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
   exit ${BAD:-0}
 fi
@@ -45,7 +45,7 @@ xdotool type "morning walk.mp4"; sleep 1; key Return; at "Morning walk"; sleep 2
 key Right Right; key space; shot 71-further; key Escape; sleep 0.7
 python3 -c 'import json,sys; t=str(json.load(open(sys.argv[1]))); print("stopped:", t); import re; sys.exit(not any(20 < float(x) < 44 for x in re.findall(r"\b\d+\.\d+", t)))' "$STOPPED" || { shot failed; echo "The film didn't run"; exit 1; }
 key Return; at "Morning walk"; sleep 2; shot 72-goes-on; key Escape; sleep 0.6
-xdotool mousemove 80 334 click 1; at "Music"; sleep 0.6; xdotool mousemove 330 180 click --repeat 2 --delay 80 1; sleep 2.5; shot 73-music
+xdotool mousemove 80 371 click 1; at "Music"; sleep 0.6; xdotool mousemove 330 180 click --repeat 2 --delay 80 1; sleep 2.5; shot 73-music
 xdotool mousemove 500 690 click 1; sleep 1; shot 74-now-playing; key space; shot 75-paused; key Escape
 elif [ $HALF = 6 ]; then
 # Reading: a PDF, text, an archive with folders, taking files out of it, a ZIP with a password, and checking a file.
@@ -60,6 +60,11 @@ key Down Down Down Down Down Down Down Down Return; sleep 0.6; key ctrl+a; xdoto
 xdotool mousemove 80 80 click 1; at "Home"; xdotool type "mine.zip"; sleep 1; key Return; sleep 1; shot 88-locked; key Return; sleep 1; xdotool type "red"; key Return; sleep 0.8; shot 89-wrong; xdotool type "blue"; key Return; sleep 1.2; shot 90-unlocked
 grep -qs "demo account" "$OPENED"/*/inside/*/0/Welcome.txt || { shot failed; echo "The locked ZIP didn't open"; exit 1; }
 key Escape; key Escape; sleep 0.5; xdotool mousemove 330 180 click 1; sleep 0.4; key alt+Return; sleep 0.8; shot 91-details
+elif [ $HALF = 7 ]; then
+# Photos on a map. Two of them only say it themselves.
+xdotool mousemove 80 334 click 1; at "Places"; sleep 5; shot 95-map
+python3 -c 'import json,sys; f=json.load(open(sys.argv[1])); sys.exit(len([x for x in f.values() if x]) != 2)' "$XDG_CACHE_HOME/app.nimbus.cloud.Preview/places.json" || { shot failed; echo "The photos weren't read"; exit 1; }
+xdotool mousemove 720 180 click 1; sleep 3; shot 96-closer; xdotool mousemove 300 600; key ctrl+f; xdotool type "imgx"; key Escape; key Escape; at "Places"
 elif [ $HALF = 3 ]; then
 shot 28-updated; key Escape; shot 29-newer-banner
 key ctrl+comma; shot 30-settings; xdotool mousemove 655 349 click 1; sleep 0.5; shot 31-green; key Escape
@@ -93,11 +98,11 @@ xdotool keydown ctrl; xdotool mousemove 530 180 click 1; xdotool keyup ctrl; sho
 key F2; xdotool type "Holiday"; shot 12-rename-many; key Escape
 xdotool click 3; shot 13-menu; key Escape
 key Delete; shot 14-in-trash
-xdotool mousemove 80 409 click 1; at "Trash"; shot 15-trash
+xdotool mousemove 80 446 click 1; at "Trash"; shot 15-trash
 key ctrl+a; shot 16-trash-chosen
 # The left button of the bar puts them back.
 xdotool mousemove 972 696 click 1; sleep 1.5; shot 17-restored
-xdotool mousemove 80 480 click 1; at "Camera"; xdotool mousemove 530 180 click 1; sleep 0.5; xdotool click 3; sleep 0.8; key Down Down Down Down Return; xdotool type "sea "; shot 18-tags; key Escape
+xdotool mousemove 80 517 click 1; at "Camera"; xdotool mousemove 530 180 click 1; sleep 0.5; xdotool click 3; sleep 0.8; key Down Down Down Down Return; xdotool type "sea "; shot 18-tags; key Escape
 xdotool click 3; sleep 0.8; key Down Down Down Down Down Return; shot 19-move; key Escape
 else
 # Filters: the chips say what's looked for, typed or picked. Then the details of a file.

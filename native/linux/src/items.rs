@@ -125,6 +125,8 @@ pub fn style() {
         .subtitles { font-size: 1.5em; font-weight: 600; color: white; background: rgba(0,0,0,.6); border-radius: 8px; padding: 4px 12px; }
         .time { font-feature-settings: \"tnum\"; } .now-playing { min-height: 3px; } .now-playing progress, .now-playing trough { min-height: 3px; border-radius: 0; }
         .code { background: white; border-radius: 16px; }
+        .pin { padding: 3px; min-width: 0; min-height: 0; border-radius: 15px; background: white; box-shadow: 0 2px 8px rgba(0,0,0,.35); } .pin:hover { background: @accent_color; }
+        .pin-count { background: @accent_bg_color; color: @accent_fg_color; border-radius: 99px; padding: 1px 7px; font-size: .8em; font-weight: bold; margin: 2px; }
         .drop-here { box-shadow: inset 0 0 0 3px @accent_bg_color; }",
     );
     for c in ["4b8df8", "f2b538", "ef5b6b", "34c17b", "9a6bf2", "f08a3c", "2bb3c9", "e45fa5"] {
