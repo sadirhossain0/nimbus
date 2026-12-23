@@ -132,6 +132,8 @@ struct Going {
     error: String,
     done: usize,
     total: usize,
+    /// It was counted, all of it was looked at, and faces were put together.
+    settled: bool,
 }
 
 pub struct Smart {
@@ -373,7 +375,9 @@ impl Client {
             } else if !g.ready {
                 let what = match k { Photos => "the photo model", People => "the face finder", Text => "the text reader" };
                 ("downloading", (got > 0).then(|| got as f64 / size as f64), if got == 0 { "Getting ready…".into() } else { format!("Downloading {what}… {} of {} MB", megabytes(got), megabytes(size)) })
-            } else if left == 0 {
+            } else if g.total == 0 && !g.settled {
+                ("looking", None, "Getting ready…".into())
+            } else if left == 0 && g.settled {
                 ("ready", None, match k { Photos => format!("Ready · {}", photos_text(g.total)), People => format!("Ready · {} looked at", photos_text(g.total)), Text => format!("Ready · {} file{}", g.total, if g.total == 1 { "" } else { "s" }) })
             } else if k == Text && s.metered && !s.on.mobile {
                 ("waiting", Some(g.done as f64 / g.total as f64), format!("Waiting for Wi-Fi · {} of {} read", g.done, g.total))
@@ -553,6 +557,9 @@ impl Client {
         }
         let next = next.cloned();
         (s.going[k as usize].done, s.going[k as usize].total) = (n, total);
+        if next.is_some() {
+            s.going[k as usize].settled = false;
+        }
         next
     }
     /// All of it has been looked at: written down, and faces put together.
@@ -567,6 +574,7 @@ impl Client {
             if k == People {
                 me.smart_group();
             }
+            lock(&me.smart).going[k as usize].settled = true;
         }).await;
     }
     /// Which faces are the same person, if there's something new.
