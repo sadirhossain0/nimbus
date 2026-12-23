@@ -15,6 +15,9 @@ namespace Nimbus;
 public sealed class Deck
 {
     [DllImport("kernel32.dll")] private static extern uint SetThreadExecutionState(uint flags);
+    [DllImport("winmm.dll")] private static extern uint waveOutGetNumDevs();
+    /// <summary>Without anything to hear it with, Windows doesn't start music at all.</summary>
+    public static bool Silent => waveOutGetNumDevs() == 0;
     private readonly MediaPlayer player = new() { ScrubbingEnabled = true };
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private readonly string key;
@@ -598,7 +601,7 @@ public sealed class MusicBar
     private void Draw()
     {
         if (Deck is not Deck d) return;
-        about.Text = trouble ? "Windows can't play this file" : !d.Ready || d.On && d.Filling ? "Loading…" : $"{Deck.Clock(d.At)} / {Deck.Clock(d.Long)}";
+        about.Text = trouble ? Deck.Silent ? "Connect speakers or headphones to play music" : "Windows can't play this file" : !d.Ready || d.On && d.Filling ? "Loading…" : $"{Deck.Clock(d.At)} / {Deck.Clock(d.Long)}";
         far.Value = d.Long > 0 ? d.At / d.Long : 0;
         setting = true;
         (where.Maximum, where.Value) = (Math.Max(1, d.Long), d.At);
