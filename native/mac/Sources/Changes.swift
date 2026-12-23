@@ -71,7 +71,7 @@ extension Model {
     /// While a photo is open, that one: the menus are about what's on screen.
     var picked: [Entry] { viewing.indices.contains(at) ? [.file(viewing[at])] : listing ? entries.filter { chosen.contains($0.id) } : [] }
     var pickedFiles: [Item] { Self.files(picked) }
-    static func files(_ all: [Entry]) -> [Item] {
+    nonisolated static func files(_ all: [Entry]) -> [Item] {
         all.compactMap { e -> Item? in
             if case .file(let f) = e { return f }
             return nil
