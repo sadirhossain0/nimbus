@@ -55,16 +55,16 @@ struct NimbusApp: App {
                 Button("New Folder") { model.asking = .newFolder(model.place.folder) }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!model.canAdd)
                 Button("Upload…") { model.pick() }.keyboardShortcut("o").disabled(!model.loaded || model.inTrash)
                 Button("Scan a Document…") { model.scanner.start(model.place.folder) }.disabled(!model.canAdd || model.scanning)
-                Button("Get Info") { if let f = model.pickedFiles.first { Task { await model.details(f) } } }.keyboardShortcut("i").disabled(model.picked.count != 1 || model.pickedFiles.count != 1)
+                Button("Get Info") { if let f = model.pickedFiles.first { Task { await model.details(f) } } }.keyboardShortcut("i").disabled(model.picked.count != 1 || model.pickedFiles.count != 1 || model.pickedFiles[0].chat)
                 Button("Refresh") { Task { await model.refresh() } }.keyboardShortcut("r").disabled(!model.ready || model.refreshing)
             }
             CommandGroup(after: .pasteboard) {
                 Divider()
-                Button("Rename…") { model.rename(model.picked) }.disabled(model.picked.isEmpty || model.inTrash)
-                Button(model.place.view == "vault" ? "Delete for Good…" : "Move to Trash") { let all = model.picked; Task { await model.trash(all) } }.keyboardShortcut(.delete).disabled(model.picked.isEmpty || model.inTrash)
+                Button("Rename…") { model.rename(model.picked) }.disabled(model.picked.isEmpty || model.inTrash || model.inChat)
+                Button(model.place.view == "vault" ? "Delete for Good…" : "Move to Trash") { let all = model.picked; Task { await model.trash(all) } }.keyboardShortcut(.delete).disabled(model.picked.isEmpty || model.inTrash || model.inChat)
                 Divider()
                 Button("Find") { model.find() }.keyboardShortcut("f").disabled(!model.ready)
-                Button("Filters…") { model.filtering = true }.keyboardShortcut("f", modifiers: [.command, .shift]).disabled(!model.loaded)
+                Button("Filters…") { model.filtering = true }.keyboardShortcut("f", modifiers: [.command, .shift]).disabled(!model.loaded || model.chatting)
             }
             CommandGroup(before: .toolbar) {
                 Button("As Icons") { model.look = .grid }.keyboardShortcut("1").disabled(!model.ready)

@@ -217,6 +217,8 @@
                     </Grid>
                     <TextBlock x:Name="PageTitle" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="4,0,0,2" />
                 </DockPanel>
+                <DockPanel x:Name="ChatBar" x:FieldModifier="public" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,8" />
+                <StackPanel x:Name="ChatCopies" x:FieldModifier="public" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,4" />
                 <WrapPanel x:Name="Chips" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,4" />
                 <StackPanel x:Name="FoundPlace" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,4,24,0" />
                 <Border x:Name="Left" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,8" Padding="14,8" CornerRadius="6" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
@@ -292,6 +294,7 @@
                     <ContentControl x:Name="MapPlace" Focusable="False" />
                     <ContentControl x:Name="PeoplePlace" Focusable="False" />
                     <ContentControl x:Name="StoragePlace" Focusable="False" />
+                    <ContentControl x:Name="ChatsPlace" x:FieldModifier="public" Focusable="False" />
                     <Border x:Name="DropHere" Visibility="Collapsed" IsHitTestVisible="False" BorderThickness="3" CornerRadius="8" Margin="4" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" />
                 </Grid>
             </DockPanel>

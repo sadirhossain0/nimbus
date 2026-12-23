@@ -20,7 +20,7 @@ public partial class FilesPage
         if (InVault && !VaultOpen) { Toast("Unlock the vault first"); return; }
         JsonArray? plan = null;
         // Outside a folder they go to the top one.
-        if (!await Main.Guarded(async () => plan = (await Engine.Ask("plan", new { paths, folder = place.Folder, vault = InVault }))!.AsArray())) return;
+        if (!await Main.Guarded(async () => plan = (await Engine.Ask("plan", new { paths, folder = place.View == "folder" ? place.Folder : "/", vault = InVault }))!.AsArray())) return;
         if (plan!.Count == 0) { Toast("There are no files in it"); return; }
         var taken = plan.Where(p => p!["existing"] != null).ToList();
         if (taken.Count > 0)
@@ -88,7 +88,7 @@ public partial class FilesPage
             if (png != null) await File.WriteAllBytesAsync(at, png.ToArray());
             else Film.Write(new FormatConvertedBitmap(picture, System.Windows.Media.PixelFormats.Bgr32, null, 0), at);
             JsonArray? plan = null;
-            if (await Main.Guarded(async () => plan = (await Engine.Ask("plan", new { paths = new[] { at }, folder = place.Folder, vault = InVault }))!.AsArray()) && await Upload_([.. plan!.Select(p => p!)])) TryDelete(at);
+            if (await Main.Guarded(async () => plan = (await Engine.Ask("plan", new { paths = new[] { at }, folder = place.View == "folder" ? place.Folder : "/", vault = InVault }))!.AsArray()) && await Upload_([.. plan!.Select(p => p!)])) TryDelete(at);
         }
         catch (Exception e) when (e is ExternalException or IOException or UnauthorizedAccessException) { Main.Tell(new("What was copied couldn't be read.", "PASTE")); }
     }

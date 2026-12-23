@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A window that asks something before files are changed.
 enum Asking: Identifiable {
-    case newFolder(String), renameFolder(Folder), rename(Item), renameMany([Item]), tags([Item]), put([Item], copy: Bool), details(Details), zip([Item]), unpack(Item, [String]?), unfinished, recovery(String), whatsNew(String, [Note]), newer, report, person(Person), samePerson(Person, [Person])
+    case newFolder(String), renameFolder(Folder), rename(Item), renameMany([Item]), tags([Item]), put([Item], copy: Bool), details(Details), zip([Item]), unpack(Item, [String]?), unfinished, recovery(String), whatsNew(String, [Note]), newer, report, person(Person), send([Item], what: String, note: String), takeAll(Chats.Whole), take([Item]), samePerson(Person, [Person])
     var id: String {
         switch self {
         case .newFolder(let inside): return "new " + inside
@@ -22,6 +22,9 @@ enum Asking: Identifiable {
         case .report: return "report"
         case .person(let p): return "person " + p.id
         case .samePerson: return "same person"
+        case .send: return "send"
+        case .takeAll: return "take all"
+        case .take: return "take"
         }
     }
 }
@@ -135,6 +138,7 @@ extension Model {
     }
     func trash(_ all: [Entry]) async {
         let files = Self.files(all)
+        if files.first?.chat == true { return }
         if files.first?.vault == true { sure = .forever(files) }
         else if all.count == 1, case .folder(let f) = all[0] { sure = .folder(f) }
         else if wear.confirmDelete || files.count < all.count { sure = .trash(all) }
@@ -230,7 +234,11 @@ struct Acts: View {
         if model.inTrash {
             Button { Task { await model.restore(files) } } label: { Label("Restore", systemImage: "arrow.uturn.backward") }.help("Restore")
             Button { model.sure = .forever(files) } label: { Label("Delete for Good…", systemImage: "trash.slash") }.help("Delete for good")
+        } else if files.first?.chat == true {
+            if files.count > 1 { Button { model.saveCopies(files) } label: { Label("Save Copies…", systemImage: "square.and.arrow.down") }.help("Save copies on this Mac") }
+            Button { model.asking = .take(files) } label: { Label("Copy to Nimbus…", systemImage: "doc.on.doc") }.help("Copy to a folder in Nimbus")
         } else {
+            if files.count > 1 { Button { model.saveCopies(files) } label: { Label("Save Copies…", systemImage: "square.and.arrow.down") }.help("Save copies on this Mac") }
             if !files.isEmpty {
                 let on = files.allSatisfy(\.favorite)
                 Button { Task { await model.favorite(files) } } label: { Label(on ? "Remove from Favorites" : "Add to Favorites", systemImage: on ? "star.fill" : "star") }.help(on ? "Remove from Favorites" : "Add to Favorites")
@@ -240,6 +248,7 @@ struct Acts: View {
                 Button { model.asking = .put(files, copy: false) } label: { Label("Move to…", systemImage: "folder") }.help("Move to another folder")
                 Button { model.asking = .put(files, copy: true) } label: { Label("Copy to…", systemImage: "doc.on.doc") }.help("Copy to a folder")
                 Button { model.asking = .zip(files) } label: { Label("Make a ZIP…", systemImage: "doc.zipper") }.help("Make a ZIP")
+                Button { Task { await model.sending(files) } } label: { Label("Send to a Chat…", systemImage: "paperplane") }.help("Send to a Telegram chat")
                 }
             }
             if model.place.view == "person", let p = model.person, !files.isEmpty {
@@ -327,6 +336,9 @@ struct AskSheet: View {
             case .newer: NewerSheet(model: model, close: close)
             case .report: ReportSheet(model: model, close: close)
             case .person(let p): NameSheet(title: p.name.isEmpty ? "Add a Name" : "Rename", yes: "Save", now: p.name, file: false, about: "If someone else already has this name, they're joined into one person.", close: close) { name in await model.name(p, name) }
+            case .send(let files, let what, let note): SendSheet(model: model, files: files, what: what, note: note, close: close)
+            case .takeAll(let w): TakeAllSheet(model: model, whole: w, close: close)
+            case .take(let files): PutSheet(title: "Copy \(of(files)) to…", yes: "Copy", from: nil, also: true, close: close) { to in await model.takeFromChat(files, to) }
             case .samePerson(let p, let others): SameSheet(model: model, person: p, others: others, close: close)
             }
         }

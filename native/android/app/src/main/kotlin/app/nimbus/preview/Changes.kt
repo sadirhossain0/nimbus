@@ -51,6 +51,9 @@ sealed interface Asking {
     data class NamePerson(val p: Person) : Asking
     data class SamePerson(val p: Person, val others: List<Person>) : Asking
     data class HidePerson(val p: Person) : Asking
+    data class Take(val files: List<Item>) : Asking
+    class TakeAll(val whole: Chats.Whole) : Asking
+    class Send(val files: List<Item>, val what: String, val note: String) : Asking
     data class Trash(val files: List<Item>) : Asking
     data class DeleteForever(val files: List<Item>?) : Asking
 }
@@ -85,6 +88,9 @@ fun Ask(a: Asking, m: Model) {
         is Asking.Tags -> TagsDialog(a.files, m, close)
         is Asking.RenameMany -> RenameManyDialog(a.files, m, close)
         is Asking.Put -> PutDialog((if (a.copy) "Copy " else "Move ") + (if (a.files.size == 1) "“${a.files[0].name}”" else count(a.files.size)) + " to…", if (a.copy) "Copy here" else "Move here", a.files.map { it.folder }.distinct().singleOrNull(), a.copy, m, close) { m.put(a.files, it, a.copy) }
+        is Asking.Take -> PutDialog("Copy ${if (a.files.size == 1) "“${a.files[0].name}”" else count(a.files.size)} to…", "Copy here", null, true, m, close) { m.takeFromChat(a.files, it) }
+        is Asking.TakeAll -> TakeAllDialog(a.whole, m, close)
+        is Asking.Send -> SendDialog(a, m, close)
         is Asking.Unpack -> PutDialog("Put in…", "Put here", null, true, m, close) { m.reader.toNimbus(a.f, a.paths, it) }
         is Asking.Zip -> ZipDialog(a.files, m, close)
         is Asking.Password -> PasswordDialog(a, close)

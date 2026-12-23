@@ -55,7 +55,7 @@ extension Model {
         viewing = files
     }
     func turn() {
-        guard let f = photo else { return }
+        guard let f = photo, !f.chat else { return }
         viewing[at].turn = (f.turn + 90) % 360
         turning += 1
         Task {
@@ -203,8 +203,8 @@ struct PhotoPage: View {
         default:
             switch e.charactersIgnoringModifiers?.lowercased() {
             case "r": model.turn()
-            case "e": if model.photo?.vault == false { model.editing = model.photo }
-            case "s": if let f = model.photo { Task { await model.favorite([f]) } }
+            case "e": if model.photo?.vault == false, model.photo?.chat == false { model.editing = model.photo }
+            case "s": if let f = model.photo, !f.chat { Task { await model.favorite([f]) } }
             case "+", "=": closer(1.4, room)
             case "-": closer(1 / 1.4, room)
             case "0": whole()
@@ -218,7 +218,11 @@ struct PhotoPage: View {
 struct PhotoTools: View {
     @ObservedObject var model: Model
     var body: some View {
-        if let f = model.photo {
+        if let f = model.photo, f.chat {
+            Button { model.slideshow() } label: { Label("Slideshow", systemImage: "play.fill") }.disabled(model.viewing.count < 2).help("Slideshow")
+            Button { Task { await model.share(f) } } label: { Label("Share", systemImage: "square.and.arrow.up") }.help("Share")
+            Button { model.asking = .take([f]) } label: { Label("Copy to Nimbus…", systemImage: "doc.on.doc") }.help("Copy to a folder in Nimbus")
+        } else if let f = model.photo {
             Button { Task { await model.favorite([f]) } } label: { Label(f.favorite ? "Remove from Favorites" : "Add to Favorites", systemImage: f.favorite ? "star.fill" : "star") }.help(f.favorite ? "Remove from Favorites (S)" : "Add to Favorites (S)")
             Button { model.turn() } label: { Label("Turn", systemImage: "rotate.right") }.help("Turn (R)")
             if !f.vault { Button { model.editing = f } label: { Label("Edit", systemImage: "slider.horizontal.3") }.help("Edit (E)") }

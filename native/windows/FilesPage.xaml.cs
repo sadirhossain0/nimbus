@@ -13,7 +13,7 @@ public partial class FilesPage : UserControl
 {
     /// <summary>Name for the engine ("home" is only here), icon, and its number in the overview.</summary>
     private static readonly (string View, string Icon)[] Views =
-        [("home", "\uE80F"), ("recent", "\uE81C"), ("favorites", "\uE734"), ("all", "\uE8FD"), ("photos", "\uE91B"), ("videos", "\uE714"), ("places", "\uE707"), ("people", "\uE716"), ("music", "\uE8D6"), ("documents", "\uE8A5"), ("vault", "\uE72E"), ("offline", "\uE896"), ("trash", "\uE74D"), ("storage", "\uEDA2")];
+        [("home", "\uE80F"), ("recent", "\uE81C"), ("favorites", "\uE734"), ("all", "\uE8FD"), ("photos", "\uE91B"), ("videos", "\uE714"), ("places", "\uE707"), ("people", "\uE716"), ("music", "\uE8D6"), ("documents", "\uE8A5"), ("vault", "\uE72E"), ("offline", "\uE896"), ("trash", "\uE74D"), ("storage", "\uEDA2"), ("chats", "\uE8F2")];
     private static readonly (string Id, string Words)[] Orders = [("newest", "Newest first"), ("oldest", "Oldest first"), ("name", "Name"), ("largest", "Largest first")];
 
     public MainWindow Main { get; set; } = null!;
@@ -70,6 +70,7 @@ public partial class FilesPage : UserControl
             x.IsVisibleChanged += (_, _) => Map.Cover(Viewing);
         }
         Jobs.ItemsSource = jobs;
+        ConnectChats();
         foreach (var (id, words) in Orders)
         {
             var item = new MenuItem { Header = words, IsCheckable = true, IsChecked = id == likes.Sort };
@@ -121,6 +122,7 @@ public partial class FilesPage : UserControl
         Map.Forget();
         LeavePeople();
         LeaveStorage();
+        ForgetChats();
         ClearFound();
         person = null;
         memories = null;
@@ -167,13 +169,16 @@ public partial class FilesPage : UserControl
 
     private void Update()
     {
-        PageTitle.Text = place.View != "person" ? place.Title : PersonName == "" ? "No name yet" : PersonName;
+        PageTitle.Text = InChat ? ChatName(place.Folder) : place.View != "person" ? place.Title : PersonName == "" ? "No name yet" : PersonName;
         PersonButton.Visibility = place.View == "person" && person != null ? Visibility.Visible : Visibility.Collapsed;
         Back.Visibility = before.Count > 0 || Words != "" || picks.Any ? Visibility.Visible : Visibility.Collapsed;
         UploadMore.IsEnabled = FilterButton.IsEnabled = Upload.IsEnabled = SearchBox.IsEnabled = loaded;
         Busy.Visibility = refreshing ? Visibility.Visible : Visibility.Hidden;
         SearchHint.Visibility = SearchBox.Text == "" ? Visibility.Visible : Visibility.Collapsed;
-        LookButton.Visibility = Sort.Visibility = AtStart || OnMap || OnPeople || OnStorage || InVault && !VaultOpen ? Visibility.Collapsed : Visibility.Visible;
+        FilterButton.Visibility = WithChats ? Visibility.Collapsed : Visibility.Visible;
+        SearchHint.Text = InChat ? "Search this chat" : WithChats ? "Find a chat" : "Search names and tags";
+        LookButton.Visibility = Sort.Visibility = place.View == "chats" || AtStart || OnMap || OnPeople || OnStorage || InVault && !VaultOpen ? Visibility.Collapsed : Visibility.Visible;
+        if (InChat) Sort.Visibility = Visibility.Collapsed;
         FilterButton.SetResourceReference(ForegroundProperty, picks.Any ? "AccentTextFillColorPrimaryBrush" : "TextFillColorPrimaryBrush");
         FolderButton.Visibility = place.View is "home" or "folder" ? Visibility.Visible : Visibility.Collapsed;
         LockButton.Visibility = InVault && VaultOpen ? Visibility.Visible : Visibility.Collapsed;
@@ -248,6 +253,7 @@ public partial class FilesPage : UserControl
             if (mine != turn) return;
             if (!OnStorage) LeaveStorage();
             CopiesNote.Visibility = Visibility.Collapsed;
+            if (!WithChats) LeaveChats();
             vault = (string?)over["vault"] ?? "none";
             Update();
             ShowDoor(at.View == "vault" && !VaultOpen);
@@ -266,6 +272,7 @@ public partial class FilesPage : UserControl
             }
             var home = at.View == "home" && words == "" && !filters.Any;
             ClearFound();
+            if (at.View is "chats" or "chat") { await ListChats(over, at, words, top, mine); return; }
             if (at.View is "places" or "people" or "storage" && words == "" && !filters.Any)
             {
                 if (mine != turn) return;
@@ -342,7 +349,7 @@ public partial class FilesPage : UserControl
             if (home && files.Count > 0) rows.Add(new Heading("Recent"));
             Bands(files);
         }
-        else rows.AddRange(Entries.Select(e => e is FolderEntry f ? (object)new FolderLine(f) : new FileLine((FileEntry)e, at.View != "vault" && (at.View != "folder" || words != "" || filtered))));
+        else rows.AddRange(Entries.Select(e => e is FolderEntry f ? (object)new FolderLine(f) : new FileLine((FileEntry)e, at.View is not ("vault" or "chat") && (at.View != "folder" || words != "" || filtered))));
         var scroll = Rows.Template.FindName("Scroll", Rows) as ScrollViewer;
         var was = top ? 0 : scroll?.VerticalOffset ?? 0;
         Rows.ItemsSource = rows;
@@ -368,7 +375,7 @@ public partial class FilesPage : UserControl
             var items = new List<SideItem>();
             foreach (var (view, icon) in Views)
             {
-                if (view == "all") items.Add(new("", "Library", "", null));
+                if (view is "all" or "chats") items.Add(new("", view == "all" ? "Library" : "Sharing", "", null));
                 items.Add(new(icon, new Place(view).Title, N(view == "all" ? (int)over["files"]! : (int?)over["counts"]![view] ?? 0), new(view)));
             }
             var folders = over["folders"]!.AsArray();
@@ -377,7 +384,7 @@ public partial class FilesPage : UserControl
             Side.ItemsSource = items;
             Total.Text = $"{Words_(over)}";
         }
-        Side.SelectedItem = Side.Items.Cast<SideItem>().FirstOrDefault(i => i.Place == place || place.View == "person" && i.Place?.View == "people" || place.View is "duplicates" or "missing" && i.Place?.View == "storage");
+        Side.SelectedItem = Side.Items.Cast<SideItem>().FirstOrDefault(i => i.Place == place || place.View == "person" && i.Place?.View == "people" || InChat && i.Place?.View == "chats" || place.View is "duplicates" or "missing" && i.Place?.View == "storage");
         listingSide = false;
     }
     private static string Words_(JsonNode over) => $"{Nimbus.Words.Size((long)over["bytes"]!)} · {Nimbus.Words.Count((int)over["files"]!)}";
@@ -522,7 +529,7 @@ public partial class FilesPage : UserControl
         if (all.Count == 1 && !InTrash && x is FileEntry f)
         {
             Add("Save a copy…", "\uE792", async () => await SaveCopy(f));
-            if (!f.Vault && place != new Place("folder", f.Folder)) Add("Show in its folder", "\uE8B7", () => Go(new("folder", f.Folder)));
+            if (!f.Vault && !f.Chat && place != new Place("folder", f.Folder)) Add("Show in its folder", "\uE8B7", () => Go(new("folder", f.Folder)));
         }
         if (menu.Items.Count > 0) menu.Items.Add(new Separator());
         foreach (var (words, icon, act) in Acts(all))
@@ -532,7 +539,7 @@ public partial class FilesPage : UserControl
             Add(key < 0 ? words : words[..key], icon, act);
             if (key >= 0) ((MenuItem)menu.Items[^1]!).InputGestureText = words[(key + 2)..^1];
         }
-        if (all is [FileEntry about])
+        if (all is [FileEntry { Chat: false } about])
         {
             menu.Items.Add(new Separator());
             Add("Details", "\uE946", async () => await ShowDetails(about));
@@ -566,7 +573,7 @@ public partial class FilesPage : UserControl
     {
         Update();
         var mine = ++turn;
-        await Task.Delay(120);
+        await Task.Delay(InChat ? 500 : 120);
         if (mine == turn) await List(true);
     }
     private void OnSearchKey(object sender, KeyEventArgs e)
@@ -604,14 +611,14 @@ public partial class FilesPage : UserControl
             case (ModifierKeys.Control | ModifierKeys.Shift, Key.N): if (loaded && FolderButton.IsVisible) OnNewFolder(this, e); break;
             case (ModifierKeys.Control, Key.A) when Listing && Keyboard.FocusedElement is not TextBox: Pick(Entries.Select(x => x.Id)); break;
             case (ModifierKeys.None, Key.Escape) when Chosen.Ids.Count > 0 && Keyboard.FocusedElement is not (TextBox or MenuItem): Pick([]); break;
-            case (ModifierKeys.None, Key.F2) when !InTrash && Picked.Count > 0: Later(() => Rename(Picked)); break;
-            case (ModifierKeys.None, Key.Delete) when Picked.Count > 0 && Keyboard.FocusedElement is not TextBox: Later(() => InTrash ? DeleteForever(FilesOf(Picked)) : Trash(Picked)); break;
+            case (ModifierKeys.None, Key.F2) when !InTrash && !InChat && Picked.Count > 0: Later(() => Rename(Picked)); break;
+            case (ModifierKeys.None, Key.Delete) when !InChat && Picked.Count > 0 && Keyboard.FocusedElement is not TextBox: Later(() => InTrash ? DeleteForever(FilesOf(Picked)) : Trash(Picked)); break;
             case (ModifierKeys.Control, Key.O): if (loaded && Upload.IsVisible) OnUpload(this, e); break;
             case (ModifierKeys.Control | ModifierKeys.Shift, Key.O): if (loaded && Upload.IsVisible) OnUploadFolder(this, e); break;
             case (ModifierKeys.Control, Key.V) when Keyboard.FocusedElement is not TextBox: Later(Paste); break;
-            case (ModifierKeys.Control | ModifierKeys.Shift, Key.F): if (loaded) Later(PickFilters); break;
+            case (ModifierKeys.Control | ModifierKeys.Shift, Key.F): if (loaded && !WithChats) Later(PickFilters); break;
             case (ModifierKeys.Control, Key.OemComma): Later(ShowSettings); break;
-            case (ModifierKeys.Alt, Key.Enter) when Picked is [FileEntry one]: Later(() => ShowDetails(one)); break;
+            case (ModifierKeys.Alt, Key.Enter) when Picked is [FileEntry { Chat: false } one]: Later(() => ShowDetails(one)); break;
             case (ModifierKeys.Control, Key.D1): Look(true); break;
             case (ModifierKeys.Control, Key.D2): Look(false); break;
             case (ModifierKeys.Alt, Key.Left): GoBack(); break;

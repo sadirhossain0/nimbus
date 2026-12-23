@@ -21,6 +21,8 @@ struct Item: Identifiable, Hashable {
     let opens: String
     /// In the private vault.
     let vault: Bool
+    /// In a Telegram chat, not stored.
+    let chat: Bool
     /// There's a copy on this Mac.
     let offline: Bool
     /// Stored twice, and this isn't the one to keep.
@@ -45,8 +47,9 @@ struct Item: Identifiable, Hashable {
         hasThumb = a["hasThumb"] as? Bool ?? false
         complete = a["complete"] as? Bool ?? true
         tags = a["tags"] as? [String] ?? []
-        note = a["note"] as? String ?? ""
+        note = a["note"] as? String ?? a["text"] as? String ?? ""
         opens = a["opens"] as? String ?? ""
+        chat = a["chat"] as? Bool ?? false
         vault = a["vault"] as? Bool ?? false
         offline = a["offline"] as? Bool ?? false
         copy = a["copy"] as? Bool ?? false
@@ -80,7 +83,7 @@ enum Entry: Identifiable, Hashable {
 struct Place: Hashable {
     var view: String
     var folder = "/"
-    static let views = ["home", "recent", "favorites", "all", "photos", "videos", "places", "people", "music", "documents", "vault", "offline", "trash", "storage"].map { Place(view: $0) }
+    static let views = ["home", "recent", "favorites", "all", "photos", "videos", "places", "people", "music", "documents", "vault", "offline", "trash", "storage", "chats"].map { Place(view: $0) }
     var title: String {
         switch view {
         case "folder": return folder == "/" ? "My Files" : (folder as NSString).lastPathComponent
@@ -89,6 +92,8 @@ struct Place: Hashable {
         case "offline": return "Offline Files"
         case "duplicates": return "Stored Twice"
         case "missing": return "Missing Parts"
+        case "chats": return "Telegram Chats"
+        case "chat": return "Telegram Chat"
         default: return view.capitalized
         }
     }
@@ -108,6 +113,7 @@ struct Place: Hashable {
         case "offline": return "arrow.down.circle"
         case "trash": return "trash"
         case "storage": return "internaldrive"
+        case "chats", "chat": return "bubble.left.and.bubble.right"
         case "duplicates", "missing": return "checkmark.circle"
         default: return "folder"
         }
@@ -120,6 +126,7 @@ struct Shown: Hashable {
     /// The first page, with nothing being looked for.
     var start: Bool { place.view == "home" && words.isEmpty && !picks.any }
     var map: Bool { place.view == "places" && words.isEmpty && !picks.any }
+    var chats: Bool { place.view == "chats" }
     var storage: Bool { place.view == "storage" && words.isEmpty && !picks.any }
     var people: Bool { place.view == "people" && words.isEmpty && !picks.any }
 }
@@ -167,7 +174,7 @@ final class Model: ObservableObject {
     @Published private(set) var shown: Shown?
     @Published private(set) var overview = Overview()
     @Published private(set) var entries: [Entry] = []
-    @Published var query = "" { didSet { if query != oldValue { showSoon(after: 0.12) } } }
+    @Published var query = "" { didSet { if query != oldValue { showSoon(after: inChat ? 0.5 : 0.12) } } }
     @Published var picks = Picks() { didSet { if picks != oldValue { showSoon() } } }
     @Published private(set) var understood: [Understood] = []
     /// Whether the filter window is open.
@@ -201,6 +208,7 @@ final class Model: ObservableObject {
     @Published var reading = false
     private(set) lazy var reader = Reader(self)
     private(set) lazy var atlas = Atlas(self)
+    private(set) lazy var chats = Chats(self)
     /// Whether the scanner is open. The rest about it is in `scanner`.
     @Published var scanning = false
     private(set) lazy var scanner = Scanner(self)
@@ -370,6 +378,7 @@ final class Model: ObservableObject {
         films.close()
         music.stop()
         atlas.forget()
+        chats.forget()
         (person, inside) = (nil, nil)
         scanner.forget()
         (asking, sure, said, newer) = (nil, nil, nil, nil)
@@ -400,6 +409,7 @@ final class Model: ObservableObject {
         guard !refreshing else { return }
         refreshing = true
         defer { refreshing = false }
+        if loaded, inChat || place.view == "chats" { chats.leave(); await show() }
         do {
             let a = try await Engine.object("ready")
             save(a["saved"])
@@ -444,6 +454,7 @@ final class Model: ObservableObject {
         if reading { reader.close() }
         viewing = []
         atlas.leave()
+        if to.view == "chat" || inChat { place = to; chats.leave() }
         place = to
         chosen = []
         query = ""
@@ -489,13 +500,15 @@ final class Model: ObservableObject {
             let request: [String: Any] = ["view": ["home", "storage"].contains(at.view) ? "all" : ["places", "people"].contains(at.view) ? "photos" : at.view, "folder": at.folder, "query": words, "filters": picks.request, "sort": self.sort]
             let vault = o["vault"] as? String ?? ""
             // The map asks for its own, and a locked vault has nothing to show.
-            if !next.start && !next.map && !next.people && !next.storage && (at.view != "vault" || vault == "open") {
+            if !next.start && !next.map && !next.people && !next.storage && !next.chats && at.view != "chat" && (at.view != "vault" || vault == "open") {
                 let a = try await Engine.object("list", request)
                 person = (a["person"] as? [String: Any]).flatMap { Person($0) }
                 freed = (a["freed"] as? NSNumber)?.int64Value ?? 0
                 understood = (a["understood"] as? [[String: Any]] ?? []).map { Understood(label: $0["label"] as? String ?? "", left: $0["rest"] as? String ?? "") }
                 list = (a["folders"] as? [[String: Any]] ?? []).map { .folder(Folder($0)) } + (a["files"] as? [[String: Any]] ?? []).map { .file(Item($0)) }
             }
+            if next.chats { try await self.chats.load() }
+            if at.view == "chat" { list = try await self.chats.list(at.folder, words).map { .file($0) } }
             let old = next.start ? try await Engine.object("memories") : [:]
             // A slow earlier answer must not replace a later one.
             guard at == self.place, words == self.query.trimmingCharacters(in: .whitespaces), picks == self.picks else { return }
@@ -514,7 +527,7 @@ final class Model: ObservableObject {
             if at.view == "person" { self.person = person }
             if words != self.inside?.words { self.inside = nil }
             self.shown = next
-            if words.isEmpty || at.view == "vault" || at.view == "trash" { self.inside = nil; return }
+            if words.isEmpty || next.chats || at.view == "chat" || at.view == "vault" || at.view == "trash" { self.inside = nil; return }
             // Not for every letter.
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled, self.shown == next else { return }

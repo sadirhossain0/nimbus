@@ -139,6 +139,13 @@ public partial class FilesPage
             yield return ("Delete for good…", "\uE74D", async () => await DeleteForever(files));
             yield break;
         }
+        if (InChat)
+        {
+            if (files.Count > 1) yield return ("Save copies…", "\uE792", async () => await SaveCopies(files));
+            yield return ("Copy to Nimbus…", "\uE8C8", async () => await Take(files));
+            yield break;
+        }
+        if (files.Count > 1) yield return ("Save copies…", "\uE792", async () => await SaveCopies(files));
         if (files.Count > 0)
         {
             var on = files.All(f => f.Favorite);
@@ -154,6 +161,7 @@ public partial class FilesPage
                 yield return ("Move to…", "\uE8DE", async () => await Put(files, false));
                 yield return ("Copy to…", "\uE8C8", async () => await Put(files, true));
                 yield return ("Make a ZIP…", "\uF012", async () => await MakeZip(files));
+                yield return ("Send to a chat…", "\uE724", async () => await Send(files));
             }
         }
         if (place.View == "person" && files.Count > 0) yield return (PersonName == "" ? "This is someone else" : $"This isn't {PersonName}", "\uE711", async () => await NotPerson(files));

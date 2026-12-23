@@ -40,6 +40,8 @@ data class Item(
     val offline: Boolean = false,
     /** Stored twice, and this isn't the one to keep. */
     val copy: Boolean = false,
+    /** In a Telegram chat, not stored. */
+    val chat: Boolean = false,
 )
 data class Listing(val folders: List<Folder> = emptyList(), val files: List<Item> = emptyList())
 data class Overview(val files: Int = 0, val bytes: Long = 0, val folders: List<Folder> = emptyList(), val recent: List<Item> = emptyList(), val trash: Int = 0, val tags: List<String> = emptyList(), val exts: List<String> = emptyList())
@@ -52,6 +54,7 @@ data class Place(val view: String, val folder: String = "/") {
     val title get() = when (view) {
         "home" -> "Nimbus"; "vault" -> "Private vault"; "offline" -> "Offline files"; "duplicates" -> "Stored twice"; "missing" -> "Missing parts"; "folder" -> if (folder == "/") "Files" else folder.substringAfterLast('/')
         "person" -> "No name yet"
+        "chats" -> "Telegram chats"; "chat" -> "Telegram chat"
         else -> view.replaceFirstChar { it.uppercase() }
     }
 }
@@ -113,6 +116,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     val reader = Reader(this)
     val atlas = Atlas(this)
     val scanner = Scanner(this)
+    val chats = Chats(this)
     internal fun later(work: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) { viewModelScope.launch(block = work) }
     internal fun reload() = show()
     override fun onCleared() { films.close(); music.stop(); Going.mine = { null } }
@@ -220,7 +224,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     /** Nothing of the last library stays on screen. */
     private fun clearScreen() {
         Pictures.forget()
-        films.close(); music.stop(); reader.close(); atlas.forget(); scanner.forget()
+        films.close(); music.stop(); reader.close(); atlas.forget(); scanner.forget(); chats.forget()
         person = null; inside = null; costly = null
         before.clear()
         place = Place("home"); listing = Listing(); listed = null; overview = Overview(); query = null; picks = Picks(); understood = emptyList(); unfinished = emptyList(); details = null; viewing = null; editing = null; memories = "" to emptyList(); asking = null; chosen = emptyMap(); newer = null; pages.clear()
@@ -445,6 +449,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     fun refresh() {
         if (refreshing) return
         refreshing = true
+        if (loaded && place.view in listOf("chat", "chats")) { chats.leave(); show() }
         viewModelScope.launch {
             try {
                 val a = Engine.ask("ready") as JSONObject
@@ -484,6 +489,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     fun go(to: Place) {
         chosen = emptyMap()
         if (to == place) return
+        if (to.view == "chat") chats.leave()
         before.add(place)
         place = to
         query = null; picks = Picks()
@@ -504,7 +510,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         place = before.removeLastOrNull() ?: return
         show()
     }
-    fun search(words: String) { query = words; show(wait = 120) }
+    fun search(words: String) { query = words; show(wait = if (place.view == "chat") 500 else 120) }
     fun pick(p: Picks) { picks = p; show() }
     fun look(grid: Boolean) { this.grid = grid; likes.edit().putBoolean("grid", grid).apply() }
     fun sortBy(by: String) { sort = by; likes.edit().putString("sort", by).apply(); show() }
@@ -527,6 +533,12 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                     overview = Overview(a.getInt("files"), a.getLong("bytes"), a.getJSONArray("folders").map(::folder), a.getJSONArray("recent").map(::item), a.getJSONObject("counts").getInt("trash"), a.getJSONArray("tags").words(), a.getJSONArray("exts").words())
                     val old = Engine.ask("memories") as JSONObject
                     memories = old.getString("title") to old.getJSONArray("years").map { Memory(it.getString("title"), it.getLong("date"), it.getJSONArray("files").map(::item)) }.filter { it.files.isNotEmpty() }
+                } else if (at.view == "chats") {
+                    listing = Listing(); understood = emptyList()
+                    chats.load()
+                } else if (at.view == "chat") {
+                    understood = emptyList()
+                    listing = Listing(files = chats.list(at.folder, words))
                 } else if (at.view == "storage" && !next.looking) {
                     room = Room(Engine.ask("storage") as JSONObject)
                     listing = Listing(); understood = emptyList()
@@ -546,7 +558,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                 listed = next
                 if (chosen.isNotEmpty()) chosen = onScreen().filter { it.key in chosen }.associateBy { it.key }
                 follow()
-                if (words.isEmpty() || at.view in listOf("vault", "trash")) { inside = null; return@guarded }
+                if (words.isEmpty() || at.view in listOf("vault", "trash", "chats", "chat")) { inside = null; return@guarded }
                 // Not for every letter.
                 delay(250)
                 inside = inside(words, Engine.ask("smartFound", *request) as JSONObject)
@@ -633,7 +645,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     fun hand(f: Item, after: After) = transfer(app.getString(if (after == After.Open) R.string.opening else R.string.fetching, f.name)) {
         ready = Triple(fetch(f.key, it.op), f.mime, after)
     }
-    private suspend fun fetch(key: String, op: String?) = File((Engine.ask("open", "key" to key, "op" to op) as JSONObject).getString("path"))
+    internal suspend fun fetch(key: String, op: String?) = File((Engine.ask("open", "key" to key, "op" to op) as JSONObject).getString("path"))
     /** The whole picture for the viewer; null when it can't be fetched. */
     suspend fun picture(f: Item): File? = try { fetch(f.key, null) } catch (e: Engine.Problem) { null }
 
@@ -653,7 +665,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         val hidden = place.view == "vault"
         if (hidden && vault != "open") { said = Said("Unlock the vault first"); return }
         // Outside a folder they go to the top one.
-        val to = place.folder
+        val to = if (place.view == "folder") place.folder else "/"
         viewModelScope.launch {
             guarded {
                 val found = withContext(Dispatchers.IO) { readable { outside.found(uris) } }
@@ -795,6 +807,8 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         if (place.folder == d.path) place = d.path.substringBeforeLast('/').let { if (it.isEmpty()) Place("folder") else Place("folder", it) }
     }
     fun rename(f: Item, name: String) = change("Renaming", null, "rename", "key" to f.key, "name" to name)
+    fun takeFromChat(files: List<Item>, to: String) = change("Copying to Nimbus", null, "chatTake", "keys" to keys(files), "folder" to to) { said = Said((it as JSONObject).getString("words")) }
+    fun send(files: List<Item>, chat: String) = change("Sending", null, "chatSend", "keys" to keys(files), "chat" to chat) { said = Said((it as JSONObject).getString("words")) }
     fun put(files: List<Item>, to: String, copy: Boolean) {
         val where = if (to == "/") "My files" else to.substringAfterLast('/')
         change(if (copy) "Copying" else "Moving", "${of(files)} ${if (copy) "copied" else "moved"} to $where", if (copy) "copy" else "move", "keys" to keys(files), "folder" to to)
@@ -856,8 +870,8 @@ private fun folder(a: JSONObject) = Folder(a.getString("path"), a.getString("nam
 internal fun item(a: JSONObject) = Item(
     a.getString("key"), a.getString("name"), a.getString("folder"), a.getLong("size"), a.getLong("date"), a.getString("mime"), a.getString("category"),
     a.getBoolean("favorite"), a.getBoolean("hasThumb"), if (a.isNull("seconds")) 0 else a.getInt("seconds"), a.getBoolean("complete"),
-    a.getJSONArray("tags").words(), if (a.isNull("note")) null else a.getString("note"), a.optInt("turn"), if (a.isNull("opens")) null else a.getString("opens"),
-    a.optBoolean("vault"), a.optBoolean("offline"), a.optBoolean("copy"),
+    a.getJSONArray("tags").words(), if (!a.isNull("note")) a.getString("note") else if (a.has("text") && !a.isNull("text")) a.getString("text") else null, a.optInt("turn"), if (a.isNull("opens")) null else a.getString("opens"),
+    a.optBoolean("vault"), a.optBoolean("offline"), a.optBoolean("copy"), a.optBoolean("chat"),
 )
 internal fun <T> JSONArray.map(f: (JSONObject) -> T): List<T> = (0 until length()).map { f(getJSONObject(it)) }
 internal fun JSONArray.words(): List<String> = (0 until length()).map { getString(it) }

@@ -22,6 +22,7 @@ struct Files: View {
                 Chips(model: model)
                 InsideStrips(model: model)
                 CopiesBar(model: model)
+                ChatBar(model: model, chats: model.chats)
                 Content(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
                 PickedBar(model: model)
                 MusicBar(music: model.music)
@@ -40,11 +41,11 @@ struct Files: View {
                 }
                 return true
             }
-            .navigationTitle(model.photo?.name ?? (model.film ? "Video" : model.reading ? model.reader.title : model.place.view == "person" ? model.person?.title ?? "No name yet" : model.place.title))
+            .navigationTitle(model.photo?.name ?? (model.film ? "Video" : model.reading ? model.reader.title : model.place.view == "person" ? model.person?.title ?? "No name yet" : model.inChat ? model.chats.name(model.place.folder) : model.place.title))
             .navigationSubtitle(subtitle)
             .toolbar { tools }
         }
-        .searchable(text: $model.query, placement: .toolbar, prompt: "Search names and tags")
+        .searchable(text: $model.query, placement: .toolbar, prompt: model.inChat ? "Search this chat" : model.place.view == "chats" ? "Find a chat" : "Search names and tags")
         .quickLookPreview($model.preview)
         .onAppear {
             // ⌘V outside a text field: files copied in Finder, or a picture.
@@ -71,7 +72,7 @@ struct Files: View {
         if model.film { return "" }
         if model.reading { return model.reader.about }
         if !model.viewing.isEmpty { return model.viewing.count > 1 ? "\(model.at + 1) of \(model.viewing.count)" : "" }
-        guard let s = model.shown, s.place == model.place, !s.start, !s.map, !s.people, !s.storage else { return "" }
+        guard let s = model.shown, s.place == model.place, !s.start, !s.map, !s.people, !s.storage, !s.chats, !model.inChat else { return "" }
         let folders = model.entries.filter { if case .folder = $0 { return true } else { return false } }.count
         let files = model.entries.count - folders
         return folders == 0 ? count(files) : "\(folders == 1 ? "1 folder" : "\(folders) folders"), \(count(files))"
@@ -90,7 +91,7 @@ struct Files: View {
         if model.place.view == "person", let p = model.person { PersonMenu(model: model, person: p) }
         if model.place.view == "vault", model.vault == "open" { Button { Task { await model.lockVault() } } label: { Label("Lock Vault", systemImage: "lock") }.help("Lock the vault") }
         Button { model.filtering.toggle() } label: { Label("Filters", systemImage: model.picks.any ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") }
-            .disabled(!model.loaded).help("Filters (⇧⌘F)")
+            .disabled(!model.loaded || model.chatting).help("Filters (⇧⌘F)")
             .popover(isPresented: $model.filtering, arrowEdge: .bottom) { FilterView(model: model) }
         Picker("View", selection: $model.look) {
             Label("Icons", systemImage: "square.grid.2x2").tag(Look.grid)
@@ -105,13 +106,13 @@ struct Files: View {
                 Text("Largest First").tag("largest")
             }
             .pickerStyle(.inline)
-        } label: { Label("Sort", systemImage: "arrow.up.arrow.down") }.help("Sort")
+        } label: { Label("Sort", systemImage: "arrow.up.arrow.down") }.disabled(model.chatting).help("Sort")
         if model.place.view == "trash" {
             Button("Empty Trash") { model.sure = .empty }.disabled(model.overview.counts["trash"] ?? 0 == 0).help("Delete everything here for good")
         } else {
             Button { model.asking = .newFolder(model.place.folder) } label: { Label("New Folder", systemImage: "folder.badge.plus") }.disabled(!model.canAdd).help("New folder")
             Button { model.scanner.start(model.place.folder) } label: { Label("Scan", systemImage: "doc.viewfinder") }.disabled(!model.canAdd).help("Scan a document")
-            Button { model.pick() } label: { Label("Upload", systemImage: "arrow.up.doc") }.disabled(!model.loaded || model.shut).help("Upload files or folders to this folder")
+            Button { model.pick() } label: { Label("Upload", systemImage: "arrow.up.doc") }.disabled(!model.loaded || model.shut || model.chatting).help("Upload files or folders to this folder")
         }
     }
 }
@@ -121,9 +122,10 @@ private struct Side: View {
     @Binding var leaving: Bool
 
     var body: some View {
-        List(selection: Binding<Place?>(get: { model.place.view == "person" ? Place(view: "people") : ["duplicates", "missing"].contains(model.place.view) ? Place(view: "storage") : model.place }, set: { if let p = $0 { model.go(p) } })) {
+        List(selection: Binding<Place?>(get: { model.place.view == "person" ? Place(view: "people") : ["duplicates", "missing"].contains(model.place.view) ? Place(view: "storage") : model.inChat ? Place(view: "chats") : model.place }, set: { if let p = $0 { model.go(p) } })) {
             ForEach(Place.views.prefix(3), id: \.self) { row($0) }
-            Section("Library") { ForEach(Place.views.dropFirst(3), id: \.self) { row($0) } }
+            Section("Library") { ForEach(Place.views.dropFirst(3).dropLast(), id: \.self) { row($0) } }
+            Section("Sharing") { ForEach(Place.views.suffix(1), id: \.self) { row($0) } }
             if !model.overview.folders.isEmpty {
                 Section("Folders") {
                     ForEach(model.overview.folders) { f in
@@ -202,6 +204,10 @@ private struct Content: View {
     var body: some View {
         if !model.loaded && !model.refreshing {
             Message(symbol: "wifi.slash", title: "Your files couldn't be loaded") { Button("Try Again") { Task { await model.refresh() } } }
+        } else if model.place.view == "chats" {
+            ChatsPage(model: model, chats: model.chats)
+        } else if model.inChat, model.shown?.place != model.place || model.shown?.words != model.words || model.chats.loading || model.chats.failed {
+            ChatWait(model: model, chats: model.chats)
         } else if let s = model.shown {
             let home = s.start
             if s.map {
@@ -219,7 +225,7 @@ private struct Content: View {
             } else if model.look == .grid {
                 Grid(model: model).id(s)
             } else {
-                Lines(model: model, places: s.place.view != "folder" || !s.words.isEmpty || s.picks.any).id(s)
+                Lines(model: model, places: s.place.view != "chat" && s.place.view != "folder" || !s.words.isEmpty || s.picks.any).id(s)
             }
         } else {
             ProgressView()
@@ -227,7 +233,9 @@ private struct Content: View {
     }
 
     @ViewBuilder private func empty(_ s: Shown) -> some View {
-        if !s.words.isEmpty || s.picks.any {
+        if s.place.view == "chat" {
+            Message(symbol: s.words.isEmpty ? "bubble.left.and.bubble.right" : "magnifyingglass", title: s.words.isEmpty ? "Nothing here yet" : "Nothing found", text: s.words.isEmpty ? "There are no files of this kind in this chat." : "No file in this chat fits “\(s.words)”.")
+        } else if !s.words.isEmpty || s.picks.any {
             Message(symbol: "magnifyingglass", title: model.inside?.any == true ? "No names match" : "Nothing found", text: s.picks.any || !model.understood.isEmpty ? "No file here is like that." : "No file here is called “\(s.words)”.")
         } else if ["home", "folder"].contains(s.place.view) {
             Message(symbol: "arrow.up.doc", title: s.place.view == "home" ? "No files yet" : "This folder is empty", text: "Drop files here, or press Upload.") {
@@ -327,6 +335,7 @@ private struct Grid: View {
                         .onTapGesture(count: 2) { Task { await model.open(e) } }
                         .simultaneousGesture(TapGesture().onEnded { model.pick(e, NSEvent.modifierFlags) })
                         .contextMenu { Choices(model: model, all: model.chosen.contains(e.id) ? model.picked : [e]) }
+                        .onAppear { if model.inChat, e.id == model.entries.last?.id { Task { await model.chats.loadMore() } } }
                         .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityAction { Task { await model.open(e) } }
                     }
                 }
@@ -422,7 +431,7 @@ private struct Lines: View {
                     case .folder(let f): Image(systemName: "folder.fill").foregroundStyle(Color(hex: f.colour)).frame(width: 24, height: 24)
                     case .file(let f): Preview(file: f, small: true).frame(width: 24, height: 24).clipShape(RoundedRectangle(cornerRadius: 4))
                     }
-                    Text(e.name).lineLimit(1).truncationMode(.middle)
+                    Text(e.name).lineLimit(1).truncationMode(.middle).onAppear { if model.inChat, e.id == model.entries.last?.id { Task { await model.chats.loadMore() } } }
                     if case .file(let f) = e {
                         if f.favorite { Image(systemName: "star.fill").font(.caption).foregroundStyle(.yellow).accessibilityLabel("Favorite") }
                         if f.offline { Image(systemName: "arrow.down.circle.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Kept offline").help("Kept offline") }
@@ -472,7 +481,7 @@ struct Choices: View {
                 Divider()
                 Button("Save a Copy…") { model.saveCopy(f) }
                 if !f.vault { Button("Share…") { Task { await model.share(f) } } }
-                if !f.vault, model.place != Place(view: "folder", folder: f.folder) { Button("Show in Its Folder") { model.go(Place(view: "folder", folder: f.folder)) } }
+                if !f.vault, !f.chat, model.place != Place(view: "folder", folder: f.folder) { Button("Show in Its Folder") { model.go(Place(view: "folder", folder: f.folder)) } }
             }
             Divider()
         }

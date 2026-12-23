@@ -575,6 +575,7 @@ impl Ui {
         let turn = f.turn.get() + 1;
         let (chat, chats) = (f.place.borrow().chat().map(String::from), f.place.borrow().view == "chats");
         f.search_box.set_placeholder_text(Some(if chats { "Find a chat" } else if chat.is_some() { "Search this chat" } else { "Search names and tags" }));
+        f.search_box.set_search_delay(if chat.is_some() { 500 } else { 150 });
         f.filter.set_visible(!chats && chat.is_none());
         f.chats.bar.set_reveal_child(chat.is_some());
         if !chats && chat.is_none() { f.chats.copies_at.set_reveal_child(false) }

@@ -374,6 +374,54 @@ enum Shots {
         for call in ["trash", "deleteForever"] { _ = try? await Engine.ask(call, ["keys": extra]) }
         model.go(all)
         await at(all)
+        // Telegram chats: the list, a group with topics copied as a whole, one file from another, and one sent.
+        let had = model.overview.files
+        let talks = Place(view: "chats")
+        model.go(talks)
+        await at(talks)
+        await shot("49o-chats")
+        func chat(_ name: String) -> Place { Place(view: "chat", folder: model.chats.all.first { $0.title == name }?.id ?? "") }
+        let street = chat("Street recordings")
+        model.go(street)
+        await at(street)
+        await shot("49p-topics")
+        model.chats.topic = 20
+        await ready("the topic") { model.entries.count == 35 }
+        model.chats.topic = nil
+        await ready("the whole group") { model.entries.count > 35 }
+        model.asking = .takeAll(model.chats.whole)
+        await shot("49q-copy-all")
+        model.asking = nil
+        await model.takeAll(model.chats.whole, "Street recordings", perTopic: true)
+        for _ in 0..<300 where model.chats.copies.first?.state != "done" {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            await model.chats.followCopies()
+        }
+        await model.show()
+        await shot("49r-copied-all")
+        need(model.overview.files == had + 130 && model.trouble == nil, "the group isn't copied: \(model.overview.files)")
+        let film = chat("Film club")
+        model.go(film)
+        await at(film)
+        model.chosen = Set(model.entries.prefix(2).map(\.id))
+        await shot("49s-chosen")
+        if let poster = Model.files(model.entries).first(where: { $0.kind == "photo" }) { await model.open(.file(poster)) }
+        await shot("49t-photo")
+        model.back()
+        await model.takeFromChat(Model.files(model.entries).filter { $0.name == "Watch list.txt" }, "/")
+        need(model.overview.files == had + 131 && model.trouble == nil, "the file isn't copied")
+        model.go(all)
+        await at(all)
+        await model.sending(Model.files(model.entries).filter { $0.name == "Welcome.txt" })
+        await shot("49u-send")
+        model.asking = nil
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        if let alex = model.chats.all.first(where: { $0.title == "Alex Morgan" }) { await model.send(Model.files(model.entries).filter { $0.name == "Welcome.txt" }, to: alex) }
+        await shot("49v-sent")
+        need(model.trouble == nil, "sending failed")
+        _ = try? await Engine.ask("deleteFolder", ["path": "/Street recordings"])
+        _ = try? await Engine.ask("deleteForever")
+        await model.show()
         // The private vault: set up, looked at, something deleted for good, locked, and opened again.
         /// Types into the window with password fields, and presses its button.
         func typed(_ words: [String], _ name: String? = nil) async {

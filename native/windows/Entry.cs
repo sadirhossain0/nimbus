@@ -22,6 +22,8 @@ public sealed record Place(string View, string Folder = "/")
         "offline" => "Offline files",
         "duplicates" => "Stored twice",
         "missing" => "Missing parts",
+        "chats" => "Telegram chats",
+        "chat" => "Telegram chat",
         _ => char.ToUpperInvariant(View[0]) + View[1..],
     };
 }
@@ -43,6 +45,8 @@ public sealed record FileEntry(string Id, string Name, string About, string Fold
 {
     /// <summary>In the private vault.</summary>
     public bool Vault { get; init; }
+    /// <summary>In a Telegram chat, not stored.</summary>
+    public bool Chat { get; init; }
     /// <summary>There's a copy on this computer.</summary>
     public bool Offline { get; init; }
     /// <summary>An earlier version of a file.</summary>
@@ -64,7 +68,7 @@ public sealed record FileEntry(string Id, string Name, string About, string Fold
         var size = complete ? Words.Size((long)a["size"]!) : "Parts missing";
         var here = (bool?)a["offline"] ?? false;
         return new((string)a["key"]!, (string)a["name"]!, $"{size} · {((bool?)a["copy"] == true ? "Extra copy" : here ? "Offline" : date)}", (string)a["folder"]!, (string)a["category"]!, (bool?)a["copy"] == true ? $"{size} · Extra copy" : here ? $"{size} · Offline" : size, date, (int?)a["seconds"] ?? 0, (bool)a["favorite"]!, (bool)a["hasThumb"]!, complete,
-            [.. a["tags"]?.AsArray().Select(t => (string)t!) ?? []], (string?)a["note"] ?? "", (int?)a["turn"] ?? 0) { Opens = (string?)a["opens"] ?? "", Vault = (bool?)a["vault"] ?? false, Offline = here, Copy = (bool?)a["copy"] ?? false };
+            [.. a["tags"]?.AsArray().Select(t => (string)t!) ?? []], (string?)a["note"] ?? (string?)a["text"] ?? "", (int?)a["turn"] ?? 0) { Opens = (string?)a["opens"] ?? "", Vault = (bool?)a["vault"] ?? false, Chat = (bool?)a["chat"] ?? false, Offline = here, Copy = (bool?)a["copy"] ?? false };
     }
 }
 

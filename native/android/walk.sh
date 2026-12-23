@@ -123,6 +123,13 @@ tap "Search"; adb shell input text mountains; see "Photos showing"; sleep 1; sho
 tap "Search"; adb shell input text Tickets; tap "More for Tickets.pdf"; see "Rename"; adb shell input swipe 160 560 160 160 400; tap "Copy to"; see "Copy here"; tap "Work"; shot 49i-copy; tap "Copy here"; sleep 2; tap "Close search"; tap "Home"
 chip "Storage"; see "on Telegram"; see "extra copy"; shot 49j-storage; adb shell input swipe 150 500 150 100 400; shot 49k-kinds; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; shot 49l-largest
 for _ in 1 2 3 4 5; do adb shell input swipe 150 150 150 550 200; done; sleep 1; tap "1 extra copy"; see "Extra copy"; tap "Choose extra copies"; shot 49m-twice; tap "Move to trash"; sleep 2; [ -z "$(where "Move to trash")" ] || tap "Move to trash"; see "Nothing is stored twice"; shot 49n-none; tap "Home"
+# Telegram chats: a group with topics copied as a whole, two files from another, and one sent.
+chip "Telegram chats"; see "Film club"; shot 49o-chats; tap "Street recordings"; see "130 items"; sleep 1; shot 49p-topics
+tap "All topics"; tap "Trains"; see "35 items"; shot 49q-one-topic; tap "Trains"; tap "All topics"; see "130 items"
+tap "Copy all to Nimbus"; see "Each topic in its own folder"; shot 49r-copy-all; tap 'Copy"'; sleep 2; shot 49s-copying; see "Close"; sleep 1; shot 49t-copied; tap "Close"
+adb shell input keyevent BACK; tap "Film club"; see "Watch list.txt"; hold "Watch list.txt"; shot 49u-chosen; tap "Copy to Nimbus"; see "My files"; tap "My files"; tap "Copy here"; see "“Watch list.txt” copied"; shot 49v-taken
+tap "Movie night poster.jpg"; see "Share"; sleep 1; shot 49w-photo; adb shell input keyevent BACK; tap "Back"; tap "Back"
+see "Search"; tap "Search"; adb shell input text Welcome; tap "More for Welcome.txt"; see "Rename"; adb shell input swipe 160 560 160 160 400; tap "Send to a chat"; see "Find a chat"; tap "Alex Morgan"; shot 49x-send; tap 'Send"'; see "Sent"; shot 49y-sent; tap "Close search"; tap "Home"
 chip "Private vault"; see "Your private vault"; shot 50-vault-new; tap "Set up vault"
 see "Choose a vault password"; adb shell input text gardengate; adb shell input keyevent ENTER; sleep 1; adb shell input text gardengate; sleep 1; shot 51-vault-password; tap 'Set up vault'
 see "Save your recovery key"; shot 52-recovery-key; tap "I saved my recovery key"; tap "Done"; see "Bank letter.pdf"; sleep 1; shot 53-vault

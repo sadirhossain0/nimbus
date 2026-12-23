@@ -75,7 +75,8 @@ Ticked: in all four.
 - [x] Search by what's in a photo; people; text in photos and PDFs. Not there yet: Bangla in photos (the current apps read it; here Bangla is only found in PDFs that carry their text)
 
 **With others**
-- [ ] Shared spaces, album links, upload links, sending to chats, saving from chats, downloader bot
+- [x] Telegram chats: opening, saving and copying what's in them into Nimbus, whole groups too (by topic), and sending files to a chat
+- [ ] Shared spaces, album links, upload links, downloader bot
 - [x] Storage: what takes the room and how to free it, missing parts, files stored twice, and whether everything is backed up
 - [ ] Activity: how long is left, and a notice when something long is finished
 

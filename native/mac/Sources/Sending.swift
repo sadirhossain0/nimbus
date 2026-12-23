@@ -43,7 +43,7 @@ extension Model {
         }
         var plan: [[String: Any]] = []
         // Outside a folder they go to the top one.
-        let folder = place.folder
+        let folder = place.view == "folder" ? place.folder : "/"
         guard await guarded({ plan = try await Engine.ask("plan", ["paths": urls.map(\.path), "folder": folder, "vault": hidden]) as? [[String: Any]] ?? [] }) else { return false }
         if plan.isEmpty {
             say(Said(words: "There are no files in it"))
