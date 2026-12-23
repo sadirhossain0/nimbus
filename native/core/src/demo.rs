@@ -338,6 +338,36 @@ fn archive() -> Vec<u8> {
     z.finish().expect("the demo archive is broken").into_inner()
 }
 
+/// A small export from Google Photos, made in the app's temporary folder.
+pub fn export() -> crate::client::Export {
+    use std::io::Write;
+    let at = std::env::temp_dir().join(format!("nimbus-demo-{}-takeout.zip", std::process::id()));
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&at).expect("no room for the demo export"));
+    let mut add = |name: &str, bytes: &[u8]| {
+        let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        z.start_file(format!("Takeout/Google Photos/{name}"), o).and_then(|()| z.write_all(bytes).map_err(Into::into)).expect("the demo export is broken");
+    };
+    let about = |day: i64, more: &str| format!(r#"{{"title":"x","photoTakenTime":{{"timestamp":"{day}"}}{more}}}"#).into_bytes();
+    for (i, name) in ["Ferry.jpg", "Cliffs.jpg", "Market.jpg", "Lighthouse.jpg", "Beach.jpg"].iter().enumerate() {
+        let year = if i < 3 { 2021 } else { 2022 };
+        let day = 1_625_000_000 + i as i64 * 86_400 + if i < 3 { 0 } else { 31_536_000 };
+        let more = [r#","favorited":true,"geoData":{"latitude":37.0891,"longitude":-8.2479}"#, r#","description":"The path along the edge""#, "", r#","geoData":{"latitude":37.0231,"longitude":-8.9945}"#, ""][i];
+        add(&format!("Photos from {year}/{name}"), PICTURES[i].0);
+        add(&format!("Photos from {year}/{name}.supplemental-metadata.json"), &about(day, more));
+        if i < 2 {
+            add(&format!("Algarve/{name}"), PICTURES[i].0);
+        }
+    }
+    add("Algarve/metadata.json", br#"{"title":"Algarve"}"#);
+    // There already, and one that was thrown away.
+    add("Photos from 2022/IMG_2043.jpg", PICTURES[5].0);
+    add("Photos from 2022/IMG_2043.jpg.json", &about(1_656_600_000, ""));
+    add("Photos from 2022/Blurry.jpg", PICTURES[6].0);
+    add("Photos from 2022/Blurry.jpg.json", &about(1_656_700_000, r#","trashed":true"#));
+    z.finish().expect("the demo export is broken");
+    crate::client::Export { path: at, fd: None, name: String::new() }
+}
+
 /// What a camera adds to a JPEG: north and east, in thousandths of a degree.
 fn taken_at(lat: u32, lon: u32) -> Vec<u8> {
     let mut t = b"II*\0\x08\0\0\0".to_vec();

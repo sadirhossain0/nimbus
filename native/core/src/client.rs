@@ -30,11 +30,14 @@ mod photo;
 mod place;
 mod play;
 pub use play::{turn_to, Queue};
+mod prefs;
 mod read;
 mod scan;
 pub use scan::Page;
 mod second;
 mod send;
+mod takeout;
+pub use takeout::Export;
 mod vault;
 pub use camera::{CameraSet, Shot};
 pub use send::{Found, Upload};
@@ -184,6 +187,7 @@ pub struct Client {
     drive: Mutex<drive::Drive>,
     mirror: Mutex<library_copy::Mirror>,
     second: Mutex<second::Second>,
+    takeout: Mutex<takeout::Takeout>,
     /// Whose account it is, the way the current app writes that.
     whose: Mutex<Option<String>>,
     /// Goes up whenever the library changes.
@@ -237,12 +241,13 @@ impl Client {
     pub fn over(app: App, tg: Telegram, cache: &Path) -> Client {
         // Left there when the app was stopped with the vault open.
         let _ = std::fs::remove_dir_all(cache.join(vault::OPENED));
+        let _ = std::fs::remove_dir_all(cache.join(takeout::ROOM));
         // Not in the cache: systems empty that when they need room.
         let home = crate::about::home().unwrap_or_else(|| cache.into());
         let (offline, backups) = (Mutex::new(offline::Offline::at(home.join("offline"))), Mutex::new(backup::Backups::at(home.join("backup"))));
         let mirror = Mutex::new(library_copy::Mirror::at(home.join("library-copy.json")));
         let second = Mutex::new(second::Second::at(home.join("second-copy.json")));
-        Client { second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        Client { takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -351,6 +356,7 @@ impl Client {
         self.forget_backups();
         self.library_copy_stop();
         self.forget_second();
+        self.forget_takeout();
         *lock(&self.whose) = None;
         self.fresh.store(false, Relaxed);
         for f in [PICTURES, OPENED, EASEL] {

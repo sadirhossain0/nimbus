@@ -112,7 +112,7 @@ fn first(y: i32, m: u32) -> NaiveDate {
 fn next_month(d: NaiveDate) -> NaiveDate {
     if d.month() == 12 { first(d.year() + 1, 1) } else { first(d.year(), d.month() + 1) }
 }
-fn bytes_text(mut n: f64) -> String {
+pub(crate) fn bytes_text(mut n: f64) -> String {
     let mut i = 0;
     while n >= 1024.0 && i < 4 {
         n /= 1024.0;

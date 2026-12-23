@@ -189,7 +189,7 @@ impl Client {
                 "level": v.level, "title": v.title, "detail": v.detail, "fix": v.fix, "skipped": n.skipped.words(), "finished": x.finished, "runs": x.runs,
             })
         }).collect();
-        json!({ "attention": list.iter().any(|v| v["level"] == "stopped" || v["level"] == "problem"), "busy": list.iter().any(|v| v["busy"] == true), "list": list, "stored": b.stored })
+        json!({ "attention": list.iter().any(|v| v["level"] == "stopped" || v["level"] == "problem"), "busy": list.iter().any(|v| v["busy"] == true), "list": list, "stored": b.stored + lock(&self.takeout).stored() as u64 })
     }
 
     /// One line on how the files are doing, for the icon by the clock and the widget. With an `at` that moment comes after the words.

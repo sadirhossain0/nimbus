@@ -111,6 +111,20 @@ enum Call {
     SecondStop,
     /// The library becomes the copy with this `id`, or without one this account's own again. Answers like `ready`; `refresh` comes next.
     OpenCopy { id: Option<String> },
+    /// Import from Google Photos, with the ZIPs of a Google Takeout export: where it is, in words. While it runs, `stored` in `backups` goes up too.
+    Takeout,
+    /// Finds out what's in them; `takeoutStart` then starts it, `takeoutCancel` lets them go.
+    TakeoutRead { files: Vec<client::Export>, op: Option<String> },
+    TakeoutStart,
+    TakeoutCancel,
+    TakeoutStop,
+    /// Backups of these settings in Telegram, newest first: `id`, `at`, `device`, `version`.
+    Prefs,
+    PrefsSave,
+    /// The same as a file: its `name` and `text`.
+    PrefsFile,
+    /// What's in one (by its `id`, or the `text` of a file), and how many settings it `changes`; with `go` it does.
+    PrefsRestore { id: Option<String>, text: Option<String>, #[serde(default)] go: bool },
     /// The files in what was picked or dropped, also in folders, and the folder each goes to.
     /// `files`: ones the app found itself, where it has no paths to give (Android).
     Plan { #[serde(default)] paths: Vec<PathBuf>, #[serde(default)] files: Vec<crate::client::Found>, folder: String, #[serde(default)] vault: bool },
@@ -383,6 +397,23 @@ fn run(c: Call) -> Result<Value, Fail> {
             wait(client()?.open_copy(id.as_deref()))?;
             ready()?
         }
+        Call::Takeout => client()?.takeout(),
+        Call::TakeoutRead { files, op } => {
+            // The made-up account has a made-up export, for the walk through the app.
+            #[cfg(feature = "demo")]
+            let files = if files.is_empty() && DEMO.load(Relaxed) { vec![crate::demo::export()] } else { files };
+            wait(client()?.takeout_read(files, &OPS.begin(op).op))?
+        }
+        Call::TakeoutStart => {
+            let c = client()?;
+            wait(async { c.takeout_start(as_chosen) })?
+        }
+        Call::TakeoutCancel => client()?.takeout_cancel(),
+        Call::TakeoutStop => client()?.takeout_stop(),
+        Call::Prefs => client()?.prefs(),
+        Call::PrefsSave => wait(client()?.prefs_save())?,
+        Call::PrefsFile => client()?.prefs_file()?,
+        Call::PrefsRestore { id, text, go } => client()?.prefs_restore(id.as_deref(), text.as_deref(), go)?,
         Call::Plan { paths, files, folder, vault } => client()?.plan(&paths, files, &folder, vault)?,
         Call::Unfinished => client()?.unfinished(),
         Call::DropUnfinished { name, folder, changed } => { wait(client()?.drop_unfinished(&name, &folder, changed))? }
