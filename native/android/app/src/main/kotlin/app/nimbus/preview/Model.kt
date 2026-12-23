@@ -379,6 +379,19 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
             checking = false
         }
     }
+    /** The engine fetches the new version and checks it; Android asks before it installs it. */
+    fun update() {
+        if (!demo && !app.packageManager.canRequestPackageInstalls()) {
+            said = Said("Allow Nimbus to install new versions, then press Update again")
+            runCatching { app.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            return
+        }
+        transfer("Getting the new version") { t ->
+            val a = Engine.ask("update", "op" to t.op) as JSONObject
+            if (a.isNull("file")) said = Said("Nimbus ${a.getString("version")} is here. Android asks before it's installed.")
+            else withContext(Dispatchers.IO) { Install.start(app, java.io.File(a.getString("file"))) }
+        }
+    }
     fun skip(version: String) { newer = null; set("skipped", version) }
     suspend fun report(note: String): JSONObject? =
         runCatching { Engine.ask("report", "note" to note, "system" to "Android ${Build.VERSION.RELEASE}, ${CameraBackup.device()}", "language" to java.util.Locale.getDefault().toLanguageTag()) as JSONObject }.getOrNull()

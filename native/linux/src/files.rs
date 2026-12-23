@@ -1018,8 +1018,8 @@ impl Files {
 }
 
 /// One upload or download, with its progress and a way to stop it, at the bottom of the window.
-struct Job {
-    op: String,
+pub(crate) struct Job {
+    pub(crate) op: String,
     row: gtk::Box,
     title: gtk::Label,
     going: Rc<Cell<bool>>,
@@ -1028,7 +1028,7 @@ struct Job {
     began: Instant,
 }
 impl Job {
-    fn new(f: &Files, words: &str) -> Job {
+    pub(crate) fn new(f: &Files, words: &str) -> Job {
         let n = f.next_job.get() + 1;
         f.next_job.set(n);
         let op = format!("job{n}");
@@ -1069,7 +1069,7 @@ impl Job {
         });
         Job { op, row, title, going, batch, began: Instant::now() }
     }
-    fn done(&self, f: &Files) {
+    pub(crate) fn done(&self, f: &Files) {
         self.going.set(false);
         if self.began.elapsed() > Duration::from_secs(10) { f.long.set(Some(Instant::now())) }
         f.jobs.remove(&self.row);

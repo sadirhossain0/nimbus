@@ -1,5 +1,6 @@
 //! Settings, what's new, newer versions and "Report a problem".
 use crate::engine::{ask, now, simple, text, Problem, ID};
+use crate::files::Job;
 use crate::window::Ui;
 use adw::prelude::*;
 use gtk::{gio, glib};
@@ -15,6 +16,18 @@ const LOOKS: [(&str, &str, &str); 4] = [
     ("types", "Browse by type", "Documents, photos, videos, PDFs and more, with counts"), ("search", "Search first", "A big search box, and where you left off"),
 ];
 const THEMES: [(&str, &str); 3] = [("system", "Like the system"), ("light", "Light"), ("dark", "Dark")];
+
+/// "Restart" was pressed.
+static AGAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Once this one is gone: only one Nimbus runs at a time.
+pub fn start_again() {
+    if !AGAIN.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    let Some(app) = std::env::var_os("APPIMAGE").or_else(|| Some(std::env::current_exe().ok()?.into())) else { return };
+    // (With its window, also when this one was started hidden at login.)
+    let _ = std::process::Command::new(app).args(std::env::args().skip(1).filter(|a| a != crate::desk::HIDDEN)).spawn();
+}
 
 /// Reads the settings and looks like them, before there's anything on screen.
 pub fn begin() {
@@ -102,7 +115,7 @@ impl Ui {
         self.action("settings", |ui| if ui.showing_files() { ui.settings() });
         self.action("report", |ui| ui.report());
         let ui = Rc::downgrade(self);
-        self.files.newer.connect_button_clicked(move |_| if let Some(ui) = ui.upgrade() { ui.show_newer() });
+        self.files.newer.connect_button_clicked(move |_| if let Some(ui) = ui.upgrade() { if ui.fetched.borrow().is_some() { ui.restart() } else { ui.show_newer() } });
     }
 
     /// Once the files are on screen: the notes after an update, and a look for a newer version twice a day.
@@ -115,7 +128,9 @@ impl Ui {
             }
             if a["due"] == true {
                 // Nobody asked for this one, so a problem with it isn't shown.
-                let _ = ui.look_for_newer(false).await;
+                if matches!(ui.look_for_newer(false).await, Ok(true)) && ui.newer.borrow()["quietly"] == true && ui.files.newer.is_revealed() {
+                    ui.update(true);
+                }
             }
         });
     }
@@ -131,12 +146,38 @@ impl Ui {
         let about = simple("about").await?;
         let r = ask(json!({ "call": "releases", "answer": fetch(text(&about, "ask"), self.demo).await? })).await?;
         let newer = r["newer"] == true;
-        if newer {
+        if newer && self.fetched.borrow().as_deref() != r["version"].as_str() {
+            self.fetched.take();
+            self.files.newer.set_button_label(Some("What's new"));
             self.files.newer.set_title(&format!("Nimbus {} is available", text(&r, "version")));
         }
         self.files.newer.set_revealed(newer && (asked || r["skipped"] != true));
         self.newer.replace(r);
         Ok(newer)
+    }
+
+    /// Gets the new version ready. The next start uses it, and "Restart" does that at once.
+    fn update(self: &Rc<Self>, quiet: bool) {
+        let ui = self.clone();
+        let job = (!quiet).then(|| Job::new(&self.files, "Getting the new version"));
+        glib::spawn_future_local(async move {
+            let r = ask(json!({ "call": "update", "op": job.as_ref().map(|j| j.op.clone()) })).await;
+            if let Some(j) = job { j.done(&ui.files); }
+            match r {
+                Ok(a) => {
+                    let v = text(&a, "version").to_string();
+                    ui.files.newer.set_title(&format!("Nimbus {v} is ready"));
+                    ui.files.newer.set_button_label(Some("Restart"));
+                    ui.files.newer.set_revealed(true);
+                    ui.fetched.replace(Some(v));
+                }
+                Err(p) => if !quiet { ui.trouble(p) },
+            }
+        });
+    }
+    fn restart(&self) {
+        AGAIN.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.quit();
     }
 
     fn show_newer(self: &Rc<Self>) {
@@ -149,7 +190,8 @@ impl Ui {
             all.append(&gtk::Label::builder().label(day.trim()).xalign(0.0).css_classes(["dim-label", "caption"]).build());
             all.append(&notes(&c["notes"]));
         }
-        let get = gtk::Button::builder().label("Download").css_classes(["suggested-action", "pill"]).build();
+        let installs = r["installs"] == true;
+        let get = gtk::Button::builder().label(if installs { "Update" } else { "Download" }).css_classes(["suggested-action", "pill"]).build();
         let skip = gtk::Button::builder().label("Skip this version").css_classes(["pill"]).build();
         let below = gtk::Box::builder().spacing(12).halign(gtk::Align::Center).margin_top(12).margin_bottom(18).build();
         below.append(&skip);
@@ -158,7 +200,7 @@ impl Ui {
         d.set_focus(Some(&get));
         let (ui, w, to) = (self.clone(), d.downgrade(), r["download"].as_str().or(r["page"].as_str()).unwrap_or_default().to_string());
         get.connect_clicked(move |_| {
-            ui.browse(&to);
+            if installs { ui.update(false) } else { ui.browse(&to) }
             if let Some(w) = w.upgrade() { w.close(); }
         });
         let (ui, w) = (self.clone(), d.downgrade());

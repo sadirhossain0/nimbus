@@ -32,7 +32,7 @@ see "That code isn"; shot 2-wrong-code; tap "OK"
 tap "9"; adb shell input keyevent DEL; adb shell input text 12345; adb shell input keyevent ENTER
 see "Camera"; see "What's new"; shot 3-home
 # A newer version: what changed in it, and not being told again.
-tap "What's new"; see "Skip this version"; shot 3b-newer; tap "Skip this version"; see "Camera"
+tap "What's new"; see "Skip this version"; shot 3b-newer; tap "Update"; see "Nimbus 99.1.0 is here"; shot 3c-update; tap "What's new"; tap "Skip this version"; see "Camera"
 adb shell input swipe 150 450 150 100 600; see "On this day"; shot 3-home-memories
 adb shell input swipe 150 450 150 100 600; see "IMG_2047.jpg"; shot 3-home-recent
 adb shell input swipe 150 150 150 550 600; adb shell input swipe 150 150 150 550 600; tap "Camera"; see "IMG_2046.jpg"; shot 4-folder

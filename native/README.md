@@ -54,7 +54,7 @@ Ticked: in all four.
 - [x] Small pictures for files these apps upload; filters; what's in a file (details); earlier versions
 - [x] Sign in with a QR code; appearance and other settings; new-version check; what's new; report a problem
 - [x] More settings: files kept in Saved Messages, several uploads at once, how the first page looks
-- [ ] New versions that install themselves
+- [ ] New versions that install themselves: written and tested against a stand-in for GitHub, but only builds made with `NIMBUS_RELEASE=1` do it, and there's no installer or AppImage of a native app yet
 
 **Looking and playing**
 - [x] Photo viewer with rotate and edit; slideshow; memories
@@ -90,6 +90,12 @@ Linux needs GStreamer with its "good" plugins and libav for playing, and libshum
 - The Telegram API ID and hash come from repository secrets, as now.
 - Android TV and the TV app work fully with a remote.
 - Everything in the list above.
+
+## New versions
+
+`core/src/update.rs` finds the newest release on GitHub, fetches the file for this kind of app, and keeps it only if it matches the SHA-256 GitHub lists. The apps only say "go". As in the current app, the Windows installer and the Linux AppImage do this on their own and are used from the next start, and Android asks first. On a Mac and with the .deb, Nimbus opens the download page.
+
+Test builds never do it: the newest release is the current app, and it would be installed beside them.
 
 ## The map
 

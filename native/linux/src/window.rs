@@ -31,6 +31,8 @@ pub struct Ui {
     pub demo: bool,
     /// A newer version, as the engine described it.
     pub newer: RefCell<serde_json::Value>,
+    /// That version, once it takes the place of this one.
+    pub fetched: RefCell<Option<String>>,
     /// The code to scan: rows of dots.
     code: gtk::DrawingArea,
     dots: Rc<RefCell<Vec<String>>>,
@@ -98,7 +100,7 @@ impl Ui {
         let window = adw::ApplicationWindow::builder().application(app).title("Nimbus Preview").default_width(1080).default_height(720).width_request(360).height_request(300).content(&pages).build();
         files.fold_when_narrow(&window);
 
-        let ui = Rc::new(Ui { window, pages, gate, form, form_page, plain, secret, next, other, step: Cell::new(Step::Phone), files, demo, newer: RefCell::default(), code, dots, scan: Cell::new(0), told_keyring: Cell::new(false), desk: Default::default() });
+        let ui = Rc::new(Ui { window, pages, gate, form, form_page, plain, secret, next, other, step: Cell::new(Step::Phone), files, demo, newer: RefCell::default(), fetched: RefCell::default(), code, dots, scan: Cell::new(0), told_keyring: Cell::new(false), desk: Default::default() });
         ui.on(&ui.next, |ui| ui.submit());
         ui.on(&ui.other, |ui| ui.show_step(if ui.step.get() == Step::Phone { Step::Qr } else { Step::Phone }, None));
         let weak = Rc::downgrade(&ui);

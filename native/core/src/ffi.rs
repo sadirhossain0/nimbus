@@ -30,8 +30,12 @@ enum Call {
     Settings { at: Option<PathBuf>, #[serde(default)] set: serde_json::Map<String, Value> },
     /// The version, what's new in it, and where to ask for newer ones. `opened` once, when the app has just started.
     About { #[serde(default)] opened: bool },
-    /// GitHub's answer to that question, which the app fetches the system's way.
+    /// GitHub's answer to that question, which the app fetches the system's way. `installs`: `update` works here;
+    /// `quietly`: it may do so before anyone asks.
     Releases { answer: String },
+    /// Where `releases` says `installs`: fetches the newest version and checks it. Answers with its `version`, and the
+    /// `file` to install; an AppImage is already in its place. No file: a made-up version.
+    Update { #[serde(default)] op: Option<String> },
     /// "Report a problem": a link to a filled-in GitHub issue. `system`: like "Android 16".
     Report { #[serde(default)] note: String, system: String, #[serde(default)] language: String },
 
@@ -419,6 +423,10 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Settings { at, set } => about::set(at, set)?,
         Call::About { opened } => about::about(opened),
         Call::Releases { answer } => about::releases(&answer)?,
+        Call::Update { op } => crate::update::update(&OPS.begin(op).op).map_err(|e| match e {
+            crate::update::Wrong::Cancelled => Fail::from(crate::client::cancelled()),
+            crate::update::Wrong::Said(t) => t.into(),
+        })?,
         Call::Report { note, system, language } => about::report(&note, &system, &language),
         Call::Start { app, device, saved, cache, api, demo } => start(app, device, saved, cache, api, demo)?,
         Call::SendCode { phone } => wait(client()?.send_code(&phone))?,
