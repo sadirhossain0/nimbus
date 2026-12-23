@@ -76,8 +76,9 @@ fun VaultDoor(m: Model) = Column(
             var password by remember { mutableStateOf("") }
             val go = { if (password.isNotEmpty() && !m.unlocking) m.openVault("password" to password) }
             // A wrong one stays for correcting, except once the vault was opened.
+            // Not disabled while it opens: the keyboard would go to another button.
             OutlinedTextField(
-                password, { password = it; m.wrong = null }, Modifier.fillMaxWidth(), enabled = !m.unlocking, label = { Text("Vault password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                password, { password = it; m.wrong = null }, Modifier.fillMaxWidth(), readOnly = m.unlocking, label = { Text("Vault password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                 isError = m.wrong != null, supportingText = m.wrong?.let { { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) } },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { go() }),
             )
