@@ -159,10 +159,11 @@ impl Wire for Demo {
     }
 }
 
-const PICTURES: [&[u8]; 8] = [
-    include_bytes!("../demo/dawn.jpg"), include_bytes!("../demo/lake.jpg"), include_bytes!("../demo/desert.jpg"), include_bytes!("../demo/forest.jpg"),
-    include_bytes!("../demo/dusk.jpg"), include_bytes!("../demo/field.jpg"), include_bytes!("../demo/snow.jpg"), include_bytes!("../demo/night.jpg"),
-];
+macro_rules! pictures {
+    ($($n:literal)*) => { [$((include_bytes!(concat!("../demo/", $n, ".jpg")), include_bytes!(concat!("../demo/", $n, "-small.jpg")))),*] };
+}
+/// Each with its small version, the size Telegram makes them.
+const PICTURES: [(&[u8], &[u8]); 8] = pictures!("dawn" "lake" "desert" "forest" "dusk" "field" "snow" "night");
 
 /// NIMBUS_DEMO_FILES=5000 adds that many photos, to see how the apps do with a large library.
 pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
@@ -173,8 +174,8 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
         }
         Stored { caption: crate::meta::build_caption(app, name, &meta), name: name.into(), mime: crate::meta::guess_mime(name, ""), bytes, ..Default::default() }
     };
-    let photo = |folder: &str, name: &str, n: usize, fav: bool| Stored { picture: Some(PICTURES[n % 8]), ..file(folder, name, PICTURES[n % 8].to_vec(), fav) };
-    let video = |folder: &str, name: &str, n: usize, seconds: f64| Stored { seconds: Some(seconds), ..Stored { picture: Some(PICTURES[n]), ..file(folder, name, vec![0; 9_437_184], false) } };
+    let photo = |folder: &str, name: &str, n: usize, fav: bool| Stored { picture: Some(PICTURES[n % 8].1), ..file(folder, name, PICTURES[n % 8].0.to_vec(), fav) };
+    let video = |folder: &str, name: &str, n: usize, seconds: f64| Stored { seconds: Some(seconds), ..Stored { picture: Some(PICTURES[n].1), ..file(folder, name, vec![0; 9_437_184], false) } };
     let note = |s: &str| s.as_bytes().to_vec();
     let many = std::env::var("NIMBUS_DEMO_FILES").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
     let mut messages: Vec<Stored> = (0..many).map(|i| photo("/Camera", &format!("IMG_{:05}.jpg", i + 1), i, false)).collect();

@@ -1,0 +1,292 @@
+//! One folder or file in a list, and how it's drawn as a tile and as a row.
+use crate::engine::{ask, text};
+use adw::prelude::*;
+use gtk::{gdk, gio, glib};
+use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
+use std::rc::Rc;
+use std::time::Duration;
+
+pub struct Entry {
+    /// A folder's path, or a file's key.
+    pub id: String,
+    pub is_folder: bool,
+    pub name: String,
+    /// Where a file is.
+    pub folder: String,
+    pub size: String,
+    pub date: String,
+    pub complete: bool,
+    pub thumb: bool,
+    favorite: bool,
+    seconds: Option<u64>,
+    kind: String,
+    colour: String,
+}
+pub type Shared = Rc<Entry>;
+
+pub fn count(n: u64) -> String {
+    format!("{n} file{}", if n == 1 { "" } else { "s" })
+}
+pub fn size(n: &Value) -> String {
+    glib::format_size(n.as_u64().unwrap_or(0)).into()
+}
+
+impl Entry {
+    pub fn folder(f: &Value) -> Shared {
+        Rc::new(Entry {
+            id: text(f, "path"), is_folder: true, name: text(f, "name"), folder: String::new(), size: count(f["files"].as_u64().unwrap_or(0)), date: String::new(), complete: true, thumb: false, favorite: false,
+            seconds: None, kind: "folder".into(), colour: text(f, "colour"),
+        })
+    }
+    pub fn file(f: &Value) -> Shared {
+        let date = glib::DateTime::from_unix_local(f["date"].as_i64().unwrap_or(0) / 1000).and_then(|d| d.format("%e %b %Y")).unwrap_or_default();
+        Rc::new(Entry {
+            id: text(f, "key"), is_folder: false, name: text(f, "name"), folder: text(f, "folder"), size: size(&f["size"]), date: date.trim().into(), complete: f["complete"] == true, thumb: f["hasThumb"] == true,
+            favorite: f["favorite"] == true, seconds: f["seconds"].as_u64(), kind: text(f, "category"), colour: String::new(),
+        })
+    }
+    pub fn boxed(self: Rc<Self>) -> glib::BoxedAnyObject {
+        glib::BoxedAnyObject::new(self)
+    }
+    pub fn of(o: Option<glib::Object>) -> Option<Shared> {
+        Some(o?.downcast_ref::<glib::BoxedAnyObject>()?.borrow::<Shared>().clone())
+    }
+    fn icon(&self) -> &'static str {
+        match self.kind.as_str() {
+            "folder" => "folder-symbolic",
+            "photo" => "image-x-generic-symbolic",
+            "video" => "video-x-generic-symbolic",
+            "audio" => "audio-x-generic-symbolic",
+            "archive" => "package-x-generic-symbolic",
+            "document" => "x-office-document-symbolic",
+            _ => "text-x-generic-symbolic",
+        }
+    }
+    /// The style of its icon: the folder's own colour, or one for its kind of file.
+    fn style(&self) -> String {
+        if self.is_folder { format!("tint-{}", self.colour.trim_start_matches('#')) } else { format!("kind-{}", self.kind) }
+    }
+    fn about(&self) -> String {
+        if !self.complete { "Parts are missing".into() } else if self.is_folder { self.size.clone() } else { format!("{}{} · {}", if self.favorite { "★ " } else { "" }, self.size, self.date) }
+    }
+}
+
+/// The colours the engine gives folders, and the app's own few styles. Everything else is the system's.
+pub fn style() {
+    let mut css = String::from(
+        ".picture { border-radius: 12px; background: alpha(currentColor, .07); }
+        .tile { padding: 6px; border-radius: 16px; }
+        gridview, listview { background: transparent; } listview > row { border-radius: 10px; }
+        gridview > child { border-radius: 16px; padding: 0; }
+        .bare { padding: 0; border-radius: 16px; font-weight: normal; }
+        .badge { background: rgba(0,0,0,.6); color: white; border-radius: 6px; padding: 1px 6px; font-size: .8em; }
+        .kind-photo { color: #2bb3c9; } .kind-video { color: #9a6bf2; } .kind-audio { color: #e45fa5; } .kind-document { color: #4b8df8; } .kind-archive { color: #f08a3c; }
+        .folder-card { padding: 14px; }
+        .side-count { opacity: .55; font-size: .9em; }
+        .drop-here { box-shadow: inset 0 0 0 3px @accent_bg_color; }",
+    );
+    for c in ["4b8df8", "f2b538", "ef5b6b", "34c17b", "9a6bf2", "f08a3c", "2bb3c9", "e45fa5"] {
+        css += &format!(".tint-{c} {{ color: #{c}; }}");
+    }
+    let p = gtk::CssProvider::new();
+    p.load_from_string(&css);
+    gtk::style_context_add_provider_for_display(&gdk::Display::default().expect("no screen"), &p, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+}
+
+thread_local! {
+    /// Small pictures already read, so scrolling back shows them at once.
+    static SEEN: RefCell<(HashMap<String, gdk::Texture>, VecDeque<String>)> = RefCell::default();
+}
+pub fn forget_pictures() {
+    SEEN.take();
+}
+
+fn label(classes: &[&str]) -> gtk::Label {
+    gtk::Label::builder().ellipsize(gtk::pango::EllipsizeMode::Middle).xalign(0.0).css_classes(classes).build()
+}
+fn restyle(w: &impl IsA<gtk::Widget>, style: &str) {
+    for c in w.css_classes().iter().filter(|c| c.starts_with("tint-") || c.starts_with("kind-")) {
+        w.remove_css_class(c);
+    }
+    w.add_css_class(style);
+}
+
+/// An icon that a small picture takes the place of. The same one is used again for other files while scrolling.
+#[derive(Clone)]
+pub struct Preview {
+    pub all: gtk::Overlay,
+    icon: gtk::Image,
+    picture: gtk::Picture,
+    badge: gtk::Label,
+    now: Rc<RefCell<String>>,
+    small: bool,
+}
+impl Preview {
+    fn new(width: i32, height: i32, icon: i32) -> Preview {
+        let icon = gtk::Image::builder().pixel_size(icon).build();
+        let picture = gtk::Picture::builder().content_fit(gtk::ContentFit::Cover).can_shrink(true).visible(false).build();
+        let badge = gtk::Label::builder().css_classes(["badge"]).halign(gtk::Align::End).valign(gtk::Align::End).margin_end(8).margin_bottom(8).visible(false).build();
+        // The picture lies over the icon and takes no room of its own, so nothing moves when it arrives.
+        let all = gtk::Overlay::builder().child(&icon).overflow(gtk::Overflow::Hidden).width_request(width).height_request(height).css_classes(["picture"]).build();
+        all.add_overlay(&picture);
+        all.add_overlay(&badge);
+        Preview { all, icon, picture, badge, now: Rc::default(), small: width < 100 }
+    }
+
+    fn set(&self, e: &Shared) {
+        *self.now.borrow_mut() = e.id.clone();
+        self.icon.set_icon_name(Some(e.icon()));
+        restyle(&self.icon, &e.style());
+        self.badge.set_visible(e.seconds.is_some() && !self.small);
+        if let Some(s) = e.seconds {
+            self.badge.set_label(&if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) });
+        }
+        let seen = SEEN.with_borrow(|s| s.0.get(&e.id).cloned());
+        self.picture.set_paintable(seen.as_ref());
+        self.picture.set_visible(seen.is_some());
+        if !e.thumb || seen.is_some() {
+            return;
+        }
+        let (me, id) = (self.clone(), e.id.clone());
+        glib::spawn_future_local(async move {
+            // Only for what stays in view: flicking past a thousand photos shouldn't fetch them all.
+            glib::timeout_future(Duration::from_millis(80)).await;
+            if *me.now.borrow() != id {
+                return;
+            }
+            let Ok(Value::String(path)) = ask(json!({ "call": "thumb", "key": id })).await else { return };
+            let Ok(Ok(t)) = gio::spawn_blocking(move || gdk::Texture::from_filename(path)).await else { return };
+            SEEN.with_borrow_mut(|s| {
+                // The oldest ones go first: each takes up to a megabyte.
+                if s.1.len() >= 250 {
+                    let old = s.1.pop_front().unwrap_or_default();
+                    s.0.remove(&old);
+                }
+                if s.0.insert(id.clone(), t.clone()).is_none() {
+                    s.1.push_back(id.clone());
+                }
+            });
+            if *me.now.borrow() == id {
+                me.picture.set_paintable(Some(&t));
+                me.picture.set_visible(true);
+            }
+        });
+    }
+    fn clear(&self) {
+        self.now.borrow_mut().clear();
+    }
+}
+
+/// A tile: the picture, and the name and size under it.
+pub struct Tile {
+    pub all: gtk::Box,
+    preview: Preview,
+    name: gtk::Label,
+    about: gtk::Label,
+}
+impl Tile {
+    pub fn new() -> Tile {
+        let preview = Preview::new(150, 118, 44);
+        let (name, about) = (label(&[]), label(&["dim-label", "caption"]));
+        name.set_margin_top(8);
+        for l in [&name, &about] {
+            l.set_margin_start(4);
+            l.set_margin_end(4);
+            l.set_max_width_chars(14);
+        }
+        let all = gtk::Box::builder().orientation(gtk::Orientation::Vertical).css_classes(["tile"]).build();
+        all.append(&preview.all);
+        all.append(&name);
+        all.append(&about);
+        Tile { all, preview, name, about }
+    }
+    pub fn set(&self, e: &Shared) {
+        self.preview.set(e);
+        self.name.set_label(&e.name);
+        self.name.set_tooltip_text(Some(&e.name));
+        self.about.set_label(&e.about());
+    }
+}
+
+/// A line: a small picture, the name, and its folder, date and size at the side.
+pub struct Line {
+    pub all: gtk::Box,
+    preview: Preview,
+    name: gtk::Label,
+    place: gtk::Label,
+    date: gtk::Label,
+    size: gtk::Label,
+}
+impl Line {
+    fn new() -> Line {
+        let preview = Preview::new(36, 36, 20);
+        preview.all.set_valign(gtk::Align::Center);
+        let (name, place) = (label(&[]), label(&["dim-label", "caption"]));
+        let names = gtk::Box::builder().orientation(gtk::Orientation::Vertical).valign(gtk::Align::Center).hexpand(true).build();
+        names.append(&name);
+        names.append(&place);
+        let (date, size) = (label(&["dim-label", "numeric"]), label(&["dim-label", "numeric"]));
+        date.set_width_chars(12);
+        size.set_width_chars(9);
+        size.set_xalign(1.0);
+        let all = gtk::Box::builder().spacing(12).margin_start(6).margin_end(12).margin_top(4).margin_bottom(4).build();
+        for w in [preview.all.upcast_ref::<gtk::Widget>(), names.upcast_ref(), date.upcast_ref(), size.upcast_ref()] {
+            all.append(w);
+        }
+        Line { all, preview, name, place, date, size }
+    }
+    fn set(&self, e: &Shared, places: bool) {
+        self.preview.set(e);
+        self.name.set_label(&e.name);
+        self.place.set_visible(places && !e.is_folder);
+        self.place.set_label(if e.folder == "/" { "My files" } else { e.folder.trim_start_matches('/') });
+        self.date.set_label(&if e.favorite { format!("★ {}", e.date) } else { e.date.clone() });
+        self.size.set_label(if e.complete { &e.size } else { "Parts missing" });
+    }
+}
+
+/// Makes the few widgets that are on screen, and fills them again while scrolling. `menu` opens the right-click menu.
+pub fn factory(grid: bool, places: Rc<std::cell::Cell<bool>>, menu: Rc<dyn Fn(Shared, &gtk::Widget, f64, f64)>) -> gtk::SignalListItemFactory {
+    enum Drawn { Tile(Tile), Line(Line) }
+    let all: Rc<RefCell<HashMap<gtk::ListItem, Drawn>>> = Rc::default();
+    let f = gtk::SignalListItemFactory::new();
+    let item = |o: &glib::Object| o.downcast_ref::<gtk::ListItem>().cloned();
+    let made = all.clone();
+    f.connect_setup(move |_, o| {
+        let Some(li) = item(o) else { return };
+        let d = if grid { Drawn::Tile(Tile::new()) } else { Drawn::Line(Line::new()) };
+        let w: gtk::Widget = match &d { Drawn::Tile(t) => t.all.clone().upcast(), Drawn::Line(l) => l.all.clone().upcast() };
+        let click = gtk::GestureClick::builder().button(gdk::BUTTON_SECONDARY).build();
+        let (li2, menu) = (li.downgrade(), menu.clone());
+        click.connect_pressed(move |g, _, x, y| {
+            if let (Some(e), Some(w)) = (li2.upgrade().and_then(|l| Entry::of(l.item())), g.widget()) { menu(e, &w, x, y) }
+        });
+        w.add_controller(click);
+        li.set_child(Some(&w));
+        made.borrow_mut().insert(li, d);
+    });
+    let made = all.clone();
+    f.connect_bind(move |_, o| {
+        let Some(li) = item(o) else { return };
+        let Some(e) = Entry::of(li.item()) else { return };
+        li.set_accessible_label(&format!("{}, {}", e.name, e.about()));
+        match made.borrow().get(&li) {
+            Some(Drawn::Tile(t)) => t.set(&e),
+            Some(Drawn::Line(l)) => l.set(&e, places.get()),
+            None => {}
+        }
+    });
+    let made = all.clone();
+    f.connect_unbind(move |_, o| {
+        let Some(li) = item(o) else { return };
+        match made.borrow().get(&li) {
+            Some(Drawn::Tile(t)) => t.preview.clear(),
+            Some(Drawn::Line(l)) => l.preview.clear(),
+            None => {}
+        }
+    });
+    f.connect_teardown(move |_, o| if let Some(li) = item(o) { all.borrow_mut().remove(&li); });
+    f
+}
