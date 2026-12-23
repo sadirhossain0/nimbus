@@ -40,6 +40,7 @@ sealed interface Asking {
     data class Password(val wrong: Boolean, val answer: (String?) -> Unit) : Asking
     data class Put(val files: List<Item>, val copy: Boolean) : Asking
     data class DeleteVersion(val v: Version) : Asking
+    data object DeleteVersions : Asking
     /** Names that are taken: the answer is whether to replace them. */
     data class Taken(val title: String, val answer: (Boolean) -> Unit) : Asking
     data object Unfinished : Asking
@@ -62,6 +63,7 @@ fun Ask(a: Asking, m: Model) {
         is Asking.RenameFolder -> Words("Rename folder", "Name", a.d.name, "Rename", close) { m.allowed("Rename folder") { m.renameFolder(a.d, it) } }
         is Asking.Rename -> Words("Rename", "Name", a.f.name, "Rename", close) { m.allowed("Rename file") { m.rename(a.f, it) } }
         is Asking.DeleteFolder -> Sure("Delete “${a.d.name}”?", "Everything in it goes to the trash.", "Delete", close) { m.allowed("Delete folder") { m.deleteFolder(a.d) } }
+        Asking.DeleteVersions -> Sure("Delete all earlier versions?", "The files as they are now stay. This can't be undone.", "Delete", close) { m.allowed("Delete earlier versions") { m.deleteVersions() } }
         is Asking.DeleteForever -> Sure(
             if (a.files == null) "Empty the trash?" else if (a.files.size == 1) "Delete “${a.files[0].name}” for good?" else "Delete ${count(a.files.size)} for good?",
             ((if (a.files?.firstOrNull()?.vault == true) "The vault has no trash. " else "") + "They're deleted from Telegram. This can't be undone.").let { if (a.files?.size == 1) it.replace("They're", "It's") else it }, if (a.files == null) "Empty trash" else "Delete for good", close,

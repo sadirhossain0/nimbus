@@ -357,6 +357,23 @@ enum Shots {
         await shot("49i-written")
         model.query = ""
         await at(all)
+        // Storage: one file is stored twice.
+        if let key = Model.files(model.entries).first(where: { $0.name == "Tickets.pdf" })?.key { _ = try? await Engine.ask("copy", ["keys": [key], "folder": "/Work"]) }
+        model.go(Place(view: "storage"))
+        await ready("the storage page") { model.room?.tips.isEmpty == false }
+        await shot("49k-storage")
+        model.storageEnd = "end"
+        await shot("49l-largest")
+        let twice = Place(view: "duplicates")
+        model.go(twice)
+        await at(twice)
+        let extra = Model.files(model.entries).filter(\.copy).map(\.key)
+        need(model.entries.count == 2 && extra.count == 1, "the extra copy isn't there")
+        model.chosen = Set(extra)
+        await shot("49m-twice")
+        for call in ["trash", "deleteForever"] { _ = try? await Engine.ask(call, ["keys": extra]) }
+        model.go(all)
+        await at(all)
         // The private vault: set up, looked at, something deleted for good, locked, and opened again.
         /// Types into the window with password fields, and presses its button.
         func typed(_ words: [String], _ name: String? = nil) async {

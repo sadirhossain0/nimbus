@@ -28,7 +28,7 @@ enum Asking: Identifiable {
 
 /// Something that takes files away and asks first.
 enum Sure {
-    case folder(Folder), trash([Entry]), forever([Item]), empty, version(String), hide(Person)
+    case folder(Folder), trash([Entry]), forever([Item]), empty, version(String), versions, hide(Person)
     var title: String {
         switch self {
         case .folder(let f): return "Delete “\(f.name)”?"
@@ -36,11 +36,13 @@ enum Sure {
         case .forever(let files): return "Delete \(of(files)) for good?"
         case .empty: return "Empty the Trash?"
         case .version: return "Delete this version?"
+        case .versions: return "Delete all earlier versions?"
         case .hide(let p): return "Hide \(p.them)?"
         }
     }
     var text: String {
         if case .hide = self { return "They won't be shown in People. Their photos stay where they are." }
+        if case .versions = self { return "The files as they are now stay. This can't be undone." }
         if case .folder = self { return "Everything in it goes to the Trash." }
         if case .trash = self { return "You can put it back from there." }
         if case .forever(let files) = self, files.first?.vault == true { return "The vault has no trash. This deletes from Telegram and can't be undone." }
@@ -50,7 +52,7 @@ enum Sure {
         switch self {
         case .folder: return "Delete"
         case .trash: return "Move to Trash"
-        case .forever, .version: return "Delete for Good"
+        case .forever, .version, .versions: return "Delete for Good"
         case .empty: return "Empty Trash"
         case .hide: return "Hide"
         }
@@ -168,6 +170,9 @@ extension Model {
             guard await allowed("Empty the Trash") else { return }
             await change("Deleting", "deleteForever", [:]) { _ in Said(words: "Deleted for good") }
         case .hide(let p): await hide(p, true)
+        case .versions:
+            guard await allowed("Delete earlier versions") else { return }
+            await change("Deleting", "deleteVersions", [:]) { _ in Said(words: "Earlier versions deleted") }
         case .version(let key):
             guard await allowed("Delete forever") else { return }
             await change("Deleting", "deleteVersion", ["key": key]) { _ in Said(words: "Version deleted") }

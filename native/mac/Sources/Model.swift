@@ -23,6 +23,8 @@ struct Item: Identifiable, Hashable {
     let vault: Bool
     /// There's a copy on this Mac.
     let offline: Bool
+    /// Stored twice, and this isn't the one to keep.
+    let copy: Bool
     /// How far the photo was turned here: 0, 90, 180 or 270.
     var turn: Int
     /// An earlier version of a file.
@@ -47,6 +49,7 @@ struct Item: Identifiable, Hashable {
         opens = a["opens"] as? String ?? ""
         vault = a["vault"] as? Bool ?? false
         offline = a["offline"] as? Bool ?? false
+        copy = a["copy"] as? Bool ?? false
     }
     /// An earlier version of this file, to open or save.
     func version(_ key: String) -> Item {
@@ -77,13 +80,15 @@ enum Entry: Identifiable, Hashable {
 struct Place: Hashable {
     var view: String
     var folder = "/"
-    static let views = ["home", "recent", "favorites", "all", "photos", "videos", "places", "people", "music", "documents", "vault", "offline", "trash"].map { Place(view: $0) }
+    static let views = ["home", "recent", "favorites", "all", "photos", "videos", "places", "people", "music", "documents", "vault", "offline", "trash", "storage"].map { Place(view: $0) }
     var title: String {
         switch view {
         case "folder": return folder == "/" ? "My Files" : (folder as NSString).lastPathComponent
         case "all": return "All Files"
         case "vault": return "Private Vault"
         case "offline": return "Offline Files"
+        case "duplicates": return "Stored Twice"
+        case "missing": return "Missing Parts"
         default: return view.capitalized
         }
     }
@@ -102,6 +107,8 @@ struct Place: Hashable {
         case "vault": return "lock"
         case "offline": return "arrow.down.circle"
         case "trash": return "trash"
+        case "storage": return "internaldrive"
+        case "duplicates", "missing": return "checkmark.circle"
         default: return "folder"
         }
     }
@@ -113,6 +120,7 @@ struct Shown: Hashable {
     /// The first page, with nothing being looked for.
     var start: Bool { place.view == "home" && words.isEmpty && !picks.any }
     var map: Bool { place.view == "places" && words.isEmpty && !picks.any }
+    var storage: Bool { place.view == "storage" && words.isEmpty && !picks.any }
     var people: Bool { place.view == "people" && words.isEmpty && !picks.any }
 }
 
@@ -167,6 +175,11 @@ final class Model: ObservableObject {
     @Published var unfinished: [Unfinished] = []
     /// How many uploads run now.
     var sending = 0
+    @Published var room: Room?
+    /// How much the extra copies on screen take.
+    @Published var freed: Int64 = 0
+    /// For the pictures: which end of the storage page to go to.
+    @Published var storageEnd: String?
     @Published var chosen: Set<Entry.ID> = []
     /// Where choosing a row of files with Shift starts.
     var anchor: Entry.ID?
@@ -471,12 +484,15 @@ final class Model: ObservableObject {
             var list: [Entry] = []
             var understood: [Understood] = []
             var person: Person?
-            let request: [String: Any] = ["view": at.view == "home" ? "all" : ["places", "people"].contains(at.view) ? "photos" : at.view, "folder": at.folder, "query": words, "filters": picks.request, "sort": self.sort]
+            var freed: Int64 = 0
+            let room = next.storage ? Room(try await Engine.object("storage")) : nil
+            let request: [String: Any] = ["view": ["home", "storage"].contains(at.view) ? "all" : ["places", "people"].contains(at.view) ? "photos" : at.view, "folder": at.folder, "query": words, "filters": picks.request, "sort": self.sort]
             let vault = o["vault"] as? String ?? ""
             // The map asks for its own, and a locked vault has nothing to show.
-            if !next.start && !next.map && !next.people && (at.view != "vault" || vault == "open") {
+            if !next.start && !next.map && !next.people && !next.storage && (at.view != "vault" || vault == "open") {
                 let a = try await Engine.object("list", request)
                 person = (a["person"] as? [String: Any]).flatMap { Person($0) }
+                freed = (a["freed"] as? NSNumber)?.int64Value ?? 0
                 understood = (a["understood"] as? [[String: Any]] ?? []).map { Understood(label: $0["label"] as? String ?? "", left: $0["rest"] as? String ?? "") }
                 list = (a["folders"] as? [[String: Any]] ?? []).map { .folder(Folder($0)) } + (a["files"] as? [[String: Any]] ?? []).map { .file(Item($0)) }
             }
@@ -493,6 +509,7 @@ final class Model: ObservableObject {
             }
             self.understood = understood
             self.entries = list
+            (self.room, self.freed) = (room, freed)
             if !self.chosen.isEmpty { self.chosen.formIntersection(list.map(\.id)) }
             if at.view == "person" { self.person = person }
             if words != self.inside?.words { self.inside = nil }

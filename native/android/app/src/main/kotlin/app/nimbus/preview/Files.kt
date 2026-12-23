@@ -144,6 +144,7 @@ fun Files(m: Model, tiny: Boolean = false) {
                     }
                 }
                 Chips(m)
+                CopiesBar(m)
                 PullToRefreshBox(m.refreshing && m.loaded, m::refresh, Modifier.fillMaxSize()) { Body(m, touch) }
             }
         }
@@ -223,7 +224,7 @@ private fun Bar(m: Model, filter: () -> Unit) {
             if (m.place.view == "photos") IconButton({ m.go(Place("places")) }) { Icon(painterResource(R.drawable.ic_place), "Places") }
             if (m.place.view == "photos") IconButton({ m.go(Place("people")) }) { Icon(painterResource(R.drawable.ic_people), "People") }
             // Photos are always a grid in order of time, and the first page has neither.
-            if (!shut && m.place.view !in listOf("home", "photos", "person") && (m.place.view !in listOf("places", "people") || m.query != null)) {
+            if (!shut && m.place.view !in listOf("home", "photos", "person") && (m.place.view !in listOf("places", "people", "storage") || m.query != null)) {
                 IconButton({ m.look(!m.grid) }) { Icon(painterResource(if (m.grid) R.drawable.ic_document else R.drawable.ic_grid), if (m.grid) "Show as a list" else "Show as tiles") }
                 Box {
                     IconButton({ sorting = true }) { Icon(painterResource(R.drawable.ic_sort), "Sort") }
@@ -250,7 +251,7 @@ private fun Bar(m: Model, filter: () -> Unit) {
                         DropdownMenuItem({ Text("Delete folder") }, { menu = false; m.asking = Asking.DeleteFolder(d) })
                     }
                     if (m.place.view == "trash") DropdownMenuItem({ Text("Empty trash") }, { menu = false; m.asking = Asking.DeleteForever(null) }, enabled = m.listing.files.isNotEmpty())
-                    if (m.place.view !in listOf("home", "places", "people")) DropdownMenuItem({ Text("Choose all") }, { menu = false; m.chooseAll() }, enabled = m.listing.files.isNotEmpty())
+                    if (m.place.view !in listOf("home", "places", "people", "storage")) DropdownMenuItem({ Text("Choose all") }, { menu = false; m.chooseAll() }, enabled = m.listing.files.isNotEmpty())
                     DropdownMenuItem({ Text("Refresh") }, { menu = false; m.refresh() })
                     DropdownMenuItem({ Text("Settings") }, { menu = false; m.pages.add(Page.Settings) })
                     DropdownMenuItem({ Text("Report a problem") }, { menu = false; m.pages.add(Page.Report) })
@@ -339,6 +340,7 @@ private fun Body(m: Model, touch: Touch) {
             when {
                 place.view == "places" && !shown.looking -> PlacesPage(m)
                 place.view == "people" && !shown.looking -> PeoplePage(m)
+                place.view == "storage" && !shown.looking -> m.room?.let { StoragePage(m, it, touch.more) }
                 place.view == "vault" && m.vault != "open" -> VaultDoor(m)
                 none && shown.looking && m.inside?.any == true -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     InsideStrips(m.inside!!, m)
@@ -349,6 +351,7 @@ private fun Body(m: Model, touch: Touch) {
                 none && place.view in listOf("home", "folder") -> Message(painterResource(R.drawable.ic_folder), if (place.view == "home") "No files yet" else "This folder is empty", "Press New to add files.")
                 none && place.view == "vault" -> Message(rememberVectorPainter(Icons.Default.Lock), "Your vault is empty", "Files you add here are encrypted on this phone before they're uploaded.")
                 none && place.view == "offline" -> Message(painterResource(R.drawable.ic_offline), "No offline files", "Open a file's menu and choose “Keep offline” to use it without internet.")
+                none && place.view in listOf("duplicates", "missing") -> Message(rememberVectorPainter(Icons.Default.CheckCircle), if (place.view == "missing") "Every file is complete" else "Nothing is stored twice", null)
                 none && place.view == "trash" -> Message(rememberVectorPainter(Icons.Default.Delete), "The trash is empty", null)
                 none -> Message(painterResource(R.drawable.ic_file), "No ${place.title.lowercase()} yet", null)
                 shown.start -> Home(m, touch)
@@ -386,7 +389,7 @@ private fun Home(m: Model, touch: Touch) = LazyVerticalGrid(
     val (day, years) = m.memories
     item("kinds", { GridItemSpan(maxLineSpan) }) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf("recent" to R.drawable.ic_recent, "places" to R.drawable.ic_place, "people" to R.drawable.ic_people, "videos" to R.drawable.ic_video, "music" to R.drawable.ic_audio, "documents" to R.drawable.ic_document, "vault" to R.drawable.ic_lock, "offline" to R.drawable.ic_offline, "trash" to R.drawable.ic_restore)) { (view, icon) ->
+            items(listOf("recent" to R.drawable.ic_recent, "places" to R.drawable.ic_place, "people" to R.drawable.ic_people, "videos" to R.drawable.ic_video, "music" to R.drawable.ic_audio, "documents" to R.drawable.ic_document, "vault" to R.drawable.ic_lock, "offline" to R.drawable.ic_offline, "trash" to R.drawable.ic_restore, "storage" to R.drawable.ic_storage)) { (view, icon) ->
                 val to = Place(view)
                 AssistChip({ touch.go(to) }, { Text(to.title) }, leadingIcon = { Icon(painterResource(icon), null, Modifier.size(AssistChipDefaults.IconSize)) })
             }
@@ -401,7 +404,7 @@ private fun Home(m: Model, touch: Touch) = LazyVerticalGrid(
     if (o.recent.isNotEmpty()) heading("Recent")
     items(o.recent, { it.key }, contentType = { "tile" }) { Tile(it, touch) }
     item("total", { GridItemSpan(maxLineSpan) }) {
-        Text("${size(o.bytes)} · ${count(o.files)}", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("${size(o.bytes)} · ${count(o.files)}", Modifier.clickable(role = Role.Button) { touch.go(Place("storage")) }.padding(top = 8.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -588,4 +591,4 @@ private fun offlineWords(files: List<Item>) = if (!files.all { it.offline }) "Ke
 private fun tint(d: Folder) = Color(android.graphics.Color.parseColor(d.colour))
 @Composable fun size(bytes: Long): String = Formatter.formatShortFileSize(LocalContext.current, bytes)
 @Composable private fun about(f: Item) =
-    (if (f.favorite) "★ " else "") + size(f.size) + " · " + if (f.offline) "Offline" else DateUtils.formatDateTime(LocalContext.current, f.date, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_ABBREV_MONTH)
+    (if (f.favorite) "★ " else "") + size(f.size) + " · " + if (f.copy) "Extra copy" else if (f.offline) "Offline" else DateUtils.formatDateTime(LocalContext.current, f.date, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_ABBREV_MONTH)

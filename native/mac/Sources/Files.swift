@@ -21,6 +21,7 @@ struct Files: View {
                 LeftBar(model: model)
                 Chips(model: model)
                 InsideStrips(model: model)
+                CopiesBar(model: model)
                 Content(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
                 PickedBar(model: model)
                 MusicBar(music: model.music)
@@ -70,7 +71,7 @@ struct Files: View {
         if model.film { return "" }
         if model.reading { return model.reader.about }
         if !model.viewing.isEmpty { return model.viewing.count > 1 ? "\(model.at + 1) of \(model.viewing.count)" : "" }
-        guard let s = model.shown, s.place == model.place, !s.start, !s.map, !s.people else { return "" }
+        guard let s = model.shown, s.place == model.place, !s.start, !s.map, !s.people, !s.storage else { return "" }
         let folders = model.entries.filter { if case .folder = $0 { return true } else { return false } }.count
         let files = model.entries.count - folders
         return folders == 0 ? count(files) : "\(folders == 1 ? "1 folder" : "\(folders) folders"), \(count(files))"
@@ -120,7 +121,7 @@ private struct Side: View {
     @Binding var leaving: Bool
 
     var body: some View {
-        List(selection: Binding<Place?>(get: { model.place.view == "person" ? Place(view: "people") : model.place }, set: { if let p = $0 { model.go(p) } })) {
+        List(selection: Binding<Place?>(get: { model.place.view == "person" ? Place(view: "people") : ["duplicates", "missing"].contains(model.place.view) ? Place(view: "storage") : model.place }, set: { if let p = $0 { model.go(p) } })) {
             ForEach(Place.views.prefix(3), id: \.self) { row($0) }
             Section("Library") { ForEach(Place.views.dropFirst(3), id: \.self) { row($0) } }
             if !model.overview.folders.isEmpty {
@@ -207,6 +208,8 @@ private struct Content: View {
                 PlacesPage(atlas: model.atlas, shown: s)
             } else if s.people {
                 PeoplePage(model: model)
+            } else if s.storage {
+                if let room = model.room { StoragePage(model: model, room: room) }
             } else if s.place.view == "vault", model.vault != "open" {
                 VaultDoor(model: model)
             } else if home ? model.overview.files == 0 && model.overview.folders.isEmpty : model.entries.isEmpty {
@@ -236,6 +239,8 @@ private struct Content: View {
             Message(symbol: "arrow.down.circle", title: "No offline files", text: "Right-click a file and choose “Keep Offline” to use it without internet.")
         } else if s.place.view == "person" {
             Message(symbol: "person.2", title: "Nobody here", text: "This person isn't in your photos any more.")
+        } else if ["duplicates", "missing"].contains(s.place.view) {
+            Message(symbol: "checkmark.circle", title: s.place.view == "missing" ? "Every file is complete" : "Nothing is stored twice")
         } else if s.place.view == "trash" {
             Message(symbol: "trash", title: "The Trash is empty")
         } else {
@@ -393,7 +398,7 @@ private struct Tile: View {
             HStack(spacing: 4) {
                 if file.favorite { Image(systemName: "star.fill").foregroundStyle(.yellow).accessibilityLabel("Favorite") }
                 if file.offline { Image(systemName: "arrow.down.circle.fill").accessibilityLabel("Kept offline").help("Kept offline") }
-                Text(file.complete ? "\(size(file.size)) · \(file.date.formatted(.dateTime.day().month().year()))" : "Parts are missing").lineLimit(1)
+                Text(file.copy ? "\(size(file.size)) · Extra copy" : file.complete ? "\(size(file.size)) · \(file.date.formatted(.dateTime.day().month().year()))" : "Parts are missing").lineLimit(1)
             }
             .font(.caption).foregroundStyle(.secondary)
         }
