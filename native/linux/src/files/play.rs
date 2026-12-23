@@ -39,6 +39,8 @@ struct Deck {
     /// Where to go once it can: at first where it was stopped, later while a jump is still running.
     to: Cell<Option<f64>>,
     jumping: Cell<bool>,
+    /// Where the running jump goes: until it's there, the player still tells the place before.
+    aim: Cell<f64>,
 }
 impl Deck {
     fn new(url: &str, picture: Option<&gtk::Picture>, from: f64, speed: f64, tell: impl Fn(Word) + 'static) -> Option<Rc<Deck>> {
@@ -86,7 +88,7 @@ impl Deck {
                 }
                 glib::ControlFlow::Continue
             }).unwrap();
-            Deck { bin, _watch: watch, on: Cell::new(true), ready: Cell::new(false), filling: Cell::new(false), speed: Cell::new(speed), to: Cell::new((from > 0.0).then_some(from)), jumping: Cell::new(false) }
+            Deck { bin, _watch: watch, on: Cell::new(true), ready: Cell::new(false), filling: Cell::new(false), speed: Cell::new(speed), to: Cell::new((from > 0.0).then_some(from)), jumping: Cell::new(false), aim: Cell::new(0.0) }
         });
         deck.bin.set_state(gst::State::Paused).ok()?;
         Some(deck)
@@ -111,7 +113,7 @@ impl Deck {
         self.bin.query_duration::<gst::ClockTime>().map_or(0.0, |t| t.nseconds() as f64 / 1e9)
     }
     fn at(&self) -> f64 {
-        self.to.get().unwrap_or_else(|| self.bin.query_position::<gst::ClockTime>().map_or(0.0, |t| t.nseconds() as f64 / 1e9))
+        self.to.get().or(self.jumping.get().then(|| self.aim.get())).unwrap_or_else(|| self.bin.query_position::<gst::ClockTime>().map_or(0.0, |t| t.nseconds() as f64 / 1e9))
     }
     fn jump(&self, to: f64) {
         let long = self.long();
@@ -121,6 +123,7 @@ impl Deck {
             return self.to.set(Some(to));
         }
         self.jumping.set(true);
+        self.aim.set(to);
         let t = gst::ClockTime::from_nseconds((to * 1e9) as u64);
         if self.bin.seek(self.speed.get(), gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE, gst::SeekType::Set, t, gst::SeekType::None, gst::ClockTime::NONE).is_err() {
             self.jumping.set(false);
