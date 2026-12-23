@@ -7,6 +7,8 @@ use grammers_tl_types::{enums, functions as f, types, Cursor, Deserializable, Id
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
+mod bots;
+
 const CHANNEL: i64 = 7;
 /// Where the second account keeps a copy, once it's made.
 const COPY: i64 = 8;
@@ -42,7 +44,17 @@ struct Server {
     /// How many there were at first: later ones are newer, and the dates of these don't move.
     first: i32,
     parts: HashMap<(i64, i32), Vec<u8>>,
+    /// Photos made ready to be sent, and the names of the album channels.
+    photos: HashMap<i64, Stored>,
+    albums: HashMap<i64, String>,
+    /// The message pinned in the channel, and the bots that may post there.
+    pin: i32,
+    admins: Vec<i64>,
 }
+
+/// What the bot told people, for tests.
+pub static SAID: Mutex<Vec<String>> = Mutex::new(vec![]);
+const ALBUM: i64 = 2000;
 
 /// One account on the server.
 struct Demo(Arc<Mutex<Server>>, i64);
@@ -127,6 +139,22 @@ impl Server {
     }
     fn list_mut(&mut self, at: i64) -> Result<&mut Vec<Stored>, Error> {
         if at == COPY { self.copy.as_mut().map(|c| &mut c.1).ok_or_else(|| no(400, "CHANNEL_INVALID")) } else { Ok(self.talks.get_mut(&at).unwrap_or(&mut self.messages)) }
+    }
+
+    /// What a bot reads in the channel.
+    fn pinned(&self) -> Option<String> {
+        self.messages.get((self.pin as usize).wrapping_sub(1)).filter(|m| !m.gone).map(|m| m.caption.clone())
+    }
+    fn ready(&mut self, p: &types::InputMediaPhoto) -> Result<Stored, Error> {
+        let enums::InputPhoto::Photo(p) = &p.id else { return Err(no(400, "PHOTO_INVALID")) };
+        self.photos.remove(&p.id).ok_or_else(|| no(400, "PHOTO_INVALID"))
+    }
+    /// An uploaded file, put together from its parts.
+    fn whole(&mut self, id: i64, parts: i32) -> Result<Vec<u8>, Error> {
+        if let Some(i) = (0..parts).find(|i| !self.parts.contains_key(&(id, *i))) {
+            return Err(Error::MissingPart(i as u32));
+        }
+        Ok((0..parts).filter_map(|i| self.parts.remove(&(id, i))).flatten().collect())
     }
 
     fn message(&self, at: i64, id: i32) -> enums::Message {
@@ -259,6 +287,10 @@ impl Server {
             }
             f::messages::SendMedia::CONSTRUCTOR_ID => {
                 let r: f::messages::SendMedia = read(b)?;
+                if let enums::InputMedia::Photo(p) = &r.media {
+                    let s = self.ready(p)?;
+                    return answer::<f::messages::SendMedia>(self.just_stored(place(&r.peer), s)?);
+                }
                 let enums::InputMedia::UploadedDocument(d) = r.media else { return Err(no(400, "MEDIA_INVALID")) };
                 let (id, parts, name) = match d.file {
                     enums::InputFile::File(x) => (x.id, x.parts, x.name),
@@ -268,15 +300,46 @@ impl Server {
                 let picture = d.thumb.and_then(|t| if let enums::InputFile::File(t) = t { self.parts.remove(&(t.id, 0)) } else { None }).map(Into::into);
                 let seconds = d.attributes.iter().find_map(|a| if let enums::DocumentAttribute::Video(v) = a { Some(v.duration) } else { None });
                 let size = d.attributes.iter().find_map(|a| if let enums::DocumentAttribute::ImageSize(i) = a { Some((i.w, i.h)) } else { None });
-                if let Some(i) = (0..parts).find(|i| !self.parts.contains_key(&(id, *i))) {
-                    return Err(Error::MissingPart(i as u32));
-                }
-                let mut bytes = vec![];
-                for i in 0..parts {
-                    bytes.extend(self.parts.remove(&(id, i)).ok_or(Error::MissingPart(i as u32))?);
-                }
+                let bytes = self.whole(id, parts)?;
                 answer::<f::messages::SendMedia>(self.just_stored(place(&r.peer), Stored { caption: r.message, name, mime: d.mime_type, bytes, picture, seconds, size, ..Default::default() })?)
             }
+            f::messages::UploadMedia::CONSTRUCTOR_ID => {
+                let r: f::messages::UploadMedia = read(b)?;
+                let enums::InputMedia::UploadedPhoto(p) = r.media else { return Err(no(400, "MEDIA_INVALID")) };
+                let enums::InputFile::File(x) = p.file else { return Err(no(400, "PHOTO_INVALID")) };
+                let bytes = self.whole(x.id, x.parts)?;
+                self.docs += 1;
+                self.photos.insert(self.docs, Stored { doc: self.docs, name: x.name, mime: "image/jpeg".into(), bytes, ..Default::default() });
+                let photo = types::Photo { has_stickers: false, id: self.docs, access_hash: 1, file_reference: vec![1], date: 0, sizes: vec![], video_sizes: None, dc_id: 2 };
+                answer::<f::messages::UploadMedia>(types::MessageMediaPhoto { spoiler: false, live_photo: false, photo: Some(photo.into()), ttl_seconds: None, video: None }.into())
+            }
+            f::messages::SendMultiMedia::CONSTRUCTOR_ID => {
+                let r: f::messages::SendMultiMedia = read(b)?;
+                for enums::InputSingleMedia::Media(m) in r.multi_media {
+                    let enums::InputMedia::Photo(p) = &m.media else { return Err(no(400, "MEDIA_INVALID")) };
+                    let s = self.ready(p)?;
+                    self.just_stored(place(&r.peer), s)?;
+                }
+                answer::<f::messages::SendMultiMedia>(updates(vec![], vec![]))
+            }
+            f::messages::UpdatePinnedMessage::CONSTRUCTOR_ID => {
+                self.pin = read::<f::messages::UpdatePinnedMessage>(b)?.id;
+                answer::<f::messages::UpdatePinnedMessage>(updates(vec![], vec![]))
+            }
+            f::contacts::ResolveUsername::CONSTRUCTOR_ID => {
+                let name = read::<f::contacts::ResolveUsername>(b)?.username;
+                let (id, first, bot) = match name.as_str() {
+                    "my_uploads_bot" => (900, "My uploads", true),
+                    "my_downloader_bot" => (901, "Downloads", true),
+                    "alexmorgan" => (105, "Alex", false),
+                    _ => return Err(no(400, "USERNAME_NOT_OCCUPIED")),
+                };
+                let flags = 0b1011i32 | if bot { 1 << 14 } else { 0 };
+                let who: enums::User = built(&[types::User::CONSTRUCTOR_ID.to_bytes(), flags.to_bytes(), 0i32.to_bytes(), i64::to_bytes(&id), 1i64.to_bytes(), text(first), text(&name), if bot { 1i32.to_bytes() } else { vec![] }]);
+                answer::<f::contacts::ResolveUsername>(types::contacts::ResolvedPeer { peer: types::PeerUser { user_id: id }.into(), chats: vec![], users: vec![who] }.into())
+            }
+            f::channels::CheckUsername::CONSTRUCTOR_ID => answer::<f::channels::CheckUsername>(true),
+            f::channels::UpdateUsername::CONSTRUCTOR_ID => answer::<f::channels::UpdateUsername>(true),
             f::messages::SendMessage::CONSTRUCTOR_ID => {
                 let r: f::messages::SendMessage = read(b)?;
                 answer::<f::messages::SendMessage>(self.just_stored(place(&r.peer), Stored { caption: r.message, ..Default::default() })?)
@@ -326,6 +389,14 @@ impl Server {
                 }
                 answer::<f::channels::DeleteMessages>(types::messages::AffectedMessages { pts: 0, pts_count: 0 }.into())
             }
+            f::messages::DeleteMessages::CONSTRUCTOR_ID => {
+                for i in read::<f::messages::DeleteMessages>(b)?.id {
+                    if let Ok(m) = self.at(ME, i) {
+                        *m = Stored { gone: true, ..Default::default() };
+                    }
+                }
+                answer::<f::messages::DeleteMessages>(types::messages::AffectedMessages { pts: 0, pts_count: 0 }.into())
+            }
             f::messages::GetDialogs::CONSTRUCTOR_ID => {
                 let mut chats = if who == ME { vec![channel(CHANNEL, "Nimbus Cloud", true)] } else { vec![] };
                 chats.extend(self.copy.iter().map(|c| channel(COPY, &c.0, who == OTHER)));
@@ -343,17 +414,32 @@ impl Server {
             }
             f::channels::CreateChannel::CONSTRUCTOR_ID => {
                 let r: f::channels::CreateChannel = read(b)?;
+                if !r.title.contains(" copy · ") {
+                    let id = ALBUM + self.albums.len() as i64 + 1;
+                    let made = channel(id, &r.title, true);
+                    self.albums.insert(id, r.title);
+                    self.talks.insert(id, vec![]);
+                    return answer::<f::channels::CreateChannel>(updates(vec![], vec![made]));
+                }
                 let made = channel(COPY, &r.title, true);
                 self.copy = Some((r.title, vec![]));
                 answer::<f::channels::CreateChannel>(updates(vec![], vec![made]))
             }
             f::channels::DeleteChannel::CONSTRUCTOR_ID => {
-                self.copy = None;
+                let at = place_of(&read::<f::channels::DeleteChannel>(b)?.channel);
+                if at > ALBUM {
+                    // Its number isn't given again.
+                    self.talks.remove(&at).ok_or_else(|| no(400, "CHANNEL_INVALID"))?;
+                } else {
+                    self.copy = None;
+                }
                 answer::<f::channels::DeleteChannel>(updates(vec![], vec![]))
             }
             f::messages::ExportChatInvite::CONSTRUCTOR_ID | f::messages::EditExportedChatInvite::CONSTRUCTOR_ID => {
+                let to = if id == f::messages::ExportChatInvite::CONSTRUCTOR_ID { place(&read::<f::messages::ExportChatInvite>(b)?.peer) } else { COPY };
+                let link = if to > ALBUM { format!("https://t.me/+album{}", to - ALBUM) } else { "https://t.me/+demo".into() };
                 let invite = types::ChatInviteExported {
-                    revoked: false, permanent: false, request_needed: false, link: "https://t.me/+demo".into(), admin_id: who, date: 0, start_date: None, expire_date: None, usage_limit: Some(1), usage: None,
+                    revoked: false, permanent: false, request_needed: false, link, admin_id: who, date: 0, start_date: None, expire_date: None, usage_limit: Some(1), usage: None,
                     requested: None, subscription_expired: None, title: None, subscription_pricing: None,
                 }.into();
                 if id == f::messages::ExportChatInvite::CONSTRUCTOR_ID {
@@ -372,7 +458,12 @@ impl Server {
             f::channels::GetParticipants::CONSTRUCTOR_ID => {
                 answer::<f::channels::GetParticipants>(types::channels::ChannelParticipants { count: 2, participants: vec![], chats: vec![], users: vec![user(OTHER), user(ME)] }.into())
             }
-            f::channels::EditAdmin::CONSTRUCTOR_ID => answer::<f::channels::EditAdmin>(updates(vec![], vec![])),
+            f::channels::EditAdmin::CONSTRUCTOR_ID => {
+                if let enums::InputUser::User(u) = read::<f::channels::EditAdmin>(b)?.user_id {
+                    self.admins.push(u.user_id);
+                }
+                answer::<f::channels::EditAdmin>(updates(vec![], vec![]))
+            }
             _ => Err(no(400, "METHOD_INVALID")),
         }
     }
@@ -574,9 +665,13 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
         m.doc = 10_000 + i as i64;
     }
     let server = Server { talks, first: messages.len() as i32, docs: messages.len() as i64, messages, ..Default::default() };
-    let wire = Arc::new(Demo(Arc::new(Mutex::new(server)), ME));
+    let server = Arc::new(Mutex::new(server));
+    let bots = Arc::new(bots::Bots::new(server.clone()));
+    let wire = Arc::new(Demo(server, ME));
     let tg = Telegram::over(app, Api { id: 1, hash: String::new(), device: "Demo".into() }, wire);
-    Client::demo(app, tg, Channel { id: CHANNEL.to_string(), hash: "1".into(), title: "Nimbus Cloud".into() }, signed_in, cache)
+    let c = Client::demo(app, tg, Channel { id: CHANNEL.to_string(), hash: "1".into(), title: "Nimbus Cloud".into() }, signed_in, cache);
+    c.bots_at(bots);
+    c
 }
 
 /// The made-up account's vault has something to look at, stored like anything else in it.

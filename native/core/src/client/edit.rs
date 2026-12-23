@@ -179,7 +179,7 @@ impl Client {
     }
 
     /// Asks again after the wait Telegram wants between many changes, unless that's long.
-    async fn patient<T, F: Future<Output = Res<T>>>(&self, op: &Op, ask: impl Fn() -> F) -> Res<T> {
+    pub(super) async fn patient<T, F: Future<Output = Res<T>>>(&self, op: &Op, ask: impl Fn() -> F) -> Res<T> {
         for _ in 0..20 {
             match ask().await {
                 Err(Error::Telegram { name, value: Some(s), .. }) if name.starts_with("FLOOD") && s <= 60 => {
@@ -577,23 +577,6 @@ impl Client {
         (files, marks)
     }
 
-    /// Links that people outside send files to, or look at, name the folder they're for. This app can't change
-    /// those yet, so it leaves such folders alone.
-    async fn no_links(&self, path: &str, albums: bool, what: &str) -> Res<()> {
-        let of = |v: &Value, k: &str| v.as_array().is_some_and(|l| l.iter().filter_map(|x| x[k].as_str()).any(|p| under(&meta::norm_path(p), path)));
-        let newest = lock(&self.items).iter().filter(|i| i.folder_marker && i.src == "main").filter_map(|i| i.meta.as_ref().filter(|m| m.get("k").and_then(Value::as_str) == Some("links")).map(|m| (m.get("at").and_then(Value::as_i64).unwrap_or(0), i.id, m.get("lk").cloned().unwrap_or_default()))).max_by_key(|x| (x.0, x.1));
-        if newest.is_some_and(|x| of(&x.2, "p")) {
-            return Err(other(&format!("This folder has an upload link. {what} it in the current Nimbus app, so the link is taken care of too.")));
-        }
-        if albums {
-            let note = self.tg.note(ALBUM_LINKS).await?;
-            if note.and_then(|n| serde_json::from_str::<Value>(&n).ok()).is_some_and(|l| of(&l, "f")) {
-                return Err(other(&format!("This folder has an album link. {what} it in the current Nimbus app, so the link is taken care of too.")));
-            }
-        }
-        Ok(())
-    }
-
     pub async fn rename_folder(&self, path: &str, name: &str, op: &Op) -> Res<Value> {
         let from = meta::norm_path(path);
         if from == "/" {
@@ -604,7 +587,8 @@ impl Client {
             return Ok(json!({ "path": to }));
         }
         self.not_there_yet(&to)?;
-        self.no_links(&from, true, "Rename").await?;
+        // Asked first: with the list out of reach, nothing is moved.
+        let albums = self.has_albums(&from).await?;
         let moved = |p: &str| format!("{to}{}", &p[from.len()..]);
         let (files, marks) = self.inside(&from);
         self.each(&files, op, |f| vec![("p", Some(json!(moved(&f.folder))))]).await?;
@@ -629,6 +613,10 @@ impl Client {
             None if !marked => self.mark(&to).await?,
             None => {}
         }
+        self.links_follow(&from, &to).await?;
+        if albums {
+            self.albums_follow(&from, &to).await?;
+        }
         Ok(json!({ "path": to }))
     }
 
@@ -638,7 +626,8 @@ impl Client {
         if path == "/" {
             return Err(other("This folder can't be deleted."));
         }
-        self.no_links(&path, false, "Delete").await?;
+        // First, so nobody sends more into it. An album stays: it has copies.
+        self.links_drop(&path).await?;
         let (mut files, marks) = self.inside(&path);
         files.retain(|f| f.trashed.is_none());
         let at = now();
@@ -650,9 +639,6 @@ impl Client {
         Ok(json!({ "keys": files.iter().map(|f| &f.key).collect::<Vec<_>>(), "folders": folders }))
     }
 }
-
-/// The current app's list of album links, in Saved Messages (NOTE_TAG in src/core/albumLinks.ts).
-const ALBUM_LINKS: &str = "#nimbusalbumlinks";
 
 /// Something that changed while a refresh may have been reading.
 pub(super) enum Change {

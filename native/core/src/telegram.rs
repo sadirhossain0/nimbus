@@ -19,6 +19,7 @@ use std::time::Duration;
 use zeroize::Zeroizing;
 
 mod chats;
+mod links;
 pub use chats::{Chat, Found, Sort as Kind, Wanted};
 mod second;
 pub(crate) use second::copy_title;
@@ -716,18 +717,23 @@ impl Telegram {
 
     /// What follows `tag` in the app's own text note in Saved Messages.
     pub async fn note(&self, tag: &str) -> Res<Option<String>> {
+        Ok(self.notes(tag).await?.into_iter().next().map(|n| n.1))
+    }
+    /// Every message that is one, the newest first: there may be an older one that couldn't be deleted.
+    async fn notes(&self, tag: &str) -> Res<Vec<(i64, String)>> {
         let r = functions::messages::Search {
             peer: enums::InputPeer::PeerSelf, q: tag.into(), from_id: None, saved_peer_id: None, saved_reaction: None, top_msg_id: None,
             filter: enums::MessagesFilter::InputMessagesFilterEmpty, min_date: 0, max_date: 0, offset_id: 0, add_offset: 0, limit: 10, max_id: 0, min_id: 0, hash: 0,
         };
-        let read = |m: enums::messages::Messages| -> Res<Option<String>> {
-            Ok(messages_in(m)?.into_iter().find_map(|m| match m {
-                enums::Message::Message(m) if m.media.is_none() => m.message.rfind(tag).map(|i| m.message[i + tag.len()..].trim().to_string()),
+        let read = |m: enums::messages::Messages| -> Res<Vec<(i64, String)>> {
+            Ok(messages_in(m)?.into_iter().filter_map(|m| match m {
+                enums::Message::Message(m) if m.media.is_none() => m.message.rfind(tag).map(|i| (m.id.into(), m.message[i + tag.len()..].trim().to_string())),
                 _ => None,
-            }))
+            }).collect())
         };
-        if let Some(n) = read(self.ask(&r).await?)? {
-            return Ok(Some(n));
+        let found = read(self.ask(&r).await?)?;
+        if !found.is_empty() {
+            return Ok(found);
         }
         // Telegram's search doesn't know the newest messages yet.
         read(self.ask(&functions::messages::GetHistory { peer: enums::InputPeer::PeerSelf, offset_id: 0, offset_date: 0, add_offset: 0, limit: 100, max_id: 0, min_id: 0, hash: 0 }).await?)

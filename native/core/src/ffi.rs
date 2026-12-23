@@ -130,6 +130,24 @@ enum Call {
     /// `to`: pause, go or stop.
     ChatCopySet { id: String, to: client::Turn },
     /// Sends stored files to a chat. Without one, only says `what` that would be, its `bytes`, and a `note` to show with the question.
+    /// Links that let anyone send files into a folder: the `bot` that takes them, and the `links`.
+    UploadLinks,
+    /// Every one of these answers like `uploadLinks`, but for the check's steps and the new link itself.
+    UploadBotConnect { token: String },
+    UploadBotCheck,
+    UploadBotDisconnect,
+    UploadLinkMake { folder: String, #[serde(default)] name: String, #[serde(default)] days: i64 },
+    /// Without `on` it's deleted.
+    UploadLinkSet { code: String, on: Option<bool> },
+    /// What a bot that downloads needs to be told; with its `username`, it may post into the channel.
+    DownloaderBot { username: Option<String> },
+    /// Links that show a folder's photos and videos to anyone.
+    AlbumLinks,
+    AlbumOf { folder: String },
+    AlbumMake { folder: String, #[serde(default)] title: String, #[serde(default)] public: bool, op: Option<String> },
+    AlbumAdd { id: String, op: Option<String> },
+    AlbumPublic { id: String, on: bool },
+    AlbumStop { id: String },
     ChatSend { keys: Vec<String>, chat: Option<String>, op: Option<String> },
     /// Import from Google Photos, with the ZIPs of a Google Takeout export: where it is, in words. While it runs, `stored` in `backups` goes up too.
     Takeout,
@@ -356,7 +374,7 @@ fn start(app: App, device: String, saved: Option<String>, cache: PathBuf, api: O
 fn ready() -> Result<Value, Fail> {
     let c = client()?;
     let r = wait(c.ready())?;
-    wait(async { c.keep_backing_up(as_chosen); c.keep_library_copy(); c.keep_second_copy(); c.keep_chat_copies(); c.keep_smart(); c.drive_start().await; Ok::<_, Error>(()) })?;
+    wait(async { c.keep_backing_up(as_chosen); c.keep_library_copy(); c.keep_second_copy(); c.keep_chat_copies(); c.keep_links(); c.keep_smart(); c.drive_start().await; Ok::<_, Error>(()) })?;
     Ok(r)
 }
 
@@ -443,6 +461,19 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::ChatTakeAll { chat, kind, query, topic, folder, per_topic } => wait(client()?.chat_take_all(&chat, kind, &query, topic, &folder, per_topic))?,
         Call::ChatCopies => client()?.chat_copies(),
         Call::ChatCopySet { id, to } => client()?.chat_copy_set(&id, to),
+        Call::UploadLinks => wait(client()?.upload_links())?,
+        Call::UploadBotConnect { token } => wait(client()?.bot_connect(&token))?,
+        Call::UploadBotCheck => wait(client()?.bot_check())?,
+        Call::UploadBotDisconnect => wait(client()?.bot_disconnect())?,
+        Call::UploadLinkMake { folder, name, days } => wait(client()?.upload_link_make(&folder, &name, days))?,
+        Call::UploadLinkSet { code, on } => wait(client()?.upload_link_set(&code, on))?,
+        Call::DownloaderBot { username } => wait(client()?.downloader_bot(username.as_deref()))?,
+        Call::AlbumLinks => wait(client()?.album_links())?,
+        Call::AlbumOf { folder } => wait(client()?.album_of(&folder))?,
+        Call::AlbumMake { folder, title, public, op } => wait(client()?.album_make(&folder, &title, public, &OPS.begin(op).op))?,
+        Call::AlbumAdd { id, op } => wait(client()?.album_add(&id, &OPS.begin(op).op))?,
+        Call::AlbumPublic { id, on } => wait(client()?.album_public(&id, on))?,
+        Call::AlbumStop { id } => wait(client()?.album_stop(&id))?,
         Call::ChatSend { keys, chat, op } => wait(client()?.chat_send(&keys, chat.as_deref(), &OPS.begin(op).op))?,
         Call::Takeout => client()?.takeout(),
         Call::TakeoutRead { files, op } => {

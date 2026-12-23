@@ -25,15 +25,15 @@ pub(super) fn doc_of(p: &Place) -> Option<i64> {
 fn ids(c: &Channel) -> Res<(i64, i64)> {
     c.id.parse().ok().zip(c.hash.parse().ok()).ok_or_else(|| Error::Other("The saved channel isn't readable.".into()))
 }
-fn peer(c: &Channel) -> Res<enums::InputPeer> {
+pub(super) fn peer(c: &Channel) -> Res<enums::InputPeer> {
     let (channel_id, access_hash) = ids(c)?;
     Ok(types::InputPeerChannel { channel_id, access_hash }.into())
 }
-fn channel(c: &Channel) -> Res<enums::InputChannel> {
+pub(super) fn channel(c: &Channel) -> Res<enums::InputChannel> {
     let (channel_id, access_hash) = ids(c)?;
     Ok(types::InputChannel { channel_id, access_hash }.into())
 }
-fn known(c: &types::Channel) -> Option<Channel> {
+pub(super) fn known(c: &types::Channel) -> Option<Channel> {
     Some(Channel { id: c.id.to_string(), hash: c.access_hash?.to_string(), title: c.title.clone() })
 }
 

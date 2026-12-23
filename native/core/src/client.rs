@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+mod albums;
 mod backup;
 mod camera;
 mod chats;
@@ -27,6 +28,9 @@ mod edit;
 pub use edit::{norm_tag, patched, Naming};
 use edit::Change;
 mod library_copy;
+mod links;
+#[cfg(feature = "demo")]
+pub(crate) use links::{BotApi, Refused};
 mod offline;
 mod photo;
 mod place;
@@ -178,6 +182,7 @@ pub struct Client {
     since: Mutex<Vec<Change>>,
     /// One change at a time: two to the same file at once would undo each other.
     editing: tokio::sync::Mutex<()>,
+    links: Mutex<links::Links>,
     library: Mutex<Library>,
     /// This app's own folder for the last file list, small pictures and opened files.
     cache: PathBuf,
@@ -270,7 +275,7 @@ impl Client {
         let mirror = Mutex::new(library_copy::Mirror::at(home.join("library-copy.json")));
         let second = Mutex::new(second::Second::at(home.join("second-copy.json")));
         let chats = Mutex::new(chats::Chats::at(home.join("chat-copies.json")));
-        Client { chats, smart: Mutex::new(smart::Smart::at(home.join("smart"))), grouping: Mutex::default(), takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), checked: AtomicU64::new(0), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        Client { links: Mutex::new(links::Links::new(Arc::new(links::Web))), chats, smart: Mutex::new(smart::Smart::at(home.join("smart"))), grouping: Mutex::default(), takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), checked: AtomicU64::new(0), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -380,6 +385,7 @@ impl Client {
         self.library_copy_stop();
         self.forget_second();
         self.forget_chats();
+        self.forget_links();
         self.forget_takeout();
         self.forget_smart();
         *lock(&self.whose) = None;
