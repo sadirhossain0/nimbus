@@ -21,6 +21,14 @@ public partial class FilesPage : UserControl
     public (Place Place, string Words)? Shown { get; private set; }
     public IReadOnlyList<Entry> Entries { get; private set; } = [];
 
+    /// <summary>What lies over the files while it's open.</summary>
+    public PhotoPage Photo { get; }
+    private readonly EditPage editor;
+    public EditPage Editor => editor;
+    private Memories? memories;
+    private string remembered = "";
+    private bool Viewing => Photo.IsVisible || editor.IsVisible;
+
     private Place place = new("home");
     private readonly Stack<Place> before = new();
     private readonly ObservableCollection<Job> jobs = [];
@@ -37,6 +45,13 @@ public partial class FilesPage : UserControl
     public FilesPage()
     {
         InitializeComponent();
+        (Photo, editor) = (new(this) { Visibility = Visibility.Collapsed }, new(this) { Visibility = Visibility.Collapsed });
+        foreach (UIElement x in new UIElement[] { Photo, editor })
+        {
+            Grid.SetColumnSpan(x, 2);
+            Panel.SetZIndex(x, 1);
+            All.Children.Add(x);
+        }
         Jobs.ItemsSource = jobs;
         foreach (var (id, words) in Orders)
         {
@@ -50,7 +65,7 @@ public partial class FilesPage : UserControl
             };
             Sorts.Items.Add(item);
         }
-        Loaded += (_, _) => { Window.GetWindow(this).PreviewKeyDown += OnWindowKey; Window.GetWindow(this).PreviewMouseDown += (_, e) => { if (e.ChangedButton == MouseButton.XButton1 && IsVisible) GoBack(); }; };
+        Loaded += (_, _) => { Window.GetWindow(this).PreviewKeyDown += OnWindowKey; Window.GetWindow(this).PreviewMouseDown += (_, e) => { if (e.ChangedButton == MouseButton.XButton1 && IsVisible) { if (editor.IsVisible) return; if (Photo.IsVisible) Photo.Close(); else GoBack(); } }; };
     }
 
     private string Words => SearchBox.Text.Trim();
@@ -75,6 +90,9 @@ public partial class FilesPage : UserControl
         turn++;
         place = new("home");
         before.Clear();
+        editor.Leave();
+        if (Photo.IsVisible) Photo.Close();
+        memories = null;
         SearchBox.Text = "";
         picks = new();
         Left.Visibility = Chips.Visibility = Visibility.Collapsed;
@@ -194,9 +212,15 @@ public partial class FilesPage : UserControl
             var over = (await Engine.Ask("overview"))!;
             var home = at.View == "home" && words == "" && !filters.Any;
             var list = home ? over : (await Engine.Ask("list", new { view = at.View == "home" ? "all" : at.View, folder = at.Folder, query = words, filters = filters.Request(), sort = likes.Sort }))!;
+            var old = home ? await Engine.Ask("memories") : null;
             var entries = await Task.Run(() => list["folders"]!.AsArray().Select(f => (Entry)FolderEntry.From(f!)).Concat(list[home ? "recent" : "files"]!.AsArray().Select(f => FileEntry.From(f!))).ToList());
             if (mine != turn) return;
             ShowSide(over);
+            if (old != null)
+            {
+                memories = new([.. old["years"]!.AsArray().Select(y => Memory.From(y!)).OfType<Memory>()]);
+                remembered = (string)old["title"]!;
+            }
             (Entries, Shown, filtered) = (entries, (at, words), filters.Any);
             ShowChips(list["understood"]);
             exts = [.. over["exts"]?.AsArray().Select(t => (string)t!) ?? []];
@@ -224,6 +248,7 @@ public partial class FilesPage : UserControl
             var (folders, files) = (Entries.OfType<FolderEntry>().ToList(), Entries.OfType<FileEntry>().ToList());
             if (home && folders.Count > 0) rows.Add(new Heading("Folders"));
             Bands(folders);
+            if (home && memories is { Items.Count: > 0 } m) { rows.Add(new Heading(remembered)); rows.Add(m); }
             if (home && files.Count > 0) rows.Add(new Heading("Recent"));
             Bands(files);
         }
@@ -267,9 +292,33 @@ public partial class FilesPage : UserControl
     }
     private static string Words_(JsonNode over) => $"{Nimbus.Words.Size((long)over["bytes"]!)} · {Nimbus.Words.Count((int)over["files"]!)}";
 
+    // ---- photos ----------------------------------------------------------------------------------
+
+    private void OnMemory(object sender, RoutedEventArgs e)
+    {
+        if (((Button)sender).DataContext is not Memory m) return;
+        if (m.Cover.Kind == "photo") Photo.Open(m.Cover, m.Files); else _ = Open(m.Cover);
+    }
+    public void Star(FileEntry f) => _ = Favorite([f]);
+    public void Edit(FileEntry f) => editor.Open(f);
+    public void EditClosed() => Photo.Focus();
+    /// <summary>Where the person was before looking at a photo.</summary>
+    public void PhotoClosed() => Rows.MoveFocus(new(FocusNavigationDirection.First));
+    public async Task Changed()
+    {
+        await List(false);
+        await Main.Guarded(Photo.Follow);
+    }
+    public async void Edited(string key, FileEntry f)
+    {
+        Photo.Replace(key, f);
+        Toast("Saved. The one before is under Details.");
+        await List(false);
+    }
+
     // ---- uploads and downloads -------------------------------------------------------------------
 
-    private async Task Run(string title, Func<Job, Task> work)
+    public async Task Run(string title, Func<Job, Task> work)
     {
         var job = new Job($"job{++ops}", title);
         var done = false;
@@ -307,6 +356,12 @@ public partial class FilesPage : UserControl
         if (e is not FileEntry f) { Go(new("folder", e.Id)); return; }
         // In the trash nothing opens.
         if (InTrash) return;
+        if (f is { Kind: "photo", Complete: true, Older: false }) Photo.Open(f, Entries);
+        else await OpenOutside(f);
+    }
+    /// <summary>In the app Windows opens this kind of file with.</summary>
+    public async Task OpenOutside(FileEntry f)
+    {
         await Run($"Opening {f.Name}", async job =>
         {
             var path = await Fetch(f, job);
@@ -316,7 +371,7 @@ public partial class FilesPage : UserControl
         });
     }
 
-    private async Task SaveCopy(FileEntry f)
+    public async Task SaveCopy(FileEntry f)
     {
         var name = string.Join("_", f.Name.Split(Path.GetInvalidFileNameChars()));
         var d = new Microsoft.Win32.SaveFileDialog { FileName = name, Title = "Save a copy", Filter = "All files|*.*", InitialDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads") };
@@ -436,6 +491,14 @@ public partial class FilesPage : UserControl
     {
         if (!IsVisible) return;
         var (key, held) = (e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
+        if (Viewing)
+        {
+            if (Keyboard.FocusedElement is (System.Windows.Controls.MenuItem or System.Windows.Controls.ContextMenu)) return;
+            if (editor.IsVisible) { if (key == Key.Escape) { editor.Leave(); e.Handled = true; } }
+            else if ((held, key) is (ModifierKeys.Alt, Key.Left)) { Photo.Close(); e.Handled = true; }
+            else if (held is ModifierKeys.None or ModifierKeys.Shift) e.Handled = Photo.Press(key);
+            return;
+        }
         switch (held, key)
         {
             case (ModifierKeys.None, Key.F5) or (ModifierKeys.Control, Key.R): OnRefresh(this, e); break;

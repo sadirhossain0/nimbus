@@ -144,6 +144,7 @@ async fn read(path: String) -> Option<gdk::Texture> {
 
 pub struct Viewer {
     pub all: adw::ToolbarView,
+    acts: gio::SimpleActionGroup,
     canvas: Canvas,
     title: adw::WindowTitle,
     star: gtk::Button,
@@ -160,6 +161,8 @@ pub struct Viewer {
     /// The slideshow stops when this goes up.
     show: Cell<u64>,
     showing: Cell<bool>,
+    /// Turns on their way to Telegram: shown already.
+    turns: Cell<u32>,
     pub desk: Desk,
 }
 impl Viewer {
@@ -199,9 +202,11 @@ impl Viewer {
         for w in [wait.upcast_ref::<gtk::Widget>(), sorry.upcast_ref(), before.upcast_ref(), after.upcast_ref()] {
             over.add_overlay(w);
         }
-        let all = adw::ToolbarView::builder().content(&over).extend_content_to_top_edge(true).css_classes(["photo-page"]).build();
+        let all = adw::ToolbarView::builder().content(&over).css_classes(["photo-page"]).build();
         all.add_top_bar(&bar);
-        Viewer { all, canvas, title, star, before, after, wait, sorry, list: RefCell::default(), at: Cell::new(0), job: RefCell::default(), turn: Cell::new(0), show: Cell::new(0), showing: Cell::new(false), desk: Desk::new() }
+        let acts = gio::SimpleActionGroup::new();
+        all.insert_action_group("photo", Some(&acts));
+        Viewer { all, acts, canvas, title, star, before, after, wait, sorry, list: RefCell::default(), at: Cell::new(0), job: RefCell::default(), turn: Cell::new(0), show: Cell::new(0), showing: Cell::new(false), turns: Cell::new(0), desk: Desk::new() }
     }
     fn now(&self) -> Option<Shared> {
         self.list.borrow().get(self.at.get()).cloned()
@@ -220,7 +225,7 @@ impl Viewer {
 impl Ui {
     pub(super) fn connect_photos(self: &Rc<Self>) {
         let v = &self.files.photo;
-        let group = gio::SimpleActionGroup::new();
+        let group = &v.acts;
         let add = |name: &str, act: fn(&Rc<Ui>, Shared)| {
             let a = gio::SimpleAction::new(name, None);
             let ui = Rc::downgrade(self);
@@ -244,7 +249,6 @@ impl Ui {
         add("trash", |ui, e| ui.trash(vec![e]));
         add("slideshow", |ui, _| ui.slideshow());
         add("fullscreen", |ui, _| ui.window.set_fullscreened(!ui.window.is_fullscreen()));
-        v.all.insert_action_group("photo", Some(&group));
 
         let press = gtk::EventControllerKey::builder().propagation_phase(gtk::PropagationPhase::Capture).build();
         let ui = Rc::downgrade(self);
@@ -475,7 +479,7 @@ impl Ui {
                 return ui.show_photo();
             }
             ui.name_photo();
-            if let Some(e) = v.now().filter(|e| e.turn != was.turn && v.job.borrow().is_none() || e.turn != was.turn && !v.wait.is_visible()) {
+            if let Some(e) = v.now().filter(|e| e.turn != v.canvas.imp().turn.get() && !v.wait.is_visible() && v.turns.get() == 0) {
                 v.canvas.whole();
                 let t = v.canvas.imp().picture.borrow().clone();
                 v.canvas.show(t, e.turn);
@@ -483,7 +487,59 @@ impl Ui {
         });
     }
     fn turn_photo(self: &Rc<Self>, e: &Shared, by: i64) {
-        self.change("Turning", json!({ "call": "turn", "keys": [e.id], "by": by }), |_, _| None);
+        let v = &self.files.photo;
+        // On screen at once, if the photo itself is there already.
+        if !v.wait.is_visible() {
+            v.canvas.whole();
+            let (t, turn) = (v.canvas.imp().picture.borrow().clone(), v.canvas.imp().turn.get());
+            v.canvas.show(t, (turn + by).rem_euclid(360));
+        }
+        v.turns.set(v.turns.get() + 1);
+        let (ui, request) = (self.clone(), json!({ "call": "turn", "keys": [e.id], "by": by }));
+        glib::spawn_future_local(async move {
+            let r = ask(request).await;
+            let v = &ui.files.photo;
+            v.turns.set(v.turns.get() - 1);
+            if let Err(p) = r {
+                ui.trouble(p);
+            }
+            if v.turns.get() == 0 {
+                ui.show(false);
+                ui.follow_photos();
+            }
+        });
+    }
+
+    /// On the first page: this day in earlier years, a card for each.
+    pub(super) fn show_memories(self: &Rc<Self>, found: &Value) {
+        let years = found["years"].as_array().cloned().unwrap_or_default();
+        if years.is_empty() {
+            return;
+        }
+        let home = &self.files.home;
+        home.append(&heading(&text(found, "title")));
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        for y in &years {
+            let files: Vec<Shared> = y["files"].as_array().map(|l| l.iter().map(Entry::file).collect()).unwrap_or_default();
+            let Some(cover) = files.iter().find(|e| e.is_photo()).or(files.first()).cloned() else { continue };
+            let preview = items::Preview::new(230, 140, 44);
+            preview.set(&cover);
+            let words = gtk::Box::builder().orientation(gtk::Orientation::Vertical).valign(gtk::Align::End).css_classes(["memory"]).build();
+            let date = glib::DateTime::from_unix_local(y["date"].as_i64().unwrap_or(0) / 1000).and_then(|d| d.format("%e %B %Y")).unwrap_or_default();
+            let about = format!("{} · {}", date.trim(), count(files.len() as u64));
+            for (t, c) in [(text(y, "title"), "heading"), (about.clone(), "caption")] {
+                words.append(&gtk::Label::builder().label(t).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).css_classes([c]).build());
+            }
+            preview.all.add_overlay(&words);
+            let b = gtk::Button::builder().child(&preview.all).css_classes(["flat", "bare"]).build();
+            b.update_property(&[gtk::accessible::Property::Label(&format!("{}, {about}", text(y, "title")))]);
+            let ui = Rc::downgrade(self);
+            b.connect_clicked(move |_| if let Some(ui) = ui.upgrade() {
+                if cover.is_photo() { ui.open_photos(&cover, files.clone()) } else { ui.open(&cover) }
+            });
+            row.append(&b);
+        }
+        home.append(&gtk::ScrolledWindow::builder().vscrollbar_policy(gtk::PolicyType::Never).child(&row).build());
     }
 
     // ---- slideshow -----------------------------------------------------------------------------
@@ -599,8 +655,7 @@ impl Desk {
             s.set_hexpand(true);
             s.set_draw_value(true);
             s.set_value_pos(gtk::PositionType::Right);
-            s.set_has_origin(true);
-            s.add_mark(0.0, gtk::PositionType::Bottom, None);
+            s.set_has_origin(false);
             s
         };
         let sliders = [slider(45.0, 0.5), slider(100.0, 1.0), slider(100.0, 1.0), slider(100.0, 1.0)];

@@ -108,7 +108,8 @@ pub fn style() {
         .colour-system > radio, .colour-system > check { background: linear-gradient(135deg, #ffffff 50%, #303030 50%); color: transparent; }
         .colour-blue > radio, .colour-blue > check { background: #2e6bd6; } .colour-green > radio, .colour-green > check { background: #147a59; } .colour-purple > radio, .colour-purple > check { background: #6f4ee0; }
         .colour-orange > radio, .colour-orange > check { background: #b9561a; } .colour-pink > radio, .colour-pink > check { background: #c13a70; }
-        .photo-page { background: black; color: white; } .photo-page headerbar { background: alpha(black, .45); color: white; box-shadow: none; } .photo-page .go { background: alpha(black, .45); color: white; }
+        .memory { padding: 28px 12px 10px; color: white; background: linear-gradient(transparent, rgba(0,0,0,.75)); }
+        .photo-page { background: black; color: white; } .photo-page headerbar { background: black; color: white; box-shadow: none; } .photo-page .go { background: alpha(black, .45); color: white; }
         .code { background: white; border-radius: 16px; }
         .drop-here { box-shadow: inset 0 0 0 3px @accent_bg_color; }",
     );

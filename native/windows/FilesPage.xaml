@@ -49,6 +49,25 @@
                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="{Binding Across}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             </ItemsControl>
         </DataTemplate>
+        <DataTemplate DataType="{x:Type local:Memories}">
+            <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            </ItemsControl>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type local:Memory}">
+            <Button Margin="8" Padding="0" BorderThickness="0" Background="Transparent" Click="OnMemory" AutomationProperties.Name="{Binding Name}">
+                <Grid Width="240" Height="146">
+                    <local:Thumb File="{Binding Cover}" Radius="8" />
+                    <Border CornerRadius="8" Padding="12,0,12,10">
+                        <Border.Background><LinearGradientBrush StartPoint="0,0.4" EndPoint="0,1"><GradientStop Color="#00000000" /><GradientStop Color="#C0000000" Offset="1" /></LinearGradientBrush></Border.Background>
+                        <StackPanel VerticalAlignment="Bottom">
+                            <TextBlock Text="{Binding Title}" Foreground="White" FontSize="16" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding About}" Foreground="White" FontSize="12" Opacity="0.85" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Button>
+        </DataTemplate>
         <DataTemplate DataType="{x:Type local:FolderEntry}">
             <local:Cell Margin="8">
                 <Border CornerRadius="7" Padding="16,14" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
@@ -103,7 +122,7 @@
         </DataTemplate>
     </UserControl.Resources>
 
-    <Grid>
+    <Grid x:Name="All">
         <Grid.ColumnDefinitions><ColumnDefinition Width="230" /><ColumnDefinition /></Grid.ColumnDefinitions>
 
         <DockPanel>
@@ -258,14 +277,15 @@
                         <TextBlock x:Name="NoteText" Opacity="0.7" HorizontalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="Again" Content="Try again" Margin="0,12,0,0" HorizontalAlignment="Center" Click="OnRefresh" />
                     </StackPanel>
-                    <Border x:Name="Said" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="16" Padding="16,10" CornerRadius="8" Background="#2B2B2B">
-                        <DockPanel>
-                            <Button x:Name="Undo" DockPanel.Dock="Right" Content="Undo" Click="OnUndo" Foreground="White" Background="#444444" BorderBrush="#555555" Margin="16,0,0,0" Visibility="Collapsed" />
-                            <TextBlock x:Name="SaidText" Foreground="White" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                        </DockPanel>
-                    </Border>
                     <Border x:Name="DropHere" Visibility="Collapsed" IsHitTestVisible="False" BorderThickness="3" CornerRadius="8" Margin="4" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" />
                 </Grid>
+            </DockPanel>
+        </Border>
+        <!-- Over everything, also a photo. -->
+        <Border x:Name="Said" Grid.Column="1" Panel.ZIndex="2" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="16" Padding="16,10" CornerRadius="8" Background="#2B2B2B">
+            <DockPanel>
+                <Button x:Name="Undo" DockPanel.Dock="Right" Content="Undo" Click="OnUndo" Foreground="White" Background="#444444" BorderBrush="#555555" Margin="16,0,0,0" Visibility="Collapsed" />
+                <TextBlock x:Name="SaidText" Foreground="White" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
             </DockPanel>
         </Border>
     </Grid>

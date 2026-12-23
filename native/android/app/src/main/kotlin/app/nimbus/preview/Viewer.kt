@@ -1,19 +1,26 @@
 package app.nimbus.preview
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,47 +28,105 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /** One photo at a time, over everything: swipe to the next, pinch or double-tap to look closer. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Viewer(m: Model, photos: List<Item>, first: Int, more: (Item) -> Unit) {
+fun Viewer(m: Model, photos: List<Item>, first: Int, snack: SnackbarHostState, more: (Item) -> Unit) {
     val pager = rememberPagerState(first) { photos.size }
     var bars by remember { mutableStateOf(true) }
     var close by remember { mutableStateOf(false) }
-    BackHandler { m.viewing = null }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), key = { photos[it].key }, pageSpacing = 16.dp, userScrollEnabled = !close) { i ->
-            Photo(m, photos[i], here = pager.currentPage == i, { bars = !bars }) { close = it }
+    var slides by remember { mutableStateOf(false) }
+    val full = remember { mutableStateMapOf<String, Boolean>() }
+    BackHandler { if (slides) slides = false else m.viewing = null }
+    val view = LocalView.current
+    // A slideshow has the whole screen, and it stays on.
+    DisposableEffect(slides) {
+        val bar = (view.context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view) }
+        if (slides) {
+            bars = false
+            view.keepScreenOn = true
+            bar?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bar?.hide(WindowInsetsCompat.Type.systemBars())
         }
-        val now = photos[pager.currentPage]
+        onDispose { if (slides) { view.keepScreenOn = false; bar?.show(WindowInsetsCompat.Type.systemBars()); bars = true } }
+    }
+    LaunchedEffect(slides) {
+        while (slides && photos.size > 1) {
+            delay(4000)
+            // Until then the one before stays, however long it takes.
+            snapshotFlow { photos.getOrNull(pager.currentPage)?.let { it.key in full } != false }.first { it }
+            pager.animateScrollToPage((pager.currentPage + 1) % photos.size, animationSpec = tween(700))
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {
+        awaitEachGesture {
+            // A touch ends the slideshow, and does nothing else.
+            awaitFirstDown(false, PointerEventPass.Initial).let { if (slides) { it.consume(); slides = false } }
+        }
+    }) {
+        HorizontalPager(pager, Modifier.fillMaxSize(), key = { photos[it].key }, pageSpacing = 16.dp, userScrollEnabled = !close) { i ->
+            Photo(m, photos[i], here = pager.currentPage == i, { bars = !bars }, { full[photos[i].key] = true }) { close = it }
+        }
+        val now = photos[pager.currentPage.coerceAtMost(photos.lastIndex)]
         AnimatedVisibility(bars, enter = fadeIn(), exit = fadeOut()) {
             TopAppBar(
                 { Text(now.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
                 navigationIcon = { IconButton({ m.viewing = null }) { Icon(Icons.AutoMirrored.Default.ArrowBack, "Back") } },
                 actions = {
-                    IconButton({ m.hand(now, After.Share) }) { Icon(Icons.Default.Share, "Share") }
-                    IconButton({ more(now) }) { Icon(Icons.Default.MoreVert, "More") }
+                    IconButton({ m.favorite(listOf(now)) }) { if (now.favorite) Icon(Icons.Default.Star, "Remove from favorites") else Icon(painterResource(R.drawable.ic_star_border), "Add to favorites") }
+                    if (photos.size > 1) IconButton({ slides = true }) { Icon(Icons.Default.PlayArrow, "Slideshow") }
+                    IconButton({ more(now) }, enabled = m.turning == 0) { Icon(Icons.Default.MoreVert, "More") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(Color.Black.copy(alpha = .5f), titleContentColor = Color.White, navigationIconContentColor = Color.White, actionIconContentColor = Color.White),
             )
+        }
+        Column(Modifier.align(Alignment.BottomCenter)) {
+            SnackbarHost(snack)
+            AnimatedVisibility(bars, enter = fadeIn(), exit = fadeOut()) {
+                Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .5f)).navigationBarsPadding(), Arrangement.SpaceEvenly) {
+                    @Composable fun Act(words: String, icon: Painter, act: () -> Unit) = Column(
+                        Modifier.weight(1f).clickable(role = Role.Button, onClick = act).padding(vertical = 10.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally,
+                    ) {
+                        Icon(icon, null, tint = Color.White)
+                        Text(words, color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    }
+                    Act("Share", rememberVectorPainter(Icons.Default.Share)) { m.hand(now, After.Share) }
+                    Act("Edit", rememberVectorPainter(Icons.Default.Edit)) { m.editing = now }
+                    Act("Turn", painterResource(R.drawable.ic_turn)) { m.turn(now) }
+                    Act("Delete", rememberVectorPainter(Icons.Default.Delete)) { m.trash(listOf(now)) }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun Photo(m: Model, f: Item, here: Boolean, tap: () -> Unit, closer: (Boolean) -> Unit) {
+private fun Photo(m: Model, f: Item, here: Boolean, tap: () -> Unit, there: () -> Unit, closer: (Boolean) -> Unit) {
     // The small one at once, the whole one as soon as it's there.
-    val small by smallPicture(f)
-    val whole by produceState<Any?>(null, f.key) { value = m.picture(f)?.let { Pictures.whole(it) } ?: false }
+    val small by smallPicture(remember(f.key) { f })
+    val whole by produceState<Any?>(null, f.key) { value = m.picture(f)?.let { Pictures.whole(it) } ?: false; there() }
     var scale by remember { mutableFloatStateOf(1f) }
     var move by remember { mutableStateOf(Offset.Zero) }
-    LaunchedEffect(here) { if (!here) { scale = 1f; move = Offset.Zero } }
+    LaunchedEffect(here, f.turn) { if (!here) { scale = 1f; move = Offset.Zero } }
     LaunchedEffect(scale > 1f, here) { if (here) closer(scale > 1f) }
     Box(
         Modifier.fillMaxSize()
@@ -89,13 +154,22 @@ private fun Photo(m: Model, f: Item, here: Boolean, tap: () -> Unit, closer: (Bo
             },
         Alignment.Center,
     ) {
-        val picture = whole as? androidx.compose.ui.graphics.ImageBitmap ?: small
+        val ready = whole as? androidx.compose.ui.graphics.ImageBitmap
+        val picture = ready ?: small
+        // The small one is turned already.
+        val turn = if (ready != null) f.turn else 0
         picture?.let {
-            Image(it, f.name, Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = move.x; translationY = move.y }, contentScale = ContentScale.Fit)
+            Image(it, f.name, Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = move.x; translationY = move.y }.turned(turn), contentScale = ContentScale.Fit)
         }
         when (whole) {
             null -> CircularProgressIndicator(color = Color.White)
             false -> Text("This photo couldn't be loaded.", Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp), Color.White)
         }
     }
+}
+
+/** Laid out turned, so it fits the screen either way. */
+private fun Modifier.turned(by: Int) = layout { what, c ->
+    val p = what.measure(if (by % 180 == 0) c else Constraints.fixed(c.maxHeight, c.maxWidth))
+    layout(c.maxWidth, c.maxHeight) { p.placeWithLayer((c.maxWidth - p.width) / 2, (c.maxHeight - p.height) / 2) { rotationZ = by.toFloat() } }
 }

@@ -35,8 +35,12 @@ public sealed record FolderEntry(string Id, string Name, string About, Brush Tin
     }
 }
 
-public sealed record FileEntry(string Id, string Name, string About, string Folder, string Kind, string Size, string Date, int Seconds, bool Favorite, bool HasThumb, bool Complete, string[] Tags, string Note) : Entry(Id, Name, About)
+public sealed record FileEntry(string Id, string Name, string About, string Folder, string Kind, string Size, string Date, int Seconds, bool Favorite, bool HasThumb, bool Complete, string[] Tags, string Note, int Turn = 0) : Entry(Id, Name, About)
 {
+    /// <summary>An earlier version of a file.</summary>
+    public bool Older { get; init; }
+    /// <summary>Turned, it's another small picture.</summary>
+    public string Picture => $"{Id} {Turn}";
     public string Star => Favorite ? "\uE735" : "";
     public Thickness StarRoom => new(0, 0, Favorite ? 5 : 0, 0);
     /// <summary>The folder it's in, for lists of files from everywhere.</summary>
@@ -47,7 +51,7 @@ public sealed record FileEntry(string Id, string Name, string About, string Fold
         var complete = (bool)a["complete"]!;
         var size = complete ? Words.Size((long)a["size"]!) : "Parts missing";
         return new((string)a["key"]!, (string)a["name"]!, $"{size} · {date}", (string)a["folder"]!, (string)a["category"]!, size, date, (int?)a["seconds"] ?? 0, (bool)a["favorite"]!, (bool)a["hasThumb"]!, complete,
-            [.. a["tags"]?.AsArray().Select(t => (string)t!) ?? []], (string?)a["note"] ?? "");
+            [.. a["tags"]?.AsArray().Select(t => (string)t!) ?? []], (string?)a["note"] ?? "", (int?)a["turn"] ?? 0);
     }
 }
 
@@ -70,6 +74,19 @@ public static class Words
 
 public sealed record Heading(string Text);
 public sealed record Band(IReadOnlyList<Entry> Items, int Across);
+/// <summary>This day in one earlier year.</summary>
+public sealed record Memory(string Title, string About, FileEntry Cover, IReadOnlyList<FileEntry> Files)
+{
+    public string Name => $"{Title}, {About}";
+    public static Memory? From(JsonNode a)
+    {
+        List<FileEntry> files = [.. a["files"]!.AsArray().Select(f => FileEntry.From(f!))];
+        if (files.Count == 0) return null;
+        var date = DateTimeOffset.FromUnixTimeMilliseconds((long)a["date"]!).LocalDateTime.ToString("D");
+        return new((string)a["title"]!, $"{date} · {Words.Count(files.Count)}", files.FirstOrDefault(f => f.Kind == "photo") ?? files[0], files);
+    }
+}
+public sealed record Memories(IReadOnlyList<Memory> Items);
 public sealed record FolderLine(FolderEntry Entry);
 public sealed record FileLine(FileEntry Entry, bool Places);
 
@@ -138,6 +155,8 @@ public sealed class Thumb : Grid
     // ---- pictures already seen: the oldest go first ----
     private static readonly ConcurrentDictionary<string, BitmapSource> Seen = new();
     private static readonly ConcurrentQueue<string> Order = new();
+    /// <summary>The small picture of this one, when it was on screen before.</summary>
+    public static BitmapSource? Known(FileEntry f) => Seen.GetValueOrDefault(f.Picture);
     public static void Forget() { Seen.Clear(); Order.Clear(); }
 
     private async void Load()
@@ -153,7 +172,7 @@ public sealed class Thumb : Grid
         var t = TimeSpan.FromSeconds(f.Seconds);
         length.Text = t.ToString(t.TotalHours >= 1 ? @"h\:mm\:ss" : @"m\:ss");
         if (!f.HasThumb) return;
-        if (Seen.TryGetValue(f.Id, out var known)) { Put(known); return; }
+        if (Seen.TryGetValue(f.Picture, out var known)) { Put(known); return; }
         // Only for what stays in view: flicking past a thousand photos shouldn't fetch them all.
         await Task.Delay(80);
         if (File != f || !IsVisible && IsLoaded) return;
@@ -170,7 +189,7 @@ public sealed class Thumb : Grid
                 b.Freeze();
                 return b;
             });
-            if (Seen.TryAdd(f.Id, image)) Order.Enqueue(f.Id);
+            if (Seen.TryAdd(f.Picture, image)) Order.Enqueue(f.Picture);
             while (Order.Count > 400 && Order.TryDequeue(out var old)) Seen.TryRemove(old, out _);
             if (File != f) return;
             Put(image);

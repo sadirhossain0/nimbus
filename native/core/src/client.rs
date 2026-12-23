@@ -134,6 +134,8 @@ pub struct Client {
     /// Files being fetched: asked for twice at once, the second waits and then finds it there.
     fetching: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     easel: photo::Easel,
+    /// Each turn starts from where the one before ended.
+    turning: tokio::sync::Mutex<()>,
 }
 
 impl Client {
@@ -171,7 +173,7 @@ impl Client {
     }
 
     pub fn over(app: App, tg: Telegram, cache: &Path) -> Client {
-        Client { tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        Client { tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), turning: Default::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]

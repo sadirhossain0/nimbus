@@ -55,7 +55,7 @@ public partial class FilesPage
         foreach (var v in older)
         {
             var key = (string)v!["key"]!;
-            var old = f with { Id = key, Complete = true };
+            var old = f with { Id = key, Complete = true, Older = true };
             body.Children.Add(Line($"Replaced {Moment(v["replaced"], "g")}", Nimbus.Words.Size((long)v["size"]!),
             [
                 ("Open", "\uE8E5", () => Open(old)),

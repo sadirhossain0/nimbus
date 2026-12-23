@@ -163,7 +163,7 @@ public partial class FilesPage
             var a = await Engine.Ask(call, request);
             done?.Invoke(a);
         });
-        await List(false);
+        await Changed();
     }
 
     public async Task Favorite(IReadOnlyList<FileEntry> files)

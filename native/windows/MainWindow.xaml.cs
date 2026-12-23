@@ -398,6 +398,38 @@ public partial class MainWindow : Window
             FilesPage.Go(camera);
             await At(camera);
             var photos = Files();
+            // One photo: next, turned, edited, a slideshow.
+            async Task Ready(Func<bool> what, string name)
+            {
+                for (var i = 0; i < 100 && !what(); i++) await Task.Delay(50);
+                Need(what() && last == null, $"never got to {name}");
+            }
+            var viewer = FilesPage.Photo;
+            await FilesPage.Open(photos[0]);
+            await Ready(() => viewer.IsVisible && viewer.IsReady, "the photo");
+            await Shot("13b-photo");
+            viewer.Move(1);
+            await Ready(() => viewer.IsReady && viewer.Now?.Id == photos.Where(p => p.Kind == "photo").ElementAt(1).Id, "the next photo");
+            for (var i = 0; i < 5; i++) viewer.Turn();
+            await Ready(() => viewer.Now?.Turn == 90, "the turned photo");
+            await Shot("13c-turned");
+            var first = viewer.Now!;
+            FilesPage.Edit(first);
+            var editor = FilesPage.Editor;
+            await Ready(() => editor.IsReady, "the editor");
+            editor.Try(8, 30);
+            await Ready(() => editor.IsReady, "the edited photo");
+            await Shot("13d-edit");
+            await editor.Save();
+            await Ready(() => viewer.IsReady && viewer.Now is { Turn: 0 } f && f.Id != first.Id, "the saved photo");
+            await Shot("13e-saved");
+            viewer.Slides();
+            await Shot("13f-slideshow");
+            Need(viewer.StopSlides() && last == null, "there's no slideshow");
+            viewer.Close();
+            Need(!viewer.IsVisible, "the photo is still there");
+            await Task.Delay(500);
+            photos = Files();
             FilesPage.Pick(photos[0], ModifierKeys.None);
             FilesPage.Pick(photos[2], ModifierKeys.Shift);
             await Shot("14-three-chosen");

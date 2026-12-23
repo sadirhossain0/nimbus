@@ -499,7 +499,10 @@ impl Ui {
         let ui = self.clone();
         glib::spawn_future_local(async move {
             let r = async {
-                let over = simple("overview").await?;
+                let mut over = simple("overview").await?;
+                if home {
+                    over["memories"] = simple("memories").await?;
+                }
                 Ok::<_, Problem>((over, if home { Value::Null } else { ask(request).await? }))
             };
             let r = r.await;
@@ -640,6 +643,7 @@ impl Ui {
             }
             f.home.append(&row);
         }
+        self.show_memories(&over["memories"]);
         f.home.append(&heading("Recent"));
         let row = flow();
         row.set_row_spacing(2);

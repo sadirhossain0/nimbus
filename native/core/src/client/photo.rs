@@ -17,6 +17,7 @@ async fn aside<T: Send + 'static>(f: impl FnOnce() -> Option<T> + Send + 'static
 impl Client {
     /// Shown turned everywhere; the stored photo stays as it was taken.
     pub async fn turn(&self, keys: &[String], by: i64, op: &Op) -> Res<Value> {
+        let _one = self.turning.lock().await;
         let files: Vec<_> = self.files(keys)?.into_iter().filter(|f| f.category == Category::Photo).collect();
         self.each(&files, op, |f| {
             let to = retouch::quarter(f.rot.unwrap_or(0) + by);

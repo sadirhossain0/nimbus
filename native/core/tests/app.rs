@@ -228,7 +228,10 @@ fn from_sign_in_to_upload() {
     assert!(after != before && size(&after) == (h, w));
     ok(json!({ "call": "turn", "keys": [key], "by": -90 }));
     assert_eq!((find("Harbour.jpg")["turn"].clone(), ok(json!({ "call": "thumb", "key": key }))), (json!(0), before));
-    ok(json!({ "call": "turn", "keys": [key], "by": 90 }));
+    // Pressed quickly: every turn counts.
+    let turns: Vec<_> = (0..5).map(|_| json!({ "call": "turn", "keys": [key], "by": 90 })).map(|v| std::thread::spawn(move || ok(v))).collect();
+    turns.into_iter().for_each(|t| drop(t.join().unwrap()));
+    assert_eq!(find("Harbour.jpg")["turn"], 90);
     same_in_telegram();
 
     let (w, h) = size(&ok(json!({ "call": "open", "key": key }))["path"]);

@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -95,7 +96,7 @@ fun Files(m: Model) {
         Scaffold(
             Modifier.weight(1f),
             topBar = { if (m.chosen.isNotEmpty()) ChosenBar(m) else Bar(m) { filtering = true } },
-            snackbarHost = { SnackbarHost(snack) },
+            snackbarHost = { if (m.viewing == null) SnackbarHost(snack) },
             floatingActionButton = {
                 if (m.loaded && m.query == null && m.chosen.isEmpty() && m.place.view in listOf("home", "folder"))
                     ExtendedFloatingActionButton({ Text("New") }, { Icon(Icons.Default.Add, "New") }, { adding = true })
@@ -139,8 +140,6 @@ fun Files(m: Model) {
             }
         }
     }
-    sheet?.let { f -> ItemSheet(f, m, { sheet = null }) { keepCopy(f) } }
-    m.details?.let { DetailsSheet(it, m, { m.details = null }, keepCopy) }
     if (filtering) FilterSheet(m) { filtering = false }
     about?.let { d -> FolderSheet(d, m) { about = null } }
     if (adding) ModalBottomSheet({ adding = false }) {
@@ -151,7 +150,11 @@ fun Files(m: Model) {
             Choice("New folder", painterResource(R.drawable.ic_new_folder)) { adding = false; m.asking = Asking.NewFolder(m.place.folder) }
         }
     }
-    m.viewing?.let { (photos, first) -> Viewer(m, photos, first, more = { sheet = it }) }
+    m.viewing?.let { (photos, first) -> Viewer(m, photos, first, snack, more = { sheet = it }) }
+    m.editing?.let { Editor(it, m) }
+    // Also over a photo.
+    sheet?.let { f -> ItemSheet(f, m, { sheet = null }) { keepCopy(f) } }
+    m.details?.let { DetailsSheet(it, m, { m.details = null }, keepCopy) }
     AnimatedContent(m.pages.lastOrNull(), transitionSpec = { fadeIn() + slideInVertically { it / 12 } togetherWith fadeOut() }, label = "page") { if (it != null) Pages(m, it) }
     m.asking?.let { Ask(it, m) }
 }
@@ -301,7 +304,7 @@ private fun Body(m: Model, touch: Touch) {
                 none && place.view in listOf("home", "folder") -> Message(painterResource(R.drawable.ic_folder), if (place.view == "home") "No files yet" else "This folder is empty", "Press New to add files.")
                 none && place.view == "trash" -> Message(rememberVectorPainter(Icons.Default.Delete), "The trash is empty", null)
                 none -> Message(painterResource(R.drawable.ic_file), "No ${place.title.lowercase()} yet", null)
-                shown.start -> Home(m.overview, touch)
+                shown.start -> Home(m, touch)
                 place.view == "photos" && !shown.looking -> Photos(m.listing.files, touch)
                 else -> Listed(m.listing, m.grid && !shown.looking, place.view != "folder" || shown.looking, touch)
             }
@@ -329,9 +332,11 @@ private fun LazyGridScope.heading(words: String) = item(words, { GridItemSpan(ma
 }
 
 @Composable
-private fun Home(o: Overview, touch: Touch) = LazyVerticalGrid(
+private fun Home(m: Model, touch: Touch) = LazyVerticalGrid(
     GridCells.Adaptive(132.dp), Modifier.fillMaxSize(), contentPadding = room, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
 ) {
+    val o = m.overview
+    val (day, years) = m.memories
     item("kinds", { GridItemSpan(maxLineSpan) }) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(listOf("recent" to R.drawable.ic_recent, "videos" to R.drawable.ic_video, "music" to R.drawable.ic_audio, "documents" to R.drawable.ic_document, "trash" to R.drawable.ic_restore)) { (view, icon) ->
@@ -342,10 +347,27 @@ private fun Home(o: Overview, touch: Touch) = LazyVerticalGrid(
     }
     if (o.folders.isNotEmpty()) heading("Folders")
     items(o.folders, { "folder ${it.path}" }, contentType = { "folder" }) { FolderCard(it, touch) }
+    if (years.isNotEmpty()) {
+        heading(day)
+        item("years", { GridItemSpan(maxLineSpan) }) { LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(years, { it.title }) { MemoryCard(it) { f -> if (f.kind == "photo") m.look(f, it.files) else touch.open(f) } } } }
+    }
     if (o.recent.isNotEmpty()) heading("Recent")
     items(o.recent, { it.key }, contentType = { "tile" }) { Tile(it, touch) }
     item("total", { GridItemSpan(maxLineSpan) }) {
         Text("${size(o.bytes)} · ${count(o.files)}", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** One earlier year, with its first photo. */
+@Composable
+private fun MemoryCard(y: Memory, open: (Item) -> Unit) {
+    val cover = y.files.firstOrNull { it.kind == "photo" } ?: y.files[0]
+    Box(Modifier.size(200.dp, 130.dp).clip(RoundedCornerShape(16.dp)).clickable { open(cover) }) {
+        Picture(cover, Modifier.fillMaxSize())
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .75f)))).padding(14.dp, 28.dp, 14.dp, 10.dp)) {
+            Text(y.title, color = Color.White, style = MaterialTheme.typography.titleMedium)
+            Text("${DateUtils.formatDateTime(LocalContext.current, y.date, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR)} · ${count(y.files.size)}", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
@@ -503,7 +525,7 @@ private fun ItemSheet(f: Item, m: Model, close: () -> Unit, save: () -> Unit) = 
         if (f.complete) Do("Copy to…", painterResource(R.drawable.ic_copy)) { m.asking = Asking.Put(one, true) }
         Do("Tags and note", painterResource(R.drawable.ic_tag)) { m.asking = Asking.Tags(one) }
         if (m.place != Place("folder", f.folder)) Do("Show in its folder", painterResource(R.drawable.ic_folder)) { m.viewing = null; m.go(Place("folder", f.folder)) }
-        Do("Move to trash", rememberVectorPainter(Icons.Default.Delete)) { m.viewing = null; m.trash(one) }
+        Do("Move to trash", rememberVectorPainter(Icons.Default.Delete)) { m.trash(one) }
     }
 }
 
