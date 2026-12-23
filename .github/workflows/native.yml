@@ -1,0 +1,59 @@
+# The native engine (native/core): its tests, and a call from each app's own language on its own system.
+# Nothing here is released.
+name: Native engine
+
+on:
+  pull_request:
+    paths: ["native/**", "src/core/meta.ts", "src/core/vaultCrypto.ts", ".github/workflows/native.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Engine tests
+        working-directory: native/core
+        run: cargo test --locked && cargo build --release --locked
+      - name: Call it from Swift
+        if: runner.os == 'macOS'
+        working-directory: native
+        run: |
+          swiftc smoke/swift/main.swift -import-objc-header core/include/nimbus_core.h core/target/release/libnimbus_core.a -o smoke-swift
+          ./smoke-swift
+      - name: Call it from C#
+        if: runner.os == 'Windows'
+        working-directory: native/smoke/csharp
+        run: |
+          dotnet build -c Release -o bin/smoke
+          cp ../../core/target/release/nimbus_core.dll bin/smoke/
+          bin/smoke/Smoke.exe
+      - name: Call it from Kotlin
+        if: runner.os == 'Linux'
+        working-directory: native
+        run: |
+          cargo build --release --locked --features jni --manifest-path core/Cargo.toml
+          kotlinc smoke/kotlin/Smoke.kt -include-runtime -d smoke.jar
+          java -Djava.library.path=core/target/release -cp smoke.jar app.nimbus.core.SmokeKt
+      - name: Build it for Android phones and TVs
+        if: runner.os == 'Linux'
+        working-directory: native/core
+        run: |
+          BIN="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          export CC_aarch64_linux_android="$BIN/aarch64-linux-android26-clang" CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android26-clang"
+          export CC_armv7_linux_androideabi="$BIN/armv7a-linux-androideabi26-clang" CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$BIN/armv7a-linux-androideabi26-clang"
+          cargo build --release --locked --features jni --target aarch64-linux-android --target armv7-linux-androideabi
+          ls -l target/*-linux-android*/release/*.so

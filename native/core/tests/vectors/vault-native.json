@@ -1,0 +1,19 @@
+{
+  "password": "pässword 2",
+  "code": "VBPU-REJR-3LTO-VPBU-XAXB-IMFY-KLK2-EPBA",
+  "marker": {
+    "v": 1,
+    "k": "vault",
+    "p": "/",
+    "s": "XO+szoF1u4vwKUU8nGnrLQ==",
+    "it": 310000,
+    "w": "YchP+DvgbIXyvmOffZ1yMq+EMctMKDJiwi72G0QS4TErPdm045hv2/73rK5nxS/n7eYc3gCgp1XCLslT",
+    "r": "ytu41GEHsfQxo63yKGpKcqzvAyZdH7SCc3bi1fxdO8lSSqBVlbLqcngUQ9ujc2t/Qp9DvSpG22xhSxPE"
+  },
+  "vk": "HOpQjMoyr0TPI1f6+Pcj5QuBJXB/tDrzpBXUIq8BM+/bqUtfaCU8+AqP6J40udbQIw+0bsebz3kxsBMh",
+  "size": 524360,
+  "index": 1,
+  "piece": "XGd5vS/IXkPZCD5sBIzCiHsa9hsc9coU+CncSAsu/9osQl9dlG717BKUWIfaBBI2E/fsKOuoygZxH3n/hOrpKa5YELzziTVXxX209PrhctG1ZtcUDRMJwG9E6+BpjtrPm6Hn2B3g27nis93JHFp8Muy4wox1p0r/vhHpxXBtAto=",
+  "plain": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiYw==",
+  "e": "3Lu/L0+PAIIJXlX69vyfMzn4U5NkRMyl2Op9pTTwn9CsO1kEYRiyRsDgHutRtoG7bpkOyuGdTevBItbQcm5FR2pScLVg13gX3EfP"
+}
