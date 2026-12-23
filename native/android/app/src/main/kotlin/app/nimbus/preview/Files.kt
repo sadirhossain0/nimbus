@@ -155,7 +155,12 @@ fun Files(m: Model) {
     // Also over a photo.
     sheet?.let { f -> ItemSheet(f, m, { sheet = null }) { keepCopy(f) } }
     m.details?.let { DetailsSheet(it, m, { m.details = null }, keepCopy) }
-    AnimatedContent(m.pages.lastOrNull(), transitionSpec = { fadeIn() + slideInVertically { it / 12 } togetherWith fadeOut() }, label = "page") { if (it != null) Pages(m, it) }
+    // Back from a page behind the settings, they're where they were.
+    val settings = rememberSaveableStateHolder()
+    if (m.pages.isEmpty()) SideEffect { settings.removeState("settings") }
+    AnimatedContent(m.pages.lastOrNull(), transitionSpec = { fadeIn() + slideInVertically { it / 12 } togetherWith fadeOut() }, label = "page") {
+        if (it == Page.Settings) settings.SaveableStateProvider("settings") { Pages(m, it) } else if (it != null) Pages(m, it)
+    }
     m.asking?.let { Ask(it, m) }
 }
 
