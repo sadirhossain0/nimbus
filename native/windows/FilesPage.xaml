@@ -64,7 +64,7 @@
                     <local:Thumb File="{Binding}" Height="118" />
                     <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis" Margin="2,8,2,0" />
                     <StackPanel Orientation="Horizontal" Margin="2,2,2,2">
-                        <TextBlock Text="{Binding Star}" FontFamily="{StaticResource Icons}" FontSize="11" Foreground="#F2B538" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Star}" FontFamily="{StaticResource Icons}" FontSize="11" Foreground="#F2B538" VerticalAlignment="Center" Margin="{Binding StarRoom}" />
                         <TextBlock Text="{Binding About}" FontSize="12" Opacity="0.7" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                 </StackPanel>
@@ -85,7 +85,7 @@
             <local:Cell DataContext="{Binding Entry}" Margin="2,1" Padding="8,7">
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="44" /><ColumnDefinition /><ColumnDefinition Width="110" /><ColumnDefinition Width="90" /></Grid.ColumnDefinitions>
-                    <local:Thumb File="{Binding}" Small="True" Radius="4" Width="32" Height="32" HorizontalAlignment="Left" />
+                    <local:Thumb Small="True" Radius="4" Width="32" Height="32" HorizontalAlignment="Left" File="{Binding}" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <DockPanel>
                             <TextBlock DockPanel.Dock="Right" Text="{Binding Star}" FontFamily="{StaticResource Icons}" FontSize="11" Foreground="#F2B538" VerticalAlignment="Center" Margin="6,0,12,0" />
@@ -144,6 +144,7 @@
                                             <Setter TargetName="Back" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
                                             <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
                                         </Trigger>
+                                        <DataTrigger Binding="{Binding IsFolder}" Value="True"><Setter TargetName="Sign" Property="Foreground" Value="{Binding Tint}" /></DataTrigger>
                                         <DataTrigger Binding="{Binding IsHeading}" Value="True">
                                             <Setter Property="IsEnabled" Value="False" />
                                             <Setter Property="Focusable" Value="False" />

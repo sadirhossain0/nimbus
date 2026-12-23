@@ -38,6 +38,7 @@ public sealed record FolderEntry(string Id, string Name, string About, Brush Tin
 public sealed record FileEntry(string Id, string Name, string About, string Folder, string Kind, string Size, string Date, int Seconds, bool Favorite, bool HasThumb, bool Complete) : Entry(Id, Name, About)
 {
     public string Star => Favorite ? "\uE735" : "";
+    public Thickness StarRoom => new(0, 0, Favorite ? 5 : 0, 0);
     /// <summary>The folder it's in, for lists of files from everywhere.</summary>
     public string Place => Folder.TrimStart('/');
     public static FileEntry From(JsonNode a)
@@ -74,6 +75,7 @@ public sealed record FileLine(FileEntry Entry, bool Places);
 public sealed record SideItem(string Icon, string Name, string Count, Place? Place, Brush? Tint = null)
 {
     public bool IsHeading => Place == null;
+    public bool IsFolder => Tint != null;
 }
 
 /// <summary>One upload or download.</summary>

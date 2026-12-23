@@ -242,7 +242,7 @@ private fun LazyGridScope.heading(words: String) = item(words, { GridItemSpan(ma
 
 @Composable
 private fun Home(o: Overview, touch: Touch) = LazyVerticalGrid(
-    GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = room, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+    GridCells.Adaptive(132.dp), Modifier.fillMaxSize(), contentPadding = room, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
 ) {
     item("kinds", { GridItemSpan(maxLineSpan) }) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -280,7 +280,7 @@ private fun Photos(files: List<Item>, touch: Touch) {
 
 @Composable
 private fun Listed(l: Listing, grid: Boolean, places: Boolean, touch: Touch) = LazyVerticalGrid(
-    if (grid) GridCells.Adaptive(150.dp) else GridCells.Fixed(1), Modifier.fillMaxSize(),
+    if (grid) GridCells.Adaptive(132.dp) else GridCells.Fixed(1), Modifier.fillMaxSize(),
     contentPadding = if (grid) room else PaddingValues(top = 4.dp, bottom = 96.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(if (grid) 12.dp else 0.dp),
 ) {

@@ -26,8 +26,9 @@ tap "Phone number"; adb shell input text "+15550100"; adb shell input keyevent E
 see "Enter the code"; tap "Code"; adb shell input text 9; adb shell input keyevent ENTER
 see "That code isn"; shot 2-wrong-code; tap "OK"
 tap "9"; adb shell input keyevent DEL; adb shell input text 12345; adb shell input keyevent ENTER
-see "Camera"; see "IMG_2047.jpg"; shot 3-home
-tap "Camera"; see "IMG_2046.jpg"; shot 4-folder
+see "Camera"; shot 3-home
+adb shell input swipe 150 450 150 100 600; see "IMG_2047.jpg"; shot 3-home-recent
+adb shell input swipe 150 150 150 550 600; tap "Camera"; see "IMG_2046.jpg"; shot 4-folder
 adb shell input keyevent BACK; tap "Photos"; sleep 2; shot 5-photos
 tap "IMG_2047.jpg"; see "Share"; sleep 1; shot 6-viewer
 adb shell input keyevent BACK; tap "Home"; tap "Search"; adb shell input text welcome; see "Welcome.txt"; shot 7-search
@@ -39,6 +40,6 @@ adb shell cmd uimode night yes; adb shell am force-stop "$ID"
 adb shell am start -W -n "$ID/app.nimbus.preview.MainActivity" --ez demo true
 see "Sign in to Nimbus"; tap "Phone number"; adb shell input text "+15550100"; adb shell input keyevent ENTER
 see "Enter the code"; tap "Code"; adb shell input text 12345; adb shell input keyevent ENTER
-see "IMG_2047.jpg"; shot 9-home-dark
+see "Camera"; shot 9-home-dark
 adb shell cmd uimode night no
 echo "All screens done"

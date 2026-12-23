@@ -66,7 +66,7 @@ struct Files: View {
                 }
                 .pickerStyle(.inline)
             } label: { Label("Sort", systemImage: "arrow.up.arrow.down") }.help("Sort")
-            Button { model.pick() } label: { Label("Upload", systemImage: "square.and.arrow.up") }.disabled(!model.loaded).help("Upload files to this folder")
+            Button { model.pick() } label: { Label("Upload", systemImage: "arrow.up.doc") }.disabled(!model.loaded).help("Upload files to this folder")
         }
     }
 }
@@ -108,7 +108,7 @@ private struct Side: View {
     }
 
     private func row(_ p: Place) -> some View {
-        Label(p.title, systemImage: p.symbol).badge(p.view == "all" ? model.overview.files : model.overview.counts[p.view] ?? 0).tag(p)
+        Label { Text(p.title) } icon: { Image(systemName: p.symbol).foregroundStyle(Color.accentColor) }.badge(p.view == "all" ? model.overview.files : model.overview.counts[p.view] ?? 0).tag(p)
     }
 }
 
@@ -174,7 +174,7 @@ private struct Content: View {
         if !s.words.isEmpty {
             Message(symbol: "magnifyingglass", title: "Nothing found", text: "No file here is called “\(s.words)”.")
         } else if ["home", "folder"].contains(s.place.view) {
-            Message(symbol: "square.and.arrow.up", title: s.place.view == "home" ? "No files yet" : "This folder is empty", text: "Drop files here, or press Upload.") {
+            Message(symbol: "arrow.up.doc", title: s.place.view == "home" ? "No files yet" : "This folder is empty", text: "Drop files here, or press Upload.") {
                 Button("Upload…") { model.pick() }
             }
         } else {
