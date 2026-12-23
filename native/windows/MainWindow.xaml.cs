@@ -932,6 +932,40 @@ public partial class MainWindow : Window
             await FilesPage.KeepIn(false);
             await Ready(() => FilesPage.IsReady && FilesPage.Entries.Count > 5, "the channel again");
             Need(last == null, "switching where files are kept");
+            // Films Windows can't play by itself, made by the test: converted while they play, also after a jump and with the other sound.
+            if (Environment.GetEnvironmentVariable("NIMBUS_ODD") is { Length: > 0 } odd)
+                foreach (var (name, why, two) in new[] { ("Night train.mkv", "H.264 video with Dolby Digital sound in MKV form", true), ("Disc.mpg", "MPEG-2 video with MP2 sound in MPEG form", false) })
+                {
+                    var key = (string)(await Engine.Ask("upload", new { path = Path.Combine(odd, name), name, folder = "/Films" }))!["key"]!;
+                    FilesPage.Go(new("recent"));
+                    await At(new("recent"));
+                    FilesPage.Go(videos);
+                    await At(videos);
+                    await FilesPage.Open(Files().First(f => f.Id == key));
+                    async Task Runs(double past, string what)
+                    {
+                        for (var i = 0; i < 600 && film.Trouble == "" && film.Deck is not { Ready: true, Picture: not null } | film.Deck?.At <= past; i++) await Task.Delay(50);
+                        var said = film.Trouble != "" || film.Deck is not { Ready: true, Picture: not null } || film.Deck.At <= past ? (string?)await Engine.Ask("convertSaid") : "";
+                        Need(film.Trouble == "" && film.Deck is { Ready: true, Picture: not null } && film.Deck.At > past, $"{name} {what}: ready {film.Deck?.Ready}, picture {film.Deck?.Picture != null}, at {film.Deck?.At:0.0}, {film.Trouble} {film.Deck?.Why} {said}");
+                    }
+                    await Runs(1.5, "doesn't play");
+                    Need(film.Converted == why, $"{name} is {film.Converted}");
+                    Need(Math.Abs(film.Deck!.Long - 40) < 0.5, $"{name} is {film.Deck.Long} long");
+                    await Shot($"59-{name[..4]}-converted");
+                    film.Deck.Jump(31);
+                    await Runs(32, "doesn't go on after a jump");
+                    Need(film.Deck.At < 37, $"{name} is at {film.Deck.At} after the jump");
+                    await Shot($"59-{name[..4]}-further");
+                    if (two)
+                    {
+                        film.Deck.Jump(10);
+                        await Task.Delay(500);
+                        await film.Hear(1);
+                        await Runs(11, "doesn't play with the other sound");
+                        Need(film.Deck.At < 20, $"the other sound starts at {film.Deck.At}");
+                    }
+                    film.Close();
+                }
             await SignOut();
             Need(SignInPage.IsVisible, "still signed in");
         }

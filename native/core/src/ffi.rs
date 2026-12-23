@@ -14,7 +14,9 @@ use serde_json::{json, Value};
 use std::ffi::{c_char, CStr, CString};
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::{atomic::Ordering::Relaxed, Arc, LazyLock, Mutex, PoisonError};
+#[cfg(feature = "demo")]
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 #[derive(Deserialize)]
 #[serde(tag = "call", rename_all = "camelCase", rename_all_fields = "camelCase")]

@@ -18,7 +18,7 @@ public sealed class Deck
     [DllImport("winmm.dll")] private static extern uint waveOutGetNumDevs();
     /// <summary>Without anything to hear it with, Windows doesn't start music at all.</summary>
     public static bool Silent => waveOutGetNumDevs() == 0;
-    private readonly MediaPlayer player = new() { ScrubbingEnabled = true };
+    private readonly Reel player;
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private readonly string key;
     private readonly bool film;
@@ -31,45 +31,50 @@ public sealed class Deck
     public bool Ready { get; private set; }
     public bool Filling { get; private set; }
     /// <summary>What a film is drawn with.</summary>
-    public DrawingImage? Picture { get; private set; }
+    public ImageSource? Picture => Ready ? player.Picture : null;
+    /// <summary>It runs, but without the picture there should be: Windows can't show it.</summary>
+    public bool Blind => film && Ready && !player.Seen;
+    /// <summary>What a converted film's player says is wrong.</summary>
+    public string? Why => (player as StreamReel)?.Trouble;
     public event Action? News, Ended, Broken;
 
     public Deck(string key, string url, bool film, double from, double speed, double loud)
     {
         (this.key, this.film, this.speed) = (key, film, speed);
-        player.Volume = loud;
-        player.MediaOpened += (_, _) =>
+        player = url.EndsWith(".m3u8") ? new StreamReel() : new PlainReel();
+        player.Loud = loud;
+        player.Opened = () =>
         {
+            if (Ready) return;
             Ready = true;
-            if (film && player.NaturalVideoWidth > 0) Picture = new(new VideoDrawing { Player = player, Rect = new(0, 0, player.NaturalVideoWidth, player.NaturalVideoHeight) });
-            if (from > 0) player.Position = TimeSpan.FromSeconds(from);
-            player.SpeedRatio = this.speed;
+            if (from > 0) player.At = from;
+            player.Speed = this.speed;
             News?.Invoke();
         };
-        player.BufferingStarted += (_, _) => { Filling = true; News?.Invoke(); };
-        player.BufferingEnded += (_, _) => { Filling = false; News?.Invoke(); };
-        player.MediaEnded += (_, _) => { On = false; player.Pause(); Awake(false); Keep(0, 0); Ended?.Invoke(); };
-        player.MediaFailed += (_, _) => { On = false; Awake(false); Broken?.Invoke(); };
+        player.Filling = on => { Filling = on; News?.Invoke(); };
+        player.Ended = () => { On = false; Awake(false); Keep(0, 0); Ended?.Invoke(); };
+        player.Failed = () => { On = false; Awake(false); Broken?.Invoke(); };
         clock.Tick += (_, _) =>
         {
             if (On && Ready && DateTime.UtcNow - kept > TimeSpan.FromSeconds(5)) Keep();
             News?.Invoke();
         };
         clock.Start();
-        player.Open(new Uri(url));
-        player.Play();
+        player.Open(url);
+        player.Run(true);
         Awake(true);
     }
-    public double Long => player.NaturalDuration.HasTimeSpan ? player.NaturalDuration.TimeSpan.TotalSeconds : 0;
-    public double At => player.Position.TotalSeconds;
-    public double Loud { set => player.Volume = value; }
-    public double Speed { set { speed = value; if (Ready) player.SpeedRatio = value; } }
+    public double Long => player.Long;
+    public double At => player.At;
+    public double Loud { set => player.Loud = value; }
+    public double Speed { set { speed = value; if (Ready) player.Speed = value; } }
     public void Play(bool on)
     {
         // From its end it starts again.
         if (on && !On && Long > 0 && At >= Long - 0.3) Jump(0);
         On = on;
-        if (on) { player.Play(); if (Ready) player.SpeedRatio = speed; } else player.Pause();
+        player.Run(on);
+        if (on && Ready) player.Speed = speed;
         Awake(on);
         Keep();
         News?.Invoke();
@@ -77,7 +82,7 @@ public sealed class Deck
     public void Jump(double to)
     {
         if (!Ready) return;
-        player.Position = TimeSpan.FromSeconds(Math.Clamp(to, 0, Math.Max(0, Long - 0.1)));
+        player.At = Math.Clamp(to, 0, Math.Max(0, Long - 0.1));
         News?.Invoke();
     }
     /// <summary>Remembers where it is.</summary>
@@ -158,7 +163,7 @@ public sealed class FilmPage : Grid
     private readonly StackPanel sorry = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 460, Visibility = Visibility.Collapsed };
     private readonly ProgressBar wait = new() { IsIndeterminate = true, Width = 160, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly Slider where = new() { Minimum = 0, IsMoveToPointEnabled = true, Focusable = false }, loud = new() { Maximum = 1, Value = 1, Width = 90, Focusable = false, IsMoveToPointEnabled = true, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button play, before, after, fast, subs, full, sound;
+    private readonly Button play, before, after, fast, subs, full, sound, tracks;
     private FullScreen? screen;
     private SmallFilm? small;
     private List<FileEntry> list = [];
@@ -167,7 +172,11 @@ public sealed class FilmPage : Grid
     private string using_ = "";
     private int at, turn;
     private double speed = 1;
-    private bool setting;
+    private bool setting, goesOn, blind;
+    /// <summary>For a film that's converted while it plays: what it is, the names of its sound tracks, and the one that's heard.</summary>
+    public string? Converted { get; private set; }
+    private string[] sounds = [];
+    private int heard;
     private DateTime used = DateTime.UtcNow;
 
     public FileEntry? Now => at < list.Count ? list[at] : null;
@@ -207,6 +216,8 @@ public sealed class FilmPage : Grid
         fast = Act("1×", "Speed", () => Deck.PickSpeed(fast!, speed, async r => { Fast(r); await page.Main.Guarded(async () => await Engine.Ask("settings", new { set = new { speed = r } })); }));
         fast.FontFamily = SystemFonts.MessageFontFamily;
         subs = Act("\uED1E", "Subtitles", PickSubtitles);
+        tracks = Act("\uE8D6", "Sound", PickSound);
+        tracks.Visibility = Visibility.Collapsed;
         sound = Act("\uE767", "Mute (M)", Mute);
         AutomationProperties.SetName(where, "Position");
         AutomationProperties.SetName(loud, "Volume");
@@ -226,7 +237,7 @@ public sealed class FilmPage : Grid
             {
                 Row(HorizontalAlignment.Left, sound, loud),
                 Row(HorizontalAlignment.Center, before, Act("\uEB9E", "Back 10 seconds (Left)", () => Skip(-10)), play, Act("\uEB9D", "On 10 seconds (Right)", () => Skip(10)), after),
-                Row(HorizontalAlignment.Right, subs, fast, Act("\uE73F", "Small window (I)", Small), full),
+                Row(HorizontalAlignment.Right, tracks, subs, fast, Act("\uE73F", "Small window (I)", Small), full),
             },
         });
         (said.TextWrapping, said.TextAlignment, said.TextTrimming) = (TextWrapping.Wrap, TextAlignment.Center, TextTrimming.None);
@@ -271,6 +282,7 @@ public sealed class FilmPage : Grid
         var big = small == null;
         turn++;
         Stop();
+        if (Converted != null) _ = Engine.Ask("convertStop");
         Shrunk(false);
         screen?.Set(false);
         (list, at) = ([], 0);
@@ -315,7 +327,7 @@ public sealed class FilmPage : Grid
         Deck?.Close();
         Deck = null;
         lines = [];
-        note.Visibility = words.Visibility = Visibility.Collapsed;
+        note.Visibility = words.Visibility = tracks.Visibility = Visibility.Collapsed;
     }
     public void Move(int by)
     {
@@ -338,9 +350,16 @@ public sealed class FilmPage : Grid
         picture.Source = Thumb.Known(f);
         AutomationProperties.SetName(picture, f.Name);
         (known, using_) = ([], "");
+        (Converted, sounds, heard, blind) = (null, [], 0, false);
         Used();
         JsonNode a, set;
-        try { (a, set) = ((await Engine.Ask("stream", new { key = f.Id }))!, (await Engine.Ask("settings"))!); }
+        JsonNode? made = null;
+        try
+        {
+            (a, set) = ((await Engine.Ask("stream", new { key = f.Id }))!, (await Engine.Ask("settings"))!);
+            // What Windows is good at starts at once. For the rest, a look inside says what has to be converted.
+            if (mine == turn && Path.GetExtension(f.Name).ToLowerInvariant() is not (".mp4" or ".m4v" or ".mov" or ".wmv" or ".asf")) made = await Engine.Ask("convert", new { key = f.Id });
+        }
         catch (Problem p)
         {
             if (mine != turn) return;
@@ -351,11 +370,8 @@ public sealed class FilmPage : Grid
         if (mine != turn) return;
         var from = (double?)a["from"] ?? 0;
         Fast((double)set["speed"]!);
-        var deck = Deck = new(f.Id, (string)a["url"]!, true, from, speed, loud.Value);
-        page.Outside.Watch();
-        deck.News += Draw;
-        deck.Ended += () => End((bool)set["autoplayNext"]!);
-        deck.Broken += () => Sorry("Windows can't play this video. It may be a kind it has no player parts for, or be damaged.");
+        goesOn = (bool)set["autoplayNext"]!;
+        Put(f, made, (string)a["url"]!, from);
         if (from > 0)
         {
             noteWords.Text = $"Continuing from {Deck.Clock(from)}";
@@ -369,6 +385,63 @@ public sealed class FilmPage : Grid
             using_ = (string)fits["key"]!;
             try { await Read(new { key = using_ }); } catch (Problem) { using_ = ""; }
         }
+    }
+    private void Put(FileEntry f, JsonNode? made, string url, double from)
+    {
+        if (made != null) (Converted, sounds) = ((string)made["why"]!, [.. made["sounds"]!.AsArray().Select(s => (string)s!)]);
+        tracks.Visibility = sounds.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
+        var deck = Deck = new(f.Id, (string?)made?["url"] ?? url, true, from, speed, loud.Value);
+        page.Outside.Watch();
+        deck.News += () =>
+        {
+            Draw();
+            // Only its sound plays. It stays that way if nothing better comes of it: some have no picture.
+            if (deck.Blind && !blind) { blind = true; Mend(f, deck, from, false); }
+        };
+        deck.Ended += () => End(goesOn);
+        deck.Broken += () => Mend(f, deck, from, true);
+    }
+    /// <summary>It doesn't play as it is: then it's converted, or more of it is.</summary>
+    private async void Mend(FileEntry f, Deck was, double from, bool broken)
+    {
+        var mine = turn;
+        JsonNode? made = null;
+        try { made = await Engine.Ask("convert", new { key = f.Id, again = true }); } catch (Problem) { }
+        if (mine != turn || Deck != was) return;
+        if (made == null)
+        {
+            if (broken) Sorry("Windows can't play this video. It may be a kind it has no player parts for, or be damaged.");
+            return;
+        }
+        var at = was.Ready && was.At > 1 ? was.At : from;
+        was.Close();
+        wait.Visibility = Visibility.Visible;
+        Put(f, made, "", at);
+    }
+    /// <summary>Another sound track of a converted film: made anew from where it is.</summary>
+    public async Task Hear(int n)
+    {
+        if (Now is not FileEntry f || Deck is not Deck d || Converted == null || n == heard || n < 0 || n >= sounds.Length) return;
+        heard = n;
+        var mine = turn;
+        var at = d.At;
+        d.Close();
+        wait.Visibility = Visibility.Visible;
+        await Engine.Ask("convertSound", new { track = n });
+        var url = (string)(await Engine.Ask("stream", new { key = f.Id }))!["url"]!;
+        if (mine == turn) Put(f, null, url[..url.LastIndexOf('/')] + "/play.m3u8", at);
+    }
+    private void PickSound()
+    {
+        var menu = new ContextMenu { PlacementTarget = tracks, Placement = PlacementMode.Top };
+        for (var i = 0; i < sounds.Length; i++)
+        {
+            var n = i;
+            var m = new MenuItem { Header = sounds[i].Replace("_", "__"), IsChecked = i == heard };
+            m.Click += async (_, _) => await page.Main.Guarded(() => Hear(n));
+            menu.Items.Add(m);
+        }
+        menu.IsOpen = true;
     }
     private void End(bool next)
     {

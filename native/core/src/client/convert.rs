@@ -384,7 +384,7 @@ impl Converted {
             a.extend(["-c:v", "copy", "-bsf:v", "h264_mp4toannexb"].map(Into::into));
         } else {
             a.extend(encoder(&self.encoders, soft).iter().map(|s| s.to_string()));
-            a.extend(["-pix_fmt", "yuv420p", "-vf", "scale='trunc(min(1920,iw)/2)*2':-2", "-bf", "0", "-force_key_frames"].map(Into::into));
+            a.extend(["-pix_fmt", "yuv420p", "-vf", "yadif=deint=interlaced,scale='trunc(iw*sar/2)*2':ih,setsar=1,scale='trunc(min(1920,iw)/2)*2':-2", "-bf", "0", "-force_key_frames"].map(Into::into));
             a.push(format!("expr:gte(t,n_forced*{PIECE})"));
         }
         a.extend(["-c:a", "aac", "-b:a", "192k", "-ac", "2", "-af", "aresample=async=1:first_pts=0"].map(Into::into));
