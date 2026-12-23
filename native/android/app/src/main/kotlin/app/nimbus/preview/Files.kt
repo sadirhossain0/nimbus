@@ -357,7 +357,7 @@ private fun Photos(files: List<Item>, touch: Touch) {
         files.groupBy { DateUtils.formatDateTime(context, it.date, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_NO_MONTH_DAY or DateUtils.FORMAT_SHOW_YEAR) }.toList()
     }
     LazyVerticalGrid(
-        GridCells.Adaptive(110.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
+        GridCells.Adaptive(110.dp), Modifier.fillMaxSize(), staysOnTop(files), contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         months.forEach { (month, photos) ->
             item(month, { GridItemSpan(maxLineSpan) }, "heading") { Text(month, Modifier.padding(16.dp, 16.dp, 16.dp, 8.dp), style = MaterialTheme.typography.titleMedium) }
@@ -368,7 +368,7 @@ private fun Photos(files: List<Item>, touch: Touch) {
 
 @Composable
 private fun Listed(l: Listing, grid: Boolean, places: Boolean, touch: Touch) = LazyVerticalGrid(
-    if (grid) GridCells.Adaptive(132.dp) else GridCells.Fixed(1), Modifier.fillMaxSize(),
+    if (grid) GridCells.Adaptive(132.dp) else GridCells.Fixed(1), Modifier.fillMaxSize(), staysOnTop(l),
     contentPadding = if (grid) room else PaddingValues(top = 4.dp, bottom = 96.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(if (grid) 12.dp else 0.dp),
 ) {
@@ -388,6 +388,18 @@ private fun Listed(l: Listing, grid: Boolean, places: Boolean, touch: Touch) = L
             trailingContent = { IconButton({ touch.more(f) }) { Icon(Icons.Default.MoreVert, "More for ${f.name}") } },
         )
     }
+}
+
+/** Lists hold on to their first line, so what comes in above it (after "Undo", or a new upload) would be out of sight. At the top it's shown instead. */
+@Composable
+private fun staysOnTop(shown: Any): LazyGridState {
+    val state = rememberLazyGridState()
+    val last = remember { arrayOf(shown) }
+    SideEffect {
+        if (last[0] !== shown && state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) state.requestScrollToItem(0)
+        last[0] = shown
+    }
+    return state
 }
 
 @OptIn(ExperimentalFoundationApi::class)
