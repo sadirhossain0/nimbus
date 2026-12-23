@@ -598,6 +598,34 @@ impl Client {
         done.map(|()| json!({ "path": to }))
     }
 
+    /// Saves several files in a folder on this device, one after the other. A name that's taken gets a number. Answers with how many are `saved`.
+    pub async fn download_all(&self, keys: &[String], folder: &Path, op: &Op) -> Res<Value> {
+        let files: Vec<CloudFile> = keys.iter().map(|k| self.file(k)).collect::<Res<_>>()?;
+        if files.iter().any(|f| !f.missing.is_empty()) {
+            return Err(other("Parts of one of these files are missing in Telegram, so it can't be saved."));
+        }
+        let all: u64 = files.iter().map(|f| f.size.max(0) as u64).sum();
+        let mut before = 0;
+        for f in &files {
+            let name = safe_name(&f.name);
+            let (stem, ext) = match name.rsplit_once('.').filter(|n| !n.0.is_empty()) {
+                Some((n, e)) => (n.to_string(), format!(".{e}")),
+                None => (name.clone(), String::new()),
+            };
+            let to = (1..).map(|n| folder.join(if n == 1 { name.clone() } else { format!("{stem} ({n}){ext}") })).find(|p| !p.exists()).unwrap_or_else(|| folder.join(&name));
+            let part = beside(&to);
+            op.total.store(all, Relaxed);
+            let done = op.or_cancelled(self.fetch(f, &part, op)).await.and_then(|()| std::fs::rename(&part, &to).map_err(|e| disk(&e)));
+            if done.is_err() {
+                let _ = std::fs::remove_file(&part);
+            }
+            done?;
+            before += f.size.max(0) as u64;
+            op.done.store(before, Relaxed);
+        }
+        Ok(json!({ "saved": files.len() }))
+    }
+
     /// Fetches a file into this app's folder under its own name, to open it with. Kept for the next time.
     pub async fn open(&self, key: &str, op: &Op) -> Res<Value> {
         let f = self.file(key)?;

@@ -6,6 +6,11 @@ pub(super) struct Done {
     words: String,
     undo: Option<Value>,
 }
+impl Done {
+    pub fn said(words: String) -> Done {
+        Done { words, undo: None }
+    }
+}
 
 fn of(files: &[Shared]) -> String {
     if let [f] = files { format!("“{}”", f.name) } else { count(files.len() as u64) }
@@ -80,8 +85,9 @@ impl Ui {
                 return glib::Propagation::Stop;
             }
             let all = if held.is_empty() && ui.files.listing() { ui.files.chosen() } else { vec![] };
+            let theirs = ui.files.place.borrow().chat().is_some();
             match key {
-                _ if all.is_empty() => return glib::Propagation::Proceed,
+                _ if all.is_empty() || theirs && key != gdk::Key::Escape => return glib::Propagation::Proceed,
                 gdk::Key::Delete if ui.files.in_trash() => ui.ask_delete_forever(Some(all)),
                 gdk::Key::Delete => ui.trash(all),
                 gdk::Key::F2 if !ui.files.in_trash() => ui.ask_rename(all),
@@ -94,7 +100,7 @@ impl Ui {
     }
     /// Keys for changes mean the files, not a text being typed, and not something in the trash.
     fn can_change(&self) -> bool {
-        self.showing_files() && self.files.listing() && !self.files.in_trash() && !self.files.chosen().is_empty()
+        self.showing_files() && self.files.listing() && !self.files.in_trash() && self.files.place.borrow().chat().is_none() && !self.files.chosen().is_empty()
     }
 
     /// The bar with what can be done, while anything is chosen.
@@ -122,6 +128,9 @@ impl Ui {
         if f.in_trash() {
             add("edit-undo-symbolic", "Restore", "restore");
             add("edit-delete-symbolic", "Delete for good", "delete-forever");
+        } else if f.place.borrow().chat().is_some() {
+            add("document-save-symbolic", if files.len() == 1 { "Save a copy…" } else { "Save copies…" }, "save-all");
+            add("edit-copy-symbolic", "Copy to Nimbus…", "take");
         } else {
             if !files.is_empty() {
                 let on = files.iter().all(|f| f.favorite);
@@ -130,7 +139,9 @@ impl Ui {
                 add("go-jump-symbolic", "Move to…", "move");
                 add("edit-copy-symbolic", "Copy to…", "copy-to");
                 add("package-x-generic-symbolic", "Make a ZIP…", "zip");
+                add("document-send-symbolic", "Send to a chat…", "send-to");
                 }
+                if files.len() > 1 { add("document-save-symbolic", "Save copies…", "save-all") }
                 add("user-bookmarks-symbolic", if files.len() == 1 { "Tags and note…" } else { "Add tags…" }, "tags");
             }
             if folders == 0 || all.len() == 1 {
@@ -139,7 +150,7 @@ impl Ui {
             let private = files.first().is_some_and(|f| f.vault);
             add(if private { "edit-delete-symbolic" } else { "user-trash-symbolic" }, if private { "Delete for good (Delete)" } else { "Move to trash (Delete)" }, "trash");
         }
-        if let ([_], 0) = (&files[..], folders) {
+        if let ([_], 0, None) = (&files[..], folders, f.place.borrow().chat()) {
             add("help-about-symbolic", "Details (Alt+Enter)", "details");
         }
         add("window-close-symbolic", "Choose nothing", "choose-none");

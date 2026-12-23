@@ -10,7 +10,7 @@ fn length(s: u64) -> String {
 
 impl Ui {
     pub(super) fn connect_details(self: &Rc<Self>) {
-        self.action("details", |ui| if let ([f], true) = (&ui.files.chosen()[..], ui.files.listing()) { if !f.is_folder { ui.show_details(&f.id) } });
+        self.action("details", |ui| if let ([f], true) = (&ui.files.chosen()[..], ui.files.listing()) { if !f.is_folder && !f.chat { ui.show_details(&f.id) } });
     }
 
     pub(super) fn show_details(self: &Rc<Self>, key: &str) {

@@ -157,7 +157,7 @@ impl Server {
                 quote_text: None, quote_entities: None, quote_offset: None, todo_item_id: None, poll_option: None, quote_rich: None,
             }.into()
         });
-        let date = if self.talks.contains_key(&at) { 1_797_000_000 + id * 4_000 } else { 1_798_000_000 - (self.first - id) * 40_000 };
+        let date = if self.talks.contains_key(&at) { 1_797_000_000 + id * 4_000 } else if id > self.first { 1_798_000_000 + (id - self.first) * 60 } else { 1_798_000_000 - (self.first - id) * 40_000 };
         built(&[
             types::Message::CONSTRUCTOR_ID.to_bytes(), (i32::from(media.is_some()) << 9 | i32::from(answers.is_some()) << 3).to_bytes(), 0i32.to_bytes(), id.to_bytes(), peer.to_bytes(),
             answers.map(|a| a.to_bytes()).unwrap_or_default(), date.to_bytes(), text(&s.caption),

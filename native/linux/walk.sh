@@ -4,8 +4,8 @@
 # Needs xvfb, xdotool, imagemagick and dbus. The window's title says where it is.
 set -euo pipefail; ALL=()
 if [ -z "${WALKING:-}" ]; then
-  # Thirteen parts, each with a computer of its own, so it's done sooner. Eight at once: with more, a small machine can't keep up with the typing.
-  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8 9 10 11 12 13; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; while [ $(jobs -rp | wc -l) -ge 8 ]; do sleep 0.5; done; done; done
+  # Fourteen parts, each with a computer of its own, so it's done sooner. Eight at once: with more, a small machine can't keep up with the typing.
+  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; while [ $(jobs -rp | wc -l) -ge 8 ]; do sleep 0.5; done; done; done
   for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
   exit ${BAD:-0}
 fi
@@ -120,6 +120,17 @@ xdotool mousemove 940 27 click 1; sleep 0.6; shot 144-person-acts; key Return; s
 key ctrl+comma; xdotool mousemove 540 500 click --repeat 14 5; shot 146-settings
 xdotool mousemove 765 469 click 1; sleep 0.5; xdotool mousemove 765 256 click 1; sleep 3; shot 147-all-on; key Escape
 xdotool mousemove 80 80 click 1; at "Home"; xdotool type "mountains"; sleep 1.5; shot 148-found; key ctrl+a; xdotool type "compost"; sleep 1.5; shot 149-written
+elif [ $HALF = 14 ]; then
+# Telegram chats: the list, a group with topics, copying all of it, a photo where it is, copying two files, and sending one.
+xdotool mousemove 80 655 click 1; at "Telegram chats"; sleep 1; shot 160-chats; xdotool type "street"; sleep 1; shot 161-find-chat
+key Return; at "Street recordings"; sleep 1.5; shot 162-topics
+xdotool mousemove 990 70 click 1; sleep 0.8; shot 163-copy-all; key Return; sleep 4; shot 164-copying
+key alt+Left; at "Telegram chats"; sleep 1; xdotool mousemove 640 238 click 1; at "Film club"; sleep 1.5
+xdotool mousemove 530 230 click 1; sleep 0.5; xdotool keydown ctrl; xdotool mousemove 730 230 click 1; xdotool keyup ctrl; shot 165-two-chosen
+xdotool mousemove 530 230 click --repeat 2 --delay 80 1; sleep 1.5; shot 166-photo; key F10; shot 167-menu; key Escape Escape; sleep 0.6
+key ctrl+a; xdotool mousemove 530 230 click 3; sleep 0.8; key Down Return; sleep 1; shot 168-copy-to; key Down Return; sleep 2; shot 169-copied
+key Escape; xdotool mousemove 80 75 click 1; at "Home"; xdotool type "welcome"; sleep 1.2; xdotool mousemove 330 180 click 1; sleep 0.4; xdotool click 3; sleep 0.8; shot 170-menu; key Up Up Up Return; sleep 1.5; shot 171-send
+xdotool type "alex"; sleep 0.8; key Return; sleep 0.8; shot 172-sure; key Return; sleep 1.2; shot 173-sent
 elif [ $HALF = 13 ]; then
 # Storage: what takes the room. One file is stored twice and goes from there, another is in the trash.
 xdotool type "tickets"; sleep 1; xdotool mousemove 330 180 click 1; sleep 0.8; xdotool mousemove 828 696 click 1; sleep 1; key Down Down; shot 150-copy; key Return; sleep 1.5

@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 mod changes;
+mod chats;
 mod details;
 mod finding;
 mod map;
@@ -23,7 +24,7 @@ mod storage;
 mod vault;
 
 /// Name for the engine ("home" is only here), words for people, icon, and its number in the overview.
-const PLACES: [(&str, &str, &str, &str); 14] = [
+const PLACES: [(&str, &str, &str, &str); 15] = [
     ("home", "Home", "user-home-symbolic", ""),
     ("recent", "Recent", "document-open-recent-symbolic", ""),
     ("favorites", "Favorites", "starred-symbolic", "favorites"),
@@ -38,6 +39,7 @@ const PLACES: [(&str, &str, &str, &str); 14] = [
     ("offline", "Offline files", "folder-download-symbolic", "offline"),
     ("trash", "Trash", "user-trash-symbolic", "trash"),
     ("storage", "Storage", "drive-harddisk-symbolic", ""),
+    ("chats", "Telegram chats", "user-available-symbolic", ""),
 ];
 const SORTS: [(&str, &str); 4] = [("newest", "Newest first"), ("oldest", "Oldest first"), ("name", "Name"), ("largest", "Largest first")];
 
@@ -78,6 +80,7 @@ pub struct Files {
     door: vault::Door,
     people: people::People,
     storage: storage::Storage,
+    chats: chats::Chats,
     /// Locks the vault.
     lock: gtk::Button,
     split: adw::OverlaySplitView,
@@ -248,6 +251,8 @@ impl Files {
         content.add_named(&people.all, Some("people"));
         let storage = storage::Storage::new();
         content.add_named(&storage.all, Some("storage"));
+        let chats = chats::Chats::new();
+        content.add_named(&chats.all, Some("chats"));
         content.add_named(&atlas.all, Some("places"));
         content.add_named(&adw::StatusPage::builder().icon_name("network-offline-symbolic").title("Your files couldn't be loaded").child(&again).build(), Some("failed"));
 
@@ -258,6 +263,8 @@ impl Files {
         main.add_top_bar(&search_bar);
         main.add_top_bar(&chips_at);
         main.add_top_bar(&people.found_at);
+        main.add_top_bar(&chats.bar);
+        main.add_top_bar(&chats.copies_at);
         main.add_top_bar(&offline);
         let left = adw::Banner::builder().button_label("Show").build();
         main.add_top_bar(&left);
@@ -289,7 +296,7 @@ impl Files {
         let scanner = scan::Scanner::new();
         over.add_named(&scanner.all, Some("scan"));
         Files {
-            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&over)); t }, over, photo, film, music, atlas, scanner, door, people, storage, copies_note, sorter: sort, lock, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
+            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&over)); t }, over, photo, film, music, atlas, scanner, door, people, storage, chats, copies_note, sorter: sort, lock, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
             home, store, grid, lines, grid_at, lines_at, places, jobs, jobs_at, drop_area: main.upcast(), place: RefCell::new(Place::view("home")), before: RefCell::default(), likes: Likes::read(), shown: RefCell::default(), loaded: Cell::new(false),
             refreshing: Cell::new(false), turn: Cell::new(0), next_job: Cell::new(0), enter: Cell::new(false), menu,
         }
@@ -325,6 +332,7 @@ impl Files {
         self.door.forget();
         self.people.forget();
         self.storage.forget();
+        self.chats.forget();
         self.over.set_visible_child_name("files");
     }
     /// Whether a viewer is over the files.
@@ -357,6 +365,7 @@ impl Ui {
         self.connect_vault();
         self.connect_people();
         self.connect_storage();
+        self.connect_chats();
         self.on(&f.back, |ui| ui.back());
         self.on(&f.again, |ui| ui.refresh());
         let ui = Rc::downgrade(self);
@@ -531,14 +540,14 @@ impl Ui {
         let p = f.place.borrow();
         f.lock.set_visible(p.view == "vault" && f.vault_open());
         let person = p.view == "person";
-        let title = if person { Some(text(&f.people.now.borrow(), "name")).filter(|n| !n.is_empty()).unwrap_or_else(|| "No name yet".into()) } else { p.title() };
+        let title = if person { Some(text(&f.people.now.borrow(), "name")).filter(|n| !n.is_empty()).unwrap_or_else(|| "No name yet".into()) } else if let Some(id) = p.chat() { f.chats.name(id).unwrap_or_else(|| "Telegram chat".into()) } else { p.title() };
         f.people.menu.set_visible(person && f.people.now.borrow().is_object());
         f.title.set_title(&title);
         f.title.set_subtitle(&if person { text(&f.people.now.borrow(), "photos") } else { String::new() });
         if !person { f.title.set_subtitle(p.folder.rsplit_once('/').map_or("", |x| x.0).trim_start_matches('/')); }
         self.window.set_title(Some(&title));
         f.back.set_visible(!f.before.borrow().is_empty());
-        let at = f.side_places.borrow().iter().position(|x| *x == *p || person && x.view == "people" || matches!(p.view.as_str(), "duplicates" | "missing") && x.view == "storage");
+        let at = f.side_places.borrow().iter().position(|x| *x == *p || person && x.view == "people" || matches!(p.view.as_str(), "duplicates" | "missing") && x.view == "storage" || p.chat().is_some() && x.view == "chats");
         f.side.select_row(at.and_then(|i| f.side.row_at_index(i as i32)).as_ref());
     }
     /// After a viewer: the keys are for the files again. Only something on screen may have them, or typing doesn't search.
@@ -564,16 +573,21 @@ impl Ui {
             return;
         }
         let turn = f.turn.get() + 1;
+        let (chat, chats) = (f.place.borrow().chat().map(String::from), f.place.borrow().view == "chats");
+        f.search_box.set_placeholder_text(Some(if chats { "Find a chat" } else if chat.is_some() { "Search this chat" } else { "Search names and tags" }));
+        f.filter.set_visible(!chats && chat.is_none());
+        f.chats.bar.set_reveal_child(chat.is_some());
+        if !chats && chat.is_none() { f.chats.copies_at.set_reveal_child(false) }
         f.turn.set(turn);
         let place = f.place.borrow().clone();
         let words = if f.search.is_active() { f.search_box.text().trim().to_string() } else { String::new() };
-        let picks = if f.search.is_active() { f.picks.borrow().clone() } else { Default::default() };
+        let picks = if f.search.is_active() && !chats && chat.is_none() { f.picks.borrow().clone() } else { Default::default() };
         let home = place.view == "home" && words.is_empty() && !picks.any();
         let (grid, map) = (f.as_grid(), place.view == "places" && words.is_empty() && !picks.any());
         let people = place.view == "people" && words.is_empty() && !picks.any();
         let storage = place.view == "storage" && words.is_empty() && !picks.any();
-        f.look.set_visible(!home && !map && !people && !storage);
-        f.sorter.set_visible(!map && !people && !storage && place.view != "duplicates");
+        f.look.set_visible(!home && !map && !people && !storage && !chats);
+        f.sorter.set_visible(!map && !people && !storage && !chats && chat.is_none() && place.view != "duplicates");
         f.people.clear_found();
         let (folder, vault) = (matches!(place.view.as_str(), "home" | "folder"), place.view == "vault");
         f.upload.set_visible(folder || vault && f.vault_open());
@@ -588,6 +602,16 @@ impl Ui {
         glib::spawn_future_local(async move {
             let r = async {
                 let mut over = simple("overview").await?;
+                if chats {
+                    ui.show_side(&over);
+                    ui.show_chats(&words, top && words.is_empty()).await?;
+                    return Ok((over, Value::Null));
+                }
+                if let Some(id) = &chat {
+                    ui.show_side(&over);
+                    let a = ui.chat_files(id, &words).await?;
+                    return Ok((over, a));
+                }
                 if home {
                     over["memories"] = simple("memories").await?;
                 }
@@ -600,8 +624,22 @@ impl Ui {
             }
             let (over, list) = match r {
                 Ok(x) => x,
-                Err(p) => return ui.trouble(p),
+                Err(p) => {
+                    if chats || chat.is_some() {
+                        f.nothing.set_icon_name(Some("network-offline-symbolic"));
+                        f.nothing.set_title("This couldn't be loaded");
+                        f.nothing.set_description(None);
+                        f.content.set_visible_child_name("nothing");
+                    }
+                    return ui.trouble(p);
+                }
             };
+            if chats {
+                return ui.show_chosen();
+            }
+            if chat.is_some() {
+                ui.show_chat_bar(&list);
+            }
             ui.show_side(&over);
             ui.show_chips(&picks, &list["understood"]);
             if vault {
@@ -636,7 +674,7 @@ impl Ui {
             if vault && !all.is_empty() {
                 f.title.set_subtitle("Encrypted on this computer");
             }
-            f.places.set(!vault && (place.view != "folder" || !words.is_empty() || picks.any()));
+            f.places.set(!vault && chat.is_none() && (place.view != "folder" || !words.is_empty() || picks.any()));
             let chosen = if top { vec![] } else { f.chosen() };
             f.store.splice(0, f.store.n_items(), &all);
             f.choose_again(&chosen);
@@ -646,7 +684,9 @@ impl Ui {
                 f.copies_note.set_revealed(true);
             }
             if all.is_empty() {
-                let (icon, title, about) = if !words.is_empty() {
+                let (icon, title, about) = if chat.is_some() {
+                    if words.is_empty() { ("user-available-symbolic", "Nothing here yet".to_string(), "There are no files of this kind in this chat.".to_string()) } else { ("system-search-symbolic", "Nothing found".into(), format!("No file in this chat fits “{words}”.")) }
+                } else if !words.is_empty() {
                     ("system-search-symbolic", "Nothing found".to_string(), format!("No file here is called “{words}”."))
                 } else if picks.any() {
                     ("system-search-symbolic", "Nothing found".into(), "No file here fits the filters.".into())
@@ -673,7 +713,7 @@ impl Ui {
             }
             f.content.set_visible_child_name(if all.is_empty() { "nothing" } else if grid { "grid" } else { "lines" });
             ui.show_chosen();
-            if !words.is_empty() {
+            if !words.is_empty() && chat.is_none() {
                 ui.look_inside(inside, turn);
             }
             if f.enter.take() && !words.is_empty() {
@@ -722,7 +762,7 @@ impl Ui {
         }
         *f.side_places.borrow_mut() = places;
         f.side.set_header_func(|row, _| {
-            let words = match row.index() as usize { 3 => "Library", n if n == PLACES.len() => "Folders", _ => return row.set_header(gtk::Widget::NONE) };
+            let words = match row.index() as usize { 3 => "Library", n if n == PLACES.len() - 1 => "Sharing", n if n == PLACES.len() => "Folders", _ => return row.set_header(gtk::Widget::NONE) };
             row.set_header(Some(&gtk::Label::builder().label(words).xalign(0.0).css_classes(["caption-heading", "dim-label"]).margin_top(14).margin_bottom(4).margin_start(12).build()));
         });
         f.total.set_label(&format!("{} · {}", size(&over["bytes"]), count(over["files"].as_u64().unwrap_or(0))));
@@ -819,6 +859,13 @@ impl Ui {
         if f.in_trash() {
             add("restore", "Restore", given(|ui, f| ui.restore(f)));
             add("gone", "Delete for good…", given(|ui, f| ui.ask_delete_forever(Some(f))));
+        } else if e.chat {
+            if let [x] = &files[..] {
+                let x = x.clone();
+                add("open", "Open", Box::new(move |ui| ui.open(&x)));
+            }
+            add("save", if files.len() == 1 { "Save a copy…" } else { "Save copies…" }, given(|ui, f| ui.save_copies(f)));
+            add("take", "Copy to Nimbus…", given(|ui, f| ui.ask_take(f)));
         } else {
             if all.len() == 1 {
                 let x = e.clone();
@@ -834,6 +881,9 @@ impl Ui {
                 let x = f.clone();
                 add("details", "Details", Box::new(move |ui| ui.show_details(&x.id)));
             }
+            if files.len() > 1 && files.len() == all.len() {
+                add("save", "Save copies…", given(|ui, f| ui.save_copies(f)));
+            }
             next_part();
             if !files.is_empty() {
                 add("favorite", if files.iter().all(|f| f.favorite) { "Remove from favorites" } else { "Add to favorites" }, given(|ui, f| ui.favorite(f)));
@@ -845,6 +895,7 @@ impl Ui {
                 add("move", "Move to…", given(|ui, f| ui.ask_place(f, false)));
                 add("copy", "Copy to…", given(|ui, f| ui.ask_place(f, true)));
                 add("zip", "Make a ZIP…", given(|ui, f| ui.ask_zip(f)));
+                add("send", "Send to a chat…", given(|ui, f| ui.ask_send(f)));
                 }
             }
             if all.len() == 1 || files.len() == all.len() {

@@ -59,6 +59,8 @@ enum Call {
     Folders,
     Thumb { key: String },
     Download { key: String, to: PathBuf, op: Option<String> },
+    /// Several files, into a folder on this device. No file there is replaced.
+    DownloadAll { keys: Vec<String>, folder: PathBuf, op: Option<String> },
     /// For opening: goes into the app's folder under its own name, and is there at once the next time.
     Open { key: String, op: Option<String> },
     Upload { #[serde(flatten)] file: Upload, op: Option<String> },
@@ -392,6 +394,7 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Folders => client()?.folders(),
         Call::Thumb { key } => wait(client()?.thumbnail(&key))?,
         Call::Download { key, to, op } => wait(client()?.download(&key, &to, &OPS.begin(op).op))?,
+        Call::DownloadAll { keys, folder, op } => wait(client()?.download_all(&keys, &folder, &OPS.begin(op).op))?,
         Call::Open { key, op } => wait(client()?.open(&key, &OPS.begin(op).op))?,
         Call::Upload { mut file, op } => {
             as_chosen(&mut file);

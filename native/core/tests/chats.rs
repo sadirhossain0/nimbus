@@ -76,6 +76,15 @@ async fn chats_are_looked_through_and_files_go_both_ways() {
     assert!(club_files.iter().all(|f| f["chat"] == false));
     assert_eq!(c.chat_take(&list, "/", &Op::default()).await.unwrap()["words"], "“Watch list.txt” copied to My files");
 
+    // Several, saved on this device under names that are free.
+    let to = dir.join("Saved");
+    std::fs::create_dir_all(&to).unwrap();
+    std::fs::write(to.join("Club rules.txt"), "mine").unwrap();
+    assert_eq!(c.download_all(&keys(got)[1..3], &to, &Op::default()).await.unwrap(), json!({ "saved": 2 }));
+    let mut there: Vec<_> = std::fs::read_dir(&to).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    there.sort();
+    assert_eq!((there, std::fs::read_to_string(to.join("Club rules.txt")).unwrap()), (vec!["Club rules (2).txt".into(), "Club rules.txt".into(), "Movie night poster.jpg".into()], "mine".to_string()));
+
     // One that doesn't let anything out says so.
     let closed = chat(&c, "Members only").await;
     let l = c.chat_files(&closed, Kind::All, "", None, false).await.unwrap();
