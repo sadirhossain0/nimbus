@@ -47,13 +47,11 @@ enum Call {
     SignOut,
     Refresh { op: Option<String> },
     /// `understood` in the answer: what of the query was taken as a filter, each with the text that's left without it.
-    /// view: folder, all, recent, favorites, photos, videos, music, documents, trash. sort: newest, oldest, name, largest.
+    /// view: folder, all, recent, favorites, photos, videos, music, documents, trash, missing, duplicates (the one to keep, then its copies, which have `copy`). sort: newest, oldest, name, largest.
     List { #[serde(default)] view: View, #[serde(default)] folder: String, #[serde(default)] query: String, #[serde(default)] filters: Picked, #[serde(default)] sort: Sort },
     Overview,
     /// What takes the room, what could go, and how the library is doing. Where a title has "{}", `bytes` goes.
     Storage,
-    /// Files stored more than once: groups, each with the one to keep first.
-    Duplicates,
     /// Every earlier version of every file goes.
     DeleteVersions { op: Option<String> },
     /// How much room pictures and opened files take on this device.
@@ -375,7 +373,6 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::List { view, folder, query, filters, sort } => client()?.list(view, &folder, &query, filters.filters(), sort),
         Call::Overview => client()?.overview(),
         Call::Storage => client()?.storage(),
-        Call::Duplicates => client()?.duplicates(),
         Call::DeleteVersions { op } => wait(client()?.delete_versions(&OPS.begin(op).op))?,
         Call::Kept { clear } => client()?.kept(clear),
         Call::Folders => client()?.folders(),

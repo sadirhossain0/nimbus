@@ -29,11 +29,11 @@ fn says_what_takes_the_room() {
     ok(json!({ "call": "trash", "keys": [find("Budget")] }));
     let s = ok(json!({ "call": "storage" }));
     assert_eq!(ids(&s), ["duplicates", "trash"]);
-    let d = ok(json!({ "call": "duplicates" }));
-    assert_eq!((d["extra"].as_i64(), d["groups"].as_array().unwrap().len()), (Some(1), 1));
-    let folders: Vec<&str> = d["groups"][0]["files"].as_array().unwrap().iter().map(|f| f["folder"].as_str().unwrap()).collect();
-    assert_eq!(folders, ["/Trips/Lisbon", "/Work"]);
-    assert_eq!(d["bytes"], s["tips"][0]["bytes"]);
+    let d = ok(json!({ "call": "list", "view": "duplicates" }));
+    let files: Vec<(&str, bool)> = d["files"].as_array().unwrap().iter().map(|f| (f["folder"].as_str().unwrap(), f["copy"] == true)).collect();
+    assert_eq!((d["copies"].as_i64(), &d["freed"]), (Some(1), &s["tips"][0]["bytes"]));
+    assert_eq!(files, [("/Trips/Lisbon", false), ("/Work", true)]);
+    assert!(ok(json!({ "call": "list", "view": "duplicates", "query": "harbour" }))["files"].as_array().unwrap().is_empty());
     assert_eq!(ok(json!({ "call": "deleteVersions" }))["files"], 0);
     assert!(ok(json!({ "call": "list", "view": "missing" }))["files"].as_array().unwrap().is_empty());
     let _ = std::fs::remove_dir_all(&cache);

@@ -115,6 +115,8 @@ pub enum View {
     Vault,
     /// Parts of them are gone from Telegram.
     Missing,
+    /// Stored more than once: each file to keep, and then its copies. In no other order.
+    Duplicates,
     /// Photos someone's in: the folder is that person's id.
     Person,
 }
@@ -130,6 +132,7 @@ impl View {
             View::Trash => true,
             View::Folder | View::All | View::Recent | View::Offline | View::Vault => true,
             View::Missing => !f.missing.is_empty(),
+            View::Duplicates => true,
             View::Favorites => f.fav,
             View::Photos | View::Person => f.category == Category::Photo,
             View::Videos => f.category == Category::Video,
@@ -474,7 +477,22 @@ impl Client {
         if view == View::Recent {
             files.truncate(200);
         }
-        json!({ "path": folder, "parent": (in_folder && folder != "/").then(|| meta::parent_path(&folder)), "folders": folders, "files": files.into_iter().map(|f| self.shown(f)).collect::<Vec<_>>(), "understood": typed.parts, "person": person.0 })
+        let (mut copies, mut freed) = (std::collections::HashSet::new(), 0);
+        if view == View::Duplicates {
+            let fit: std::collections::HashSet<&str> = files.iter().map(|f| f.key.as_str()).collect();
+            let groups: Vec<Vec<&CloudFile>> = storage::twice(&lib.files).into_iter().filter(|g| g.iter().any(|f| fit.contains(f.key.as_str()))).collect();
+            copies = groups.iter().flat_map(|g| &g[1..]).map(|f| f.key.as_str()).collect();
+            freed = groups.iter().flat_map(|g| &g[1..]).map(|f| f.size).sum();
+            files = groups.concat();
+        }
+        let line = |f: &CloudFile| {
+            let mut v = self.shown(f);
+            if copies.contains(f.key.as_str()) {
+                v["copy"] = json!(true);
+            }
+            v
+        };
+        json!({ "path": folder, "parent": (in_folder && folder != "/").then(|| meta::parent_path(&folder)), "folders": folders, "files": files.into_iter().map(line).collect::<Vec<_>>(), "copies": copies.len(), "freed": freed, "understood": typed.parts, "person": person.0 })
     }
 
     /// For the first screen and the side list: how much there is of everything, the top folders, and what's new.

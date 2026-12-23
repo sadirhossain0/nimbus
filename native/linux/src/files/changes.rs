@@ -439,8 +439,9 @@ impl Ui {
                     ui.change("Making a folder", json!({ "call": "newFolder", "folder": inside, "name": name }), move |_, a| { put(&text(a, "path")); None });
                 });
             });
+            // So that the arrow keys go through the folders at once.
+            d.set_focus((0..).map_while(|i| list.row_at_index(i)).find(|r| r.is_sensitive()).as_ref());
             d.present(Some(&ui.window));
-            list.grab_focus();
         });
     }
 

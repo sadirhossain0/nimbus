@@ -30,6 +30,8 @@ pub struct Entry {
     pub offline: bool,
     /// An earlier version of a file.
     pub older: bool,
+    /// Stored twice, and this isn't the one to keep.
+    pub copy: bool,
     seconds: Option<u64>,
     kind: String,
     /// What it opens with in this app; nothing: another app.
@@ -48,7 +50,7 @@ pub fn size(n: &Value) -> String {
 impl Entry {
     pub fn folder(f: &Value) -> Shared {
         Rc::new(Entry {
-            id: text(f, "path"), is_folder: true, name: text(f, "name"), folder: String::new(), size: count(f["files"].as_u64().unwrap_or(0)), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, vault: false, offline: false, older: false,
+            id: text(f, "path"), is_folder: true, name: text(f, "name"), folder: String::new(), size: count(f["files"].as_u64().unwrap_or(0)), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, vault: false, offline: false, copy: false, older: false,
             seconds: None, kind: "folder".into(), opens: String::new(), colour: text(f, "colour"),
         })
     }
@@ -57,12 +59,12 @@ impl Entry {
         Rc::new(Entry {
             id: text(f, "key"), is_folder: false, name: text(f, "name"), folder: text(f, "folder"), size: size(&f["size"]), date: date.trim().into(), complete: f["complete"] == true, thumb: f["hasThumb"] == true,
             favorite: f["favorite"] == true, tags: f["tags"].as_array().map(|t| t.iter().filter_map(|t| t.as_str().map(Into::into)).collect()).unwrap_or_default(),
-            note: f["note"].as_str().map(Into::into), turn: f["turn"].as_i64().unwrap_or(0), vault: f["vault"] == true, offline: f["offline"] == true, older: false, seconds: f["seconds"].as_u64(), kind: text(f, "category"), opens: text(f, "opens"), colour: String::new(),
+            note: f["note"].as_str().map(Into::into), turn: f["turn"].as_i64().unwrap_or(0), vault: f["vault"] == true, offline: f["offline"] == true, copy: f["copy"] == true, older: false, seconds: f["seconds"].as_u64(), kind: text(f, "category"), opens: text(f, "opens"), colour: String::new(),
         })
     }
     /// One of its earlier versions, to open or save.
     pub fn version(&self, key: &str) -> Shared {
-        Rc::new(Entry { id: key.into(), is_folder: false, name: self.name.clone(), folder: self.folder.clone(), size: String::new(), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, vault: self.vault, offline: false, older: true, seconds: None, kind: self.kind.clone(), opens: self.opens.clone(), colour: String::new() })
+        Rc::new(Entry { id: key.into(), is_folder: false, name: self.name.clone(), folder: self.folder.clone(), size: String::new(), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, vault: self.vault, offline: false, copy: false, older: true, seconds: None, kind: self.kind.clone(), opens: self.opens.clone(), colour: String::new() })
     }
     pub fn boxed(self: Rc<Self>) -> glib::BoxedAnyObject {
         glib::BoxedAnyObject::new(self)
@@ -100,7 +102,7 @@ impl Entry {
         if self.is_folder { format!("tint-{}", self.colour.trim_start_matches('#')) } else { format!("kind-{}", self.kind) }
     }
     fn about(&self) -> String {
-        if !self.complete { "Parts are missing".into() } else if self.is_folder { self.size.clone() } else { format!("{}{} · {}", if self.favorite { "★ " } else { "" }, self.size, if self.offline { "Offline" } else { &self.date }) }
+        if !self.complete { "Parts are missing".into() } else if self.is_folder { self.size.clone() } else { format!("{}{} · {}", if self.favorite { "★ " } else { "" }, self.size, if self.copy { "Extra copy" } else if self.offline { "Offline" } else { &self.date }) }
     }
 }
 
@@ -130,14 +132,19 @@ pub fn style() {
         .subtitles { font-size: 1.5em; font-weight: 600; color: white; background: rgba(0,0,0,.6); border-radius: 8px; padding: 4px 12px; }
         .time { font-feature-settings: \"tnum\"; } .now-playing { min-height: 3px; } .now-playing progress, .now-playing trough { min-height: 3px; border-radius: 0; }
         .recovery { padding: 14px; font-size: 1.1em; }
+        progressbar.plain progress { background: @accent_bg_color; }
         .code { background: white; border-radius: 16px; }
         .pin { padding: 3px; min-width: 0; min-height: 0; border-radius: 15px; background: white; box-shadow: 0 2px 8px rgba(0,0,0,.35); } .pin:hover { background: @accent_color; }
         .pin-count { background: @accent_bg_color; color: @accent_fg_color; border-radius: 99px; padding: 1px 7px; font-size: .8em; font-weight: bold; margin: 2px; }
         .drop-here { box-shadow: inset 0 0 0 3px @accent_bg_color; }",
     );
     for c in ["4b8df8", "f2b538", "ef5b6b", "34c17b", "9a6bf2", "f08a3c", "2bb3c9", "e45fa5"] {
-        css += &format!(".tint-{c} {{ color: #{c}; }}");
+        css += &format!(".tint-{c} {{ color: #{c}; }} progressbar.tint-{c} progress {{ background: #{c}; }}");
     }
+    for (k, c) in [("photo", "2bb3c9"), ("video", "9a6bf2"), ("audio", "e45fa5"), ("document", "4b8df8"), ("archive", "f08a3c"), ("other", "8a8f98")] {
+        css += &format!("progressbar.kind-{k} progress {{ background: #{c}; }}");
+    }
+    css += "progressbar.tint-8a8f98 progress { background: #8a8f98; }";
     let p = gtk::CssProvider::new();
     p.load_from_string(&css);
     gtk::style_context_add_provider_for_display(&gdk::Display::default().expect("no screen"), &p, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);

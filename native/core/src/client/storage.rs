@@ -6,7 +6,7 @@ use super::*;
 const GB: i64 = 1 << 30;
 
 /// The same file twice: the same contents, or when that isn't known, the same name and size. Largest first; in each, the one to keep first.
-fn twice(files: &[CloudFile]) -> Vec<Vec<&CloudFile>> {
+pub(super) fn twice(files: &[CloudFile]) -> Vec<Vec<&CloudFile>> {
     let mut by: HashMap<(String, i64), Vec<&CloudFile>> = HashMap::new();
     for f in files.iter().filter(|f| f.trashed.is_none()) {
         let same = f.hash.as_ref().filter(|h| !h.is_empty()).map_or_else(|| (f.name.to_lowercase(), f.size), |h| (h.to_lowercase(), -1));
@@ -72,7 +72,7 @@ impl Client {
         let mut tips = vec![];
         let mut tip = |on: bool, id: &str, title: String, about: String, bytes: i64| if on { tips.push(json!({ "id": id, "title": title, "about": about, "bytes": bytes })) };
         tip(missing > 0, "missing", format!("{} missing parts", if missing == 1 { "1 file is".into() } else { format!("{missing} files are") }), "Upload the originals again to repair them.".into(), 0);
-        tip(extra > 0, "duplicates", format!("{} use {{}}", if extra == 1 { "1 extra copy".into() } else { format!("{extra} extra copies") }), "Look through them and delete the ones you don't need.".into(), twice);
+        tip(extra > 0, "duplicates", if extra == 1 { "1 extra copy uses {}".into() } else { format!("{extra} extra copies use {{}}") }, "Look through them and delete the ones you don't need.".into(), twice);
         tip(trash > 0, "trash", "The trash has {}".into(), format!("{} waiting to be deleted for good.", many(trash, "file")), in_trash);
         tip(old > 0, "versions", "Earlier versions use {}".into(), format!("{old} earlier version{} of files that were replaced or edited.", s(old)), in_old);
         tip(big > 0, "videos", format!("{big} video{} over 1 GB", s(big)), "{} in total. See which ones you still need.".into(), in_big);
@@ -110,14 +110,6 @@ impl Client {
             Some(json!({ "tone": tone, "title": format!("{}: {}{more}", name(first), first["title"].as_str().unwrap_or_default()), "about": first["fix"].as_str().or(first["detail"].as_str()).unwrap_or_default(), "open": "backups" }))
         });
         Some(worst.unwrap_or_else(|| json!({ "tone": "ok", "title": if all.len() == 1 { format!("{} is up to date", name(&all[0])) } else { format!("All {} backups are up to date", all.len()) }, "about": "", "open": "backups" })))
-    }
-
-    /// Files stored more than once. The first of each is the one to keep.
-    pub fn duplicates(&self) -> Value {
-        let lib = lock(&self.library);
-        let all = twice(&lib.files);
-        let bytes: i64 = all.iter().map(|g| g[0].size * (g.len() as i64 - 1)).sum();
-        json!({ "bytes": bytes, "extra": all.iter().map(|g| g.len() - 1).sum::<usize>(), "groups": all.iter().map(|g| json!({ "bytes": g[0].size, "files": g.iter().map(|f| self.shown(f)).collect::<Vec<_>>() })).collect::<Vec<_>>() })
     }
 
     /// Every earlier version, of every file.

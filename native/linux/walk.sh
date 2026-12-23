@@ -4,8 +4,8 @@
 # Needs xvfb, xdotool, imagemagick and dbus. The window's title says where it is.
 set -euo pipefail; ALL=()
 if [ -z "${WALKING:-}" ]; then
-  # Twelve parts, each with a computer of its own, so it's done sooner. Eight at once: with more, a small machine can't keep up with the typing.
-  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8 9 10 11 12; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; while [ $(jobs -rp | wc -l) -ge 8 ]; do sleep 0.5; done; done; done
+  # Thirteen parts, each with a computer of its own, so it's done sooner. Eight at once: with more, a small machine can't keep up with the typing.
+  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8 9 10 11 12 13; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; while [ $(jobs -rp | wc -l) -ge 8 ]; do sleep 0.5; done; done; done
   for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
   exit ${BAD:-0}
 fi
@@ -120,6 +120,12 @@ xdotool mousemove 940 27 click 1; sleep 0.6; shot 144-person-acts; key Return; s
 key ctrl+comma; xdotool mousemove 540 500 click --repeat 14 5; shot 146-settings
 xdotool mousemove 765 469 click 1; sleep 0.5; xdotool mousemove 765 256 click 1; sleep 3; shot 147-all-on; key Escape
 xdotool mousemove 80 80 click 1; at "Home"; xdotool type "mountains"; sleep 1.5; shot 148-found; key ctrl+a; xdotool type "compost"; sleep 1.5; shot 149-written
+elif [ $HALF = 13 ]; then
+# Storage: what takes the room. One file is stored twice and goes from there, another is in the trash.
+xdotool type "tickets"; sleep 1; xdotool mousemove 330 180 click 1; sleep 0.8; xdotool mousemove 828 696 click 1; sleep 1; key Down Down; shot 150-copy; key Return; sleep 1.5
+key ctrl+f; key ctrl+a; xdotool type "budget"; sleep 1; xdotool mousemove 330 180 click 1; sleep 0.5; key Delete; shot 150b-delete; xdotool mousemove 613 418 click 1; sleep 1; key Escape; key Escape
+xdotool mousemove 80 594 click 1; at "Storage"; sleep 0.8; shot 151-storage; xdotool mousemove 640 500 click --repeat 10 5; shot 152-kinds; xdotool click --repeat 40 5; shot 153-largest
+xdotool click --repeat 60 4; sleep 0.6; xdotool mousemove 640 346 click 1; at "Stored twice"; sleep 0.8; shot 154-twice; xdotool mousemove 1000 64 click 1; shot 155-copies
 elif [ $HALF = 11 ]; then
 # Settings, Drive: what a file manager gets there. It goes on with the window closed, and a second start brings that back.
 key ctrl+comma; xdotool mousemove 640 63 click 1; shot 130-drive
@@ -169,7 +175,7 @@ xdotool mousemove 80 557 click 1; at "Trash"; shot 15-trash
 key ctrl+a; shot 16-trash-chosen
 # The left button of the bar puts them back.
 xdotool mousemove 972 696 click 1; sleep 1.5; shot 17-restored
-xdotool mousemove 80 628 click 1; at "Camera"; xdotool mousemove 530 180 click 1; sleep 0.5; xdotool click 3; sleep 0.8; key Down Down Down Down Return; xdotool type "sea "; shot 18-tags; key Escape
+xdotool mousemove 80 665 click 1; at "Camera"; xdotool mousemove 530 180 click 1; sleep 0.5; xdotool click 3; sleep 0.8; key Down Down Down Down Return; xdotool type "sea "; shot 18-tags; key Escape
 xdotool click 3; sleep 0.8; key Down Down Down Down Down Return; shot 19-move; key Escape
 else
 # Filters: the chips say what's looked for, typed or picked. Then the details of a file.

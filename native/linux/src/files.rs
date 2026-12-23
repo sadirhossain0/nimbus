@@ -19,10 +19,11 @@ mod play;
 mod read;
 mod scan;
 mod sending;
+mod storage;
 mod vault;
 
 /// Name for the engine ("home" is only here), words for people, icon, and its number in the overview.
-const PLACES: [(&str, &str, &str, &str); 13] = [
+const PLACES: [(&str, &str, &str, &str); 14] = [
     ("home", "Home", "user-home-symbolic", ""),
     ("recent", "Recent", "document-open-recent-symbolic", ""),
     ("favorites", "Favorites", "starred-symbolic", "favorites"),
@@ -36,6 +37,7 @@ const PLACES: [(&str, &str, &str, &str); 13] = [
     ("vault", "Private vault", "system-lock-screen-symbolic", ""),
     ("offline", "Offline files", "folder-download-symbolic", "offline"),
     ("trash", "Trash", "user-trash-symbolic", "trash"),
+    ("storage", "Storage", "drive-harddisk-symbolic", ""),
 ];
 const SORTS: [(&str, &str); 4] = [("newest", "Newest first"), ("oldest", "Oldest first"), ("name", "Name"), ("largest", "Largest first")];
 
@@ -52,6 +54,11 @@ impl Place {
         Place { view: "folder".into(), folder: p.into() }
     }
     fn title(&self) -> String {
+        match self.view.as_str() {
+            "duplicates" => return "Stored twice".into(),
+            "missing" => return "Missing parts".into(),
+            _ => {}
+        }
         match PLACES.iter().find(|p| p.0 == self.view) {
             Some(p) => p.1.into(),
             None => self.folder.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or("My files").into(),
@@ -70,6 +77,7 @@ pub struct Files {
     scanner: scan::Scanner,
     door: vault::Door,
     people: people::People,
+    storage: storage::Storage,
     /// Locks the vault.
     lock: gtk::Button,
     split: adw::OverlaySplitView,
@@ -97,6 +105,8 @@ pub struct Files {
     sending: Cell<u32>,
     new_folder: gtk::Button,
     trash_note: adw::Banner,
+    copies_note: adw::Banner,
+    sorter: gtk::MenuButton,
     chosen_at: gtk::Revealer,
     chosen_words: gtk::Label,
     chosen_acts: gtk::Box,
@@ -236,6 +246,8 @@ impl Files {
         let door = vault::Door::new();
         content.add_named(&door.all, Some("vault"));
         content.add_named(&people.all, Some("people"));
+        let storage = storage::Storage::new();
+        content.add_named(&storage.all, Some("storage"));
         content.add_named(&atlas.all, Some("places"));
         content.add_named(&adw::StatusPage::builder().icon_name("network-offline-symbolic").title("Your files couldn't be loaded").child(&again).build(), Some("failed"));
 
@@ -258,6 +270,8 @@ impl Files {
         chosen_bar.pack_end(&chosen_acts);
         let chosen_at = gtk::Revealer::builder().transition_type(gtk::RevealerTransitionType::SlideUp).transition_duration(150).child(&chosen_bar).build();
         main.add_top_bar(&trash_note);
+        let copies_note = adw::Banner::builder().button_label("Choose extra copies").build();
+        main.add_top_bar(&copies_note);
         main.add_bottom_bar(&chosen_at);
         main.add_bottom_bar(&jobs_at);
         let music = play::Music::new();
@@ -275,7 +289,7 @@ impl Files {
         let scanner = scan::Scanner::new();
         over.add_named(&scanner.all, Some("scan"));
         Files {
-            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&over)); t }, over, photo, film, music, atlas, scanner, door, people, lock, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
+            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&over)); t }, over, photo, film, music, atlas, scanner, door, people, storage, copies_note, sorter: sort, lock, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
             home, store, grid, lines, grid_at, lines_at, places, jobs, jobs_at, drop_area: main.upcast(), place: RefCell::new(Place::view("home")), before: RefCell::default(), likes: Likes::read(), shown: RefCell::default(), loaded: Cell::new(false),
             refreshing: Cell::new(false), turn: Cell::new(0), next_job: Cell::new(0), enter: Cell::new(false), menu,
         }
@@ -310,6 +324,7 @@ impl Files {
         self.scanner.forget();
         self.door.forget();
         self.people.forget();
+        self.storage.forget();
         self.over.set_visible_child_name("files");
     }
     /// Whether a viewer is over the files.
@@ -341,6 +356,7 @@ impl Ui {
         self.connect_scanner();
         self.connect_vault();
         self.connect_people();
+        self.connect_storage();
         self.on(&f.back, |ui| ui.back());
         self.on(&f.again, |ui| ui.refresh());
         let ui = Rc::downgrade(self);
@@ -522,7 +538,7 @@ impl Ui {
         if !person { f.title.set_subtitle(p.folder.rsplit_once('/').map_or("", |x| x.0).trim_start_matches('/')); }
         self.window.set_title(Some(&title));
         f.back.set_visible(!f.before.borrow().is_empty());
-        let at = f.side_places.borrow().iter().position(|x| *x == *p || person && x.view == "people");
+        let at = f.side_places.borrow().iter().position(|x| *x == *p || person && x.view == "people" || matches!(p.view.as_str(), "duplicates" | "missing") && x.view == "storage");
         f.side.select_row(at.and_then(|i| f.side.row_at_index(i as i32)).as_ref());
     }
     /// After a viewer: the keys are for the files again. Only something on screen may have them, or typing doesn't search.
@@ -555,15 +571,18 @@ impl Ui {
         let home = place.view == "home" && words.is_empty() && !picks.any();
         let (grid, map) = (f.as_grid(), place.view == "places" && words.is_empty() && !picks.any());
         let people = place.view == "people" && words.is_empty() && !picks.any();
-        f.look.set_visible(!home && !map && !people);
+        let storage = place.view == "storage" && words.is_empty() && !picks.any();
+        f.look.set_visible(!home && !map && !people && !storage);
+        f.sorter.set_visible(!map && !people && !storage && place.view != "duplicates");
         f.people.clear_found();
         let (folder, vault) = (matches!(place.view.as_str(), "home" | "folder"), place.view == "vault");
         f.upload.set_visible(folder || vault && f.vault_open());
         f.new_folder.set_visible(folder);
         f.trash_note.set_revealed(false);
+        f.copies_note.set_revealed(false);
         f.look.set_icon_name(if grid { "view-list-symbolic" } else { "view-grid-symbolic" });
         f.look.set_tooltip_text(Some(if grid { "Show as a list" } else { "Show as tiles" }));
-        let view = match &*place.view { "home" => "all", "places" | "people" => "photos", v => v };
+        let view = match &*place.view { "home" | "storage" => "all", "places" | "people" => "photos", v => v };
         let request = json!({ "call": "list", "view": view, "folder": place.folder, "query": words, "filters": picks.request(), "sort": f.sort() });
         let (ui, inside) = (self.clone(), request.clone());
         glib::spawn_future_local(async move {
@@ -572,7 +591,7 @@ impl Ui {
                 if home {
                     over["memories"] = simple("memories").await?;
                 }
-                Ok::<_, Problem>((over.clone(), if home || map || people || vault && over["vault"] != "open" { Value::Null } else { ask(request).await? }))
+                Ok::<_, Problem>((over.clone(), if storage { simple("storage").await? } else if home || map || people || vault && over["vault"] != "open" { Value::Null } else { ask(request).await? }))
             };
             let r = r.await;
             let f = &ui.files;
@@ -604,6 +623,10 @@ impl Ui {
                 ui.show_people();
                 return ui.show_chosen();
             }
+            if storage {
+                ui.show_storage(&list);
+                return ui.show_chosen();
+            }
             if place.view == "person" {
                 ui.show_person(&list["person"]);
             }
@@ -618,6 +641,10 @@ impl Ui {
             f.store.splice(0, f.store.n_items(), &all);
             f.choose_again(&chosen);
             f.trash_note.set_revealed(place.view == "trash" && !all.is_empty());
+            if place.view == "duplicates" && !all.is_empty() {
+                f.copies_note.set_title(&format!("Deleting extra copies frees {}", size(&list["freed"])));
+                f.copies_note.set_revealed(true);
+            }
             if all.is_empty() {
                 let (icon, title, about) = if !words.is_empty() {
                     ("system-search-symbolic", "Nothing found".to_string(), format!("No file here is called “{words}”."))
@@ -631,6 +658,10 @@ impl Ui {
                     ("folder-download-symbolic", "No offline files".into(), "Right-click a file and choose “Keep offline” to use it without internet.".into())
                 } else if place.view == "person" {
                     ("avatar-default-symbolic", "Nobody here".into(), "This person isn't in your photos any more.".into())
+                } else if place.view == "duplicates" {
+                    ("object-select-symbolic", "Nothing is stored twice".into(), String::new())
+                } else if place.view == "missing" {
+                    ("object-select-symbolic", "Every file is complete".into(), String::new())
                 } else if place.view == "trash" {
                     ("user-trash-symbolic", "The trash is empty".into(), String::new())
                 } else {
