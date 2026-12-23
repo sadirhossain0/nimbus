@@ -204,6 +204,7 @@
                     </Button>
                     <Button x:Name="FolderButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8F4;" ToolTip="New folder (Ctrl+Shift+N)" AutomationProperties.Name="New folder" Click="OnNewFolder" />
                     <Button x:Name="PersonButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE712;" ToolTip="This person" AutomationProperties.Name="This person" Visibility="Collapsed" Click="OnPerson" />
+                    <Button x:Name="SpaceButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE902;" ToolTip="This shared space" AutomationProperties.Name="This shared space" Visibility="Collapsed" Click="OnSpace" />
                     <Button x:Name="LockButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE72E;" ToolTip="Lock the vault" AutomationProperties.Name="Lock the vault" Visibility="Collapsed" Click="OnLock" />
                     <Button x:Name="Sort" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8CB;" ToolTip="Sort" AutomationProperties.Name="Sort" Click="OnMore">
                         <Button.ContextMenu><ContextMenu x:Name="Sorts" /></Button.ContextMenu>
@@ -215,7 +216,10 @@
                         <TextBlock Text="&#xE721;" FontFamily="{StaticResource Icons}" FontSize="14" Opacity="0.7" Margin="11,0" VerticalAlignment="Center" IsHitTestVisible="False" />
                         <TextBlock x:Name="SearchHint" Text="Search names and tags" Opacity="0.6" Margin="34,0" VerticalAlignment="Center" IsHitTestVisible="False" />
                     </Grid>
-                    <TextBlock x:Name="PageTitle" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="4,0,0,2" />
+                    <StackPanel VerticalAlignment="Center" Margin="4,0,0,2">
+                        <TextBlock x:Name="PageTitle" FontSize="24" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="SpaceLine" FontSize="12" Opacity="0.7" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
+                    </StackPanel>
                 </DockPanel>
                 <DockPanel x:Name="ChatBar" x:FieldModifier="public" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,8" />
                 <StackPanel x:Name="ChatCopies" x:FieldModifier="public" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,4" />

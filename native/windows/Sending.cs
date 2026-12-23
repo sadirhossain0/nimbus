@@ -18,9 +18,10 @@ public partial class FilesPage
     {
         if (paths.Length == 0 || !loaded) return;
         if (InVault && !VaultOpen) { Toast("Unlock the vault first"); return; }
+        if (InSpace && !Takes) { Toast("Only the owner adds files to this space"); return; }
         JsonArray? plan = null;
         // Outside a folder they go to the top one.
-        if (!await Main.Guarded(async () => plan = (await Engine.Ask("plan", new { paths, folder = place.View == "folder" ? place.Folder : "/", vault = InVault }))!.AsArray())) return;
+        if (!await Main.Guarded(async () => plan = (await Engine.Ask("plan", new { paths, folder = Here, vault = InVault }))!.AsArray())) return;
         if (plan!.Count == 0) { Toast("There are no files in it"); return; }
         var taken = plan.Where(p => p!["existing"] != null).ToList();
         if (taken.Count > 0)
@@ -76,6 +77,7 @@ public partial class FilesPage
     {
         if (!loaded || InTrash) return;
         if (InVault && !VaultOpen) { Toast("Unlock the vault first"); return; }
+        if (InSpace && !Takes) { Toast("Only the owner adds files to this space"); return; }
         try
         {
             if (Clipboard.ContainsFileDropList()) { await Send([.. Clipboard.GetFileDropList().Cast<string>()]); return; }
@@ -88,7 +90,7 @@ public partial class FilesPage
             if (png != null) await File.WriteAllBytesAsync(at, png.ToArray());
             else Film.Write(new FormatConvertedBitmap(picture, System.Windows.Media.PixelFormats.Bgr32, null, 0), at);
             JsonArray? plan = null;
-            if (await Main.Guarded(async () => plan = (await Engine.Ask("plan", new { paths = new[] { at }, folder = place.View == "folder" ? place.Folder : "/", vault = InVault }))!.AsArray()) && await Upload_([.. plan!.Select(p => p!)])) TryDelete(at);
+            if (await Main.Guarded(async () => plan = (await Engine.Ask("plan", new { paths = new[] { at }, folder = Here, vault = InVault }))!.AsArray()) && await Upload_([.. plan!.Select(p => p!)])) TryDelete(at);
         }
         catch (Exception e) when (e is ExternalException or IOException or UnauthorizedAccessException) { Main.Tell(new("What was copied couldn't be read.", "PASTE")); }
     }
@@ -170,7 +172,7 @@ public partial class FilesPage
         var d = new Microsoft.Win32.OpenFolderDialog { Multiselect = true, Title = "Upload a folder" };
         if (d.ShowDialog(Main) == true) await Send(d.FolderNames);
     }
-    private void OnScan(object sender, RoutedEventArgs e) { if (!loaded || InTrash) return; if (InVault) Toast("Scans can't go straight into the vault. Save it somewhere else first."); else Scan.Open(place.Folder); }
+    private void OnScan(object sender, RoutedEventArgs e) { if (!loaded || InTrash) return; if (InVault) Toast("Scans can't go straight into the vault. Save it somewhere else first."); else if (InSpace && !Takes) Toast("Only the owner adds files to this space"); else Scan.Open(Here); }
     /// <summary>The scan is stored.</summary>
     public async Task Scanned()
     {

@@ -13,7 +13,7 @@ public partial class FilesPage : UserControl
 {
     /// <summary>Name for the engine ("home" is only here), icon, and its number in the overview.</summary>
     private static readonly (string View, string Icon)[] Views =
-        [("home", "\uE80F"), ("recent", "\uE81C"), ("favorites", "\uE734"), ("all", "\uE8FD"), ("photos", "\uE91B"), ("videos", "\uE714"), ("places", "\uE707"), ("people", "\uE716"), ("music", "\uE8D6"), ("documents", "\uE8A5"), ("vault", "\uE72E"), ("offline", "\uE896"), ("trash", "\uE74D"), ("storage", "\uEDA2"), ("chats", "\uE8F2")];
+        [("home", "\uE80F"), ("recent", "\uE81C"), ("favorites", "\uE734"), ("all", "\uE8FD"), ("photos", "\uE91B"), ("videos", "\uE714"), ("places", "\uE707"), ("people", "\uE716"), ("music", "\uE8D6"), ("documents", "\uE8A5"), ("vault", "\uE72E"), ("offline", "\uE896"), ("trash", "\uE74D"), ("storage", "\uEDA2"), ("chats", "\uE8F2"), ("spaces", "\uE902")];
     private static readonly (string Id, string Words)[] Orders = [("newest", "Newest first"), ("oldest", "Oldest first"), ("name", "Name"), ("largest", "Largest first")];
 
     public MainWindow Main { get; set; } = null!;
@@ -71,6 +71,7 @@ public partial class FilesPage : UserControl
         }
         Jobs.ItemsSource = jobs;
         ConnectChats();
+        ConnectSpaces();
         foreach (var (id, words) in Orders)
         {
             var item = new MenuItem { Header = words, IsCheckable = true, IsChecked = id == likes.Sort };
@@ -123,6 +124,7 @@ public partial class FilesPage : UserControl
         LeavePeople();
         LeaveStorage();
         ForgetChats();
+        ForgetSpaces();
         ClearFound();
         person = null;
         memories = null;
@@ -175,14 +177,15 @@ public partial class FilesPage : UserControl
         UploadMore.IsEnabled = FilterButton.IsEnabled = Upload.IsEnabled = SearchBox.IsEnabled = loaded;
         Busy.Visibility = refreshing ? Visibility.Visible : Visibility.Hidden;
         SearchHint.Visibility = SearchBox.Text == "" ? Visibility.Visible : Visibility.Collapsed;
-        FilterButton.Visibility = WithChats ? Visibility.Collapsed : Visibility.Visible;
-        SearchHint.Text = InChat ? "Search this chat" : WithChats ? "Find a chat" : "Search names and tags";
-        LookButton.Visibility = Sort.Visibility = place.View == "chats" || AtStart || OnMap || OnPeople || OnStorage || InVault && !VaultOpen ? Visibility.Collapsed : Visibility.Visible;
+        ShowSpaceBar();
+        FilterButton.Visibility = WithChats || place.View == "spaces" ? Visibility.Collapsed : Visibility.Visible;
+        SearchHint.Text = InChat ? "Search this chat" : WithChats ? "Find a chat" : InSpace ? "Search this space" : WithSpaces ? "Find a space" : "Search names and tags";
+        LookButton.Visibility = Sort.Visibility = place.View is "chats" or "spaces" || AtStart || OnMap || OnPeople || OnStorage || InVault && !VaultOpen ? Visibility.Collapsed : Visibility.Visible;
         if (InChat) Sort.Visibility = Visibility.Collapsed;
         FilterButton.SetResourceReference(ForegroundProperty, picks.Any ? "AccentTextFillColorPrimaryBrush" : "TextFillColorPrimaryBrush");
-        FolderButton.Visibility = place.View is "home" or "folder" ? Visibility.Visible : Visibility.Collapsed;
+        FolderButton.Visibility = Takes ? Visibility.Visible : Visibility.Collapsed;
         LockButton.Visibility = InVault && VaultOpen ? Visibility.Visible : Visibility.Collapsed;
-        Upload.Visibility = UploadMore.Visibility = place.View is "home" or "folder" || InVault && VaultOpen ? Visibility.Visible : Visibility.Collapsed;
+        Upload.Visibility = UploadMore.Visibility = Takes || InVault && VaultOpen ? Visibility.Visible : Visibility.Collapsed;
         FolderButton.IsEnabled = loaded;
         LookButton.Content = likes.Grid ? "\uE8FD" : "\uE80A";
         LookButton.ToolTip = likes.Grid ? "Show as a list (Ctrl+2)" : "Show as tiles (Ctrl+1)";
@@ -253,7 +256,7 @@ public partial class FilesPage : UserControl
             if (mine != turn) return;
             if (!OnStorage) LeaveStorage();
             CopiesNote.Visibility = Visibility.Collapsed;
-            if (!WithChats) LeaveChats();
+            if (!WithChats && place.View != "spaces") LeaveChats();
             vault = (string?)over["vault"] ?? "none";
             Update();
             ShowDoor(at.View == "vault" && !VaultOpen);
@@ -273,6 +276,7 @@ public partial class FilesPage : UserControl
             var home = at.View == "home" && words == "" && !filters.Any;
             ClearFound();
             if (at.View is "chats" or "chat") { await ListChats(over, at, words, top, mine); return; }
+            if (at.View == "spaces") { await ListSpaces(over, at, words, top, mine); return; }
             if (at.View is "places" or "people" or "storage" && words == "" && !filters.Any)
             {
                 if (mine != turn) return;
@@ -297,7 +301,8 @@ public partial class FilesPage : UserControl
             Map.Leave();
             LeavePeople();
             var request = new { view = at.View switch { "home" or "storage" => "all", "places" or "people" => "photos", var v => v }, folder = at.Folder, query = words, filters = filters.Request(), sort = likes.Sort };
-            var list = home ? over : (await Engine.Ask("list", request))!;
+            var list = home ? over : at.View == "space" ? await SpaceFiles(request, at, mine) : await Engine.Ask("list", request);
+            if (list == null) return;
             var old = home ? await Engine.Ask("memories") : null;
             var entries = await Task.Run(() => list["folders"]!.AsArray().Select(f => (Entry)FolderEntry.From(f!)).Concat(list[home ? "recent" : "files"]!.AsArray().Select(f => FileEntry.From(f!))).ToList());
             if (mine != turn) return;
@@ -309,6 +314,7 @@ public partial class FilesPage : UserControl
             }
             (Entries, Shown, filtered) = (entries, (at, words), filters.Any);
             if (at.View == "person") { person = list["person"]; Update(); }
+            if (at.View == "space") { space = list["space"]; Update(); }
             ShowChips(list["understood"]);
             exts = [.. over["exts"]?.AsArray().Select(t => (string)t!) ?? []];
             known = [.. over["tags"]?.AsArray().Select(t => (string)t!) ?? []];
@@ -321,6 +327,7 @@ public partial class FilesPage : UserControl
             }
             if (entries.Count > 0) Note.Visibility = Visibility.Collapsed;
             else if (words != "" || filters.Any) Say("\uE721", "Nothing found", filters.Any || list["understood"]?.AsArray().Count > 0 ? "No file here is like that." : $"No file here is called “{words}”.");
+            else if (at.View == "space") Say("\uE902", at.Folder.Count(c => c == '/') == 1 ? "Nothing here yet" : "This folder is empty", Takes ? "Drop files here, press Upload, or choose “Add to a space” for files you have." : "Files the owner adds show up here.");
             else if (at.View is "home" or "folder") Say("\uE8B7", home ? "No files yet" : "This folder is empty", "Drop files here, or press Upload.");
             else if (at.View == "vault") Say("\uE72E", "Your vault is empty", "Files you add here are encrypted on this computer before they're uploaded.");
             else if (at.View == "offline") Say("\uE896", "No offline files", "Right-click a file and choose “Keep offline” to use it without internet.");
@@ -329,7 +336,7 @@ public partial class FilesPage : UserControl
             else if (at.View == "trash") Say("\uE74D", "The trash is empty", "");
             else Say(Views.First(v => v.View == at.View).Icon, $"No {at.Title.ToLower()} yet", "");
             Lay(top);
-            if (words != "") await LookInside(request, words, mine);
+            if (words != "" && at.View != "space") await LookInside(request, words, mine);
         });
     }
 
@@ -349,7 +356,7 @@ public partial class FilesPage : UserControl
             if (home && files.Count > 0) rows.Add(new Heading("Recent"));
             Bands(files);
         }
-        else rows.AddRange(Entries.Select(e => e is FolderEntry f ? (object)new FolderLine(f) : new FileLine((FileEntry)e, at.View is not ("vault" or "chat") && (at.View != "folder" || words != "" || filtered))));
+        else rows.AddRange(Entries.Select(e => e is FolderEntry f ? (object)new FolderLine(f) : new FileLine((FileEntry)e, at.View == "space" || at.View is not ("vault" or "chat") && (at.View != "folder" || words != "" || filtered))));
         var scroll = Rows.Template.FindName("Scroll", Rows) as ScrollViewer;
         var was = top ? 0 : scroll?.VerticalOffset ?? 0;
         Rows.ItemsSource = rows;
@@ -384,7 +391,7 @@ public partial class FilesPage : UserControl
             Side.ItemsSource = items;
             Total.Text = $"{Words_(over)}";
         }
-        Side.SelectedItem = Side.Items.Cast<SideItem>().FirstOrDefault(i => i.Place == place || place.View == "person" && i.Place?.View == "people" || InChat && i.Place?.View == "chats" || place.View is "duplicates" or "missing" && i.Place?.View == "storage");
+        Side.SelectedItem = Side.Items.Cast<SideItem>().FirstOrDefault(i => i.Place == place || place.View == "person" && i.Place?.View == "people" || InChat && i.Place?.View == "chats" || InSpace && i.Place?.View == "spaces" || place.View is "duplicates" or "missing" && i.Place?.View == "storage");
         listingSide = false;
     }
     private static string Words_(JsonNode over) => $"{Nimbus.Words.Size((long)over["bytes"]!)} · {Nimbus.Words.Count((int)over["files"]!)}";
@@ -450,7 +457,7 @@ public partial class FilesPage : UserControl
 
     public async Task Open(Entry e)
     {
-        if (e is not FileEntry f) { Go(new("folder", e.Id)); return; }
+        if (e is not FileEntry f) { Go(Place.In(e.Id)); return; }
         // In the trash nothing opens.
         if (InTrash) return;
         if (f is { Kind: "photo", Complete: true, Older: false }) Photo.Open(f, Entries);
@@ -545,6 +552,8 @@ public partial class FilesPage : UserControl
             Add("Details", "\uE946", async () => await ShowDetails(about));
             ((MenuItem)menu.Items[^1]!).InputGestureText = "Alt+Enter";
         }
+        // A folder of a shared space only opens.
+        if (menu.Items is [.., Separator end]) menu.Items.Remove(end);
         menu.IsOpen = true;
         e.Handled = true;
     }
@@ -552,7 +561,13 @@ public partial class FilesPage : UserControl
     private void OnSide(object sender, SelectionChangedEventArgs e) { if (!listingSide && Side.SelectedItem is SideItem { Place: Place p }) Go(p); }
     private void OnBack(object sender, RoutedEventArgs e) => GoBack();
     private void OnLook(object sender, RoutedEventArgs e) => Look(!likes.Grid);
-    private async void OnRefresh(object sender, RoutedEventArgs e) => await Refresh();
+    private async void OnRefresh(object sender, RoutedEventArgs e)
+    {
+        if (InSpace) await ReadSpace(true);
+        else if (WithSpaces) await List(true);
+        else if (WithChats) { chatNow = null; await List(true); }
+        else await Refresh();
+    }
     private void OnMore(object sender, RoutedEventArgs e)
     {
         var b = (Button)sender;
@@ -611,21 +626,23 @@ public partial class FilesPage : UserControl
             case (ModifierKeys.Control | ModifierKeys.Shift, Key.N): if (loaded && FolderButton.IsVisible) OnNewFolder(this, e); break;
             case (ModifierKeys.Control, Key.A) when Listing && Keyboard.FocusedElement is not TextBox: Pick(Entries.Select(x => x.Id)); break;
             case (ModifierKeys.None, Key.Escape) when Chosen.Ids.Count > 0 && Keyboard.FocusedElement is not (TextBox or MenuItem): Pick([]); break;
+            case (ModifierKeys.None, Key.F2) when InSpace: if (Picked is [FileEntry { Mine: true }]) Later(() => Rename(Picked)); break;
+            case (ModifierKeys.None, Key.Delete) when InSpace && Keyboard.FocusedElement is not TextBox: if (Picked.All(x => x is FileEntry)) Later(() => RemoveShared(FilesOf(Picked))); break;
             case (ModifierKeys.None, Key.F2) when !InTrash && !InChat && Picked.Count > 0: Later(() => Rename(Picked)); break;
             case (ModifierKeys.None, Key.Delete) when !InChat && Picked.Count > 0 && Keyboard.FocusedElement is not TextBox: Later(() => InTrash ? DeleteForever(FilesOf(Picked)) : Trash(Picked)); break;
             case (ModifierKeys.Control, Key.O): if (loaded && Upload.IsVisible) OnUpload(this, e); break;
             case (ModifierKeys.Control | ModifierKeys.Shift, Key.O): if (loaded && Upload.IsVisible) OnUploadFolder(this, e); break;
             case (ModifierKeys.Control, Key.V) when Keyboard.FocusedElement is not TextBox: Later(Paste); break;
-            case (ModifierKeys.Control | ModifierKeys.Shift, Key.F): if (loaded && !WithChats) Later(PickFilters); break;
+            case (ModifierKeys.Control | ModifierKeys.Shift, Key.F): if (loaded && FilterButton.IsVisible) Later(PickFilters); break;
             case (ModifierKeys.Control, Key.OemComma): Later(ShowSettings); break;
             case (ModifierKeys.Alt, Key.Enter) when Picked is [FileEntry { Chat: false } one]: Later(() => ShowDetails(one)); break;
             case (ModifierKeys.Control, Key.D1): Look(true); break;
             case (ModifierKeys.Control, Key.D2): Look(false); break;
             case (ModifierKeys.Alt, Key.Left): GoBack(); break;
             case (ModifierKeys.None, Key.Back) when Keyboard.FocusedElement is not TextBox: GoBack(); break;
-            case (ModifierKeys.Alt, Key.Up) when place.View == "folder":
+            case (ModifierKeys.Alt, Key.Up) when place.View is "folder" or "space":
                 var up = place.Folder[..Math.Max(0, place.Folder.LastIndexOf('/'))];
-                Go(up == "" ? new("home") : new("folder", up));
+                Go(up == "" && InSpace ? new("spaces") : Place.In(up));
                 break;
             default: return;
         }
