@@ -302,8 +302,9 @@ impl Ui {
         self.on(&f.look, |ui| ui.set_look(!ui.files.as_grid()));
         self.action("search", |ui| if ui.showing_files() { ui.files.search.set_active(!ui.files.search.is_active()) });
         self.action("upload", |ui| if ui.files.upload.is_sensitive() && ui.showing_files() { ui.pick(false) });
-        // Over a photo, the key for refreshing starts the slideshow.
-        self.action("refresh", |ui| if ui.showing_files() { ui.refresh() } else if ui.files.over.visible_child_name().as_deref() == Some("photo") { ui.slideshow() });
+        self.action("refresh", |ui| if ui.showing_files() { ui.refresh() });
+        // F5 refreshes files, and over a photo it starts the slideshow.
+        self.action("f5", |ui| if ui.showing_files() { ui.refresh() } else if ui.files.over.visible_child_name().as_deref() == Some("photo") { ui.slideshow() });
         self.action("back", |ui| if ui.files.viewing() { ui.close_photo() } else { ui.back() });
         self.action("up", |ui| if !ui.files.viewing() { ui.up() });
         self.connect_changes();
