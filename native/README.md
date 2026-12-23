@@ -53,7 +53,8 @@ Ticked: in all four.
 - [x] Upload folders and pasted pictures, files over Telegram's limit in parts, picking up after an interruption
 - [x] Small pictures for files these apps upload; filters; what's in a file (details); earlier versions
 - [x] Sign in with a QR code; appearance and other settings; new-version check; what's new; report a problem
-- [ ] More settings: files kept in Saved Messages, several uploads at once, how the first page looks; new versions that install themselves
+- [x] More settings: files kept in Saved Messages, several uploads at once, how the first page looks
+- [ ] New versions that install themselves
 
 **Looking and playing**
 - [x] Photo viewer with rotate and edit; slideshow; memories

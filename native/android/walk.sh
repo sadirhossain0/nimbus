@@ -18,6 +18,8 @@ for node in re.findall(r"<node [^>]*>", sys.stdin.read()):
 }
 see() { for _ in $(seq 20); do P=$(where "$1"); [ -n "$P" ] && return; sleep 1; done; fail "no \"$1\" on the screen"; }
 tap() { see "$1"; adb shell input tap $P; sleep 1; }
+# The same, further down a page.
+down() { for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do P=$(where "$1"); [ -n "$P" ] && break; adb shell input swipe 150 480 150 260 400; sleep 1; done; tap "$1"; }
 
 adb install -r "$1" >/dev/null
 adb logcat -c || true
@@ -120,7 +122,7 @@ tap "Photos"; tap "People"; see "See your photos by who"; shot 49a-people-off; t
 tap "No name yet"; tap "Menu"; tap "Add a name"; see "If someone else"; adb shell input text Maya; shot 49c-name; tap 'Save"'; see "Maya"; shot 49d-person
 hold "IMG_2046.jpg"; tap 'More"'; tap "This isn't Maya"; see "1 photo removed from Maya"; shot 49e-not-maya
 tap "Menu"; tap "Same person as"; see "No name yet"; shot 49f-same; tap "Cancel"; tap "Home"
-tap "Menu"; tap "Settings"; see "Appearance"; adb shell input swipe 150 500 150 200 400; sleep 1; tap "Search inside files"; tap "Search photos by what"; sleep 1; shot 49g-inside
+tap "Menu"; tap "Settings"; see "Appearance"; down "Search inside files"; tap "Search photos by what"; sleep 1; shot 49g-inside
 adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 3
 tap "Search"; adb shell input text mountains; see "Photos showing"; sleep 1; shot 49h-showing; tap "Close search"; tap "Home"
 # Storage: what takes the room. One file is stored twice.
@@ -138,7 +140,7 @@ see "Search"; tap "Search"; adb shell input text Welcome; tap "More for Welcome.
 hold "Camera"; see "Upload link"; shot 49za-folder-menu; tap "Upload link"; see "Connect the bot first"; tap "Set up"; see "Bot token"; tap "Bot token"; adb shell input text "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw8"; adb shell input keyevent ENTER; see "Check setup"; tap "Check setup"; sleep 1; shot 49zb-bot
 tap "Back"; see "Name people see"; shot 49zc-upload-link; adb shell input swipe 150 500 150 150 400; tap 'Make link"'; see "Copy"; shot 49zd-link; sleep 6; shot 49ze-arrived; tap "Back"
 hold "Camera"; tap "Album link"; see "Album name"; adb shell input swipe 150 500 150 100 400; tap "Public link"; sleep 1; adb shell input swipe 150 500 150 100 400; shot 49zf-album; tap 'Make link"'; see "Stop sharing"; shot 49zg-album-link; tap "Back"
-tap "Menu"; tap "Settings"; see "Appearance"; adb shell input swipe 150 500 150 150 400; sleep 1; tap "Links and bots"; see "Check setup"; adb shell input swipe 150 500 150 100 400; sleep 1; shot 49zh-links; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; sleep 1; shot 49zi-downloader; tap "Back"; tap "Back"
+tap "Menu"; tap "Settings"; see "Appearance"; down "Links and bots"; see "Check setup"; adb shell input swipe 150 500 150 100 400; sleep 1; shot 49zh-links; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; sleep 1; shot 49zi-downloader; tap "Back"; tap "Back"
 # Shared spaces: the list, one of them, who's in it, its link, a folder of it, a new one, joining by link, and adding a file.
 chip "Shared spaces"; see "Film night"; shot 49zj-spaces; tap "Summer trip"; see "Packing list.txt"; sleep 1; shot 49zk-space
 tap "Menu"; tap "People in this space"; see "Maya Chen"; shot 49zl-people; tap "Close"; tap "Menu"; tap "Invite people"; see "Make another link"; shot 49zm-invite; tap "Close"
@@ -154,7 +156,7 @@ tap "More for Bank letter.pdf"; see "Details"; [ -z "$(where "Move to")" ] || fa
 tap "Lock the vault"; see "Vault is locked"; tap "Vault password"; adb shell input text wrong; adb shell input keyevent ENTER; see "Wrong password"; shot 56-vault-wrong
 for _ in 1 2 3 4 5; do adb shell input keyevent DEL; done; adb shell input text gardengate; adb shell input keyevent ENTER; see "Passport.jpg"
 # A PIN, asked for when the app opens.
-tap "Home"; tap "Menu"; tap "Settings"; tap "PIN, app lock"; see "The PIN protects"; tap "Set a PIN"; see "Choose a PIN"; adb shell input text 2580; adb shell input keyevent ENTER; sleep 1; adb shell input text 2580; adb shell input keyevent ENTER; see "Change"; shot 57-protection
+tap "Home"; tap "Menu"; tap "Settings"; down "PIN, app lock"; see "The PIN protects"; tap "Set a PIN"; see "Choose a PIN"; adb shell input text 2580; adb shell input keyevent ENTER; sleep 1; adb shell input text 2580; adb shell input keyevent ENTER; see "Change"; shot 57-protection
 pin() { for d in 2 5 8 0; do tap "$d\""; done; }
 tap "Ask for the PIN when"; see "Enter your PIN"; pin; shot 58-pin; tap 'OK"'; sleep 1
 adb shell am force-stop "$ID"; adb shell am start -W -n "$ID/app.nimbus.preview.MainActivity" --ez demo true
@@ -173,7 +175,7 @@ photo() {
   fail "the phone doesn't list $2.png"
 }
 adb shell mkdir -p /sdcard/DCIM/Camera; photo 3-home Beach; photo 4-folder Harbour
-tap "Menu"; tap "Settings"; see "Appearance"; adb shell input swipe 150 500 150 200 400; sleep 1; tap "Camera backup"; see "Back up this phone"; shot 61-camera-off
+tap "Menu"; tap "Settings"; see "Appearance"; down "Camera backup"; see "Back up this phone"; shot 61-camera-off
 tap "Back up this phone"; sleep 2; shot 62-camera-access; tap "Allow all"; see "Back up which photos"; shot 63-camera-which; tap "All of them"; sleep 2; [ -z "$(where 'Allow"')" ] || tap 'Allow"'
 see "Up to date"; shot 64-camera-on
 photo 5-photos Garden; sleep 8; see "3 files backed up"; shot 65-camera-by-itself
@@ -184,9 +186,16 @@ adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; see "Came
 open_at() { adb shell am start -n "$ID/app.nimbus.preview.MainActivity" --es open "$1" >/dev/null; }
 open_at search; see "Close search"; open_at photos; sleep 1; [ -z "$(where "Close search")" ] || fail "still searching"; see "Photos"; shot 71-widget-photos
 # Google Photos, a copy on a second account, and the settings kept in Telegram.
-tap "Home"; tap "Menu"; tap "Settings"; see "Appearance"; adb shell input swipe 150 500 150 200 400; sleep 1; tap "Copies and import"; see "Set up a copy"; shot 72-copies
+tap "Home"; tap "Menu"; tap "Settings"; see "Appearance"; down "Copies and import"; see "Set up a copy"; shot 72-copies
 tap "Set up a copy"; see "Continue"; shot 73-second-account; tap "Continue"; see "Other phone number"; sleep 2; adb shell input text "+15550177"; adb shell input keyevent ENTER
 see "Telegram sent a code"; sleep 2; adb shell input text 12345; adb shell input keyevent ENTER; see "Up to date"; shot 74-second-on
 adb shell input swipe 150 500 150 150 400; sleep 1; tap "Choose ZIP files"; see "Import 5"; shot 75-found; tap "Import 5"; see "5 files imported"; shot 76-imported
 adb shell input swipe 150 500 150 100 300; sleep 1; tap "Back up settings"; see "Restore settings from Telegram"; sleep 4; tap "Restore settings from Telegram"; sleep 1; shot 77-backups; tap "Cancel"
+# The other looks of the first page, and files kept in Saved Messages instead of the channel.
+adb shell input keyevent BACK; sleep 1; look() { tap "Home"; tap "Menu"; tap "Settings"; down "Home screen"; }
+look; see "Drive"; shot 78-looks; tap "Dashboard"; see "Good "; sleep 1; shot 79-dashboard
+look; tap "Browse by type"; see "PDFs"; shot 80-types; tap "PDFs"; see "Garden plan.pdf"; shot 81-pdfs
+adb shell input keyevent BACK; sleep 1; look; tap "Search first"; see "Search your files"; shot 82-search; tap "Search your files"; see "Close search"; tap "Close search"
+look; tap "Drive"; see "Camera"; tap "Menu"; tap "Settings"; down "Upload at once"; shot 83-at-once; tap "3 files"; sleep 1; down "Files are kept in"; see "Switch storage?"; shot 84-switch; tap 'Switch"'
+see "No files yet"; shot 85-saved-messages; tap "Menu"; tap "Settings"; down "Files are kept in"; see "Switch storage?"; tap 'Switch"'; see "Camera"; shot 86-back
 echo "All screens done"
