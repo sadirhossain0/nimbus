@@ -96,6 +96,83 @@ fn from_sign_in_to_upload() {
     ok(json!({ "call": "download", "key": key, "to": back }));
     assert!(std::fs::read(&back).unwrap() == bytes);
 
+    // ---- Changes. Each is looked at again after asking Telegram, so it's there and not only on screen.
+    let key = |folder: &str, name: &str| -> Value { ok(json!({ "call": "list", "folder": folder, "query": name }))["files"][0]["key"].clone() };
+    let in_folder = |p: &str| { let l = ok(json!({ "call": "list", "folder": p, "sort": "name" })); (names(&l["folders"]), names(&l["files"])) };
+    let same_in_telegram = || assert_eq!(ok(json!({ "call": "refresh" }))["changed"], false);
+    let error = |v: Value| ask(v)["error"].as_str().expect("should have been refused").to_string();
+    let none = Vec::<String>::new;
+
+    // Folders: an empty one, inside a renamed one, deleted with its files, and all of it back.
+    assert_eq!(ok(json!({ "call": "newFolder", "folder": "/Trips", "name": " A/B " })), json!({ "path": "/Trips/A-B" }));
+    assert!(error(json!({ "call": "newFolder", "folder": "/Trips", "name": "Lisbon" })).contains("already"));
+    assert!(error(json!({ "call": "newFolder", "folder": "/", "name": " " })).contains("name"));
+    assert_eq!(ok(json!({ "call": "renameFolder", "path": "/Trips", "name": "Travel" })), json!({ "path": "/Travel" }));
+    assert_eq!(in_folder("/Travel").0, ["A-B", "Lisbon", "Porto"]);
+    assert_eq!(in_folder("/Trips"), (none(), none()));
+    same_in_telegram();
+    let undo = ok(json!({ "call": "deleteFolder", "path": "/Travel" }));
+    assert_eq!((undo["keys"].as_array().unwrap().len(), undo["folders"].as_array().unwrap().len()), (5, 2));
+    assert!(!in_folder("/").0.contains(&"Travel".to_string()));
+    assert_eq!(ok(json!({ "call": "overview" }))["counts"]["trash"], 5);
+    assert_eq!(files(json!({ "call": "list", "view": "trash" })).len(), 5);
+    ok(json!({ "call": "restore", "keys": undo["keys"], "folders": undo["folders"] }));
+    assert_eq!(in_folder("/Travel").0, ["A-B", "Lisbon", "Porto"]);
+    same_in_telegram();
+
+    // One file: name, place, favorite, tags and note.
+    let k = key("/", "Garden");
+    ok(json!({ "call": "rename", "key": k, "name": "  Garden 2027.pdf " }));
+    ok(json!({ "call": "favorite", "keys": [k], "on": true }));
+    ok(json!({ "call": "tag", "keys": [k], "tags": ["#Home Work,x", "home-work-x", "Plants"], "note": " Ask about the roses " }));
+    ok(json!({ "call": "tag", "keys": [k], "tags": ["2027"] }));
+    ok(json!({ "call": "move", "keys": [k], "folder": "/Documents" }));
+    let f = ok(json!({ "call": "list", "folder": "/Documents", "query": "garden" }))["files"][0].clone();
+    assert_eq!((f["name"].as_str(), f["favorite"].as_bool(), f["note"].as_str(), &f["tags"]), (Some("Garden 2027.pdf"), Some(true), Some("Ask about the roses"), &json!(["home-work-x", "plants", "2027"])));
+    assert_eq!(ok(json!({ "call": "overview" }))["tags"], json!(["2027", "home-work-x", "plants"]));
+    assert!(ok(json!({ "call": "open", "key": k }))["path"].as_str().unwrap().ends_with("Garden 2027.pdf"));
+    assert!(error(json!({ "call": "rename", "key": k, "name": "x".repeat(1000) })).starts_with("Too much text"));
+    ok(json!({ "call": "tag", "keys": [k], "tags": [], "note": "" }));
+    ok(json!({ "call": "favorite", "keys": [k], "on": false }));
+    let f = ok(json!({ "call": "list", "folder": "/Documents", "query": "garden" }))["files"][0].clone();
+    assert_eq!((f["favorite"].as_bool(), &f["note"], &f["tags"]), (Some(false), &Value::Null, &json!([])));
+    same_in_telegram();
+
+    // Copy: the other stays as it is, and the copy has the same bytes.
+    ok(json!({ "call": "copy", "keys": [key("/", "Welcome")], "folder": "/Work" }));
+    assert_eq!(in_folder("/Work").1, ["Presentation.pptx", "Project files.zip", "Welcome.txt"]);
+    assert!(in_folder("/").1.contains(&"Welcome.txt".to_string()));
+    let copy = ok(json!({ "call": "open", "key": key("/Work", "Welcome") }));
+    assert!(std::fs::read_to_string(copy["path"].as_str().unwrap()).unwrap().starts_with("This is a demo account."));
+    same_in_telegram();
+
+    assert_eq!(ok(json!({ "call": "folders" })), json!(["/", "/Camera", "/Documents", "/Documents/School", "/Music", "/Travel", "/Travel/A-B", "/Travel/Lisbon", "/Travel/Porto", "/Work"]));
+
+    // Many names at once: shown first, given when asked.
+    let two = json!([key("/Music", "rainy"), key("/Music", "long way")]);
+    let how = json!({ "mode": "number", "text": "Song", "start": 9 });
+    let plan = ok(json!({ "call": "renameMany", "keys": two, "how": how }));
+    assert_eq!(plan["names"], json!([{ "from": "Rainy evening.mp3", "to": "Song 09.mp3" }, { "from": "Long way home.mp3", "to": "Song 10.mp3" }]));
+    assert_eq!(in_folder("/Music").1, ["Long way home.mp3", "Rainy evening.mp3"]);
+    ok(json!({ "call": "renameMany", "keys": two, "how": how, "go": true }));
+    assert_eq!(in_folder("/Music").1, ["Song 09.mp3", "Song 10.mp3"]);
+    let plan = |how: Value| ok(json!({ "call": "renameMany", "keys": two, "how": how }));
+    assert_eq!(plan(json!({ "mode": "replace", "find": "SONG", "with": "Tune" }))["names"][0]["to"], "Tune 09.mp3");
+    assert_eq!(plan(json!({ "mode": "add", "text": "My ", "before": true }))["names"][1]["to"], "My Song 10.mp3");
+    assert_eq!(plan(json!({ "mode": "add", "text": "/" }))["problem"], "That isn't a valid name.");
+    assert!(error(json!({ "call": "renameMany", "keys": two, "how": { "mode": "add", "text": "/" }, "go": true })).contains("valid"));
+
+    // Trash, back, and gone for good; what isn't in the trash can't be.
+    assert!(error(json!({ "call": "deleteForever", "keys": two })).contains("trash"));
+    ok(json!({ "call": "trash", "keys": two }));
+    assert_eq!(in_folder("/Music").1, none());
+    ok(json!({ "call": "restore", "keys": [two[0]] }));
+    assert_eq!(in_folder("/Music").1, ["Song 09.mp3"]);
+    ok(json!({ "call": "deleteForever" }));
+    assert_eq!(files(json!({ "call": "list", "view": "trash" })), none());
+    assert_eq!(ok(json!({ "call": "refresh" })), json!({ "files": 23, "changed": false }));
+    assert!(error(json!({ "call": "trash", "keys": [two[1]] })).contains("no longer exists"));
+
     // Problems are said, and leave nothing behind.
     std::fs::write(dir.join("empty"), b"").unwrap();
     for (path, says) in [("empty", "empty"), ("missing", "isn't there"), ("", "folders")] {
@@ -180,4 +257,109 @@ fn names_are_safe_on_every_system() {
     }
     let long = safe(&format!("{}.jpeg", "日本".repeat(200)));
     assert!(long.len() < 220 && long.ends_with(".jpeg"));
+}
+
+/// Details another app wrote, and this one doesn't know, are still there after a change, in their order.
+#[test]
+fn a_change_keeps_everything_else() {
+    use nimbus_core::meta::{assemble, RawItem};
+    let item = |name: &str, meta: Value| -> RawItem { serde_json::from_value(json!({ "src": "main", "id": 5, "name": name, "size": 9, "meta": meta })).unwrap() };
+    let after = |i: &RawItem, patch: &[(&str, Option<Value>)]| {
+        let f = assemble(std::slice::from_ref(i)).files.remove(0);
+        let m = nimbus_core::client::patched(&f, i, patch).map_err(|e| e.to_string())?;
+        Ok::<_, String>(json!(m).to_string())
+    };
+    let i = item("a.jpg", json!({ "v": 1, "f": 1, "zz": { "new": [1, 2] }, "p": "/Old", "h": "ab", "wp": [1, 2, 3] }));
+    assert_eq!(after(&i, &[("p", Some(json!("New//In/")))]).unwrap(), r#"{"v":1,"f":1,"zz":{"new":[1,2]},"p":"/New/In","h":"ab","wp":[1,2,3]}"#);
+    assert_eq!(after(&i, &[("f", None)]).unwrap(), r#"{"v":1,"zz":{"new":[1,2]},"p":"/Old","h":"ab","wp":[1,2,3]}"#);
+    assert_eq!(after(&i, &[("nt", Some(json!("ü".repeat(900))))]).unwrap().chars().filter(|c| *c == 'ü').count(), 900);
+    assert!(after(&i, &[("nt", Some(json!("ü".repeat(950))))]).is_err());
+    // A file without details of ours gets them.
+    let plain: RawItem = serde_json::from_value(json!({ "src": "main", "id": 5, "name": "b.jpg", "size": 9 })).unwrap();
+    assert_eq!(after(&plain, &[("x", Some(json!(7)))]).unwrap(), r#"{"v":1,"p":"/","x":7}"#);
+    let tag = nimbus_core::client::norm_tag;
+    assert_eq!([tag(" ##Trip to  Rome, 2027"), tag("a,"), tag("  ")], ["trip-to-rome-2027", "a-", ""]);
+}
+
+/// Another device changes the same files; files in parts; folders with links; and a change while the list is read.
+#[test]
+fn changes_dont_undo_what_others_did() {
+    use nimbus_core::client::{upload_details, Op, Sort, View};
+    use nimbus_core::{config::App, meta::Meta, telegram::{Stored, Telegram}};
+    let dir = std::env::temp_dir().join(format!("nimbus-others-{}", std::process::id()));
+    let run = tokio::runtime::Runtime::new().unwrap();
+    run.block_on(async {
+        let c = nimbus_core::demo::client(App::Nimbus, true, &dir);
+        let op = Op::default();
+        let meta = |v: Value| -> Meta { v.as_object().unwrap().clone() };
+        let show = |folder: &str| c.list(View::Folder, folder, "", Sort::Name)["files"].as_array().unwrap().clone();
+        c.refresh(&op).await.unwrap();
+        let f = show("/Work")[0].clone();
+        let key = f["key"].as_str().unwrap().to_string();
+        let id: i64 = key.rsplit(':').next().unwrap().parse().unwrap();
+
+        // The other device moved it and tagged it; this one doesn't know, and makes it a favorite.
+        c.telegram().update_meta("main", id, "Presentation.pptx", &meta(json!({ "v": 1, "p": "/Talks", "tg": ["march"] }))).await.unwrap();
+        c.favorite(&[key.clone()], true, &op).await.unwrap();
+        let f = &show("/Talks")[0];
+        assert_eq!((f["favorite"].as_bool(), &f["tags"]), (Some(true), &json!(["march"])));
+
+        // In the trash here, taken out there: emptying the trash leaves it alone.
+        c.trash(&[key.clone()], &op).await.unwrap();
+        c.telegram().update_meta("main", id, "Presentation.pptx", &meta(json!({ "v": 1, "p": "/Talks" }))).await.unwrap();
+        c.delete_forever(None, &op).await.unwrap();
+        c.refresh(&op).await.unwrap();
+        assert_eq!(show("/Talks").len(), 1);
+
+        // A file in three parts.
+        for i in 0..3u8 {
+            let up = Telegram::begin_upload(10);
+            c.telegram().upload_part(&up, 0, &[i; 10]).await.unwrap();
+            let m = meta(json!({ "v": 1, "p": "/Big", "g": "abc", "i": i, "c": 3, "t": 30, "vl": "line", "ul": { "g": 1, "m": 2 } }));
+            c.telegram().finish_upload(&up, &Stored { name: format!("film.mkv.00{}", i + 1), display_name: "film.mkv".into(), meta: m, ..upload_details("film.mkv", "/", "") }).await.unwrap();
+        }
+        c.refresh(&op).await.unwrap();
+        let big = show("/Big")[0]["key"].as_str().unwrap().to_string();
+        c.rename(&big, "movie.mkv").await.unwrap();
+        c.copy_files(&[big.clone()], "/Big", &op).await.unwrap();
+        c.refresh(&op).await.unwrap();
+        let both = show("/Big");
+        assert_eq!(both.len(), 2);
+        for f in &both {
+            assert_eq!((f["name"].as_str(), f["size"].as_u64(), f["complete"].as_bool()), (Some("movie.mkv"), Some(30), Some(true)));
+        }
+        let copy = both.iter().find(|f| f["key"] != big.as_str()).unwrap()["key"].as_str().unwrap();
+        let to = dir.join("copy.mkv");
+        c.download(copy, &to, &op).await.unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), [[0u8; 10], [1; 10], [2; 10]].concat());
+
+        // A folder with an upload link is left to the app that can move the link too.
+        c.telegram().add_marker(&meta(json!({ "v": 1, "k": "links", "p": "/", "at": 5, "lk": [{ "c": "x", "p": "/Trips/Lisbon", "t": 1 }] }))).await.unwrap();
+        c.refresh(&op).await.unwrap();
+        for r in [c.rename_folder("/Trips", "Travel", &op).await, c.delete_folder("/Trips/Lisbon", &op).await] {
+            assert!(r.unwrap_err().to_string().contains("upload link"));
+        }
+        c.rename_folder("/Music", "Songs", &op).await.unwrap();
+
+        // A change made while the list is being read isn't lost when that list arrives.
+        let (_, _) = tokio::join!(c.refresh(&op), async {
+            tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+            c.trash(&[big.clone()], &op).await.unwrap();
+        });
+        assert_eq!(show("/Big").len(), 1);
+        assert_eq!(c.refresh(&op).await.unwrap()["changed"], false);
+
+        // Stopped half-way: what was done stays done, and shows.
+        let all: Vec<String> = show("/Camera").iter().map(|f| f["key"].as_str().unwrap().into()).collect();
+        let stop = Op::default();
+        let (r, _) = tokio::join!(c.move_files(&all, "/Moved", &stop), async {
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            stop.cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        assert_eq!(r.unwrap_err().code(), "CANCELLED");
+        let (moved, left) = (show("/Moved").len(), show("/Camera").len());
+        assert!(moved > 0 && left > 0 && moved + left == all.len(), "{moved} moved, {left} left");
+        assert_eq!(c.refresh(&op).await.unwrap()["changed"], false);
+    });
+    std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -2,7 +2,7 @@
 //! Swift and C# need no generated code, and a new call needs no change in the bridge.
 //!
 //! Answers are {"ok": …} or {"error": "…", "code": "…", "signedOut": false}. See include/nimbus_core.h.
-use crate::client::{Client, Ops, Sort, View};
+use crate::client::{Client, Naming, Ops, Sort, View};
 use crate::telegram::{Api, Error};
 use crate::{config::App, meta, session};
 use serde::Deserialize;
@@ -33,14 +33,34 @@ enum Call {
     Ready,
     SignOut,
     Refresh { op: Option<String> },
-    /// view: folder, all, recent, favorites, photos, videos, music, documents. sort: newest, oldest, name, largest.
+    /// view: folder, all, recent, favorites, photos, videos, music, documents, trash. sort: newest, oldest, name, largest.
     List { #[serde(default)] view: View, #[serde(default)] folder: String, #[serde(default)] query: String, #[serde(default)] sort: Sort },
     Overview,
+    Folders,
     Thumb { key: String },
     Download { key: String, to: PathBuf, op: Option<String> },
     /// For opening: goes into the app's folder under its own name, and is there at once the next time.
     Open { key: String, op: Option<String> },
     Upload { path: PathBuf, name: String, folder: String, op: Option<String> },
+
+    // Changes to stored files. `keys` are files; progress counts files. After an error the list can still have
+    // changed: what was done before it stays done.
+    NewFolder { folder: String, name: String },
+    RenameFolder { path: String, name: String, op: Option<String> },
+    /// Answers with the `keys` and `folders` that `restore` takes to undo it.
+    DeleteFolder { path: String, op: Option<String> },
+    Rename { key: String, name: String },
+    /// Answers with the new names and any `problem` with them; only `go` gives them to the files.
+    RenameMany { keys: Vec<String>, how: Naming, #[serde(default)] go: bool, op: Option<String> },
+    Move { keys: Vec<String>, folder: String, op: Option<String> },
+    Copy { keys: Vec<String>, folder: String, op: Option<String> },
+    Favorite { keys: Vec<String>, on: bool, op: Option<String> },
+    /// With a `note`, these are all of the file's tags; without, they're added to what each file has.
+    Tag { keys: Vec<String>, tags: Vec<String>, note: Option<String>, op: Option<String> },
+    Trash { keys: Vec<String>, op: Option<String> },
+    Restore { keys: Vec<String>, #[serde(default)] folders: Vec<String>, op: Option<String> },
+    /// From Telegram, for good. Only files in the trash; without `keys` all of them.
+    DeleteForever { keys: Option<Vec<String>>, op: Option<String> },
     /// Null when nothing with this name is running.
     Progress { op: String },
     Cancel { op: String },
@@ -127,10 +147,23 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Refresh { op } => wait(client()?.refresh(&OPS.begin(op).op))?,
         Call::List { view, folder, query, sort } => client()?.list(view, &folder, &query, sort),
         Call::Overview => client()?.overview(),
+        Call::Folders => client()?.folders(),
         Call::Thumb { key } => wait(client()?.thumbnail(&key))?,
         Call::Download { key, to, op } => wait(client()?.download(&key, &to, &OPS.begin(op).op))?,
         Call::Open { key, op } => wait(client()?.open(&key, &OPS.begin(op).op))?,
         Call::Upload { path, name, folder, op } => wait(client()?.upload(&path, &name, &folder, &OPS.begin(op).op))?,
+        Call::NewFolder { folder, name } => wait(client()?.new_folder(&folder, &name))?,
+        Call::RenameFolder { path, name, op } => wait(client()?.rename_folder(&path, &name, &OPS.begin(op).op))?,
+        Call::DeleteFolder { path, op } => wait(client()?.delete_folder(&path, &OPS.begin(op).op))?,
+        Call::Rename { key, name } => wait(client()?.rename(&key, &name))?,
+        Call::RenameMany { keys, how, go, op } => wait(client()?.rename_many(&keys, &how, go, &OPS.begin(op).op))?,
+        Call::Move { keys, folder, op } => wait(client()?.move_files(&keys, &folder, &OPS.begin(op).op))?,
+        Call::Copy { keys, folder, op } => wait(client()?.copy_files(&keys, &folder, &OPS.begin(op).op))?,
+        Call::Favorite { keys, on, op } => wait(client()?.favorite(&keys, on, &OPS.begin(op).op))?,
+        Call::Tag { keys, tags, note, op } => wait(client()?.tag(&keys, tags, note.as_deref(), &OPS.begin(op).op))?,
+        Call::Trash { keys, op } => wait(client()?.trash(&keys, &OPS.begin(op).op))?,
+        Call::Restore { keys, folders, op } => wait(client()?.restore(&keys, &folders, &OPS.begin(op).op))?,
+        Call::DeleteForever { keys, op } => wait(client()?.delete_forever(keys.as_deref(), &OPS.begin(op).op))?,
         Call::Progress { op } => OPS.get(&op).map_or(Value::Null, |o| json!({ "done": o.done.load(Relaxed), "total": o.total.load(Relaxed) })),
         Call::Cancel { op } => json!(OPS.get(&op).map(|o| o.cancelled.store(true, Relaxed)).is_some()),
     })

@@ -223,7 +223,7 @@ struct Place {
     thumb: Option<enums::InputFileLocation>,
 }
 
-fn random<const N: usize>() -> [u8; N] {
+pub(crate) fn random<const N: usize>() -> [u8; N] {
     let mut b = [0; N];
     getrandom::getrandom(&mut b).expect("the system's random numbers are unavailable");
     b
@@ -467,13 +467,17 @@ impl Telegram {
     }
 
     async fn fresh(&self, src: &str, id: i64) -> Res<RawItem> {
-        let gone = || Error::Other("This file no longer exists in Telegram.".into());
-        let ids = vec![types::InputMessageId { id: i32::try_from(id).map_err(|_| gone())? }.into()];
+        self.fresh_many(src, &[id]).await?.pop().ok_or_else(|| Error::Other("This file no longer exists in Telegram.".into()))
+    }
+
+    /// Up to 100 stored messages as they are now, without the ones that are gone.
+    pub async fn fresh_many(&self, src: &str, ids: &[i64]) -> Res<Vec<RawItem>> {
+        let ids = ids.iter().filter_map(|i| Some(types::InputMessageId { id: i32::try_from(*i).ok()? }.into())).collect();
         let got = match self.channel_of(src)? {
             Some((channel_id, access_hash)) => self.ask(&functions::channels::GetMessages { channel: types::InputChannel { channel_id, access_hash }.into(), id: ids }).await?,
             None => self.ask(&functions::messages::GetMessages { id: ids }).await?,
         };
-        messages_in(got)?.into_iter().find_map(|m| self.raw(m, src)).ok_or_else(gone)
+        Ok(messages_in(got)?.into_iter().filter_map(|m| self.raw(m, src)).collect())
     }
 
     /// Piece `index` (CHUNK bytes; fewer, or none, at the end) of a stored message's file.
@@ -615,15 +619,15 @@ impl Telegram {
             peer: self.peer("main")?, reply_to: None, media: media.into(), message: meta::build_caption(self.app, &f.display_name, &f.meta), random_id: i64::from_le_bytes(random()),
             reply_markup: None, entities: None, schedule_date: None, schedule_repeat_period: None, send_as: None, quick_reply_shortcut: None, effect: None, allow_paid_stars: None, suggested_post: None,
         };
-        self.sent(self.ask(&r).await?).await
+        self.sent(self.ask(&r).await?, "main").await
     }
 
     /// Reads back what was just stored.
-    async fn sent(&self, u: enums::Updates) -> Res<RawItem> {
+    async fn sent(&self, u: enums::Updates, src: &str) -> Res<RawItem> {
         let list = match u {
             enums::Updates::Updates(u) => u.updates,
             enums::Updates::Combined(u) => u.updates,
-            enums::Updates::UpdateShortSentMessage(m) => return self.fresh("main", m.id.into()).await,
+            enums::Updates::UpdateShortSentMessage(m) => return self.fresh(src, m.id.into()).await,
             _ => vec![],
         };
         let message = list.into_iter().find_map(|u| match u {
@@ -631,7 +635,7 @@ impl Telegram {
             enums::Update::NewChannelMessage(m) => Some(m.message),
             _ => None,
         });
-        message.and_then(|m| self.raw(m, "main")).ok_or_else(|| Error::Other("Stored, but Telegram's answer couldn't be read. Refresh the library.".into()))
+        message.and_then(|m| self.raw(m, src)).ok_or_else(|| Error::Other("Stored, but Telegram's answer couldn't be read. Refresh the library.".into()))
     }
 
     /// Stores details without a file: an empty folder, a vault's key and so on.
@@ -641,7 +645,36 @@ impl Telegram {
             peer: self.peer("main")?, reply_to: None, message: meta::build_caption(self.app, "", m), random_id: i64::from_le_bytes(random()), reply_markup: None, entities: None, schedule_date: None,
             schedule_repeat_period: None, send_as: None, quick_reply_shortcut: None, effect: None, allow_paid_stars: None, suggested_post: None, rich_message: None,
         };
-        self.sent(self.ask(&r).await?).await
+        self.sent(self.ask(&r).await?, "main").await
+    }
+
+    /// Stores the same file once more, without sending its bytes again. Its details are the other's until they're changed.
+    pub async fn copy(&self, src: &str, id: i64) -> Res<RawItem> {
+        let r = functions::messages::ForwardMessages {
+            silent: false, background: false, from_ephemeral: false, with_my_score: false, drop_author: true, drop_media_captions: false, noforwards: false, allow_paid_floodskip: false,
+            from_peer: self.peer(src)?, id: vec![id as i32], random_id: vec![i64::from_le_bytes(random())], to_peer: self.peer(src)?, top_msg_id: None, reply_to: None, schedule_date: None,
+            schedule_repeat_period: None, send_as: None, quick_reply_shortcut: None, effect: None, video_timestamp: None, allow_paid_stars: None, suggested_post: None,
+        };
+        self.sent(self.ask(&r).await?, src).await
+    }
+
+    /// What follows `tag` in the app's own text note in Saved Messages.
+    pub async fn note(&self, tag: &str) -> Res<Option<String>> {
+        let r = functions::messages::Search {
+            peer: enums::InputPeer::PeerSelf, q: tag.into(), from_id: None, saved_peer_id: None, saved_reaction: None, top_msg_id: None,
+            filter: enums::MessagesFilter::InputMessagesFilterEmpty, min_date: 0, max_date: 0, offset_id: 0, add_offset: 0, limit: 10, max_id: 0, min_id: 0, hash: 0,
+        };
+        let read = |m: enums::messages::Messages| -> Res<Option<String>> {
+            Ok(messages_in(m)?.into_iter().find_map(|m| match m {
+                enums::Message::Message(m) if m.media.is_none() => m.message.rfind(tag).map(|i| m.message[i + tag.len()..].trim().to_string()),
+                _ => None,
+            }))
+        };
+        if let Some(n) = read(self.ask(&r).await?)? {
+            return Ok(Some(n));
+        }
+        // Telegram's search doesn't know the newest messages yet.
+        read(self.ask(&functions::messages::GetHistory { peer: enums::InputPeer::PeerSelf, offset_id: 0, offset_date: 0, add_offset: 0, limit: 100, max_id: 0, min_id: 0, hash: 0 }).await?)
     }
 
     pub async fn update_meta(&self, src: &str, id: i64, name: &str, m: &Meta) -> Res<()> {
