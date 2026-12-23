@@ -107,7 +107,7 @@ fi
 if [ $HALF = 9 ]; then :
 elif [ $HALF = 10 ]; then
 # Settings, Backup: a folder that's kept up to date, and a copy of the library on another drive.
-key ctrl+comma; xdotool mousemove 546 63 click 1; shot 120-backup
+key ctrl+comma; xdotool mousemove 484 63 click 1; shot 120-backup
 xdotool mousemove 748 131 click 1; sleep 7; shot 121-backed-up
 xdotool mousemove 736 296 click 1; sleep 1.5; shot 122-copy-sure; key Return; sleep 6; shot 123-copied
 [ "$(cat "$HOME_DIR/Drive/Nimbus library/Backups/Papers/Letters/Sam.txt")" = "Dear Sam" ] || { shot failed; echo "The backup or the copy isn't there"; exit 1; }
@@ -166,7 +166,7 @@ xdotool mousemove 80 594 click 1; at "Storage"; sleep 0.8; shot 151-storage; xdo
 xdotool click --repeat 60 4; sleep 0.6; xdotool mousemove 640 346 click 1; at "Stored twice"; sleep 0.8; shot 154-twice; xdotool mousemove 1000 64 click 1; shot 155-copies
 elif [ $HALF = 11 ]; then
 # Settings, Drive: what a file manager gets there. It goes on with the window closed, and a second start brings that back.
-key ctrl+comma; xdotool mousemove 640 63 click 1; shot 130-drive
+key ctrl+comma; xdotool mousemove 730 63 click 1; shot 130-drive
 xdotool mousemove 736 120 click 1; sleep 1.5; shot 131-drive-on
 DRIVE=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("http://127.0.0.1:%s/%s/" % (d["port"], d["token"]))' "$XDG_CACHE_HOME/app.nimbus.cloud.Preview/drive.json")
 reads() { curl -s --noproxy '*' -m 10 "${DRIVE}Welcome.txt" | grep -q "demo account" || { shot failed; echo "The drive doesn't answer ($1)"; exit 1; }; }
