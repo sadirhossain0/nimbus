@@ -56,7 +56,11 @@ tap "Keep offline"; see "“Welcome.txt” opens without"; tap "More for Welcome
 tap "Open"; see "This is a demo"; shot 8b-text; adb shell input keyevent BACK; sleep 1
 # Reading: a PDF, what's in a ZIP, and a new ZIP with a password.
 # One of the round buttons at the top of Home, which has to be pulled into view.
-chip() { for C in "$1" "Places" "Private vault" "Documents"; do P=$(where "$C"); [ -n "$P" ] && break; done; [ -n "$P" ] || see "Places"; ROW=${P#* }; for _ in 1 2 3 4 5; do [ -n "$(where "$1")" ] && break; adb shell input swipe 290 $ROW 90 $ROW 500; sleep 1; done; tap "$1"; }
+# The row stays where it was left, so it's looked through one way and then the other.
+chip() {
+  for C in "$1" "Places" "Private vault" "Documents" "Trash" "Storage" "Shared spaces"; do P=$(where "$C"); [ -n "$P" ] && break; done; [ -n "$P" ] || see "Places"; ROW=${P#* }
+  for X in "290 90" "290 90" "290 90" "290 90" "290 90" "90 290" "90 290" "90 290" "90 290" "90 290" "90 290" "90 290"; do [ -n "$(where "$1")" ] && break; adb shell input swipe ${X% *} $ROW ${X#* } $ROW 500; sleep 1; done; tap "$1"
+}
 find_file() { tap "Close search"; tap "Search"; adb shell input text "$1"; }
 find_file Garden; tap "Garden plan.pdf"; see "Page 1"; sleep 2; shot 8c-pdf; adb shell input keyevent BACK; sleep 1
 find_file Project; tap "Project files.zip"; see "5 files"; shot 8d-archive; tap "Drawings"; see "2 files"; tap "Sizes.csv"; sleep 2; shot 8e-inside
