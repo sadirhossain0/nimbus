@@ -7,5 +7,5 @@ jniLibs/
 local.properties
 .build/
 *.apk
-demo/
+windows/demo/
 out/

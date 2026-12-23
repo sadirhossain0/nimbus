@@ -1,6 +1,5 @@
-<Window x:Class="Nimbus.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Nimbus Preview" Icon="nimbus.ico" Width="880" Height="600" MinWidth="520" MinHeight="380" WindowStartupLocation="CenterScreen"
-        PreviewKeyDown="OnWindowKey" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop">
+<Window x:Class="Nimbus.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Nimbus"
+        Title="Nimbus Preview" Icon="nimbus.ico" Width="1080" Height="720" MinWidth="640" MinHeight="420" WindowStartupLocation="CenterScreen">
     <Grid>
         <ProgressBar x:Name="Loading" IsIndeterminate="True" Width="200" VerticalAlignment="Center" />
 
@@ -14,56 +13,6 @@
             <Button x:Name="Other" Content="Use another number" Margin="0,8,0,0" HorizontalAlignment="Stretch" Click="OnOther" />
         </StackPanel>
 
-        <DockPanel x:Name="FilesPage" Visibility="Collapsed">
-            <DockPanel DockPanel.Dock="Top" Margin="16,12">
-                <Button x:Name="Back" DockPanel.Dock="Left" Content="&#xE72B;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" ToolTip="Back" AutomationProperties.Name="Back" Margin="0,0,12,0" Click="OnBack" />
-                <Button x:Name="SignOutButton" DockPanel.Dock="Right" Content="Sign out" Margin="8,0,0,0" Click="OnSignOut" />
-                <Button x:Name="Refresh" DockPanel.Dock="Right" Content="&#xE72C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" ToolTip="Refresh (F5)" AutomationProperties.Name="Refresh" Margin="8,0,0,0" Click="OnRefresh" />
-                <Button x:Name="Upload" DockPanel.Dock="Right" Content="Upload" Style="{DynamicResource AccentButtonStyle}" ToolTip="Upload files to this folder" Click="OnUpload" />
-                <TextBlock x:Name="FolderTitle" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-            </DockPanel>
-            <Border x:Name="MovingBar" DockPanel.Dock="Bottom" Visibility="Collapsed" Padding="16,10" BorderThickness="0,1,0,0" BorderBrush="#30808080">
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="Cancel" Margin="16,0,0,0" Click="OnCancel" />
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock x:Name="MovingTitle" TextTrimming="CharacterEllipsis" Margin="0,0,0,6" />
-                        <ProgressBar x:Name="MovingProgress" Maximum="1" AutomationProperties.LabeledBy="{Binding ElementName=MovingTitle}" />
-                    </StackPanel>
-                </DockPanel>
-            </Border>
-            <Grid>
-                <!-- Its own columns: the system theme's list doesn't draw GridView ones. -->
-                <ListView x:Name="List" BorderThickness="0" Margin="8,0" MouseDoubleClick="OnListDoubleClick" KeyDown="OnListKey" SelectionMode="Single" HorizontalContentAlignment="Stretch"
-                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                    <ListView.ItemTemplate>
-                        <DataTemplate>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="32" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="110" />
-                                    <ColumnDefinition Width="100" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="{Binding Icon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="1" Text="{Binding Name}" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="2" Text="{Binding Date}" Opacity="0.75" Margin="12,0,0,0" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="3" Text="{Binding Size}" Opacity="0.75" Margin="12,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                            </Grid>
-                        </DataTemplate>
-                    </ListView.ItemTemplate>
-                    <ListView.ItemContainerStyle>
-                        <Style TargetType="ListViewItem" BasedOn="{StaticResource {x:Type ListViewItem}}">
-                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                            <!-- What a screen reader says -->
-                            <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
-                        </Style>
-                    </ListView.ItemContainerStyle>
-                </ListView>
-                <StackPanel x:Name="Note" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center">
-                    <TextBlock x:Name="NoteText" Opacity="0.75" HorizontalAlignment="Center" />
-                    <Button x:Name="Again" Content="Try again" Margin="0,12,0,0" HorizontalAlignment="Center" Click="OnRefresh" />
-                </StackPanel>
-            </Grid>
-        </DockPanel>
+        <local:FilesPage x:Name="FilesPage" Visibility="Collapsed" />
     </Grid>
 </Window>
