@@ -26,8 +26,19 @@ tap "Phone number"; adb shell input text "+15550100"; adb shell input keyevent E
 see "Enter the code"; tap "Code"; adb shell input text 9; adb shell input keyevent ENTER
 see "That code isn"; shot 2-wrong-code; tap "OK"
 tap "9"; adb shell input keyevent DEL; adb shell input text 12345; adb shell input keyevent ENTER
-see "Welcome.txt"; shot 3-files
-tap "Documents"; see "Budget 2026.csv"; shot 4-folder
-adb shell input keyevent BACK; tap "Welcome.txt"; sleep 3
+see "Camera"; see "IMG_2047.jpg"; shot 3-home
+tap "Camera"; see "IMG_2046.jpg"; shot 4-folder
+adb shell input keyevent BACK; tap "Photos"; sleep 2; shot 5-photos
+tap "IMG_2047.jpg"; see "Share"; sleep 1; shot 6-viewer
+adb shell input keyevent BACK; tap "Home"; tap "Search"; adb shell input text welcome; see "Welcome.txt"; shot 7-search
+tap "More for Welcome.txt"; see "Save a copy"; shot 8-menu
+tap "Open"; sleep 3
 adb shell run-as "$ID" sh -c "'cat cache/open/*/Welcome.txt'" | grep -q "demo account" || fail "Welcome.txt wasn't opened"
+# The first page once more, in the dark.
+adb shell cmd uimode night yes; adb shell am force-stop "$ID"
+adb shell am start -W -n "$ID/app.nimbus.preview.MainActivity" --ez demo true
+see "Sign in to Nimbus"; tap "Phone number"; adb shell input text "+15550100"; adb shell input keyevent ENTER
+see "Enter the code"; tap "Code"; adb shell input text 12345; adb shell input keyevent ENTER
+see "IMG_2047.jpg"; shot 9-home-dark
+adb shell cmd uimode night no
 echo "All screens done"

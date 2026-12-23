@@ -116,6 +116,8 @@ pub struct Client {
     known: AtomicBool,
     /// Small pictures on their way: a few at a time, so they don't hold up a file being opened.
     pictures: tokio::sync::Semaphore,
+    /// Files being fetched: asked for twice at once, the second waits and then finds it there.
+    fetching: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl Client {
@@ -153,7 +155,7 @@ impl Client {
     }
 
     pub fn over(app: App, tg: Telegram, cache: &Path) -> Client {
-        Client { tg, app, cache: cache.into(), known: AtomicBool::new(false), pictures: tokio::sync::Semaphore::new(6), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), added: Mutex::default(), library: Mutex::default() }
+        Client { tg, app, cache: cache.into(), known: AtomicBool::new(false), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), added: Mutex::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -346,6 +348,11 @@ impl Client {
         if to.exists() {
             return Ok(json!(to));
         }
+        let one = self.one(&to);
+        let _one = one.lock().await;
+        if to.exists() {
+            return Ok(json!(to));
+        }
         let _turn = self.pictures.acquire().await;
         let bytes = self.tg.thumbnail(&p.src, p.id).await?;
         if bytes.is_empty() {
@@ -378,12 +385,20 @@ impl Client {
         let f = self.file(key)?;
         let folder = self.cache.join(OPENED).join(plain(key));
         let to = folder.join(safe_name(&f.name));
+        let one = self.one(&to);
+        let _one = op.or_cancelled(async { Ok(one.lock().await) }).await?;
         // A stored file never changes: a new version is a new message.
         if std::fs::metadata(&to).is_ok_and(|m| m.is_file() && m.len() == f.size.max(0) as u64) {
             return Ok(json!({ "path": to }));
         }
         private_folder(&folder).map_err(|e| disk(&e))?;
         self.download(key, &to, op).await
+    }
+
+    fn one(&self, to: &Path) -> Arc<tokio::sync::Mutex<()>> {
+        let mut all = lock(&self.fetching);
+        all.retain(|_, l| Arc::strong_count(l) > 1);
+        all.entry(to.to_string_lossy().into_owned()).or_default().clone()
     }
 
     async fn fetch(&self, f: &CloudFile, to: &Path, op: &Op) -> Res<()> {

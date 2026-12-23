@@ -79,6 +79,11 @@ fn from_sign_in_to_upload() {
     assert!(std::fs::read(small.as_str().unwrap()).unwrap().starts_with(&[0xff, 0xd8]));
     assert_eq!(over["recent"][1]["hasThumb"], true);
 
+    // Asked for by two screens at once.
+    let twice: Vec<_> = (0..4).map(|_| { let r = json!({ "call": "open", "key": over["recent"][1]["key"] }); std::thread::spawn(move || ok(r)["path"].clone()) }).collect();
+    let paths: Vec<_> = twice.into_iter().map(|t| t.join().unwrap()).collect();
+    assert!(paths.iter().all(|p| *p == paths[0]));
+
     // Upload one of several pieces, see it, and get the same bytes back.
     let mine = dir.join("local.bin");
     let bytes: Vec<u8> = (0..3_000_000u32).map(|i| (i * 7 % 251) as u8).collect();
