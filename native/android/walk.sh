@@ -55,7 +55,7 @@ find_file() { tap "Close search"; tap "Search"; adb shell input text "$1"; }
 find_file Garden; tap "Garden plan.pdf"; see "Page 1"; sleep 2; shot 8c-pdf; adb shell input keyevent BACK; sleep 1
 find_file Project; tap "Project files.zip"; see "5 files"; shot 8d-archive; tap "Drawings"; see "2 files"; tap "Sizes.csv"; sleep 2; shot 8e-inside
 adb shell input keyevent BACK; see "2 files"; adb shell input keyevent BACK; see "5 files"; tap "Put all in Nimbus"; see "Put here"; shot 8f-put; tap "Cancel"; adb shell input keyevent BACK; sleep 1
-find_file Garden; tap "More for Garden plan.pdf"; tap "Make a ZIP"; see "Password, if you want one"; shot 8g-zip
+find_file Garden; tap "More for Garden plan.pdf"; see "Rename"; adb shell input swipe 160 560 160 160 400; tap "Make a ZIP"; see "Password, if you want one"; shot 8g-zip
 tap "Password, if you want one"; adb shell input text blue; sleep 1; tap "Put in Nimbus"; sleep 3; find_file plan.zip; tap "Garden plan.zip"; see "1 file, with a password"; tap "Garden plan.pdf"
 see "This archive needs a password"; tap 'Password"'; adb shell input text red; sleep 1; tap 'Open"'; see "That password isn"; shot 8h-wrong
 tap 'Password"'; adb shell input text blue; sleep 1; tap 'Open"'; see "Page 1"; sleep 2; shot 8i-unlocked
