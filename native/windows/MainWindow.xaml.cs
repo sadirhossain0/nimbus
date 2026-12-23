@@ -637,6 +637,9 @@ public partial class MainWindow : Window
             Need(FilesPage.Entries.Count == 0 && last == null, "the offline copy is still there");
             await Shot("49b-no-offline");
             // People: turned on, one gets a name, and a photo that isn't them. Then photos by what they show, and words written in files.
+            // The demo knows who's in a photo by its name, and two were renamed above.
+            foreach (var f in (await Engine.Ask("list", new { view = "photos", query = "Holiday" }))!["files"]!.AsArray())
+                await Engine.Ask("rename", new { key = (string)f!["key"]!, name = (string)f["name"]! == "Holiday 2.jpg" ? "IMG_2047.jpg" : "IMG_2046.jpg" });
             FilesPage.Go(new("people"));
             await At(new("people"));
             await Task.Delay(400);
