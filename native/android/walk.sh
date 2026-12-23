@@ -48,7 +48,8 @@ tap "New"; tap "New folder"; see "Create"; adb shell input text Receipts; shot 1
 tap "Camera"; hold "IMG_2047.jpg"; see "Choose none"; tap "IMG_2046.jpg"; shot 12-two-chosen
 # "Undo" goes away after ten seconds, so it's pressed before anything slow.
 tap "Move to trash"; see "Undo"; adb exec-out screencap -p > "$OUT/13-in-trash.png"; adb shell input tap $P; sleep 1; see "IMG_2047.jpg"; shot 14-undone
-hold "IMG_2047.jpg"; tap "More"; shot 15-more; tap "Rename"; sleep 1; adb shell input text Harbour; shot 16-rename; adb shell input keyevent ENTER; see "Harbour.jpg"; shot 17-renamed
+# With the quote: the whole name, not "More for IMG_2047.jpg".
+hold "IMG_2047.jpg"; tap 'More"'; shot 15-more; tap "Rename"; sleep 1; adb shell input text Harbour; shot 16-rename; adb shell input keyevent ENTER; see "Harbour.jpg"; shot 17-renamed
 hold "Harbour.jpg"; tap "Move"; see "Documents"; shot 18-move; tap "Documents"; tap "Move here"; sleep 2; shot 19-moved
 [ -z "$(where "Harbour.jpg")" ] || fail "Harbour.jpg didn't move"
 # Looking for something: what's typed is understood, and filters do the same by hand.
