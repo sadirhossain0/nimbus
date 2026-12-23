@@ -12,7 +12,11 @@ function zoomed() {
   if (now !== zoom) say({ zoom: (zoom = now) });
 }
 function start(style) {
-  map = new maplibregl.Map({ container: "map", style, center: [10, 30], zoom: 1, maxZoom: 18, dragRotate: false, pitchWithRotate: false, attributionControl: { compact: false } });
+  try {
+    map = new maplibregl.Map({ container: "map", style, center: [10, 30], zoom: 1, maxZoom: 18, dragRotate: false, pitchWithRotate: false, attributionControl: { compact: false } });
+  } catch {
+    return say("unable");
+  }
   map.touchZoomRotate.disableRotation();
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
   map.on("zoomend", zoomed);

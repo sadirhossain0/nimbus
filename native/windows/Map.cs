@@ -25,7 +25,7 @@ public sealed class MapPage : DockPanel
     private readonly Button again = new() { Content = "Try again", HorizontalAlignment = HorizontalAlignment.Center };
     private readonly StackPanel words;
     private WebView2? web;
-    private bool starting, drawn, fitted, stopped;
+    private bool starting, loaded, drawn, fitted, stopped;
     private bool? dark;
     private double zoom = 1;
     private int turn;
@@ -91,7 +91,8 @@ public sealed class MapPage : DockPanel
             AutomationProperties.SetName(web, "Map");
             middle.Children.Add(web);
             // Nothing about what was looked at stays on this computer.
-            var around = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Keep.Folder, "map"));
+            // Computers without a graphics card draw it themselves; only this map's own page runs here.
+            var around = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Keep.Folder, "map"), new("--enable-unsafe-swiftshader"));
             var how = around.CreateCoreWebView2ControllerOptions();
             how.IsInPrivateModeEnabled = true;
             await web.EnsureCoreWebView2Async(around, how);
@@ -122,7 +123,7 @@ public sealed class MapPage : DockPanel
     private void Gone()
     {
         if (web != null) { middle.Children.Remove(web); web.Dispose(); }
-        (web, drawn, fitted, dark) = (null, false, false, null);
+        (web, loaded, drawn, fitted, dark) = (null, false, false, false, null);
     }
     private void Wear(bool now)
     {
@@ -162,7 +163,14 @@ public sealed class MapPage : DockPanel
         {
             switch ((string)m!)
             {
-                case "loaded": Wear(Theme.Dark); break;
+                case "loaded":
+                    Wear(Theme.Dark);
+                    // It only draws while it's on screen, so it's shown before it's done.
+                    loaded = true;
+                    words.Visibility = Visibility.Collapsed;
+                    Cover(page.Covered);
+                    break;
+                case "unable": Gone(); Failed = true; Tell("The map couldn't be shown", "This computer can't draw it.", true); break;
                 case "ready": drawn = true; Failed = false; await Pin(); break;
                 case "failed" when !drawn: Gone(); Failed = true; Tell("The map needs internet", "", true); break;
             }
@@ -218,7 +226,7 @@ public sealed class MapPage : DockPanel
     /// <summary>A viewer lies over the files, or is gone again.</summary>
     public void Cover(bool on)
     {
-        if (web != null && drawn && words.Visibility != Visibility.Visible) web.Visibility = on ? Visibility.Hidden : Visibility.Visible;
+        if (web != null && loaded && words.Visibility != Visibility.Visible) web.Visibility = on ? Visibility.Hidden : Visibility.Visible;
     }
 
     private async Task Find()
