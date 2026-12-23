@@ -243,6 +243,12 @@
                         <TextBlock Text="Files stay here until you empty the trash." VerticalAlignment="Center" TextWrapping="Wrap" />
                     </DockPanel>
                 </Border>
+                <Border x:Name="CopiesNote" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,8" Padding="14,8" CornerRadius="6" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Choose extra copies" Click="OnChooseCopies" />
+                        <TextBlock x:Name="CopiesText" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </DockPanel>
+                </Border>
                 <ProgressBar x:Name="Busy" DockPanel.Dock="Top" IsIndeterminate="True" Visibility="Hidden" Height="3" MinHeight="3" />
                 <Border x:Name="MusicPlace" DockPanel.Dock="Bottom" />
                 <ItemsControl x:Name="Jobs" DockPanel.Dock="Bottom" Focusable="False">
@@ -285,6 +291,7 @@
                     <ContentControl x:Name="DoorPlace" Focusable="False" />
                     <ContentControl x:Name="MapPlace" Focusable="False" />
                     <ContentControl x:Name="PeoplePlace" Focusable="False" />
+                    <ContentControl x:Name="StoragePlace" Focusable="False" />
                     <Border x:Name="DropHere" Visibility="Collapsed" IsHitTestVisible="False" BorderThickness="3" CornerRadius="8" Margin="4" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" />
                 </Grid>
             </DockPanel>

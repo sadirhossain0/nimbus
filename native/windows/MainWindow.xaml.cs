@@ -671,6 +671,26 @@ public partial class MainWindow : Window
             await FilesPage.ShowSettings();
             Need(last == null, "looking inside files failed");
             FilesPage.Answer = null;
+            // Storage: one file is stored twice, another is in the trash.
+            var twice = (string)(await Engine.Ask("list", new { view = "all", query = "tickets" }))!["files"]![0]!["key"]!;
+            await Engine.Ask("copy", new { keys = new[] { twice }, folder = "/Work" });
+            FilesPage.Go(new("storage"));
+            await Ready(() => FilesPage.StoragePlace.Content != null, "the storage page");
+            await Task.Delay(600);
+            await Shot("49k-storage");
+            var room = (ScrollViewer)FilesPage.StoragePlace.Content;
+            room.ScrollToVerticalOffset(620);
+            await Shot("49l-folders");
+            room.ScrollToEnd();
+            await Shot("49m-largest");
+            FilesPage.Go(new("duplicates"));
+            await At(new("duplicates"));
+            Need(FilesPage.Entries.Count == 2 && ((FileEntry)FilesPage.Entries[1]).Copy && last == null, "the extra copy isn't there");
+            FilesPage.Pick([FilesPage.Entries[1].Id]);
+            await Shot("49n-twice");
+            var extra = new { keys = new[] { FilesPage.Entries[1].Id } };
+            await Engine.Ask("trash", extra);
+            await Engine.Ask("deleteForever", extra);
             // A folder that's kept up to date, and a copy of the library on another drive.
             var (papers, drive) = (Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "nimbus-walk", "Papers")).FullName, Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "nimbus-walk", "Drive")).FullName);
             await File.WriteAllTextAsync(Path.Combine(papers, "Shopping.txt"), "1 kg apples");
