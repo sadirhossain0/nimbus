@@ -141,7 +141,7 @@ key Escape; xdotool mousemove 80 75 click 1; at "Home"; xdotool type "welcome"; 
 xdotool type "alex"; sleep 0.8; key Return; sleep 0.8; shot 172-sure; key Return; sleep 1.2; shot 173-sent
 elif [ $HALF = 13 ]; then
 # Storage: what takes the room. One file is stored twice and goes from there, another is in the trash.
-xdotool type "tickets"; sleep 1; xdotool mousemove 330 180 click 1; sleep 0.8; xdotool mousemove 828 696 click 1; sleep 1; key Down Down; shot 150-copy; key Return; sleep 1.5
+xdotool type "tickets"; sleep 1; xdotool mousemove 330 180 click 1; sleep 0.8; xdotool mousemove 786 696 click 1; sleep 1; key Down Down; shot 150-copy; key Return; sleep 1.5
 key ctrl+f; key ctrl+a; xdotool type "budget"; sleep 1; xdotool mousemove 330 180 click 1; sleep 0.5; key Delete; shot 150b-delete; xdotool mousemove 613 418 click 1; sleep 1; key Escape; key Escape
 xdotool mousemove 80 594 click 1; at "Storage"; sleep 0.8; shot 151-storage; xdotool mousemove 640 500 click --repeat 10 5; shot 152-kinds; xdotool click --repeat 40 5; shot 153-largest
 xdotool click --repeat 60 4; sleep 0.6; xdotool mousemove 640 346 click 1; at "Stored twice"; sleep 0.8; shot 154-twice; xdotool mousemove 1000 64 click 1; shot 155-copies
