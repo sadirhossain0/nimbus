@@ -132,7 +132,7 @@ photo() {
   for _ in $(seq 10); do
     adb shell content call --uri content://media --method scan_file --arg "$to" >/dev/null 2>&1 || true
     adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$to" >/dev/null 2>&1 || true
-    sleep 1; adb shell content query --uri content://media/external/images/media --projection _display_name </dev/null | grep -q "$2.png" && return
+    sleep 1; case "$(adb shell content query --uri content://media/external/images/media --projection _display_name </dev/null || true)" in *"$2.png"*) return ;; esac
   done
   fail "the phone doesn't list $2.png"
 }
