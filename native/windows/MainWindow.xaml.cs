@@ -272,7 +272,7 @@ public partial class MainWindow : Window
             void Reply(string name, string text, bool yes = true) => FilesPage.Answer = async w =>
             {
                 await Task.Delay(300);
-                if (text != "" && Under<TextBox>(w).FirstOrDefault() is TextBox t) t.Text = text;
+                if (text != "" && Under<TextBox>(w).FirstOrDefault(t => t.IsVisible) is TextBox t) t.Text = text;
                 await Shot(name, w);
                 Need(!yes || w.Yes.IsEnabled, $"the button is off in {name}");
                 return yes;

@@ -77,7 +77,7 @@ extension Model {
     // MARK: Changes
 
     /// Asks the engine for a change, and shows what's there after it: also after a problem half-way.
-    private func change(_ title: String, _ call: String, _ fields: [String: Any], _ done: ([String: Any]) -> Said? = { _ in nil }) async {
+    private func change(_ title: String, _ call: String, _ fields: [String: Any], _ done: @escaping ([String: Any]) -> Said? = { _ in nil }) async {
         await job(title) { op in
             let a = try await Engine.ask(call, fields.merging(["op": op]) { $1 })
             if let s = done(a as? [String: Any] ?? [:]) { self.say(s) }
