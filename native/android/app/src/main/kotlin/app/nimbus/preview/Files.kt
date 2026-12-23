@@ -70,6 +70,12 @@ fun Files(m: Model, tiny: Boolean = false) {
     BackHandler(m.query != null || m.canGoBack) { m.back() }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { m.upload(it) }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { m.upload(listOfNotNull(it)) }
+    // Pressed on the widget. It waits until the files are there, and for the PIN.
+    LaunchedEffect(m.wants, m.loaded) {
+        val to = m.wants.takeIf { m.loaded } ?: return@LaunchedEffect
+        m.wants = null
+        if (m.toFiles(if (to == "photos") "photos" else "home")) when (to) { "upload" -> pick.launch(arrayOf("*/*")); "search" -> m.search("") }
+    }
     var filtering by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<Item?>(null) }
     var saving by remember { mutableStateOf<Item?>(null) }

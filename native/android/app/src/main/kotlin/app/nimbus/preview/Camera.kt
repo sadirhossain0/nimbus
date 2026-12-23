@@ -160,6 +160,7 @@ object CameraBackup {
         val n = runCatching { CameraNow(Engine.ask("camera") as JSONObject) }.getOrNull() ?: return
         now = n
         if (!demo) Notices.remember(app, n.on && !n.paused, n.fine)
+        Widget.tell(app)
     }
     suspend fun set(app: Application, vararg what: Pair<String, Any>) {
         Engine.ask("cameraSet", *what)
