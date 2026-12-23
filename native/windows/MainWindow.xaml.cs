@@ -197,7 +197,7 @@ public partial class MainWindow : Window
         }) && scan == mine) ShowStep(Step.Phone);
     }
 
-    private static DrawingImage Dots(string[] rows)
+    internal static DrawingImage Dots(string[] rows)
     {
         var all = new GeometryGroup();
         // Also the empty edge, so every code is drawn at the same size.
@@ -647,6 +647,16 @@ public partial class MainWindow : Window
             Need(File.Exists(copied), "the backup or the copy isn't there");
             FilesPage.Answer = async w => { await Task.Delay(1500); await Shot("60-backup", w); return false; };
             await FilesPage.ShowBackup();
+            // Pictures from Google Photos, a copy on a second account, and the settings as they are now.
+            await FilesPage.DemoImport();
+            await Engine.Ask("secondSignIn", new { phone = "+1 555 0177" });
+            await Engine.Ask("secondSignIn", new { code = "12345" });
+            await Engine.Ask("prefsSave");
+            for (var i = 0; i < 200 && !((string?)(await Engine.Ask("secondCopy"))!["copy"]?["title"] ?? "").StartsWith("Up to date"); i++) await Task.Delay(100);
+            FilesPage.Answer = async w => { await Task.Delay(1000); Under<ScrollViewer>(w).First().ScrollToEnd(); await Task.Delay(500); await Shot("60b-carry", w); return false; };
+            await FilesPage.ShowBackup();
+            var pf = (await Engine.Ask("prefs"))![0]!["id"];
+            Need((int)(await Engine.Ask("prefsRestore", new { id = (string)pf! }))!["changes"]! == 0 && last == null, "the settings backup is different");
             // The drive, as other apps see it.
             var url = (string)(await Engine.Ask("driveSet", new { on = true }))!["url"]!;
             using (var web = new System.Net.Http.HttpClient()) Need((await web.GetStringAsync(url + "Welcome.txt")).Contains("demo account"), "the drive doesn't answer");

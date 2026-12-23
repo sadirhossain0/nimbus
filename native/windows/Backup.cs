@@ -19,6 +19,7 @@ public partial class FilesPage
     {
         private readonly TextBlock state = Small(), more = Small();
         private readonly ProgressBar part = new() { Height = 4, Margin = new Thickness(0, 8, 0, 0), Maximum = 1 };
+        private readonly TextBlock name;
         private readonly Button now, pause;
         public JsonNode Seen { get; private set; } = new JsonObject();
 
@@ -46,13 +47,14 @@ public partial class FilesPage
             rest = Glyph("\uE712", "More", () => { menu.PlacementTarget = rest; menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom; menu.IsOpen = true; });
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Children = { now, pause, rest } };
             DockPanel.SetDock(buttons, Dock.Right);
-            var name = new TextBlock { Text = title, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = tip };
+            name = new TextBlock { Text = title, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = tip };
             Child = new DockPanel { Children = { buttons, new StackPanel { Children = { name, state, more, part } } } };
             (Padding, CornerRadius, BorderThickness, Margin) = (new Thickness(14, 10, 10, 10), new CornerRadius(6), new Thickness(1), new Thickness(0, 0, 0, 4));
             SetResourceReference(BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
             SetResourceReference(BorderBrushProperty, "CardStrokeColorDefaultBrush");
         }
 
+        public void Called(string words) => name.Text = words;
         public bool Paused => (bool?)Seen["paused"] == true;
         public void Show(JsonNode v, string words)
         {
@@ -97,6 +99,10 @@ public partial class FilesPage
             var copies = Part("Copy of your library", "Keeps a second copy of your files outside Telegram, in a folder here or on another drive. Files you delete in Nimbus stay in the copy, and changes in the copy don't change Nimbus. The vault isn't copied, and the files in the copy aren't encrypted.");
             var pick = new Button { Content = "Choose folder…", Margin = new Thickness(0, 4, 0, 0) };
             body.Children.Add(pick);
+
+            // After some of what they do, there's another library to look at instead of this.
+            var over = false;
+            var more = CarryParts(Part, Leave, () => { over = true; w.Finish(); }, () => w);
 
             var rows = new Dictionary<string, BackupRow>();
             async void Send(string call, object fields)
@@ -177,13 +183,15 @@ public partial class FilesPage
                 });
             };
             await Draw();
+            await more();
             var again = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-            again.Tick += async (_, _) => await Draw();
+            again.Tick += async (_, _) => { await Draw(); await more(); };
             again.Start();
             await Ask(w);
             again.Stop();
             if (then == null) return;
             await then();
+            if (over) return;
         }
     }
 
