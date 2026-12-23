@@ -593,13 +593,19 @@ public partial class MainWindow : Window
             await Ready(() => read.Page is TextBox { Text.Length: > 20 }, "the text");
             await Shot("31-text");
             read.Back();
-            void Press(string name) => Under<Button>(read).First(b => System.Windows.Automation.AutomationProperties.GetName(b) == name).RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            // The list says how many there are before its rows are drawn.
+            async Task Press(string name)
+            {
+                Button? found = null;
+                await Ready(() => (found = Under<Button>(read).FirstOrDefault(b => System.Windows.Automation.AutomationProperties.GetName(b) == name)) != null, name);
+                found!.RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            }
             await FilesPage.Open(One("Project files.zip"));
             await Ready(() => read.Page is DockPanel && read.About == "5 files", "the archive");
             await Shot("32-archive");
-            Press("Drawings");
+            await Press("Drawings");
             await Ready(() => read.About == "2 files", "the folder in the archive");
-            Press("Sizes.csv");
+            await Press("Sizes.csv");
             await Ready(() => read.Page is TextBox, "a file in the archive");
             await Shot("33-inside");
             read.Close();
@@ -622,7 +628,7 @@ public partial class MainWindow : Window
             };
             await FilesPage.Open(One("Mine.zip"));
             await Ready(() => read.About == "1 file, with a password", "the locked ZIP");
-            Press("Garden plan.pdf");
+            await Press("Garden plan.pdf");
             await Ready(() => read.PdfDrawn, "the PDF in the locked ZIP");
             read.Close();
             Need(last == null, "reading failed");
