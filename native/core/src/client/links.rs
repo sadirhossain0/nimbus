@@ -259,6 +259,11 @@ impl Client {
         let item = self.tg.add_marker(&m).await?;
         let id = item.id;
         self.put(vec![item], vec![]);
+        // A bot that's being asked this very moment goes by the new list, not by the one it read a few seconds ago.
+        if let Some(c) = self.tg.storage_number() {
+            let at = m.get("at").and_then(Value::as_i64).unwrap_or(0);
+            lock(&self.links).lists.insert(c, (Instant::now(), Some(Listed { links, owner, at })));
+        }
         self.tg.pin("main", id).await?;
         let ids: Vec<i64> = old.iter().map(|i| i.id).collect();
         // One that stays is harmless: the newest counts.
