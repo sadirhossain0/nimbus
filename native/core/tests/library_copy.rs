@@ -46,7 +46,8 @@ async fn a_copy_follows_the_library() {
     assert_eq!((&to["again"], count(&drive)), (&json!(false), 0));
     let files = to["files"].as_u64().unwrap() as usize;
     let root = std::fs::canonicalize(&drive).unwrap().join("Nimbus library");
-    assert_eq!(to["dir"], json!(root));
+    // Windows writes the same path in a longer way there.
+    assert_eq!(to["dir"].as_str().unwrap(), root.to_str().unwrap().trim_start_matches(r"\\?\"));
     c.library_copy_to(&drive, true).unwrap();
     let b = until(&c, "finished", fine).await;
     assert_eq!((b["files"].as_u64().unwrap() as usize, count(&root)), (files, files));
