@@ -5,11 +5,11 @@ in a release yet.** The apps people use are still the ones in `src/`, `desktop/`
 
 | Part | Language | State |
 | --- | --- | --- |
-| `core/` | Rust | file format, vault, sign-in, and storing and reading files in Telegram; not yet callable from the apps |
-| Android and Android TV | Kotlin | not started |
-| Mac | Swift | not started |
-| Windows | C# | not started |
-| Linux | Rust | not started |
+| `core/` | Rust | file format, vault, sign-in, and storing and reading files in Telegram, and the calls for the first apps |
+| `android/` | Kotlin (Compose) | first version: sign in, browse, open, upload. Not made for TVs yet |
+| `mac/` | Swift (SwiftUI) | the same |
+| `windows/` | C# (WPF) | the same |
+| `linux/` | Rust (GTK 4) | the same |
 
 LG TVs and the website only run web apps, so the TypeScript app stays and both must read the same files.
 
@@ -20,7 +20,7 @@ text through two C functions (`core/include/nimbus_core.h`; Kotlin goes through 
 
 ```bash
 cd native/core
-cargo test
+cargo test --features demo   # demo: a made-up account that works without Telegram
 ```
 
 The expected answers in `core/tests/vectors` come from the TypeScript app. When its format changes,
@@ -29,6 +29,14 @@ The expected answers in `core/tests/vectors` come from the TypeScript app. When 
 ```bash
 UPDATE_VECTORS=1 npm test
 ```
+
+## The apps
+Each is only screens: calls wait for their answer, so apps make them on another thread and ask for
+`progress` meanwhile. They're called "Nimbus Preview", install beside the real Nimbus and keep their own
+sign-in, but **they work on your real files in Telegram**.
+
+`.github/workflows/native-apps.yml` builds all four, runs them on a made-up account (`--features demo`)
+with a picture of each screen, and leaves test versions to install under the run's Artifacts.
 
 ## Before a native app may replace a current one
 - Sign-in, vault, settings, saved library, watch progress and downloads carry over on update.

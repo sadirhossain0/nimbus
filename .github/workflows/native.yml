@@ -27,11 +27,21 @@ jobs:
       - uses: actions/checkout@v4
       - name: Engine tests
         working-directory: native/core
-        run: cargo test --locked && cargo build --release --locked
+        run: cargo test --locked --features demo && cargo build --release --locked
       - name: Reach Telegram itself, without an account
         if: runner.os == 'Linux'
         working-directory: native/core
         run: cargo test --locked --test telegram -- --ignored
+      # Throwaway accounts on Telegram's own test servers. Pull requests from forks get no key and skip this.
+      - name: Sign in, upload and download on Telegram's test network
+        if: runner.os == 'Linux'
+        working-directory: native/core
+        env:
+          NIMBUS_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          NIMBUS_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          if [ -z "$NIMBUS_API_ID" ] || [ -z "$NIMBUS_API_HASH" ]; then echo "::warning::No API key, so this wasn't tested"; exit 0; fi
+          timeout 300 cargo test --locked --features demo --test testnet -- --ignored --nocapture
       - name: Call it from Swift
         if: runner.os == 'macOS'
         working-directory: native
