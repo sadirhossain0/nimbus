@@ -17,9 +17,10 @@ public partial class FilesPage
     public async Task Send(string[] paths)
     {
         if (paths.Length == 0 || !loaded) return;
+        if (InVault && !VaultOpen) { Toast("Unlock the vault first"); return; }
         JsonArray? plan = null;
         // Outside a folder they go to the top one.
-        if (!await Main.Guarded(async () => plan = (await Engine.Ask("plan", new { paths, folder = place.Folder }))!.AsArray())) return;
+        if (!await Main.Guarded(async () => plan = (await Engine.Ask("plan", new { paths, folder = place.Folder, vault = InVault }))!.AsArray())) return;
         if (plan!.Count == 0) { Toast("There are no files in it"); return; }
         var taken = plan.Where(p => p!["existing"] != null).ToList();
         if (taken.Count > 0)
@@ -46,10 +47,13 @@ public partial class FilesPage
             foreach (var p in plan)
             {
                 var (path, name) = ((string)p["path"]!, (string)p["name"]!);
-                job.Title = plan.Count > 1 ? $"Uploading {name} ({sent + 1} of {plan.Count})" : $"Uploading {name}";
+                // The vault can be locked while it's still going: then its names aren't for everyone.
+                var hidden = (bool?)p["vault"] ?? false;
+                var said = hidden ? "a private file" : name;
+                job.Title = plan.Count > 1 ? $"Uploading {said} ({sent + 1} of {plan.Count})" : $"Uploading {said}";
                 job.Part = 0;
                 var film = await Film.Look(path);
-                try { await Engine.Ask("upload", new { path, name, folder = (string)p["folder"]!, replace = (string?)p["existing"], thumb = film?.Picture, video = film?.Video, op = job.Op }); }
+                try { await Engine.Ask("upload", new { path, name, folder = (string)p["folder"]!, replace = (string?)p["existing"], vault = hidden, thumb = film?.Picture, video = film?.Video, op = job.Op }); }
                 catch (Problem x) when (x.Code == "CANCELLED") { Toast("Upload stopped"); return; }
                 finally { if (film?.Picture is string t) TryDelete(t); }
                 sent++;
@@ -71,6 +75,7 @@ public partial class FilesPage
     private async Task Paste()
     {
         if (!loaded || InTrash) return;
+        if (InVault && !VaultOpen) { Toast("Unlock the vault first"); return; }
         try
         {
             if (Clipboard.ContainsFileDropList()) { await Send([.. Clipboard.GetFileDropList().Cast<string>()]); return; }
@@ -83,7 +88,7 @@ public partial class FilesPage
             if (png != null) await File.WriteAllBytesAsync(at, png.ToArray());
             else Film.Write(new FormatConvertedBitmap(picture, System.Windows.Media.PixelFormats.Bgr32, null, 0), at);
             JsonArray? plan = null;
-            if (await Main.Guarded(async () => plan = (await Engine.Ask("plan", new { paths = new[] { at }, folder = place.Folder }))!.AsArray()) && await Upload_([.. plan!.Select(p => p!)])) TryDelete(at);
+            if (await Main.Guarded(async () => plan = (await Engine.Ask("plan", new { paths = new[] { at }, folder = place.Folder, vault = InVault }))!.AsArray()) && await Upload_([.. plan!.Select(p => p!)])) TryDelete(at);
         }
         catch (Exception e) when (e is ExternalException or IOException or UnauthorizedAccessException) { Main.Tell(new("What was copied couldn't be read.", "PASTE")); }
     }
@@ -95,20 +100,26 @@ public partial class FilesPage
     {
         try
         {
-            var n = (await Engine.Ask("unfinished"))!.AsArray().Count;
+            var n = (await Engine.Ask("unfinished"))!.AsArray().Count + (await Unfinished()).Count;
             LeftText.Text = n == 1 ? "An upload didn't finish." : $"{n} uploads didn't finish.";
             Left.Visibility = n > 0 && sending == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
         catch (Problem) { }
     }
 
+    /// <summary>The vault's own uploads that stopped, while it's open.</summary>
+    private static async Task<JsonArray> Unfinished() => (await Engine.Ask("vault")) is JsonNode v && (string?)v["state"] == "open" ? v["unfinished"]!.AsArray() : [];
+
     private async void OnUnfinished(object sender, RoutedEventArgs e)
     {
-        JsonArray? all = null;
-        if (!await Main.Guarded(async () => all = (await Engine.Ask("unfinished"))!.AsArray())) return;
+        JsonArray? all = null, hidden = null;
+        if (!await Main.Guarded(async () => (all, hidden) = ((await Engine.Ask("unfinished"))!.AsArray(), await Unfinished()))) return;
         var body = new StackPanel();
         var w = new Asking(Main, "Unfinished uploads", "", "Close", new ScrollViewer { Content = body, MaxHeight = 360, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, no: null);
         Func<Task>? then = null;
+        foreach (var u in hidden!)
+            body.Children.Add(Line("Private file", $"{Nimbus.Words.Size((long)u!["done"]!)} of {Nimbus.Words.Size((long)u["size"]!)} sent. Upload the same file to the vault again to go on.",
+                [("Forget the vault's unfinished uploads", "\uE74D", async () => { await Main.Guarded(() => Engine.Ask("vaultDropUnfinished")); await LookForUnfinished(); })], act => { then = act; w.Finish(); }));
         foreach (var u in all!)
         {
             var there = (bool)u!["there"]!;
@@ -158,6 +169,13 @@ public partial class FilesPage
     {
         var d = new Microsoft.Win32.OpenFolderDialog { Multiselect = true, Title = "Upload a folder" };
         if (d.ShowDialog(Main) == true) await Send(d.FolderNames);
+    }
+    private void OnScan(object sender, RoutedEventArgs e) { if (!loaded || InTrash) return; if (InVault) Toast("Scans can't go straight into the vault. Save it somewhere else first."); else Scan.Open(place.Folder); }
+    /// <summary>The scan is stored.</summary>
+    public async Task Scanned()
+    {
+        Toast("The scan is saved");
+        await List(false);
     }
     private async void OnPaste(object sender, RoutedEventArgs e) => await Paste();
 

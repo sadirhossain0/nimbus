@@ -6,6 +6,11 @@ fn cancelled(p: &Problem) -> bool {
     p.code == "CANCELLED"
 }
 
+/// The vault's own uploads that stopped, while it's open.
+async fn private() -> Vec<Value> {
+    simple("vault").await.ok().filter(|v| v["state"] == "open").and_then(|v| v["unfinished"].as_array().cloned()).unwrap_or_default()
+}
+
 impl Ui {
     pub(super) fn connect_sending(self: &Rc<Self>) {
         self.action("upload-folder", |ui| if ui.showing_files() && ui.files.loaded.get() { ui.pick(true) });
@@ -60,8 +65,11 @@ impl Ui {
     /// Finds the files, asks about names that are taken, and uploads one after the other.
     async fn send_all(self: &Rc<Self>, paths: Vec<PathBuf>, only_for_this: Option<PathBuf>) {
         // Outside a folder they go to the top one.
-        let folder = self.files.place.borrow().folder.clone();
-        let mut plan = match ask(json!({ "call": "plan", "paths": paths, "folder": folder })).await {
+        let (folder, vault) = (self.files.place.borrow().folder.clone(), self.files.in_vault());
+        if vault && !self.files.vault_open() {
+            return self.files.toast("Unlock the vault first");
+        }
+        let mut plan = match ask(json!({ "call": "plan", "paths": paths, "folder": folder, "vault": vault })).await {
             Ok(p) => p.as_array().cloned().unwrap_or_default(),
             Err(p) => return self.trouble(p),
         };
@@ -94,13 +102,16 @@ impl Ui {
         let (many, mut sent) = (plan.len(), 0);
         let job = Job::new(f, "Uploading");
         for (i, p) in plan.iter().enumerate() {
+            // The vault can be locked while it's still going: then its names aren't for everyone.
+            let vault = p["vault"] == true;
             let name = text(p, "name");
-            job.say(&if many > 1 { format!("Uploading {name} ({} of {many})", i + 1) } else { format!("Uploading {name}") });
+            let said = if vault { "a private file" } else { &name };
+            job.say(&if many > 1 { format!("Uploading {said} ({} of {many})", i + 1) } else { format!("Uploading {said}") });
             let path = PathBuf::from(text(p, "path"));
             let film = if gio::content_type_guess(Some(&path), &[]).0.starts_with("video/") { self.film(&path).await } else { None };
             let (thumb, video) = film.unzip();
             let thumb = thumb.flatten();
-            let r = ask(json!({ "call": "upload", "path": path, "name": name, "folder": p["folder"], "replace": p["existing"], "thumb": thumb, "video": video, "op": job.op })).await;
+            let r = ask(json!({ "call": "upload", "path": path, "name": name, "folder": p["folder"], "replace": p["existing"], "vault": vault, "thumb": thumb, "video": video, "op": job.op })).await;
             if let Some(t) = thumb {
                 let _ = std::fs::remove_file(t);
             }
@@ -166,7 +177,7 @@ impl Ui {
     pub(super) fn look_for_unfinished(self: &Rc<Self>) {
         let ui = self.clone();
         glib::spawn_future_local(async move {
-            let n = simple("unfinished").await.ok().and_then(|a| a.as_array().map(Vec::len)).unwrap_or(0);
+            let n = simple("unfinished").await.ok().and_then(|a| a.as_array().map(Vec::len)).unwrap_or(0) + private().await.len();
             let f = &ui.files;
             f.left.set_title(&if n == 1 { "An upload didn't finish.".into() } else { format!("{n} uploads didn't finish.") });
             f.left.set_revealed(n > 0 && f.sending.get() == 0);
@@ -181,6 +192,20 @@ impl Ui {
             let view = adw::ToolbarView::builder().content(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).child(&group).build()).build();
             view.add_top_bar(&adw::HeaderBar::new());
             let d = adw::Dialog::builder().title("Unfinished uploads").content_width(460).child(&view).build();
+            for u in private().await {
+                let r = adw::ActionRow::builder().title("Private file").subtitle(format!("{} of {} sent. Upload the same file to the vault again to go on.", size(&u["done"]), size(&u["size"]))).build();
+                let b = gtk::Button::builder().icon_name("user-trash-symbolic").tooltip_text("Forget the vault's unfinished uploads").valign(gtk::Align::Center).css_classes(["flat"]).build();
+                let (ui, d) = (Rc::downgrade(&ui), d.downgrade());
+                b.connect_clicked(move |_| if let Some(ui) = ui.upgrade() {
+                    if let Some(d) = d.upgrade() { d.close(); }
+                    glib::spawn_future_local(async move {
+                        if let Err(p) = simple("vaultDropUnfinished").await { ui.trouble(p) }
+                        ui.look_for_unfinished();
+                    });
+                });
+                r.add_suffix(&b);
+                group.add(&r);
+            }
             for u in all {
                 let there = u["there"] == true;
                 let about = if there { format!("{} of {} sent", size(&u["done"]), size(&u["size"])) } else { "The file changed, or isn't where it was".into() };

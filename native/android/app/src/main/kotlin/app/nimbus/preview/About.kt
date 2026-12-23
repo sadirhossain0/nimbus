@@ -44,6 +44,8 @@ import org.json.JSONObject
 data class Wear(
     val theme: String = "system", val accent: String = "system", val accents: List<Accent> = emptyList(),
     val splitMB: Int = 1990, val checksums: Boolean = true, val thumbnails: Boolean = true, val autoUpdate: Boolean = true,
+    val rememberPosition: Boolean = true, val autoplayNext: Boolean = true,
+    val pin: Boolean = false, val lockOnOpen: Boolean = false, val protect: Boolean = false, val confirmDelete: Boolean = true, val biometric: Boolean = false,
 ) {
     data class Accent(val id: String, val name: String, val fill: Color, val light: Color, val dark: Color)
 
@@ -51,6 +53,8 @@ data class Wear(
         a.getString("theme"), a.getString("accent"),
         a.getJSONArray("accents").map { x -> Accent(x.getString("id"), x.getString("name"), colour(x, "fill"), colour(x, "light"), colour(x, "dark")) },
         a.getInt("splitMB"), a.getBoolean("checksums"), a.getBoolean("thumbnails"), a.getBoolean("autoUpdate"),
+        a.getBoolean("rememberPosition"), a.getBoolean("autoplayNext"),
+        a.getBoolean("pin"), a.getBoolean("lockOnOpen"), a.getBoolean("protect"), a.getBoolean("confirmDelete"), a.getBoolean("biometric"),
     )
 
     /** The scheme with the chosen colour in it. */
@@ -90,6 +94,7 @@ class Newer(a: JSONObject) {
 /** A screen over the files. */
 sealed interface Page {
     data object Settings : Page
+    data object Protection : Page
     data object Report : Page
     data object Newer : Page
     class WhatsNew(val version: String, val notes: List<Note>) : Page
@@ -100,6 +105,7 @@ fun Pages(m: Model, page: Page) {
     BackHandler { m.pages.removeLastOrNull() }
     when (page) {
         Page.Settings -> Settings(m)
+        Page.Protection -> Protection(m)
         Page.Report -> Report(m)
         Page.Newer -> m.newer?.let { NewerPage(m, it) }
         is Page.WhatsNew -> PageFrame("What's new in Nimbus ${page.version}", m) { Notes(page.notes) }
@@ -185,13 +191,21 @@ private fun Settings(m: Model) = PageFrame("Settings", m, side = false) {
         w.accents.forEach { Dot(it.id, it.name, it.fill) }
     }
 
+    Heading("Protection")
+    Line("PIN, app lock and vault", if (w.pin) "A PIN is set" else "No PIN is set", { m.pages.add(Page.Protection) })
+
     Heading("Uploads")
     Line("Split files larger than", splits.find { it.first == w.splitMB }?.second ?: "${w.splitMB} MB", { splitting = true })
     Turn("Make small pictures", "For photos and videos", w.thumbnails, "thumbnails")
     Turn("Keep a checksum", "Shows later whether a file is still the same", w.checksums, "checksums")
 
+    Heading("Playing")
+    Turn("Go on where I stopped", "For videos", w.rememberPosition, "rememberPosition")
+    Turn("Play the next video", "When one ends, the one after it in the list starts", w.autoplayNext, "autoplayNext")
+
     Heading("This device")
     Line("Pictures and opened files", m.kept?.let { "${size(it)}, kept here so they show at once" } ?: "Kept here so they show at once") { TextButton({ m.countKept(true) }, enabled = (m.kept ?: 0) > 0) { Text("Clear") } }
+    Line("Offline files", if (m.here.first == 0) "None. Open a file's menu and choose “Keep offline”." else "${count(m.here.first)}, ${size(m.here.second)}") { if (m.here.first > 0) TextButton(m::dropOffline) { Text("Remove all") } }
 
     Heading("About")
     Line("Check for a new version", when { m.checking -> "Checking…"; m.newest -> "Nimbus ${m.version} is the newest version"; else -> "This is Nimbus ${m.version}" }, { m.checkForNewer() })
@@ -217,9 +231,9 @@ private fun Settings(m: Model) = PageFrame("Settings", m, side = false) {
 private fun Color.luminanceOver() = 0.299f * red + 0.587f * green + 0.114f * blue > 0.6f
 
 @Composable
-fun Leaving(m: Model, close: () -> Unit) = AlertDialog(
+fun Leaving(m: Model, guard: Boolean = true, close: () -> Unit) = AlertDialog(
     close, title = { Text("Sign out of this device?") }, text = { Text("Your files stay in Telegram.") },
-    confirmButton = { TextButton({ close(); m.signOut() }) { Text("Sign out") } }, dismissButton = { TextButton(close) { Text("Cancel") } },
+    confirmButton = { TextButton({ close(); if (guard) m.allowed("Sign out") { m.signOut() } else m.signOut() }) { Text("Sign out") } }, dismissButton = { TextButton(close) { Text("Cancel") } },
 )
 
 @Composable

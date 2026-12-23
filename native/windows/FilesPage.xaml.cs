@@ -13,7 +13,7 @@ public partial class FilesPage : UserControl
 {
     /// <summary>Name for the engine ("home" is only here), icon, and its number in the overview.</summary>
     private static readonly (string View, string Icon)[] Views =
-        [("home", "\uE80F"), ("recent", "\uE81C"), ("favorites", "\uE734"), ("all", "\uE8FD"), ("photos", "\uE91B"), ("videos", "\uE714"), ("music", "\uE8D6"), ("documents", "\uE8A5"), ("trash", "\uE74D")];
+        [("home", "\uE80F"), ("recent", "\uE81C"), ("favorites", "\uE734"), ("all", "\uE8FD"), ("photos", "\uE91B"), ("videos", "\uE714"), ("places", "\uE707"), ("music", "\uE8D6"), ("documents", "\uE8A5"), ("vault", "\uE72E"), ("offline", "\uE896"), ("trash", "\uE74D")];
     private static readonly (string Id, string Words)[] Orders = [("newest", "Newest first"), ("oldest", "Oldest first"), ("name", "Name"), ("largest", "Largest first")];
 
     public MainWindow Main { get; set; } = null!;
@@ -23,11 +23,17 @@ public partial class FilesPage : UserControl
 
     /// <summary>What lies over the files while it's open.</summary>
     public PhotoPage Photo { get; }
+    public FilmPage Films { get; }
+    public MusicBar Music { get; }
     private readonly EditPage editor;
     public EditPage Editor => editor;
     private Memories? memories;
     private string remembered = "";
-    private bool Viewing => Photo.IsVisible || editor.IsVisible;
+    public ReadPage Read { get; }
+    public MapPage Map { get; }
+    public ScanPage Scan { get; }
+    public bool Covered => Viewing;
+    private bool Viewing => Scan.IsVisible || Read.IsVisible || Photo.IsVisible || Films.IsVisible || editor.IsVisible;
 
     private Place place = new("home");
     private readonly Stack<Place> before = new();
@@ -46,11 +52,22 @@ public partial class FilesPage : UserControl
     {
         InitializeComponent();
         (Photo, editor) = (new(this) { Visibility = Visibility.Collapsed }, new(this) { Visibility = Visibility.Collapsed });
-        foreach (UIElement x in new UIElement[] { Photo, editor })
+        Films = new(this) { Visibility = Visibility.Collapsed };
+        Read = new(this) { Visibility = Visibility.Collapsed };
+        Scan = new(this) { Visibility = Visibility.Collapsed };
+        Music = new(this);
+        MapPlace.Content = Map = new(this) { Visibility = Visibility.Collapsed };
+        Music.Panel.IsVisibleChanged += (_, _) => Map.Margin = new(0, 0, Music.Panel.IsVisible ? Music.Panel.Width : 0, 0);
+        MusicPlace.Child = Music.Bar;
+        Grid.SetColumn(Music.Panel, 1);
+        Music.Panel.HorizontalAlignment = HorizontalAlignment.Right;
+        All.Children.Add(Music.Panel);
+        foreach (UIElement x in new UIElement[] { Photo, editor, Films, Read, Scan })
         {
             Grid.SetColumnSpan(x, 2);
             Panel.SetZIndex(x, 1);
             All.Children.Add(x);
+            x.IsVisibleChanged += (_, _) => Map.Cover(Viewing);
         }
         Jobs.ItemsSource = jobs;
         foreach (var (id, words) in Orders)
@@ -65,11 +82,12 @@ public partial class FilesPage : UserControl
             };
             Sorts.Items.Add(item);
         }
-        Loaded += (_, _) => { Window.GetWindow(this).PreviewKeyDown += OnWindowKey; Window.GetWindow(this).PreviewMouseDown += (_, e) => { if (e.ChangedButton == MouseButton.XButton1 && IsVisible) { if (editor.IsVisible) return; if (Photo.IsVisible) Photo.Close(); else GoBack(); } }; };
+        Loaded += (_, _) => { Window.GetWindow(this).PreviewKeyDown += OnWindowKey; Window.GetWindow(this).PreviewMouseDown += (_, e) => { if (e.ChangedButton == MouseButton.XButton1 && IsVisible) { if (editor.IsVisible) return; if (Scan.IsVisible) _ = Scan.Back(); else if (Read.IsVisible) Read.Back(); else if (Photo.IsVisible) Photo.Close(); else if (Films.IsVisible) Films.Close(); else GoBack(); } }; };
     }
 
     private string Words => SearchBox.Text.Trim();
     /// <summary>On the first page, with nothing being looked for.</summary>
+    private bool OnMap => place.View == "places" && Words == "" && !picks.Any;
     private bool AtStart => place.View == "home" && Words == "" && !picks.Any;
 
     // ---- loading ---------------------------------------------------------------------------------
@@ -92,6 +110,15 @@ public partial class FilesPage : UserControl
         before.Clear();
         editor.Leave();
         if (Photo.IsVisible) Photo.Close();
+        if (Films.IsVisible) Films.Close();
+        if (Read.IsVisible) Read.Close();
+        vault = "";
+        if (word != null) word.Password = "";
+        shut?.Say("");
+        ShowDoor(false);
+        Scan.Forget();
+        Music.Stop();
+        Map.Forget();
         memories = null;
         SearchBox.Text = "";
         picks = new();
@@ -141,9 +168,11 @@ public partial class FilesPage : UserControl
         UploadMore.IsEnabled = FilterButton.IsEnabled = Upload.IsEnabled = SearchBox.IsEnabled = loaded;
         Busy.Visibility = refreshing ? Visibility.Visible : Visibility.Hidden;
         SearchHint.Visibility = SearchBox.Text == "" ? Visibility.Visible : Visibility.Collapsed;
-        LookButton.Visibility = Sort.Visibility = AtStart ? Visibility.Collapsed : Visibility.Visible;
+        LookButton.Visibility = Sort.Visibility = AtStart || OnMap || InVault && !VaultOpen ? Visibility.Collapsed : Visibility.Visible;
         FilterButton.SetResourceReference(ForegroundProperty, picks.Any ? "AccentTextFillColorPrimaryBrush" : "TextFillColorPrimaryBrush");
-        Upload.Visibility = UploadMore.Visibility = FolderButton.Visibility = place.View is "home" or "folder" ? Visibility.Visible : Visibility.Collapsed;
+        FolderButton.Visibility = place.View is "home" or "folder" ? Visibility.Visible : Visibility.Collapsed;
+        LockButton.Visibility = InVault && VaultOpen ? Visibility.Visible : Visibility.Collapsed;
+        Upload.Visibility = UploadMore.Visibility = place.View is "home" or "folder" || InVault && VaultOpen ? Visibility.Visible : Visibility.Collapsed;
         FolderButton.IsEnabled = loaded;
         LookButton.Content = likes.Grid ? "\uE8FD" : "\uE80A";
         LookButton.ToolTip = likes.Grid ? "Show as a list (Ctrl+2)" : "Show as tiles (Ctrl+1)";
@@ -182,6 +211,7 @@ public partial class FilesPage : UserControl
     private async Task Move(Place to)
     {
         place = to;
+        Map.Leave();
         // What was looked for belongs to the place before.
         SearchBox.TextChanged -= OnSearch;
         SearchBox.Text = "";
@@ -210,8 +240,36 @@ public partial class FilesPage : UserControl
         await Main.Guarded(async () =>
         {
             var over = (await Engine.Ask("overview"))!;
+            if (mine != turn) return;
+            vault = (string?)over["vault"] ?? "none";
+            Update();
+            ShowDoor(at.View == "vault" && !VaultOpen);
+            if (at.View == "vault" && !VaultOpen)
+            {
+                ShowSide(over);
+                ShowChips(null);
+                (Entries, Shown, filtered) = ([], (at, words), false);
+                Pick([]);
+                TrashNote.Visibility = Note.Visibility = Visibility.Collapsed;
+                Map.Leave();
+                Lay(true);
+                return;
+            }
             var home = at.View == "home" && words == "" && !filters.Any;
-            var list = home ? over : (await Engine.Ask("list", new { view = at.View == "home" ? "all" : at.View, folder = at.Folder, query = words, filters = filters.Request(), sort = likes.Sort }))!;
+            if (at.View == "places" && words == "" && !filters.Any)
+            {
+                if (mine != turn) return;
+                ShowSide(over);
+                ShowChips(null);
+                (Entries, Shown, filtered) = ([], (at, words), false);
+                Pick([]);
+                TrashNote.Visibility = Note.Visibility = Visibility.Collapsed;
+                Lay(true);
+                await Map.Show();
+                return;
+            }
+            Map.Leave();
+            var list = home ? over : (await Engine.Ask("list", new { view = at.View switch { "home" => "all", "places" => "photos", var v => v }, folder = at.Folder, query = words, filters = filters.Request(), sort = likes.Sort }))!;
             var old = home ? await Engine.Ask("memories") : null;
             var entries = await Task.Run(() => list["folders"]!.AsArray().Select(f => (Entry)FolderEntry.From(f!)).Concat(list[home ? "recent" : "files"]!.AsArray().Select(f => FileEntry.From(f!))).ToList());
             if (mine != turn) return;
@@ -230,6 +288,8 @@ public partial class FilesPage : UserControl
             if (entries.Count > 0) Note.Visibility = Visibility.Collapsed;
             else if (words != "" || filters.Any) Say("\uE721", "Nothing found", filters.Any || list["understood"]?.AsArray().Count > 0 ? "No file here is like that." : $"No file here is called “{words}”.");
             else if (at.View is "home" or "folder") Say("\uE8B7", home ? "No files yet" : "This folder is empty", "Drop files here, or press Upload.");
+            else if (at.View == "vault") Say("\uE72E", "Your vault is empty", "Files you add here are encrypted on this computer before they're uploaded.");
+            else if (at.View == "offline") Say("\uE896", "No offline files", "Right-click a file and choose “Keep offline” to use it without internet.");
             else if (at.View == "trash") Say("\uE74D", "The trash is empty", "");
             else Say(Views.First(v => v.View == at.View).Icon, $"No {at.Title.ToLower()} yet", "");
             Lay(top);
@@ -252,7 +312,7 @@ public partial class FilesPage : UserControl
             if (home && files.Count > 0) rows.Add(new Heading("Recent"));
             Bands(files);
         }
-        else rows.AddRange(Entries.Select(e => e is FolderEntry f ? (object)new FolderLine(f) : new FileLine((FileEntry)e, at.View != "folder" || words != "" || filtered)));
+        else rows.AddRange(Entries.Select(e => e is FolderEntry f ? (object)new FolderLine(f) : new FileLine((FileEntry)e, at.View != "vault" && (at.View != "folder" || words != "" || filtered))));
         var scroll = Rows.Template.FindName("Scroll", Rows) as ScrollViewer;
         var was = top ? 0 : scroll?.VerticalOffset ?? 0;
         Rows.ItemsSource = rows;
@@ -357,7 +417,9 @@ public partial class FilesPage : UserControl
         // In the trash nothing opens.
         if (InTrash) return;
         if (f is { Kind: "photo", Complete: true, Older: false }) Photo.Open(f, Entries);
-        else await OpenOutside(f);
+        else if (f is { Kind: "video", Complete: true, Older: false }) { Music.Pause(); Films.Open(f, Entries); }
+        else if (f is { Kind: "audio", Complete: true, Older: false }) Music.Open(f, Entries);
+        else if (!f.Complete || !Read.Open(f)) await OpenOutside(f);
     }
     /// <summary>In the app Windows opens this kind of file with.</summary>
     public async Task OpenOutside(FileEntry f)
@@ -383,7 +445,7 @@ public partial class FilesPage : UserControl
         });
     }
 
-    private async void Toast(string words, (string, object)? back = null)
+    public async void Toast(string words, (string, object)? back = null)
     {
         undo = back;
         Undo.Visibility = back == null ? Visibility.Collapsed : Visibility.Visible;
@@ -430,7 +492,7 @@ public partial class FilesPage : UserControl
         if (all.Count == 1 && !InTrash && x is FileEntry f)
         {
             Add("Save a copy…", "\uE792", async () => await SaveCopy(f));
-            if (place != new Place("folder", f.Folder)) Add("Show in its folder", "\uE8B7", () => Go(new("folder", f.Folder)));
+            if (!f.Vault && place != new Place("folder", f.Folder)) Add("Show in its folder", "\uE8B7", () => Go(new("folder", f.Folder)));
         }
         if (menu.Items.Count > 0) menu.Items.Add(new Separator());
         foreach (var (words, icon, act) in Acts(all))
@@ -461,7 +523,8 @@ public partial class FilesPage : UserControl
         b.ContextMenu.IsOpen = true;
     }
     private async void OnSignOut(object sender, RoutedEventArgs e) => await ConfirmSignOut();
-    private async Task ConfirmSignOut()
+    private async Task ConfirmSignOut() { if (await Allowed("Sign out")) await SignOutWindow(); }
+    public async Task SignOutWindow()
     {
         if (MessageBox.Show(Main, "Sign out of this computer?\n\nYour files stay in Telegram.", "Nimbus", MessageBoxButton.OKCancel) == MessageBoxResult.OK) await Main.SignOut();
     }
@@ -494,13 +557,18 @@ public partial class FilesPage : UserControl
         if (Viewing)
         {
             if (Keyboard.FocusedElement is (System.Windows.Controls.MenuItem or System.Windows.Controls.ContextMenu)) return;
-            if (editor.IsVisible) { if (key == Key.Escape) { editor.Leave(); e.Handled = true; } }
-            else if ((held, key) is (ModifierKeys.Alt, Key.Left)) { Photo.Close(); e.Handled = true; }
-            else if (held is ModifierKeys.None or ModifierKeys.Shift) e.Handled = Photo.Press(key);
+            if (Scan.IsVisible) e.Handled = Scan.Press(key, held);
+            else if (Read.IsVisible) e.Handled = Read.Press(key, held);
+            else if (editor.IsVisible) { if (key == Key.Escape) { editor.Leave(); e.Handled = true; } }
+            else if ((held, key) is (ModifierKeys.Alt, Key.Left)) { if (Films.IsVisible) Films.Close(); else Photo.Close(); e.Handled = true; }
+            else if (held is ModifierKeys.None or ModifierKeys.Shift) e.Handled = Films.IsVisible ? Films.Press(key) : Photo.Press(key);
             return;
         }
         switch (held, key)
         {
+            case (_, Key.MediaPlayPause) when Music.Deck != null: Music.Toggle(); break;
+            case (_, Key.MediaNextTrack) when Music.Deck != null: Music.Step("next"); break;
+            case (_, Key.MediaPreviousTrack) when Music.Deck != null: Music.Step("back"); break;
             case (ModifierKeys.None, Key.F5) or (ModifierKeys.Control, Key.R): OnRefresh(this, e); break;
             case (ModifierKeys.Control, Key.F): SearchBox.Focus(); SearchBox.SelectAll(); break;
             case (ModifierKeys.Control | ModifierKeys.Shift, Key.N): if (loaded && FolderButton.IsVisible) OnNewFolder(this, e); break;

@@ -33,6 +33,20 @@ pub struct Settings {
     pub checksums: bool,
     pub thumbnails: bool,
     pub auto_update: bool,
+    /// Films go on where they were stopped.
+    pub remember_position: bool,
+    /// After a video, the next one in the list.
+    pub autoplay_next: bool,
+    /// How fast videos play: 1 is normal.
+    pub speed: f64,
+    /// Before files go to the trash.
+    pub confirm_delete: bool,
+    /// With a PIN: asked for when the app opens, and before files are deleted or renamed and before signing out.
+    pub lock_on_open: bool,
+    pub protect: bool,
+    /// A fingerprint or face will do instead, where the system has that.
+    pub biometric: bool,
+    pin: Option<Pin>,
     /// The version whose notes were seen, one the person doesn't want, and when GitHub was last asked.
     seen: String,
     pub skipped: String,
@@ -40,7 +54,7 @@ pub struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { theme: "system".into(), accent: "system".into(), split_mb: 1990, checksums: true, thumbnails: true, auto_update: true, seen: String::new(), skipped: String::new(), checked: 0 }
+        Settings { theme: "system".into(), accent: "system".into(), split_mb: 1990, checksums: true, thumbnails: true, auto_update: true, remember_position: true, autoplay_next: true, speed: 1.0, confirm_delete: true, lock_on_open: false, protect: false, biometric: false, pin: None, seen: String::new(), skipped: String::new(), checked: 0 }
     }
 }
 
@@ -56,6 +70,11 @@ pub fn settings() -> Settings {
     lock(&KEPT).as_ref().map(|k| k.1.clone()).unwrap_or_default()
 }
 
+/// The app's own folder, which stays.
+pub(crate) fn home() -> Option<PathBuf> {
+    lock(&KEPT).as_ref().and_then(|k| Some(k.0.parent()?.to_path_buf()))
+}
+
 /// Changes what's in `set`, and answers with all of them, and the `accents` to pick from. `at` is needed once: a file of the app's own, that stays after sign-out.
 pub fn set(at: Option<PathBuf>, set: Map<String, Value>) -> Result<Value, String> {
     let mut kept = lock(&KEPT);
@@ -66,12 +85,14 @@ pub fn set(at: Option<PathBuf>, set: Map<String, Value>) -> Result<Value, String
     let (at, s) = kept.as_mut().ok_or("The settings haven't been read yet.")?;
     if !set.is_empty() {
         let mut all = json!(s);
-        all.as_object_mut().unwrap().extend(set);
+        // The PIN has its own calls, which ask for the one before.
+        all.as_object_mut().unwrap().extend(set.into_iter().filter(|s| s.0 != "pin"));
         let new: Settings = serde_json::from_value(all).map_err(|_| "That isn't a setting.")?;
         write(at, &new)?;
         *s = new;
     }
     let mut all = json!(s);
+    all["pin"] = s.pin.is_some().into();
     all["accents"] = ACCENTS.map(|[id, name, fill, light, dark]| json!({ "id": id, "name": name, "fill": fill, "light": light, "dark": dark })).into();
     Ok(all)
 }
@@ -81,6 +102,78 @@ fn write(at: &Path, s: &Settings) -> Result<(), String> {
         .and_then(|()| std::fs::write(&part, json!(s).to_string()))
         .and_then(|()| std::fs::rename(&part, at))
         .map_err(|e| format!("This device couldn't keep your settings: {e}"))
+}
+
+// ---- the PIN ------------------------------------------------------------------------------------
+
+/// Keeps people who pick up this device out of the app. It doesn't encrypt anything: the vault does that.
+#[derive(Clone, Serialize, Deserialize)]
+struct Pin {
+    salt: String,
+    hash: String,
+    #[serde(default)]
+    wrong: u32,
+    /// No tries before this.
+    #[serde(default)]
+    until: i64,
+}
+const PIN_ROUNDS: u32 = 150_000;
+/// Wrong tries before there's a wait, which doubles from half a minute to an hour.
+const PIN_TRIES: u32 = 5;
+
+fn pin_hash(pin: &str, salt: &str) -> String {
+    pbkdf2::pbkdf2_hmac_array::<sha2::Sha256, 32>(pin.as_bytes(), salt.as_bytes(), PIN_ROUNDS).iter().map(|b| format!("{b:02x}")).collect()
+}
+fn keep_pin(change: impl FnOnce(&mut Settings)) -> Result<(), String> {
+    let mut kept = lock(&KEPT);
+    let (at, s) = kept.as_mut().ok_or("The settings haven't been read yet.")?;
+    let mut new = s.clone();
+    change(&mut new);
+    write(at, &new)?;
+    *s = new;
+    Ok(())
+}
+/// An error says what to tell the person.
+pub fn pin_check(pin: &str) -> Result<(), String> {
+    // One try at a time, or the wait could be gone around.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = lock(&ONE);
+    let Some(p) = settings().pin else { return Ok(()) };
+    let left = p.until - now();
+    // A clock that was turned back can't make it longer than the longest wait.
+    if left > 0 && left <= 3_600_000 {
+        let s = (left + 999) / 1000;
+        return Err(if s > 90 { format!("Too many wrong tries. Try again in {} minutes.", (s + 59) / 60) } else { format!("Too many wrong tries. Try again in {s} seconds.") });
+    }
+    let right = pin_hash(pin, &p.salt) == p.hash;
+    if !right || p.wrong > 0 {
+        keep_pin(|s| if let Some(p) = &mut s.pin {
+            p.wrong = if right { 0 } else { p.wrong + 1 };
+            p.until = if p.wrong < PIN_TRIES { 0 } else { now() + (30_000i64 << (p.wrong - PIN_TRIES).min(7)).min(3_600_000) };
+        })?;
+    }
+    if right { Ok(()) } else { Err("That PIN isn't right.".into()) }
+}
+/// `pin` is the one there is. Without a `new` one there's none any more, and nothing asks for it.
+pub fn pin_set(pin: Option<&str>, new: Option<&str>) -> Result<(), String> {
+    pin_check(pin.unwrap_or_default())?;
+    if new.is_some_and(|n| !(4..=8).contains(&n.len()) || !n.bytes().all(|b| b.is_ascii_digit())) {
+        return Err("A PIN is 4 to 8 digits.".into());
+    }
+    let made = new.map(|n| {
+        let salt: String = crate::telegram::random::<16>().iter().map(|b| format!("{b:02x}")).collect();
+        Pin { hash: pin_hash(n, &salt), salt, wrong: 0, until: 0 }
+    });
+    keep_pin(|s| {
+        if made.is_none() {
+            (s.lock_on_open, s.protect, s.biometric) = (false, false, false);
+        }
+        s.pin = made;
+    })
+}
+/// Signing out: the next person here chooses their own.
+pub fn pin_forget() {
+    let _ = keep_pin(|s| (s.pin, s.lock_on_open, s.protect, s.biometric) = (None, false, false, false));
 }
 
 // ---- versions and their notes ------------------------------------------------------------------

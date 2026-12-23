@@ -5,7 +5,8 @@ import SwiftUI
 struct Wear {
     struct Accent: Identifiable { let id: String, name: String, fill: Color, light: Color, dark: Color }
     var theme = "system", accent = "system", accents: [Accent] = []
-    var splitMB = 1990, checksums = true, thumbnails = true, autoUpdate = true
+    var splitMB = 1990, checksums = true, thumbnails = true, autoUpdate = true, rememberPosition = true, autoplayNext = true
+    var pin = false, lockOnOpen = false, protect = false, confirmDelete = true, biometric = false
 
     init(_ a: [String: Any] = [:]) {
         theme = a["theme"] as? String ?? theme
@@ -18,6 +19,13 @@ struct Wear {
         checksums = a["checksums"] as? Bool ?? checksums
         thumbnails = a["thumbnails"] as? Bool ?? thumbnails
         autoUpdate = a["autoUpdate"] as? Bool ?? autoUpdate
+        rememberPosition = a["rememberPosition"] as? Bool ?? rememberPosition
+        autoplayNext = a["autoplayNext"] as? Bool ?? autoplayNext
+        pin = a["pin"] as? Bool ?? pin
+        lockOnOpen = a["lockOnOpen"] as? Bool ?? lockOnOpen
+        protect = a["protect"] as? Bool ?? protect
+        confirmDelete = a["confirmDelete"] as? Bool ?? confirmDelete
+        biometric = a["biometric"] as? Bool ?? biometric
     }
 
     var mine: Accent? { accents.first { $0.id == accent } }
@@ -86,6 +94,7 @@ extension Model {
 
     /// Once the files are on screen: the notes after an update, and a look for a newer version twice a day.
     func opened() async {
+        followBackups()
         guard let a = try? await Engine.object("about", ["opened": true]) else { return }
         if a["updated"] as? Bool == true, !demo { showNotes(a) }
         // Nobody asked for this one, so a problem with it isn't shown.
@@ -147,8 +156,8 @@ extension Model {
     func useQR() {
         dots = []
         step = .qr
-        scanning?.cancel()
-        scanning = Task {
+        asksCode?.cancel()
+        asksCode = Task {
             let fine = await guarded {
                 // Each code works for half a minute. Asking again also says whether it was scanned.
                 while !Task.isCancelled, self.step == .qr {
@@ -163,7 +172,7 @@ extension Model {
         }
     }
     func usePhone() {
-        scanning?.cancel()
+        asksCode?.cancel()
         step = .phone
     }
 }
@@ -306,9 +315,13 @@ struct ReportSheet: View {
 }
 
 /// The window behind ⌘,
+/// `count`, where something else has that name.
+private func inFiles(_ n: Int) -> String { count(n) }
+
 struct SettingsView: View {
     @ObservedObject var model: Model
     @State private var kept: Int64?
+    @State private var here = (files: 0, bytes: Int64(0))
     @State private var leaving = false
 
     private static let splits = [(100, "100 MB"), (500, "500 MB"), (1024, "1 GB"), (1536, "1.5 GB"), (1990, "1.9 GB"), (3990, "3.9 GB (Telegram Premium)")]
@@ -322,9 +335,11 @@ struct SettingsView: View {
         TabView(selection: $model.tab) {
             general.tabItem { Label("General", systemImage: "gearshape") }.tag("general")
             uploads.tabItem { Label("Uploads", systemImage: "arrow.up.doc") }.tag("uploads")
+            BackupSettings(model: model).tabItem { Label("Backup", systemImage: "externaldrive.badge.timemachine") }.tag("backup")
+            Protection(model: model).tabItem { Label("Protection", systemImage: "lock") }.tag("protection")
             account.tabItem { Label("Account", systemImage: "person.crop.circle") }.tag("account")
         }
-        .frame(width: 480, height: 340)
+        .frame(width: 520, height: 400)
         .tint(model.wear.colour)
         .task { await count() }
     }
@@ -354,6 +369,16 @@ struct SettingsView: View {
                     Text("Pictures and opened files")
                     Text("\(kept.map { size($0) } ?? "…"), kept on this Mac so they show at once").font(.caption).foregroundStyle(.secondary)
                 }
+                LabeledContent {
+                    Button("Remove All") { Task { if await model.guarded({ _ = try await Engine.ask("dropOffline") }) { await count(); await model.show() } } }.disabled(here.files == 0)
+                } label: {
+                    Text("Offline files")
+                    Text(here.files == 0 ? "None. Right-click a file and choose “Keep Offline”." : "\(inFiles(here.files)), \(size(here.bytes))").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Section("Playing") {
+                Toggle("Continue videos where I stopped", isOn: bind(\.rememberPosition, "rememberPosition"))
+                Toggle("Play the next video when one ends", isOn: bind(\.autoplayNext, "autoplayNext"))
             }
         }
         .formStyle(.grouped)
@@ -396,11 +421,15 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .confirmationDialog("Sign out of this Mac?", isPresented: $leaving) {
-            Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
+            Button("Sign Out", role: .destructive) { Task { if await model.allowed("Sign out") { await model.signOut() } } }
         } message: { Text("Your files stay in Telegram.") }
     }
 
     private func count(clear: Bool = false) async {
-        await model.guarded { kept = (try await Engine.object("kept", ["clear": clear])["bytes"] as? NSNumber)?.int64Value }
+        await model.guarded {
+            kept = (try await Engine.object("kept", ["clear": clear])["bytes"] as? NSNumber)?.int64Value
+            let o = try await Engine.object("overview")["offline"] as? [String: Any] ?? [:]
+            here = (o["files"] as? Int ?? 0, (o["bytes"] as? NSNumber)?.int64Value ?? 0)
+        }
     }
 }

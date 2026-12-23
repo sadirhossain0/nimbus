@@ -41,13 +41,14 @@ struct NimbusApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("New Folder") { model.asking = .newFolder(model.place.folder) }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!model.canAdd)
                 Button("Upload…") { model.pick() }.keyboardShortcut("o").disabled(!model.loaded || model.inTrash)
+                Button("Scan a Document…") { model.scanner.start(model.place.folder) }.disabled(!model.canAdd || model.scanning)
                 Button("Get Info") { if let f = model.pickedFiles.first { Task { await model.details(f) } } }.keyboardShortcut("i").disabled(model.picked.count != 1 || model.pickedFiles.count != 1)
                 Button("Refresh") { Task { await model.refresh() } }.keyboardShortcut("r").disabled(!model.ready || model.refreshing)
             }
             CommandGroup(after: .pasteboard) {
                 Divider()
                 Button("Rename…") { model.rename(model.picked) }.disabled(model.picked.isEmpty || model.inTrash)
-                Button("Move to Trash") { let all = model.picked; Task { await model.trash(all) } }.keyboardShortcut(.delete).disabled(model.picked.isEmpty || model.inTrash)
+                Button(model.place.view == "vault" ? "Delete for Good…" : "Move to Trash") { let all = model.picked; Task { await model.trash(all) } }.keyboardShortcut(.delete).disabled(model.picked.isEmpty || model.inTrash)
                 Divider()
                 Button("Find") { model.find() }.keyboardShortcut("f").disabled(!model.ready)
                 Button("Filters…") { model.filtering = true }.keyboardShortcut("f", modifiers: [.command, .shift]).disabled(!model.loaded)
@@ -76,10 +77,13 @@ struct Main: View {
             switch model.step {
             case .loading: ProgressView()
             case .files: Files(model: model)
+            case .lock: LockPage(model: model)
             default: SignIn(model: model).id(model.step)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Hidden, minimised, covered, or behind the Mac's own lock.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeOcclusionStateNotification)) { _ in model.away(!NSApp.occlusionState.contains(.visible)) }
         .alert(model.trouble?.text ?? "", isPresented: Binding(get: { model.trouble != nil }, set: { if !$0 { model.trouble = nil } }), presenting: model.trouble) { t in
             Button("OK") {}.keyboardShortcut(.defaultAction)
             Button("Copy Details") {

@@ -144,11 +144,20 @@ public partial class FilesPage
             var on = files.All(f => f.Favorite);
             yield return (on ? "Remove from favorites" : "Add to favorites", on ? "\uE735" : "\uE734", async () => await Favorite(files));
             yield return (files.Count == 1 ? "Tags and note…" : "Add tags…", "\uE8EC", async () => await EditTags(files));
-            yield return ("Move to…", "\uE8DE", async () => await Put(files, false));
-            yield return ("Copy to…", "\uE8C8", async () => await Put(files, true));
+            if (files.All(f => f.Complete))
+            {
+                var here = files.All(f => f.Offline);
+                yield return (!here ? "Keep offline" : files.Count == 1 ? "Remove offline copy" : "Remove offline copies", here ? "\uE738" : "\uE896", async () => await KeepOffline(files));
+            }
+            if (!files[0].Vault)
+            {
+                yield return ("Move to…", "\uE8DE", async () => await Put(files, false));
+                yield return ("Copy to…", "\uE8C8", async () => await Put(files, true));
+                yield return ("Make a ZIP…", "\uF012", async () => await MakeZip(files));
+            }
         }
         if (all.Count == 1 || files.Count == all.Count) yield return ("Rename… (F2)", "\uE8AC", async () => await Rename(all));
-        yield return ("Move to trash (Delete)", "\uE74D", async () => await Trash(all));
+        yield return (files is [{ Vault: true }, ..] ? "Delete for good… (Delete)" : "Move to trash (Delete)", "\uE74D", async () => await Trash(all));
     }
 
     // ---- changes ---------------------------------------------------------------------------------
@@ -172,11 +181,18 @@ public partial class FilesPage
         await Change("Changing favorites", "favorite", new { keys = Keys(files), on }, _ => Toast(on ? "Added to favorites" : "Removed from favorites"));
     }
 
+    /// <summary>Copies on this computer, or none of them any more if they're all here.</summary>
+    public async Task KeepOffline(IReadOnlyList<FileEntry> files)
+    {
+        if (files.All(f => f.Offline)) await Change("Removing offline copies", "dropOffline", new { keys = Keys(files) }, _ => Toast(files.Count == 1 ? "Offline copy removed" : "Offline copies removed"));
+        else await Change("Saving for offline", "keepOffline", new { keys = Keys(files) }, _ => Toast(files.Count == 1 ? $"“{files[0].Name}” opens without internet now" : $"{Nimbus.Words.Count(files.Count)} open without internet now"));
+    }
+
     public async Task Trash(IReadOnlyList<Entry> all)
     {
         foreach (var d in all.OfType<FolderEntry>())
         {
-            if (!await Ask($"Delete “{d.Name}”?", "Everything in it goes to the trash.", "Delete")) continue;
+            if (!await Ask($"Delete “{d.Name}”?", "Everything in it goes to the trash.", "Delete") || !await Allowed("Delete folder")) continue;
             await Change("Moving to the trash", "deleteFolder", new { path = d.Id }, a =>
             {
                 Moved(d.Id, null);
@@ -184,7 +200,11 @@ public partial class FilesPage
             });
         }
         var files = FilesOf(all);
-        if (files.Count > 0) await Change("Moving to the trash", "trash", new { keys = Keys(files) }, _ => Toast($"{Of(files)} moved to the trash", ("restore", new { keys = Keys(files) })));
+        if (files.Count == 0) return;
+        if (files[0].Vault) { await DeletePrivate(files); return; }
+        if (Setting("confirmDelete") && !await Ask($"Move {Of(files)} to the trash?", "You can put it back from the trash.", "Move to trash")) return;
+        if (!await Allowed($"Delete {Nimbus.Words.Count(files.Count)}")) return;
+        await Change("Moving to the trash", "trash", new { keys = Keys(files) }, _ => Toast($"{Of(files)} moved to the trash", ("restore", new { keys = Keys(files) })));
     }
 
     public Task Restore(IReadOnlyList<FileEntry> files) => Change("Restoring", "restore", new { keys = Keys(files) }, _ => Toast($"{Of(files)} restored"));
@@ -192,7 +212,7 @@ public partial class FilesPage
     /// <summary>Without files, everything in the trash.</summary>
     private async Task DeleteForever(IReadOnlyList<FileEntry>? files)
     {
-        if (!await Ask(files == null ? "Empty the trash?" : $"Delete {Of(files)} for good?", "This deletes from Telegram and can't be undone.", files == null ? "Empty trash" : "Delete for good")) return;
+        if (!await Ask(files == null ? "Empty the trash?" : $"Delete {Of(files)} for good?", "This deletes from Telegram and can't be undone.", files == null ? "Empty trash" : "Delete for good") || !await Allowed(files == null ? "Empty trash" : "Delete forever")) return;
         await Change("Deleting", "deleteForever", files == null ? new { } : new { keys = Keys(files) }, _ => Toast("Deleted for good"));
     }
 
@@ -213,7 +233,7 @@ public partial class FilesPage
 
     // ---- windows that ask ------------------------------------------------------------------------
 
-    private async Task<bool> Ask(Asking w)
+    public async Task<bool> Ask(Asking w)
     {
         if (!Main.Walking) return w.ShowDialog() == true;
         w.Show();
@@ -247,12 +267,12 @@ public partial class FilesPage
     {
         if (all is [FolderEntry d])
         {
-            if (await AskName("Rename folder", "Rename", d.Name) is string name)
+            if (await AskName("Rename folder", "Rename", d.Name) is string name && await Allowed("Rename folder"))
                 await Change("Renaming", "renameFolder", new { path = d.Id, name }, a => Moved(d.Id, (string)a!["path"]!));
         }
         else if (all is [FileEntry f])
         {
-            if (await AskName("Rename", "Rename", f.Name, true) is string name) await Change("Renaming", "rename", new { key = f.Id, name });
+            if (await AskName("Rename", "Rename", f.Name, true) is string name && await Allowed("Rename file")) await Change("Renaming", "rename", new { key = f.Id, name });
         }
         else if (all.Count > 1 && all.All(e => e is FileEntry)) await RenameMany(FilesOf(all));
     }
@@ -297,7 +317,7 @@ public partial class FilesPage
         second.TextChanged += (_, _) => Preview();
         w.Loaded += (_, _) => first.Focus();
         Preview();
-        if (await Ask(w)) await Change("Renaming", "renameMany", new { keys = Keys(files), how = How(), go = true }, _ => Toast($"{Nimbus.Words.Count(files.Count)} renamed"));
+        if (await Ask(w) && await Allowed("Rename files")) await Change("Renaming", "renameMany", new { keys = Keys(files), how = How(), go = true }, _ => Toast($"{Nimbus.Words.Count(files.Count)} renamed"));
     }
 
     public async Task EditTags(IReadOnlyList<FileEntry> files)
@@ -332,12 +352,18 @@ public partial class FilesPage
         await Change("Saving", "tag", new { keys = Keys(files), tags = list, note = note?.Text });
     }
 
-    /// <summary>Every folder, each a little further in than the one it's in.</summary>
     public async Task Put(IReadOnlyList<FileEntry> files, bool copy)
     {
-        string[]? all = null;
-        if (!await Main.Guarded(async () => all = [.. (await Engine.Ask("folders"))!.AsArray().Select(p => (string)p!)])) return;
         var from = files.Select(f => f.Folder).Distinct().Count() == 1 ? files[0].Folder : null;
+        if (await PickFolder($"{(copy ? "Copy" : "Move")} {Of(files)} to…", copy ? "Copy" : "Move", from, copy) is not string to) return;
+        await Change(copy ? "Copying" : "Moving", copy ? "copy" : "move", new { keys = Keys(files), folder = to }, _ => Toast($"{Of(files)} {(copy ? "copied" : "moved")} to {FolderName(to)}"));
+    }
+
+    /// <summary>Every folder, each a little further in than the one it's in. New ones go in <paramref name="from"/> at first, which can only be picked with <paramref name="also"/>.</summary>
+    public async Task<string?> PickFolder(string title, string yes, string? from, bool also)
+    {
+        string[]? all = null;
+        if (!await Main.Guarded(async () => all = [.. (await Engine.Ask("folders"))!.AsArray().Select(p => (string)p!)])) return null;
         var list = new ListBox { Height = 300, Background = System.Windows.Media.Brushes.Transparent };
         System.Windows.Automation.AutomationProperties.SetName(list, "Folders");
         foreach (var p in all!)
@@ -345,13 +371,13 @@ public partial class FilesPage
             var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(p == "/" ? 0 : p.Count(c => c == '/') * 18, 0, 0, 0) };
             line.Children.Add(new TextBlock { Text = p == "/" ? "\uE80F" : "\uE8B7", FontFamily = (System.Windows.Media.FontFamily)Resources["Icons"], FontSize = 16, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center });
             line.Children.Add(new TextBlock { Text = FolderName(p) });
-            var item = new ListBoxItem { Content = line, Tag = p, IsEnabled = copy || p != from };
+            var item = new ListBoxItem { Content = line, Tag = p, IsEnabled = also || p != from };
             System.Windows.Automation.AutomationProperties.SetName(item, FolderName(p));
             list.Items.Add(item);
         }
         string? made = null;
         var add = new Button { Content = "New folder" };
-        var w = new Asking(Main, $"{(copy ? "Copy" : "Move")} {Of(files)} to…", "", copy ? "Copy" : "Move", list, add);
+        var w = new Asking(Main, title, "", yes, list, add);
         w.Yes.IsEnabled = false;
         list.SelectionChanged += (_, _) => w.Yes.IsEnabled = list.SelectedItem != null;
         list.MouseDoubleClick += (_, _) => { if (list.SelectedItem != null) w.DialogResult = true; };
@@ -362,9 +388,7 @@ public partial class FilesPage
             if (await Main.Guarded(async () => made = (string)(await Engine.Ask("newFolder", new { folder = inside, name }))!["path"]!)) w.DialogResult = true;
         };
         w.Loaded += (_, _) => list.Focus();
-        if (!await Ask(w)) return;
-        var to = made ?? (string)((ListBoxItem)list.SelectedItem).Tag;
-        await Change(copy ? "Copying" : "Moving", copy ? "copy" : "move", new { keys = Keys(files), folder = to }, _ => Toast($"{Of(files)} {(copy ? "copied" : "moved")} to {FolderName(to)}"));
+        return await Ask(w) ? made ?? (string)((ListBoxItem)list.SelectedItem).Tag : null;
     }
 
     // ---- buttons ---------------------------------------------------------------------------------

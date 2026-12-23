@@ -111,8 +111,8 @@ fun Viewer(m: Model, photos: List<Item>, first: Int, snack: SnackbarHostState, m
                         Icon(icon, null, tint = Color.White)
                         Text(words, color = Color.White, style = MaterialTheme.typography.labelMedium)
                     }
-                    Act("Share", rememberVectorPainter(Icons.Default.Share)) { m.hand(now, After.Share) }
-                    Act("Edit", rememberVectorPainter(Icons.Default.Edit)) { m.editing = now }
+                    if (!now.vault) Act("Share", rememberVectorPainter(Icons.Default.Share)) { m.hand(now, After.Share) }
+                    if (!now.vault) Act("Edit", rememberVectorPainter(Icons.Default.Edit)) { m.editing = now }
                     Act("Turn", painterResource(R.drawable.ic_turn)) { m.turn(now) }
                     Act("Delete", rememberVectorPainter(Icons.Default.Delete)) { m.trash(listOf(now)) }
                 }

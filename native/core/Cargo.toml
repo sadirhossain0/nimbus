@@ -21,6 +21,7 @@ aes-gcm = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 base64 = "0.22"
 ctr = "0.9"
+fs4 = "0.13"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.2"
 grammers-crypto = "0.12"
@@ -35,10 +36,15 @@ pbkdf2 = "0.12"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 unicode-normalization = "0.1"
 zeroize = "1"
 qrcodegen = "1.8"
+zip = { version = "9.10.1", default-features = false, features = ["deflate", "aes-crypto", "deflate64"] }
+unrar = "0.5.8"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+notify = "8"
 
 [dev-dependencies]
 num-bigint = "0.4"

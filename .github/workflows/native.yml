@@ -46,7 +46,7 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: native
         run: |
-          swiftc smoke/swift/main.swift -import-objc-header core/include/nimbus_core.h core/target/release/libnimbus_core.a -o smoke-swift
+          swiftc smoke/swift/main.swift -import-objc-header core/include/nimbus_core.h core/target/release/libnimbus_core.a -lc++ -o smoke-swift
           ./smoke-swift
       - name: Build it for Apple-chip Macs
         if: runner.os == 'macOS'
@@ -54,7 +54,7 @@ jobs:
         run: |
           rustup target add aarch64-apple-darwin
           cargo build --release --locked --target aarch64-apple-darwin --manifest-path core/Cargo.toml
-          swiftc -target arm64-apple-macos12 smoke/swift/main.swift -import-objc-header core/include/nimbus_core.h core/target/aarch64-apple-darwin/release/libnimbus_core.a -o smoke-swift-arm
+          swiftc -target arm64-apple-macos12 smoke/swift/main.swift -import-objc-header core/include/nimbus_core.h core/target/aarch64-apple-darwin/release/libnimbus_core.a -lc++ -o smoke-swift-arm
           file smoke-swift-arm
       - name: Call it from C#
         if: runner.os == 'Windows'
@@ -76,7 +76,8 @@ jobs:
         run: |
           BIN="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           rustup target add aarch64-linux-android armv7-linux-androideabi
-          export CC_aarch64_linux_android="$BIN/aarch64-linux-android26-clang" CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android26-clang"
-          export CC_armv7_linux_androideabi="$BIN/armv7a-linux-androideabi26-clang" CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$BIN/armv7a-linux-androideabi26-clang"
+          export AR_aarch64_linux_android="$BIN/llvm-ar" AR_armv7_linux_androideabi="$BIN/llvm-ar"
+          export CC_aarch64_linux_android="$BIN/aarch64-linux-android26-clang" CXX_aarch64_linux_android="$BIN/aarch64-linux-android26-clang++" CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android26-clang"
+          export CC_armv7_linux_androideabi="$BIN/armv7a-linux-androideabi26-clang" CXX_armv7_linux_androideabi="$BIN/armv7a-linux-androideabi26-clang++" CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$BIN/armv7a-linux-androideabi26-clang"
           cargo build --release --locked --features jni --target aarch64-linux-android --target armv7-linux-androideabi
           ls -l target/*-linux-android*/release/*.so

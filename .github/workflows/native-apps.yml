@@ -29,7 +29,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-4-dev libadwaita-1-dev adwaita-icon-theme xvfb xdotool imagemagick dbus-x11
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-4-dev libadwaita-1-dev libshumate-dev adwaita-icon-theme xvfb xdotool imagemagick dbus-x11 libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
       - name: Run it on the demo account
         working-directory: native/linux
         run: |
@@ -60,7 +60,7 @@ jobs:
           cargo build --release --locked --features demo --manifest-path ../core/Cargo.toml
           dotnet publish -c Release -o demo
           mkdir -p ../../shots
-          timeout 120 "demo/Nimbus Preview.exe" --demo --shots "$(cygpath -w "$(cd ../../shots && pwd)")" || true
+          timeout 240 "demo/Nimbus Preview.exe" --demo --shots "$(cygpath -w "$(cd ../../shots && pwd)")" || true
           cat ../../shots/failed.txt 2>/dev/null && exit 1
           cat ../../shots/done.txt
       - uses: actions/upload-artifact@v4

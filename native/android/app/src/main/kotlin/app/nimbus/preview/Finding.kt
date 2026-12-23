@@ -26,21 +26,21 @@ private val whens = listOf("Today", "This week", "This month", "Last month", "Th
 private val sizes = listOf(Triple("Under 10 MB", null, 10 * MB), Triple("Over 100 MB", 100 * MB, null), Triple("Over 1 GB", 1024 * MB, null))
 
 /** What's picked in the filter sheet. Null is "any". Days are midnight in UTC, as Android's calendar gives them. */
-data class Picks(val kind: String? = null, val day: String? = null, val days: Pair<Long, Long>? = null, val size: String? = null, val ext: String? = null, val tag: String? = null, val favorites: Boolean = false) {
+data class Picks(val kind: String? = null, val day: String? = null, val days: Pair<Long, Long>? = null, val size: String? = null, val ext: String? = null, val tag: String? = null, val favorites: Boolean = false, val offline: Boolean = false) {
     val any get() = this != Picks()
 
     fun request(): JSONObject {
         fun list(x: String?) = JSONArray(listOfNotNull(x))
         fun day(d: Long) = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(d))
         val bytes = sizes.firstOrNull { it.first == size }
-        return JSONObject().put("cats", list(kinds.firstOrNull { it.second == kind }?.first)).put("exts", list(ext)).put("tags", list(tag)).put("fav", favorites)
+        return JSONObject().put("cats", list(kinds.firstOrNull { it.second == kind }?.first)).put("exts", list(ext)).put("tags", list(tag)).put("fav", favorites).put("offline", offline)
             .put("minSize", bytes?.second).put("maxSize", bytes?.third).put("when", day?.lowercase()).put("since", days?.first?.let(::day)).put("until", days?.second?.let(::day))
     }
 
     /** Words for each, and what's left without it. */
     fun parts(): List<Pair<String, Picks>> = listOfNotNull(
         kind?.let { it to copy(kind = null) }, day?.let { it to copy(day = null) }, days?.let { between(it) to copy(days = null) }, size?.let { it to copy(size = null) },
-        ext?.let { ".$it" to copy(ext = null) }, tag?.let { "#$it" to copy(tag = null) }, if (favorites) "Favorites" to copy(favorites = false) else null,
+        ext?.let { ".$it" to copy(ext = null) }, tag?.let { "#$it" to copy(tag = null) }, if (favorites) "Favorites" to copy(favorites = false) else null, if (offline) "Available offline" to copy(offline = false) else null,
     )
 }
 private fun between(d: Pair<Long, Long>) = DateFormat.getDateInstance(DateFormat.MEDIUM).apply { timeZone = TimeZone.getTimeZone("UTC") }.let { "${it.format(Date(d.first))} – ${it.format(Date(d.second))}" }
@@ -83,6 +83,10 @@ fun FilterSheet(m: Model, close: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Text("Favorites only", style = MaterialTheme.typography.titleSmall)
                 Switch(p.favorites, { m.pick(p.copy(favorites = it)) })
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Text("Available offline", style = MaterialTheme.typography.titleSmall)
+                Switch(p.offline, { m.pick(p.copy(offline = it)) })
             }
         }
     }

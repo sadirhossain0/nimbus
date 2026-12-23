@@ -1,5 +1,6 @@
 package app.nimbus.preview
 
+import androidx.compose.ui.graphics.asAndroidBitmap
 import android.app.Application
 import android.content.ClipboardManager
 import android.content.Intent
@@ -79,6 +80,16 @@ class Outside(private val app: Application) {
         return if (whole) f.detachFd() else { f.close(); null }
     }
     fun copy(uri: Uri, to: File) = (from.openInputStream(uri) ?: throw IOException()).use { i -> to.outputStream().use { i.copyTo(it) } }
+
+    /** Any picture Android can read, as a JPEG the engine can. */
+    suspend fun drawn(uri: Uri): File? {
+        val copy = File.createTempFile("scan", null, app.cacheDir)
+        return try {
+            copy(uri, copy)
+            val picture = Pictures.whole(copy, 4096)?.asAndroidBitmap() ?: return null
+            File.createTempFile("scan", ".jpg", app.cacheDir).also { f -> f.outputStream().use { (if (Build.VERSION.SDK_INT >= 26 && picture.config == Bitmap.Config.HARDWARE) picture.copy(Bitmap.Config.ARGB_8888, false) else picture).compress(Bitmap.CompressFormat.JPEG, 95, it) } }
+        } catch (e: IOException) { null } catch (e: SecurityException) { null } finally { copy.delete() }
+    }
 
     /** A small picture of a film, with its width, height and length. Also of photos the engine can't read by itself, like HEIC. */
     fun film(uri: Uri): Pair<File?, JSONArray?> {

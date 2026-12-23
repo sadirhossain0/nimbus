@@ -24,10 +24,16 @@ pub struct Entry {
     pub note: Option<String>,
     /// Degrees a photo is shown turned.
     pub turn: i64,
+    /// In the private vault.
+    pub vault: bool,
+    /// There's a copy on this computer.
+    pub offline: bool,
     /// An earlier version of a file.
     pub older: bool,
     seconds: Option<u64>,
     kind: String,
+    /// What it opens with in this app; nothing: another app.
+    pub opens: String,
     colour: String,
 }
 pub type Shared = Rc<Entry>;
@@ -42,8 +48,8 @@ pub fn size(n: &Value) -> String {
 impl Entry {
     pub fn folder(f: &Value) -> Shared {
         Rc::new(Entry {
-            id: text(f, "path"), is_folder: true, name: text(f, "name"), folder: String::new(), size: count(f["files"].as_u64().unwrap_or(0)), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, older: false,
-            seconds: None, kind: "folder".into(), colour: text(f, "colour"),
+            id: text(f, "path"), is_folder: true, name: text(f, "name"), folder: String::new(), size: count(f["files"].as_u64().unwrap_or(0)), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, vault: false, offline: false, older: false,
+            seconds: None, kind: "folder".into(), opens: String::new(), colour: text(f, "colour"),
         })
     }
     pub fn file(f: &Value) -> Shared {
@@ -51,12 +57,12 @@ impl Entry {
         Rc::new(Entry {
             id: text(f, "key"), is_folder: false, name: text(f, "name"), folder: text(f, "folder"), size: size(&f["size"]), date: date.trim().into(), complete: f["complete"] == true, thumb: f["hasThumb"] == true,
             favorite: f["favorite"] == true, tags: f["tags"].as_array().map(|t| t.iter().filter_map(|t| t.as_str().map(Into::into)).collect()).unwrap_or_default(),
-            note: f["note"].as_str().map(Into::into), turn: f["turn"].as_i64().unwrap_or(0), older: false, seconds: f["seconds"].as_u64(), kind: text(f, "category"), colour: String::new(),
+            note: f["note"].as_str().map(Into::into), turn: f["turn"].as_i64().unwrap_or(0), vault: f["vault"] == true, offline: f["offline"] == true, older: false, seconds: f["seconds"].as_u64(), kind: text(f, "category"), opens: text(f, "opens"), colour: String::new(),
         })
     }
     /// One of its earlier versions, to open or save.
     pub fn version(&self, key: &str) -> Shared {
-        Rc::new(Entry { id: key.into(), is_folder: false, name: self.name.clone(), folder: self.folder.clone(), size: String::new(), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, older: true, seconds: None, kind: self.kind.clone(), colour: String::new() })
+        Rc::new(Entry { id: key.into(), is_folder: false, name: self.name.clone(), folder: self.folder.clone(), size: String::new(), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, vault: self.vault, offline: false, older: true, seconds: None, kind: self.kind.clone(), opens: self.opens.clone(), colour: String::new() })
     }
     pub fn boxed(self: Rc<Self>) -> glib::BoxedAnyObject {
         glib::BoxedAnyObject::new(self)
@@ -66,6 +72,13 @@ impl Entry {
     }
     pub fn is_photo(&self) -> bool {
         self.kind == "photo"
+    }
+    /// A film or music.
+    pub fn plays(&self) -> bool {
+        self.kind == "video" || self.is_music()
+    }
+    pub fn is_music(&self) -> bool {
+        self.kind == "audio"
     }
     /// Turned, it's another small picture.
     pub fn picture(&self) -> String {
@@ -87,7 +100,7 @@ impl Entry {
         if self.is_folder { format!("tint-{}", self.colour.trim_start_matches('#')) } else { format!("kind-{}", self.kind) }
     }
     fn about(&self) -> String {
-        if !self.complete { "Parts are missing".into() } else if self.is_folder { self.size.clone() } else { format!("{}{} · {}", if self.favorite { "★ " } else { "" }, self.size, self.date) }
+        if !self.complete { "Parts are missing".into() } else if self.is_folder { self.size.clone() } else { format!("{}{} · {}", if self.favorite { "★ " } else { "" }, self.size, if self.offline { "Offline" } else { &self.date }) }
     }
 }
 
@@ -100,6 +113,7 @@ pub fn style() {
         gridview > child { border-radius: 16px; padding: 0; }
         .bare { padding: 0; border-radius: 16px; font-weight: normal; }
         .badge { background: rgba(0,0,0,.6); color: white; border-radius: 6px; padding: 1px 6px; font-size: .8em; }
+        .sheet { background: white; box-shadow: 0 1px 4px alpha(black, 0.3); }
         .kind-photo { color: #2bb3c9; } .kind-video { color: #9a6bf2; } .kind-audio { color: #e45fa5; } .kind-document { color: #4b8df8; } .kind-archive { color: #f08a3c; }
         .folder-card { padding: 14px; } .small-pill { padding: 2px 10px; font-weight: normal; font-size: .9em; }
         .side-count { opacity: .55; font-size: .9em; }
@@ -110,7 +124,14 @@ pub fn style() {
         .colour-orange > radio, .colour-orange > check { background: #b9561a; } .colour-pink > radio, .colour-pink > check { background: #c13a70; }
         .memory { padding: 28px 12px 10px; color: white; background: linear-gradient(transparent, rgba(0,0,0,.75)); }
         .photo-page { background: black; color: white; } .photo-page headerbar { background: black; color: white; box-shadow: none; } .photo-page .go { background: alpha(black, .45); color: white; }
+        .film-page { background: black; color: white; } .film-page headerbar { background: linear-gradient(rgba(0,0,0,.7), transparent); color: white; box-shadow: none; } .film-tools { padding: 24px 14px 10px; color: white; background: linear-gradient(transparent, rgba(0,0,0,.75)); }
+        .film-page.quiet, .film-page.quiet * { cursor: none; } .film-tools scale trough { background: alpha(white, .3); } .film-tools scale highlight { background: white; }
+        .subtitles { font-size: 1.5em; font-weight: 600; color: white; background: rgba(0,0,0,.6); border-radius: 8px; padding: 4px 12px; }
+        .time { font-feature-settings: \"tnum\"; } .now-playing { min-height: 3px; } .now-playing progress, .now-playing trough { min-height: 3px; border-radius: 0; }
+        .recovery { padding: 14px; font-size: 1.1em; }
         .code { background: white; border-radius: 16px; }
+        .pin { padding: 3px; min-width: 0; min-height: 0; border-radius: 15px; background: white; box-shadow: 0 2px 8px rgba(0,0,0,.35); } .pin:hover { background: @accent_color; }
+        .pin-count { background: @accent_bg_color; color: @accent_fg_color; border-radius: 99px; padding: 1px 7px; font-size: .8em; font-weight: bold; margin: 2px; }
         .drop-here { box-shadow: inset 0 0 0 3px @accent_bg_color; }",
     );
     for c in ["4b8df8", "f2b538", "ef5b6b", "34c17b", "9a6bf2", "f08a3c", "2bb3c9", "e45fa5"] {
@@ -273,7 +294,7 @@ impl Line {
         self.place.set_visible(places && !e.is_folder);
         self.place.set_label(if e.folder == "/" { "My files" } else { e.folder.trim_start_matches('/') });
         self.date.set_label(&if e.favorite { format!("★ {}", e.date) } else { e.date.clone() });
-        self.size.set_label(if e.complete { &e.size } else { "Parts missing" });
+        self.size.set_label(&if !e.complete { "Parts missing".into() } else if e.offline { format!("{} · Offline", e.size) } else { e.size.clone() });
     }
 }
 

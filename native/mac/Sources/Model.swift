@@ -17,6 +17,12 @@ struct Folder: Identifiable, Hashable {
 struct Item: Identifiable, Hashable {
     private(set) var key: String, complete: Bool
     let name: String, folder: String, kind: String, size: Int64, date: Date, seconds: Int, favorite: Bool, hasThumb: Bool, tags: [String], note: String
+    /// What it opens with in this app. Nothing: another app.
+    let opens: String
+    /// In the private vault.
+    let vault: Bool
+    /// There's a copy on this Mac.
+    let offline: Bool
     /// How far the photo was turned here: 0, 90, 180 or 270.
     var turn: Int
     /// An earlier version of a file.
@@ -38,6 +44,9 @@ struct Item: Identifiable, Hashable {
         complete = a["complete"] as? Bool ?? true
         tags = a["tags"] as? [String] ?? []
         note = a["note"] as? String ?? ""
+        opens = a["opens"] as? String ?? ""
+        vault = a["vault"] as? Bool ?? false
+        offline = a["offline"] as? Bool ?? false
     }
     /// An earlier version of this file, to open or save.
     func version(_ key: String) -> Item {
@@ -68,11 +77,13 @@ enum Entry: Identifiable, Hashable {
 struct Place: Hashable {
     var view: String
     var folder = "/"
-    static let views = ["home", "recent", "favorites", "all", "photos", "videos", "music", "documents", "trash"].map { Place(view: $0) }
+    static let views = ["home", "recent", "favorites", "all", "photos", "videos", "places", "music", "documents", "vault", "offline", "trash"].map { Place(view: $0) }
     var title: String {
         switch view {
         case "folder": return folder == "/" ? "My Files" : (folder as NSString).lastPathComponent
         case "all": return "All Files"
+        case "vault": return "Private Vault"
+        case "offline": return "Offline Files"
         default: return view.capitalized
         }
     }
@@ -84,8 +95,11 @@ struct Place: Hashable {
         case "all": return "tray.full"
         case "photos": return "photo"
         case "videos": return "film"
+        case "places": return "mappin.and.ellipse"
         case "music": return "music.note"
         case "documents": return "doc.text"
+        case "vault": return "lock"
+        case "offline": return "arrow.down.circle"
         case "trash": return "trash"
         default: return "folder"
         }
@@ -97,6 +111,7 @@ struct Shown: Hashable {
     var picks = Picks()
     /// The first page, with nothing being looked for.
     var start: Bool { place.view == "home" && words.isEmpty && !picks.any }
+    var map: Bool { place.view == "places" && words.isEmpty && !picks.any }
 }
 
 struct Overview {
@@ -121,13 +136,15 @@ struct Job: Identifiable {
 
 @MainActor
 final class Model: ObservableObject {
-    enum Step { case loading, phone, qr, code, password, files }
+    enum Step { case loading, phone, qr, code, password, lock, files }
 
     @Published var step = Step.loading
     @Published var hint: String?
     /// The code to scan: rows of 0 and 1.
     @Published var dots: [String] = []
-    var scanning: Task<Void, Never>?
+    var asksCode: Task<Void, Never>?
+    /// Looks after the backups. See Backup.swift.
+    var following: Task<Void, Never>?
     @Published var wear: Wear
     /// Which part of the settings is open.
     @Published var tab = "general"
@@ -163,6 +180,17 @@ final class Model: ObservableObject {
     /// The photos in the viewer, and which one is on screen.
     @Published var viewing: [Item] = []
     @Published var at = 0
+    /// Whether there's a film on screen. The rest about it is in `films`.
+    @Published var film = false
+    /// Whether a PDF, a text or an archive is open. The rest about it is in `reader`.
+    @Published var reading = false
+    private(set) lazy var reader = Reader(self)
+    private(set) lazy var atlas = Atlas(self)
+    /// Whether the scanner is open. The rest about it is in `scanner`.
+    @Published var scanning = false
+    private(set) lazy var scanner = Scanner(self)
+    private(set) lazy var films = Films(self)
+    private(set) lazy var music = Music(self)
     /// The photo being edited.
     @Published var editing: Item?
     /// Turns that Telegram hasn't heard of yet. They're already on screen.
@@ -174,6 +202,18 @@ final class Model: ObservableObject {
     @Published var sort = UserDefaults.standard.string(forKey: "sort") ?? "newest" {
         didSet { if sort != oldValue { UserDefaults.standard.set(sort, forKey: "sort"); showSoon() } }
     }
+
+    /// The private vault: none, locked or open.
+    @Published var vault = ""
+    @Published var unlocking = false
+    /// What to say under the vault's password.
+    @Published var wrong: String?
+    /// Uploads to the vault that stopped: how much is sent, and of how much.
+    @Published var vaultLeft: [(done: Int64, size: Int64)] = []
+    /// Since when nobody sees this app.
+    var left: Date?
+    var leaving: Task<Void, Never>?
+    private var known = false
 
     let demo: Bool
     private var toldKeychain = false
@@ -189,7 +229,7 @@ final class Model: ObservableObject {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("app.nimbus.cloud.preview", isDirectory: true)
     }
     var ready: Bool { step == .files }
-    var canGoBack: Bool { ready && (!viewing.isEmpty || !query.isEmpty || picks.any || !before.isEmpty) }
+    var canGoBack: Bool { ready && (film || reading || !viewing.isEmpty || !query.isEmpty || picks.any || !before.isEmpty) }
 
     // MARK: Start and problems
 
@@ -205,7 +245,7 @@ final class Model: ObservableObject {
             var fields: [String: Any] = ["app": "nimbus", "device": SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac", "cache": Self.cache.path, "demo": self.demo]
             fields["saved"] = saved
             let a = try await Engine.object("start", fields)
-            if a["signedIn"] as? Bool == true { self.enter(known: a["known"] as? Bool ?? false) } else { self.step = .phone }
+            if a["signedIn"] as? Bool == true { self.openOrLock(known: a["known"] as? Bool ?? false) } else { self.step = .phone }
         }
     }
 
@@ -254,7 +294,7 @@ final class Model: ObservableObject {
         default:
             save(a["saved"])
             busy = false
-            enter(known: false)
+            openOrLock(known: false)
         }
     }
 
@@ -286,15 +326,28 @@ final class Model: ObservableObject {
         (picks, understood, filtering, unfinished) = (Picks(), [], false, [])
         chosen = []
         (viewing, editing, memories) = ([], nil, [])
+        films.close()
+        music.stop()
+        atlas.forget()
+        scanner.forget()
         (asking, sure, said, newer) = (nil, nil, nil, nil)
+        (vault, vaultLeft, wrong) = ("", [], nil)
         account = ""
         loaded = false
         offline = false
         step = .phone
         _ = try? await Engine.ask("start", ["app": "nimbus", "device": "Mac", "cache": Self.cache.path, "demo": demo])
+        // The PIN went with the account.
+        if let a = try? await Engine.object("settings") { wear = Wear(a) }
     }
 
     // MARK: Files
+
+    private func openOrLock(known: Bool) {
+        self.known = known
+        if wear.pin && wear.lockOnOpen { step = .lock } else { enter(known: known) }
+    }
+    func unlocked() { if step == .lock { enter(known: known) } }
 
     /// With a list from last time it's on screen at once, and only changes if something did.
     private func enter(known: Bool) {
@@ -335,6 +388,8 @@ final class Model: ObservableObject {
         move(to)
     }
     func back() {
+        if film { films.close(); return }
+        if reading { reader.back(); return }
         if !viewing.isEmpty { viewing = []; return }
         if !query.isEmpty || picks.any { (query, picks) = ("", Picks()); return }
         if let p = before.popLast() { move(p) }
@@ -345,7 +400,10 @@ final class Model: ObservableObject {
         go(up == "/" || up.isEmpty ? Place(view: "home") : Place(view: "folder", folder: up))
     }
     private func move(_ to: Place) {
+        if film { films.close() }
+        if reading { reader.close() }
         viewing = []
+        atlas.leave()
         place = to
         chosen = []
         query = ""
@@ -385,14 +443,17 @@ final class Model: ObservableObject {
             let o = try await Engine.object("overview")
             var list: [Entry] = []
             var understood: [Understood] = []
-            if !next.start {
-                let a = try await Engine.object("list", ["view": at.view == "home" ? "all" : at.view, "folder": at.folder, "query": words, "filters": picks.request, "sort": self.sort])
+            let vault = o["vault"] as? String ?? ""
+            // The map asks for its own, and a locked vault has nothing to show.
+            if !next.start && !next.map && (at.view != "vault" || vault == "open") {
+                let a = try await Engine.object("list", ["view": at.view == "home" ? "all" : at.view == "places" ? "photos" : at.view, "folder": at.folder, "query": words, "filters": picks.request, "sort": self.sort])
                 understood = (a["understood"] as? [[String: Any]] ?? []).map { Understood(label: $0["label"] as? String ?? "", left: $0["rest"] as? String ?? "") }
                 list = (a["folders"] as? [[String: Any]] ?? []).map { .folder(Folder($0)) } + (a["files"] as? [[String: Any]] ?? []).map { .file(Item($0)) }
             }
             let old = next.start ? try await Engine.object("memories") : [:]
             // A slow earlier answer must not replace a later one.
             guard at == self.place, words == self.query.trimmingCharacters(in: .whitespaces), picks == self.picks else { return }
+            self.vault = vault
             self.overview = Overview(
                 files: o["files"] as? Int ?? 0, bytes: (o["bytes"] as? NSNumber)?.int64Value ?? 0, counts: o["counts"] as? [String: Int] ?? [:],
                 folders: (o["folders"] as? [[String: Any]] ?? []).map { Folder($0) }, recent: (o["recent"] as? [[String: Any]] ?? []).map { Item($0) }, tags: o["tags"] as? [String] ?? [], exts: o["exts"] as? [String] ?? [])
@@ -447,10 +508,17 @@ final class Model: ObservableObject {
             // In the trash nothing opens.
             if inTrash { return }
             if f.kind == "photo", f.complete, !f.older { view(f, in: shown?.start == true ? overview.recent : Self.files(entries)); return }
-            await job("Opening \(f.name)") { op in
-                let url = try await self.fetch(f, op)
-                if !self.demo, !NSWorkspace.shared.open(url) { throw Engine.Problem(text: "No app on this Mac can open this kind of file.", code: "NO_APP") }
-            }
+            if f.kind == "video", f.complete, !f.older { music.pause(); film = true; await films.open(f, in: shown?.start == true ? overview.recent : Self.files(entries)); return }
+            if f.kind == "audio", f.complete, !f.older { await music.open(f, in: shown?.start == true ? overview.recent : Self.files(entries)); return }
+            if await reader.open(f) { return }
+            await openOutside(f)
+        }
+    }
+    /// In the app the Mac opens this kind of file with.
+    func openOutside(_ f: Item) async {
+        await job("Opening \(f.name)") { op in
+            let url = try await self.fetch(f, op)
+            if !self.demo, !NSWorkspace.shared.open(url) { throw Engine.Problem(text: "No app on this Mac can open this kind of file.", code: "NO_APP") }
         }
     }
 

@@ -15,6 +15,8 @@ pub struct Filters {
     pub max_size: Option<i64>,
     pub tags: Vec<String>,
     pub fav: bool,
+    /// Kept on this device.
+    pub offline: bool,
 }
 
 /// What someone chose in an app's filter window.
@@ -25,6 +27,7 @@ pub struct Picked {
     exts: Vec<String>,
     tags: Vec<String>,
     fav: bool,
+    offline: bool,
     min_size: Option<i64>,
     max_size: Option<i64>,
     /// "today", "last month": as it could be typed.
@@ -37,7 +40,7 @@ impl Picked {
     pub fn filters(self) -> Filters {
         let typed = self.when.map(|w| parse(&w, Local::now().date_naive()).filters).unwrap_or_default();
         Filters {
-            cats: self.cats, exts: self.exts, tags: self.tags, fav: self.fav, min_size: self.min_size, max_size: self.max_size,
+            cats: self.cats, exts: self.exts, tags: self.tags, fav: self.fav, offline: self.offline, min_size: self.min_size, max_size: self.max_size,
             from: self.since.map(ms).or(typed.from), to: self.until.and_then(|d| d.succ_opt()).map(ms).or(typed.to),
         }
     }
@@ -300,6 +303,7 @@ impl Filters {
         self.exts.extend(b.exts);
         self.tags.extend(b.tags);
         self.fav |= b.fav;
+        self.offline |= b.offline;
         self.from = b.from.or(self.from);
         self.to = b.to.or(self.to);
         self.min_size = b.min_size.or(self.min_size);

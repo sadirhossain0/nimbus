@@ -5,7 +5,8 @@
 use crate::about;
 use crate::search::Picked;
 use crate::retouch::{self, Drag, Edit};
-use crate::client::{Upload, Client, Naming, Ops, Sort, View};
+use crate::scan::{self, Look, Quad};
+use crate::client::{self, Page, Queue, Upload, Client, Naming, Ops, Sort, View};
 use crate::telegram::{Api, Error};
 use crate::{config::App, meta, session};
 use serde::Deserialize;
@@ -57,9 +58,29 @@ enum Call {
     /// For opening: goes into the app's folder under its own name, and is there at once the next time.
     Open { key: String, op: Option<String> },
     Upload { #[serde(flatten)] file: Upload, op: Option<String> },
+    /// Copies on this device, for opening and playing without internet; progress counts bytes. Files say `offline`, `list` has a view and
+    /// a filter for them, and `overview` how many there are and the room they take.
+    KeepOffline { keys: Vec<String>, op: Option<String> },
+    /// Without `keys`, all of them.
+    DropOffline { keys: Option<Vec<String>> },
+    /// Folders on this computer that are backed up while the app runs, once `ready` was asked. `stored` goes up when there are new files to show.
+    /// Each has a `level` (ok, busy, waiting, paused, behind, stopped, problem), and says so in `title`, `detail` and `fix`.
+    Backups,
+    BackupAdd { path: PathBuf, folder: Option<String> },
+    BackupSet { id: String, folder: Option<String>, paused: Option<bool> },
+    BackupRemove { id: String },
+    /// Without `id`, all of them.
+    BackupNow { id: Option<String> },
+    /// A copy of the whole library in a folder on this computer, kept up to date while the app runs. Null: there's none.
+    LibraryCopy,
+    /// For a folder someone picked: where the copy would go, its `files` and `bytes`, the `free` room, and `again` when there is one already. `go` starts it.
+    LibraryCopyTo { path: PathBuf, #[serde(default)] go: bool },
+    LibraryCopyPause { on: bool },
+    LibraryCopyNow,
+    LibraryCopyStop,
     /// The files in what was picked or dropped, also in folders, and the folder each goes to.
     /// `files`: ones the app found itself, where it has no paths to give (Android).
-    Plan { #[serde(default)] paths: Vec<PathBuf>, #[serde(default)] files: Vec<crate::client::Found>, folder: String },
+    Plan { #[serde(default)] paths: Vec<PathBuf>, #[serde(default)] files: Vec<crate::client::Found>, folder: String, #[serde(default)] vault: bool },
     /// Uploads that stopped half-way. `upload` with the same file goes on.
     Unfinished,
     DropUnfinished { name: String, folder: String, changed: i64 },
@@ -98,6 +119,72 @@ enum Call {
     Crop { #[serde(flatten)] drag: Drag },
     /// From this day in earlier years: a `title` and `years`, each with a `title`, a `date` and its `files`.
     Memories,
+    /// For a map at this zoom: `pins` with `lat`, `lon`, a `count`, a `cover` and either `bounds` to go closer to or the `keys` of the
+    /// photos to open; the `bounds` of all of them (south, west, north, east); and how many photos are `waiting` to be read, with the `bytes` that takes.
+    Places { zoom: f64 },
+    /// Reads where the waiting photos were taken. Many of them: ask the person first.
+    FindPlaces { op: Option<String> },
+
+    // Playing. The address works while the app runs, also for jumping ahead, and only on this device.
+    /// `url` for the system's player, `from` where it was stopped, and `subtitles` lying next to it.
+    Stream { key: String },
+    /// Every few seconds while playing, and when leaving: `at` seconds of `of`.
+    Stopped { key: String, at: f64, of: f64 },
+    /// Lines with `from`, `to` and `text`, of a stored file or one on this device.
+    Subtitles { key: Option<String>, path: Option<PathBuf>, op: Option<String> },
+    /// Music: which one comes now, after next, back or ended. Null: it stops. Answers at once.
+    Queue { #[serde(flatten)] queue: Queue },
+
+    // Reading. Files say what they open with here: `opens` is photo, video, audio, pdf, archive, text, or null for another app.
+    /// The `text` of a stored file or one on this device.
+    Text { key: Option<String>, path: Option<PathBuf>, op: Option<String> },
+    /// One folder of a ZIP or RAR: `folders`, `files`, the `count` in all of it. The codes ARCHIVE_PASSWORD and
+    /// ARCHIVE_PASSWORD_WRONG mean: ask for one, and call again with it.
+    Archive { key: String, #[serde(default)] folder: String, password: Option<String>, op: Option<String> },
+    /// Takes `paths` out, or everything: into a folder on this device (`to`), into one in Nimbus (`folder`), or one file for opening.
+    Unpack { key: String, password: Option<String>, paths: Option<Vec<String>>, to: Option<PathBuf>, folder: Option<String>, op: Option<String> },
+    /// Makes a ZIP of these files, stored in `folder` or saved as `to`.
+    Pack { keys: Vec<String>, name: String, password: Option<String>, to: Option<PathBuf>, folder: Option<String>, op: Option<String> },
+    /// Whether the file is still what was stored: `same` is true, false, or null when no checksum was kept.
+    Check { key: String, op: Option<String> },
+
+    // Scanning paper. A page has an `id`, its `photo` (small), `width`, `height`, four `corners` (parts of the picture: top left,
+    // top right, bottom right, bottom left), whether they were `found`, a `look`, and a `name` for the PDF.
+    /// The code SCAN_PICTURE means: the engine can't read this kind. Try again with a JPEG the system made of it.
+    ScanAdd { path: Option<PathBuf>, fd: Option<i32> },
+    /// Answers with the page that replaces it.
+    ScanTurn { id: String, corners: Quad },
+    /// Where the corners are after dragging one (`at`: 0 to 3) `to` a place. Answers at once.
+    ScanCorner { corners: Quad, at: usize, to: [f64; 2] },
+    /// The finished page: `path`, `width`, `height`. `look` is color, gray, bw or photo.
+    ScanPage { id: String, corners: Quad, look: Look },
+    /// Finished pages as one PDF in `folder`; then the scan is over. Answers like `upload`.
+    ScanSave { pages: Vec<Page>, name: String, folder: String, op: Option<String> },
+    /// Throws the photos away.
+    ScanClose,
+
+    // A PIN for the app itself. `settings` says whether there is one (`pin`), and what it's for: `lockOnOpen`, `protect`, `biometric`.
+    /// The error's text says what's wrong, also when there's a wait after too many tries.
+    PinCheck { pin: String },
+    /// `pin` is the one there is, if any. Without a `new` one it's taken away.
+    PinSet { pin: Option<String>, new: Option<String> },
+
+    // The private vault: encrypted on this device. Its files come from `list` with the view "vault" and say `vault`; `upload` puts
+    // files in with `vault` (and `plan`, for what was picked). They can be renamed, turned, tagged, favorites, opened and downloaded. The code
+    // VAULT_LOCKED means: ask for the password again.
+    /// `state` is none, locked or open; `files`, `bytes`, and `unfinished` uploads: adding the same file again goes on with one.
+    Vault,
+    /// Answers with the recovery `code`: it's shown once, and opens the vault when the password is forgotten.
+    VaultCreate { password: String },
+    /// With one of them. The code VAULT_WRONG means it isn't right. After the recovery `code`, ask for a new password.
+    VaultOpen { password: Option<String>, code: Option<String> },
+    /// Also closes everything that shows its files: do that first.
+    VaultLock,
+    VaultPassword { password: String },
+    /// From Telegram, for good: it has no trash.
+    VaultDelete { keys: Vec<String>, op: Option<String> },
+    VaultDropUnfinished,
+
     /// Null when nothing with this name is running.
     Progress { op: String },
     Cancel { op: String },
@@ -133,6 +220,8 @@ impl From<Error> for Fail {
 }
 
 static CLIENT: Mutex<Option<Arc<Client>>> = Mutex::new(None);
+#[cfg(feature = "demo")]
+static DEMO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static OPS: LazyLock<Ops> = LazyLock::new(Ops::default);
 static RUNTIME: LazyLock<Option<tokio::runtime::Runtime>> = LazyLock::new(|| tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().ok());
 
@@ -164,6 +253,7 @@ fn start(app: App, device: String, saved: Option<String>, cache: PathBuf, api: O
             let answer = json!({ "signedIn": c.signed_in(), "known": c.known() });
             about::keep_troubles(&cache, c.signed_in());
             set_client(Some(c));
+            DEMO.store(true, Relaxed);
             return Ok(answer);
         }
         #[cfg(not(feature = "demo"))]
@@ -193,12 +283,17 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Code { code } => wait(client()?.code(&code))?,
         Call::Password { password } => wait(client()?.password(&password))?,
         Call::Qr => wait(client()?.qr())?,
-        Call::Ready => wait(client()?.ready())?,
+        Call::Ready => {
+            let (c, r) = (client()?, wait(client()?.ready())?);
+            wait(async { c.keep_backing_up(as_chosen); c.keep_library_copy(); Ok::<_, Error>(()) })?;
+            r
+        }
         Call::SignOut => {
             let r = wait(client()?.sign_out());
             // Without a connection the person is still signed out here; Telegram lists it under Devices.
             set_client(None);
             about::forget_troubles();
+            about::pin_forget();
             r?
         }
         Call::Refresh { op } => wait(client()?.refresh(&OPS.begin(op).op))?,
@@ -213,7 +308,19 @@ fn run(c: Call) -> Result<Value, Fail> {
             as_chosen(&mut file);
             wait(client()?.upload(file, &OPS.begin(op).op))?
         }
-        Call::Plan { paths, files, folder } => client()?.plan(&paths, files, &folder)?,
+        Call::KeepOffline { keys, op } => wait(client()?.keep_offline(&keys, &OPS.begin(op).op))?,
+        Call::DropOffline { keys } => client()?.drop_offline(keys.as_deref())?,
+        Call::Backups => client()?.backups(),
+        Call::BackupAdd { path, folder } => client()?.backup_add(&path, folder.as_deref())?,
+        Call::BackupSet { id, folder, paused } => client()?.backup_set(&id, folder.as_deref(), paused)?,
+        Call::BackupRemove { id } => client()?.backup_remove(&id)?,
+        Call::BackupNow { id } => client()?.backup_now(id.as_deref()),
+        Call::LibraryCopy => client()?.library_copy(),
+        Call::LibraryCopyTo { path, go } => client()?.library_copy_to(&path, go)?,
+        Call::LibraryCopyPause { on } => client()?.library_copy_pause(on)?,
+        Call::LibraryCopyNow => client()?.library_copy_now(),
+        Call::LibraryCopyStop => client()?.library_copy_stop(),
+        Call::Plan { paths, files, folder, vault } => client()?.plan(&paths, files, &folder, vault)?,
         Call::Unfinished => client()?.unfinished(),
         Call::DropUnfinished { name, folder, changed } => { wait(client()?.drop_unfinished(&name, &folder, changed))? }
         Call::Details { key } => client()?.details(&key)?,
@@ -234,9 +341,42 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::SaveEdit { key, edit, op } => wait(client()?.save_edit(&key, edit, as_chosen, &OPS.begin(op).op))?,
         Call::Crop { drag } => json!(retouch::dragged(&drag)),
         Call::Memories => client()?.memories(chrono::Local::now()),
+        Call::Places { zoom } => client()?.places(zoom),
+        Call::FindPlaces { op } => wait(client()?.find_places(&OPS.begin(op).op))?,
+        Call::Stream { key } => wait(client()?.stream(&key))?,
+        Call::Stopped { key, at, of } => client()?.stopped(&key, at, of)?,
+        Call::Subtitles { key, path, op } => wait(client()?.subtitles(key.as_deref(), path.as_deref(), &OPS.begin(op).op))?,
+        Call::Text { key, path, op } => wait(client()?.text(key.as_deref(), path.as_deref(), &OPS.begin(op).op))?,
+        Call::Archive { key, folder, password, op } => wait(client()?.archive(&key, &folder, password, &OPS.begin(op).op))?,
+        Call::Unpack { key, password, paths, to, folder, op } => wait(client()?.unpack(&key, password, paths.as_deref(), to.as_deref(), folder.as_deref(), as_chosen, &OPS.begin(op).op))?,
+        Call::Pack { keys, name, password, to, folder, op } => wait(client()?.pack(&keys, &name, password.filter(|p| !p.is_empty()), to.as_deref(), folder.as_deref(), as_chosen, &OPS.begin(op).op))?,
+        Call::Check { key, op } => wait(client()?.check(&key, &OPS.begin(op).op))?,
+        Call::Queue { queue } => json!(client::turn_to(&queue)),
         Call::Trash { keys, op } => wait(client()?.trash(&keys, &OPS.begin(op).op))?,
         Call::Restore { keys, folders, op } => wait(client()?.restore(&keys, &folders, &OPS.begin(op).op))?,
         Call::DeleteForever { keys, op } => wait(client()?.delete_forever(keys.as_deref(), &OPS.begin(op).op))?,
+        Call::ScanAdd { path, fd } => wait(client()?.scan_add(path, fd))?,
+        Call::ScanTurn { id, corners } => wait(client()?.scan_turn(&id, corners))?,
+        Call::ScanCorner { corners, at, to } => json!(scan::moved(corners, at, to)),
+        Call::ScanPage { id, corners, look } => wait(client()?.scan_page(&id, corners, look))?,
+        Call::ScanSave { pages, name, folder, op } => wait(client()?.scan_save(pages, &name, &folder, as_chosen, &OPS.begin(op).op))?,
+        Call::ScanClose => { client()?.scan_close(); Value::Null }
+        Call::PinCheck { pin } => { about::pin_check(&pin)?; Value::Null }
+        Call::PinSet { pin, new } => { about::pin_set(pin.as_deref(), new.as_deref())?; Value::Null }
+        Call::Vault => client()?.vault(),
+        Call::VaultCreate { password } => {
+            let made = wait(client()?.vault_create(&password, &client::Op::default()))?;
+            #[cfg(feature = "demo")]
+            if DEMO.load(Relaxed) {
+                wait(crate::demo::fill_vault(&*client()?))?;
+            }
+            made
+        },
+        Call::VaultOpen { password, code } => wait(client()?.vault_open(password.as_deref(), code.as_deref()))?,
+        Call::VaultLock => { client()?.vault_lock(); Value::Null }
+        Call::VaultPassword { password } => wait(client()?.vault_password(&password))?,
+        Call::VaultDelete { keys, op } => wait(client()?.vault_delete(&keys, &OPS.begin(op).op))?,
+        Call::VaultDropUnfinished => wait(client()?.vault_drop_unfinished())?,
         Call::Progress { op } => OPS.get(&op).map_or(Value::Null, |o| json!({ "done": o.done.load(Relaxed), "total": o.total.load(Relaxed) })),
         Call::Cancel { op } => json!(OPS.get(&op).map(|o| o.cancelled.store(true, Relaxed)).is_some()),
     })

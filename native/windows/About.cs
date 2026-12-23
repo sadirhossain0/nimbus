@@ -45,6 +45,16 @@ public static class Theme
         Put(["AccentTextFillColorPrimaryBrush"], () => Brush((string)mine![IsDark(app.ThemeMode) ? "dark" : "light"]!));
     }
 
+    public static bool Dark => IsDark(Application.Current.ThemeMode);
+    /// <summary>For the map, which isn't drawn by Windows' own look.</summary>
+    public static string Accent
+    {
+        get
+        {
+            var c = Application.Current.TryFindResource("AccentFillColorDefaultBrush") is SolidColorBrush b ? b.Color : SystemParameters.WindowGlassColor;
+            return $"#{c.R:x2}{c.G:x2}{c.B:x2}";
+        }
+    }
     private static bool IsDark(ThemeMode now) => now == ThemeMode.Dark || now == ThemeMode.System
         && Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is 0;
 }
@@ -64,6 +74,7 @@ public partial class FilesPage
     /// <summary>Once the files are on screen: the notes after an update, and a look for a newer version twice a day.</summary>
     private async void Opened()
     {
+        FollowBackups();
         try
         {
             var a = (await Engine.Ask("about", new { opened = true }))!;
@@ -227,10 +238,20 @@ public partial class FilesPage
         }
         Row("Colour", "The first is the one Windows uses", colours);
 
+        Heading("Protection");
+        Protection(s, Row, Leave, Tick);
+
         Heading("Uploads");
         Row("Split files larger than", "Bigger files are stored in parts and joined when you open them", Pick(Splits.Select(x => x.Words), Math.Max(0, Array.FindIndex(Splits, x => x.MB == (int)s["splitMB"]!)), async i => await Set(new { splitMB = Splits[i].MB })));
         Row("Make small pictures", "For photos and videos", Tick("thumbnails", on => new { thumbnails = on }));
         Row("Keep a checksum", "Shows later whether a file is still the same", Tick("checksums", on => new { checksums = on }));
+
+        Heading("Playing");
+        Row("Go on where I stopped", "For videos", Tick("rememberPosition", on => new { rememberPosition = on }));
+        Row("Play the next video", "When one ends, the one after it in the list starts", Tick("autoplayNext", on => new { autoplayNext = on }));
+
+        Heading("Backup");
+        Row("Folder backup and a copy of your library", "Keep folders on this computer in Nimbus, and your files on another drive", Leave("Open", ShowBackup));
 
         Heading("This computer");
         TextBlock kept = null!;
@@ -239,6 +260,18 @@ public partial class FilesPage
             await Main.Guarded(async () => kept.Text = $"{Nimbus.Words.Size((long)(await Engine.Ask("kept", new { clear }))!["bytes"]!)}, kept here so they show at once");
         }
         kept = Row("Pictures and opened files", "Kept here so they show at once", Press("Clear", async () => await Count(true)));
+        var here = (await Engine.Ask("overview"))?["offline"];
+        var many = (int?)here?["files"] ?? 0;
+        TextBlock offline = null!;
+        Button? none = null;
+        if (many > 0) none = Press("Remove all", async () =>
+        {
+            if (!await Main.Guarded(() => Engine.Ask("dropOffline"))) return;
+            none!.Visibility = Visibility.Collapsed;
+            offline.Text = "Removed from this computer. The files are still in Telegram.";
+            await List(false);
+        });
+        offline = Row("Offline files", many == 0 ? "None yet. Right-click a file and choose “Keep offline”." : $"{Nimbus.Words.Count(many)}, {Nimbus.Words.Size((long)here!["bytes"]!)}", none ?? new FrameworkElement());
 
         Heading("About");
         TextBlock state = null!;

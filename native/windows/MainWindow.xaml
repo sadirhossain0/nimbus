@@ -16,6 +16,7 @@
             <Button x:Name="Other" Margin="0,8,0,0" HorizontalAlignment="Stretch" Click="OnOther" />
         </StackPanel>
 
+        <ContentControl x:Name="LockPage" Visibility="Collapsed" Focusable="False" />
         <local:FilesPage x:Name="FilesPage" Visibility="Collapsed" />
     </Grid>
 </Window>

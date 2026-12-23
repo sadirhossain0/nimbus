@@ -30,6 +30,8 @@ public partial class MainWindow : Window
         catch (Exception e) when (e is Problem or DllNotFoundException) { }
         InitializeComponent();
         FilesPage.Main = this;
+        StateChanged += (_, _) => FilesPage.Away(WindowState == WindowState.Minimized);
+        Microsoft.Win32.SystemEvents.SessionSwitch += (_, e) => Dispatcher.InvokeAsync(() => FilesPage.Away(e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock || WindowState == WindowState.Minimized));
         Loaded += async (_, _) => { await Start(); await WalkIfAsked(); };
     }
 
@@ -46,7 +48,7 @@ public partial class MainWindow : Window
     private Task<bool> Begin(string? saved) => Guarded(async () =>
     {
         var a = await Engine.Ask("start", new { app = "nimbus", device = Environment.MachineName, saved, cache = Keep.Cache, demo });
-        if ((bool)a!["signedIn"]!) Enter((bool)a["known"]!); else ShowStep(Step.Phone);
+        if ((bool)a!["signedIn"]!) OpenOrLock((bool)a["known"]!); else ShowStep(Step.Phone);
     });
 
     /// <summary>Shows what went wrong instead of throwing.</summary>
@@ -94,7 +96,7 @@ public partial class MainWindow : Window
 
     private void Show(UIElement page)
     {
-        foreach (UIElement p in new UIElement[] { Loading, SignInPage, FilesPage }) p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
+        foreach (UIElement p in new UIElement[] { Loading, SignInPage, LockPage, FilesPage }) p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // ---- sign-in ---------------------------------------------------------------------------------
@@ -149,7 +151,7 @@ public partial class MainWindow : Window
         {
             case "code": ShowStep(Step.Code); break;
             case "password": ShowStep(Step.Password, (string?)a["hint"]); break;
-            default: Save(a["saved"]); Enter(false); break;
+            default: Save(a["saved"]); OpenOrLock(false); break;
         }
     }
 
@@ -286,6 +288,11 @@ public partial class MainWindow : Window
                 for (var i = 0; i < 100 && FilesPage.Shown != (place, words); i++) await Task.Delay(50);
                 Need(FilesPage.Shown == (place, words) && last == null, $"never got to {place.Title} {words}");
             }
+            async Task Ready(Func<bool> what, string name)
+            {
+                for (var i = 0; i < 100 && !what(); i++) await Task.Delay(50);
+                Need(what() && last == null, $"never got to {name}");
+            }
             Place home = new("home"), camera = new("folder", "/Camera"), documents = new("folder", "/Documents");
             await At(home);
             Need(FilesPage.Entries.Count == 17, $"the first page has {FilesPage.Entries.Count}");
@@ -318,7 +325,8 @@ public partial class MainWindow : Window
             await FilesPage.Send([mine]);
             Need(FilesPage.Entries.Count == were + 1 && last == null, "the upload isn't listed");
             await FilesPage.Open(FilesPage.Entries.First(x => x.Name == "Upload test.txt"));
-            Need(last == null, "opening failed");
+            await Ready(() => FilesPage.Read.Page is TextBox { Text: "hello" }, "the uploaded text");
+            FilesPage.Read.Back();
             await Shot("7-after-upload");
 
             // Changing things, through the same windows a person gets.
@@ -399,10 +407,12 @@ public partial class MainWindow : Window
             await At(camera);
             var photos = Files();
             // One photo: next, turned, edited, a slideshow.
-            async Task Ready(Func<bool> what, string name)
+            // Windows' player takes its time when it's used for the first time.
+            async Task Playing(Func<Deck?> deck, Func<bool> what, string name)
             {
-                for (var i = 0; i < 100 && !what(); i++) await Task.Delay(50);
-                Need(what() && last == null, $"never got to {name}");
+                for (var i = 0; i < 600 && !what(); i++) await Task.Delay(50);
+                if (!what()) await Shot("failed");
+                Need(what() && last == null, $"never got to {name}: {(deck() is { } d ? $"ready {d.Ready}, on {d.On}, filling {d.Filling}, at {d.At} of {d.Long}" : "no player")}");
             }
             var viewer = FilesPage.Photo;
             await FilesPage.Open(photos[0]);
@@ -436,6 +446,7 @@ public partial class MainWindow : Window
             Reply("15-rename-many", "Holiday");
             await FilesPage.Rename(photos[..3]);
             Need(FilesPage.Entries.Count(x => x.Name.StartsWith("Holiday")) == 3 && last == null, "the three have no new names");
+            Reply("15b-trash-sure", "");
             await FilesPage.Trash(Files()[..2]);
             await Shot("16-in-trash");
             Place trash = new("trash");
@@ -445,6 +456,26 @@ public partial class MainWindow : Window
             await FilesPage.Restore(Files());
             Need(FilesPage.Entries.Count == 0 && last == null, "they aren't restored");
             await Shot("18-trash-empty");
+            // Scanning: two pages, one of them turned and in black and white, become one PDF.
+            FilesPage.Go(documents);
+            await At(documents);
+            var scan = FilesPage.Scan;
+            scan.Open("/Documents");
+            await Shot("40-scan");
+            await scan.Add([null, null]);
+            await Ready(() => scan.Checking, "the photo of a page");
+            await Shot("41-edges");
+            await scan.KeepPage();
+            await Ready(() => scan.Checking, "the second page");
+            scan.Pick(2);
+            await scan.Turn();
+            await Ready(() => scan.Checking, "the turned page");
+            await scan.KeepPage();
+            Need(scan.Pages == 2 && last == null, $"there are {scan.Pages} pages");
+            await Shot("42-pages");
+            await scan.Save();
+            Need(!scan.IsVisible && last == null && Files().Any(f => f.Name.StartsWith("Scan ") && f.Name.EndsWith(".pdf")), "the scan isn't stored");
+            await Shot("43-scanned");
             // Settings and the windows from there, with another colour.
             foreach (var part in new[] { "19-settings", "20-settings-below" }) 
             {
@@ -468,6 +499,179 @@ public partial class MainWindow : Window
             await Shot("24-green");
             await Engine.Ask("settings", new { set = new { accent = "system" } });
             Need(last == null, "a window failed");
+            // Playing. The time is the player's own: a picture alone wouldn't show that it runs.
+            Place videos = new("videos"), music = new("music");
+            FilesPage.Go(videos);
+            await At(videos);
+            // Renamed above; its subtitles are found by its name.
+            await Engine.Ask("rename", new { key = Files()[0].Id, name = "Morning walk.mp4" });
+            FilesPage.Go(music);
+            await At(music);
+            FilesPage.Go(videos);
+            await At(videos);
+            await FilesPage.Open(Files()[0]);
+            var film = FilesPage.Films;
+            await Playing(() => film.Deck, () => film.Trouble != "" || film.Deck is { Ready: true, At: > 1.5 }, "the video");
+            await Shot("25-video");
+            Need(film.Trouble == "", $"the video doesn't play: {film.Trouble}");
+            film.Press(Key.Right); film.Press(Key.Right);
+            await Playing(() => film.Deck, () => film.Deck!.At > 20.5, "the place further on");
+            film.Press(Key.Space);
+            await Task.Delay(400);
+            await Shot("26-further");
+            Need(film.Said == "Birds in the distance", $"the subtitles say \"{film.Said}\"");
+            film.Close();
+            await FilesPage.Open(Files()[0]);
+            await Playing(() => film.Deck, () => film.Deck is { Ready: true, At: > 20 }, "the video where it was stopped");
+            await Shot("27-goes-on");
+            film.Close();
+            FilesPage.Go(music);
+            await At(music);
+            await FilesPage.Open(Files().First(f => f.Name == "Rainy evening.mp3"));
+            var songs = FilesPage.Music;
+            await Playing(() => songs.Deck, () => songs.Trouble || songs.Deck is { Ready: true, At: > 1 }, "the song");
+            songs.ShowPanel(true);
+            await Shot("28-music");
+            // The computers this is tested on often have no sound at all.
+            Need(!songs.Trouble || Deck.Silent, "the song doesn't play");
+            songs.Stop();
+            // Photos on a map. Two of them only say it themselves.
+            Place places = new("places");
+            FilesPage.Go(places);
+            var map = FilesPage.Map;
+            for (var i = 0; i < 600 && !map.Failed && map is not { Drawn: true, Found: 6 }; i++) await Task.Delay(50);
+            Need(map.Failed || map is { Drawn: true, Found: 6 }, $"never got to the map: drawn {map.Drawn}, {map.Found} photos");
+            Need(!map.Failed, "the map isn't shown");
+            await Task.Delay(1500);
+            async Task Picture(string name) { using var f = File.Create(Path.Combine(to, name + ".png")); await map.Picture(f); }
+            await Shot("33-map-around");
+            await Picture("33-map");
+            Need(map.Pins == 3, $"there are {map.Pins} pins");
+            await map.Press(0);
+            await Ready(() => map.Pins > 3, "pins closer by");
+            await Task.Delay(1500);
+            await Picture("34-map-closer");
+            // Reading: a PDF, text, an archive, and a ZIP with a password.
+            Place all = new("all");
+            FilesPage.Go(all);
+            await At(all);
+            var read = FilesPage.Read;
+            var plan = (FileEntry)One("Garden plan.pdf");
+            await FilesPage.Open(plan);
+            await Ready(() => read.PdfDrawn, "the PDF");
+            await Shot("29-pdf");
+            for (var i = 0; i < 2; i++) read.Press(Key.PageDown, ModifierKeys.None);
+            read.Press(Key.OemPlus, ModifierKeys.Control);
+            await Task.Delay(600);
+            await Shot("30-pdf-closer");
+            read.Back();
+            await FilesPage.Open(One("Welcome.txt"));
+            await Ready(() => read.Page is TextBox { Text.Length: > 20 }, "the text");
+            await Shot("31-text");
+            read.Back();
+            void Press(string name) => Under<Button>(read).First(b => System.Windows.Automation.AutomationProperties.GetName(b) == name).RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            await FilesPage.Open(One("Project files.zip"));
+            await Ready(() => read.Page is DockPanel && read.About == "5 files", "the archive");
+            await Shot("32-archive");
+            Press("Drawings");
+            await Ready(() => read.About == "2 files", "the folder in the archive");
+            Press("Sizes.csv");
+            await Ready(() => read.Page is TextBox, "a file in the archive");
+            await Shot("33-inside");
+            read.Close();
+            FilesPage.Answer = async w =>
+            {
+                await Task.Delay(300);
+                Under<TextBox>(w).First().Text = "Mine";
+                Under<PasswordBox>(w).First().Password = "blue";
+                await Shot("34-zip", w);
+                return true;
+            };
+            await FilesPage.MakeZip([plan]);
+            Need(last == null, "the ZIP wasn't made");
+            FilesPage.Answer = async w =>
+            {
+                await Task.Delay(300);
+                Under<PasswordBox>(w).First().Password = "blue";
+                await Shot("35-password", w);
+                return true;
+            };
+            await FilesPage.Open(One("Mine.zip"));
+            await Ready(() => read.About == "1 file, with a password", "the locked ZIP");
+            Press("Garden plan.pdf");
+            await Ready(() => read.PdfDrawn, "the PDF in the locked ZIP");
+            read.Close();
+            Need(last == null, "reading failed");
+            // A file kept on this computer, and not any more.
+            FilesPage.Go(new("all"));
+            await At(new("all"));
+            await FilesPage.KeepOffline([(FileEntry)One("Welcome.txt")]);
+            FilesPage.Go(new("offline"));
+            await At(new("offline"));
+            Need(FilesPage.Entries is [FileEntry { Offline: true }] && last == null, $"{FilesPage.Entries.Count} files are kept offline");
+            await Shot("49-offline");
+            await FilesPage.KeepOffline([(FileEntry)One("Welcome.txt")]);
+            Need(FilesPage.Entries.Count == 0 && last == null, "the offline copy is still there");
+            await Shot("49b-no-offline");
+            // A folder that's kept up to date, and a copy of the library on another drive.
+            var (papers, drive) = (Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "nimbus-walk", "Papers")).FullName, Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "nimbus-walk", "Drive")).FullName);
+            await File.WriteAllTextAsync(Path.Combine(papers, "Shopping.txt"), "1 kg apples");
+            await Engine.Ask("backupAdd", new { path = papers });
+            for (var i = 0; i < 200 && (string?)(await Engine.Ask("backups"))!["list"]![0]!["level"] != "ok"; i++) await Task.Delay(100);
+            await Engine.Ask("libraryCopyTo", new { path = drive, go = true });
+            var copied = Path.Combine(drive, "Nimbus library", "Backups", "Papers", "Shopping.txt");
+            for (var i = 0; i < 300 && !(File.Exists(copied) && ((string)(await Engine.Ask("libraryCopy"))!["title"]!).StartsWith("Up to date")); i++) await Task.Delay(100);
+            Need(File.Exists(copied), "the backup or the copy isn't there");
+            FilesPage.Answer = async w => { await Task.Delay(1500); await Shot("60-backup", w); return false; };
+            await FilesPage.ShowBackup();
+            FilesPage.Answer = null;
+            await Engine.Ask("libraryCopyStop");
+            await Engine.Ask("backupRemove", new { id = (string)(await Engine.Ask("backups"))!["list"]![0]!["id"]! });
+            Directory.Delete(drive, true);
+            Directory.Delete(papers, true);
+            // The private vault: set up, a photo, locked, and opened again. Then a PIN.
+            Place vault = new("vault");
+            FilesPage.Go(vault);
+            await At(vault);
+            await Shot("50-vault-new");
+            var asked = 0;
+            FilesPage.Answer = async w =>
+            {
+                await Task.Delay(300);
+                foreach (var b in Under<PasswordBox>(w)) b.Password = "garden gate";
+                if (Under<CheckBox>(w).FirstOrDefault() is CheckBox saved) { saved.RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); saved.IsChecked = true; }
+                await Shot($"51-vault-{++asked}", w);
+                return true;
+            };
+            await FilesPage.MakeVault();
+            Need(asked == 2 && FilesPage.Entries.Count == 5 && last == null, $"the vault has {FilesPage.Entries.Count} files");
+            await Shot("52-vault");
+            await FilesPage.Open(One("The ring.jpg"));
+            await Ready(() => viewer.IsVisible && viewer.IsReady, "the private photo");
+            await FilesPage.LockVault();
+            Need(!viewer.IsVisible && FilesPage.Entries.Count == 0 && !FilesPage.VaultOpen && last == null, "the vault didn't lock");
+            await FilesPage.OpenVault("wrong");
+            Need(!FilesPage.VaultOpen && last == null, "a wrong password opened the vault");
+            await Shot("53-vault-locked");
+            await FilesPage.OpenVault("garden gate");
+            Need(FilesPage.Entries.Count == 5 && last == null, "the vault didn't open");
+            string Pin(Asking w) => string.Join(" ", Under<PasswordBox>(w).Select(b => b.Password = "2580"));
+            FilesPage.Answer = async w => { await Task.Delay(300); Pin(w); await Shot("54-pin", w); return w.Yes.IsEnabled; };
+            await FilesPage.ChoosePin();
+            await Engine.Ask("settings", new { set = new { protect = true, lockOnOpen = true } });
+            Need(FilesPage.Setting("pin") && last == null, "there's no PIN");
+            asked = 0;
+            FilesPage.Answer = async w => { await Task.Delay(300); Pin(w); await Shot($"55-delete-{++asked}", w); return true; };
+            await FilesPage.Trash([One("The ring.jpg")]);
+            Need(asked == 2 && FilesPage.Entries.Count == 4 && last == null, "the private photo isn't deleted");
+            FilesPage.Answer = async w => { await Task.Delay(300); Under<ScrollViewer>(w).First(x => x.ScrollableHeight > 0).ScrollToVerticalOffset(230); await Shot("56-protection", w); return true; };
+            await FilesPage.ShowSettings();
+            OpenOrLock(false);
+            await TryPin("1111");
+            Need(LockPage.IsVisible, "a wrong PIN opened it");
+            await Shot("57-locked");
+            await TryPin("2580");
+            Need(FilesPage.IsVisible, "the PIN doesn't open it");
             await SignOut();
             Need(SignInPage.IsVisible, "still signed in");
         }

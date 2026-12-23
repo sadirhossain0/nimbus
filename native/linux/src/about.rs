@@ -75,16 +75,19 @@ fn room(w: &impl IsA<gtk::Widget>) {
     w.set_margin_bottom(24);
 }
 
+/// With the certificates this computer trusts, and its proxy.
+pub fn web() -> ureq::Agent {
+    let tls = ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
+    ureq::Agent::config_builder().tls_config(tls).timeout_global(Some(Duration::from_secs(20))).build().new_agent()
+}
+
 /// GitHub's answer. The demo account has one of its own.
 async fn fetch(url: String, demo: bool) -> Result<String, Problem> {
     if demo {
         return Ok("demo".into());
     }
     gio::spawn_blocking(move || {
-        // The certificates this computer trusts, and its proxy.
-        let tls = ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
-        let web = ureq::Agent::config_builder().tls_config(tls).timeout_global(Some(Duration::from_secs(20))).build().new_agent();
-        let r = web.get(&url).header("User-Agent", "Nimbus").header("Accept", "application/vnd.github+json").call();
+        let r = web().get(&url).header("User-Agent", "Nimbus").header("Accept", "application/vnd.github+json").call();
         r.and_then(|mut r| r.body_mut().read_to_string()).map_err(|e| Problem::new("Couldn't check for a new version. Try again later.", &format!("UPDATE {e}")))
     }).await.unwrap_or_else(|_| Err(Problem::new("Couldn't check for a new version. Try again later.", "UPDATE")))
 }
@@ -169,7 +172,7 @@ impl Ui {
         });
     }
 
-    fn set_likes(self: &Rc<Self>, set: Value) {
+    pub fn set_likes(self: &Rc<Self>, set: Value) {
         match now(json!({ "call": "settings", "set": set })) {
             Ok(s) => wear(&s),
             Err(p) => self.trouble(p),
@@ -183,7 +186,7 @@ impl Ui {
             Ok(s) => s,
             Err(p) => return self.trouble(p),
         };
-        let page = adw::PreferencesPage::new();
+        let page = adw::PreferencesPage::builder().title("General").icon_name("emblem-system-symbolic").build();
         let group = |title: &str| {
             let g = adw::PreferencesGroup::builder().title(title).build();
             page.add(&g);
@@ -232,6 +235,8 @@ impl Ui {
         colour.add_suffix(&dots);
         g.add(&colour);
 
+        self.protection(&group("Protection"), &s);
+
         let g = group("Uploads");
         let split = adw::ComboRow::builder().title("Split files larger than").subtitle("Bigger files are stored in parts and joined when you open them").model(&gtk::StringList::new(&SPLITS.map(|t| t.1)))
             .selected(SPLITS.iter().position(|t| s["splitMB"] == t.0).unwrap_or(4) as u32).build();
@@ -239,6 +244,14 @@ impl Ui {
         split.connect_selected_notify(move |r| ui.set_likes(json!({ "splitMB": SPLITS[r.selected() as usize].0 })));
         g.add(&split);
         for (id, title, about) in [("thumbnails", "Make small pictures", "For photos"), ("checksums", "Keep a checksum", "Shows later whether a file is still the same")] {
+            let r = adw::SwitchRow::builder().title(title).subtitle(about).active(s[id] == true).build();
+            let ui = self.clone();
+            r.connect_active_notify(move |r| ui.set_likes(json!({ id: r.is_active() })));
+            g.add(&r);
+        }
+
+        let g = group("Playing");
+        for (id, title, about) in [("rememberPosition", "Go on where I stopped", "For videos"), ("autoplayNext", "Play the next video", "When one ends, the one after it in the list starts")] {
             let r = adw::SwitchRow::builder().title(title).subtitle(about).active(s[id] == true).build();
             let ui = self.clone();
             r.connect_active_notify(move |r| ui.set_likes(json!({ id: r.is_active() })));
@@ -263,6 +276,24 @@ impl Ui {
         };
         count(false);
         clear.connect_clicked(move |_| count(true));
+        let here = now(json!({ "call": "overview" })).map(|o| o["offline"].clone()).unwrap_or_default();
+        let n = here["files"].as_u64().unwrap_or(0);
+        let offline = adw::ActionRow::builder().title("Offline files").subtitle(if n == 0 { "None yet. Right-click a file and choose “Keep offline”.".to_string() } else { format!("{}, {}", crate::items::count(n), crate::items::size(&here["bytes"])) }).build();
+        if n > 0 {
+            let b = gtk::Button::builder().label("Remove all").valign(gtk::Align::Center).build();
+            offline.add_suffix(&b);
+            let (ui, row) = (self.clone(), offline.clone());
+            b.connect_clicked(move |b| {
+                let (ui, row, b) = (ui.clone(), row.clone(), b.clone());
+                glib::spawn_future_local(async move {
+                    match ask(json!({ "call": "dropOffline" })).await {
+                        Ok(_) => { b.set_visible(false); row.set_subtitle("Removed from this computer. The files are still in Telegram."); ui.show(false); }
+                        Err(p) => ui.trouble(p),
+                    }
+                });
+            });
+        }
+        g.add(&offline);
 
         let g = group("About");
         let about = now(json!({ "call": "about" })).unwrap_or_default();
@@ -295,6 +326,7 @@ impl Ui {
         g.add(&press("Keyboard shortcuts", "", Box::new(|ui, _| ui.keys())));
         g.add(&press("Report a problem", "You see everything before it's sent", Box::new(|ui, _| ui.report())));
         d.add(&page);
+        self.backup_page(&d);
         d.present(Some(&self.window));
     }
 

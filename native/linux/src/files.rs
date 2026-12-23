@@ -12,19 +12,27 @@ use std::time::Duration;
 mod changes;
 mod details;
 mod finding;
+mod map;
 mod photo;
+mod play;
+mod read;
+mod scan;
 mod sending;
+mod vault;
 
 /// Name for the engine ("home" is only here), words for people, icon, and its number in the overview.
-const PLACES: [(&str, &str, &str, &str); 9] = [
+const PLACES: [(&str, &str, &str, &str); 12] = [
     ("home", "Home", "user-home-symbolic", ""),
     ("recent", "Recent", "document-open-recent-symbolic", ""),
     ("favorites", "Favorites", "starred-symbolic", "favorites"),
     ("all", "All files", "view-list-symbolic", "files"),
     ("photos", "Photos", "image-x-generic-symbolic", "photos"),
     ("videos", "Videos", "video-x-generic-symbolic", "videos"),
+    ("places", "Places", "mark-location-symbolic", ""),
     ("music", "Music", "audio-x-generic-symbolic", "music"),
     ("documents", "Documents", "x-office-document-symbolic", "documents"),
+    ("vault", "Private vault", "system-lock-screen-symbolic", ""),
+    ("offline", "Offline files", "folder-download-symbolic", "offline"),
     ("trash", "Trash", "user-trash-symbolic", "trash"),
 ];
 const SORTS: [(&str, &str); 4] = [("newest", "Newest first"), ("oldest", "Oldest first"), ("name", "Name"), ("largest", "Largest first")];
@@ -54,6 +62,13 @@ pub struct Files {
     /// The files, or a viewer over them.
     over: gtk::Stack,
     pub photo: photo::Viewer,
+    pub film: play::Film,
+    pub music: play::Music,
+    atlas: map::Atlas,
+    scanner: scan::Scanner,
+    door: vault::Door,
+    /// Locks the vault.
+    lock: gtk::Button,
     split: adw::OverlaySplitView,
     side: gtk::ListBox,
     side_places: RefCell<Vec<Place>>,
@@ -158,6 +173,7 @@ impl Files {
         let ways = gio::Menu::new();
         ways.append(Some("Upload files…"), Some("win.upload"));
         ways.append(Some("Upload a folder…"), Some("win.upload-folder"));
+        ways.append(Some("Scan a document…"), Some("win.scan"));
         ways.append(Some("Paste"), Some("win.paste"));
         let upload = adw::SplitButton::builder().child(&adw::ButtonContent::builder().icon_name("document-send-symbolic").label("Upload").build()).tooltip_text("Upload files to this folder (Ctrl+O)").dropdown_tooltip("More ways to upload").menu_model(&ways).css_classes(["suggested-action"]).build();
         let new_folder = icon_button("folder-new-symbolic", "New folder (Ctrl+Shift+N)");
@@ -167,6 +183,9 @@ impl Files {
         bar.pack_start(&back);
         bar.pack_end(&upload);
         bar.pack_end(&new_folder);
+        let lock = icon_button("system-lock-screen-symbolic", "Lock the vault");
+        lock.set_visible(false);
+        bar.pack_end(&lock);
         bar.pack_end(&sort);
         bar.pack_end(&look);
         bar.pack_end(&search);
@@ -208,6 +227,10 @@ impl Files {
         content.add_named(&grid_at, Some("grid"));
         content.add_named(&lines_at, Some("lines"));
         content.add_named(&nothing, Some("nothing"));
+        let atlas = map::Atlas::new();
+        let door = vault::Door::new();
+        content.add_named(&door.all, Some("vault"));
+        content.add_named(&atlas.all, Some("places"));
         content.add_named(&adw::StatusPage::builder().icon_name("network-offline-symbolic").title("Your files couldn't be loaded").child(&again).build(), Some("failed"));
 
         let jobs = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).margin_start(12).margin_end(12).margin_top(8).margin_bottom(8).build();
@@ -230,17 +253,22 @@ impl Files {
         main.add_top_bar(&trash_note);
         main.add_bottom_bar(&chosen_at);
         main.add_bottom_bar(&jobs_at);
+        let music = play::Music::new();
+        main.add_bottom_bar(&music.small_at);
 
         let split = adw::OverlaySplitView::builder().sidebar(&side_view).content(&main).min_sidebar_width(200.0).max_sidebar_width(260.0).build();
         split.bind_property("collapsed", &show_side, "visible").sync_create().build();
         split.bind_property("show-sidebar", &show_side, "active").bidirectional().sync_create().build();
-        let photo = photo::Viewer::new();
+        let (photo, film) = (photo::Viewer::new(), play::Film::new());
         let over = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).transition_duration(150).build();
         over.add_named(&split, Some("files"));
         over.add_named(&photo.all, Some("photo"));
         over.add_named(&photo.desk.all, Some("edit"));
+        over.add_named(&film.all, Some("film"));
+        let scanner = scan::Scanner::new();
+        over.add_named(&scanner.all, Some("scan"));
         Files {
-            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&over)); t }, over, photo, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
+            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&over)); t }, over, photo, film, music, atlas, scanner, door, lock, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
             home, store, grid, lines, grid_at, lines_at, places, jobs, jobs_at, drop_area: main.upcast(), place: RefCell::new(Place::view("home")), before: RefCell::default(), likes: Likes::read(), shown: RefCell::default(), loaded: Cell::new(false),
             refreshing: Cell::new(false), turn: Cell::new(0), next_job: Cell::new(0), enter: Cell::new(false), menu,
         }
@@ -269,6 +297,11 @@ impl Files {
         self.side_places.borrow_mut().clear();
         self.shown.take();
         self.photo.forget();
+        self.film.forget();
+        self.music.forget();
+        self.atlas.forget();
+        self.scanner.forget();
+        self.door.forget();
         self.over.set_visible_child_name("files");
     }
     /// Whether a viewer is over the files.
@@ -295,6 +328,10 @@ impl Ui {
     pub fn connect_files(self: &Rc<Self>) {
         let f = &self.files;
         self.connect_photos();
+        self.connect_playing();
+        self.connect_map();
+        self.connect_scanner();
+        self.connect_vault();
         self.on(&f.back, |ui| ui.back());
         self.on(&f.again, |ui| ui.refresh());
         let ui = Rc::downgrade(self);
@@ -305,7 +342,7 @@ impl Ui {
         self.action("refresh", |ui| if ui.showing_files() { ui.refresh() });
         // F5 refreshes files, and over a photo it starts the slideshow.
         self.action("f5", |ui| if ui.showing_files() { ui.refresh() } else if ui.files.over.visible_child_name().as_deref() == Some("photo") { ui.slideshow() });
-        self.action("back", |ui| if ui.files.viewing() { ui.close_photo() } else { ui.back() });
+        self.action("back", |ui| if ui.filming() { ui.close_film() } else if ui.scanning() { ui.back_in_scanner() } else if ui.files.viewing() { ui.close_photo() } else { ui.back() });
         self.action("up", |ui| if !ui.files.viewing() { ui.up() });
         self.connect_changes();
         self.connect_sending();
@@ -435,6 +472,7 @@ impl Ui {
         if from != to {
             f.before.borrow_mut().push(from);
         }
+        f.atlas.leave();
         // What was looked for belongs to the place before.
         if f.search.is_active() {
             f.search.set_active(false);
@@ -449,6 +487,7 @@ impl Ui {
         }
         let Some(p) = f.before.borrow_mut().pop() else { return };
         *f.place.borrow_mut() = p;
+        f.atlas.leave();
         self.title();
         self.show(true);
     }
@@ -462,12 +501,22 @@ impl Ui {
     fn title(&self) {
         let f = &self.files;
         let p = f.place.borrow();
+        f.lock.set_visible(p.view == "vault" && f.vault_open());
         f.title.set_title(&p.title());
         f.title.set_subtitle(p.folder.rsplit_once('/').map_or("", |x| x.0).trim_start_matches('/'));
         self.window.set_title(Some(&p.title()));
         f.back.set_visible(!f.before.borrow().is_empty());
         let at = f.side_places.borrow().iter().position(|x| *x == *p);
         f.side.select_row(at.and_then(|i| f.side.row_at_index(i as i32)).as_ref());
+    }
+    /// After a viewer: the keys are for the files again. Only something on screen may have them, or typing doesn't search.
+    fn focus_files(&self) {
+        let f = &self.files;
+        match f.content.visible_child_name().as_deref() {
+            Some("grid") => { f.grid.grab_focus(); }
+            Some("lines") => { f.lines.grab_focus(); }
+            _ => { if let Some(r) = f.side.selected_row() { r.grab_focus(); } }
+        }
     }
     fn set_look(self: &Rc<Self>, grid: bool) {
         self.files.likes.set("look", if grid { "grid" } else { "list" });
@@ -477,7 +526,7 @@ impl Ui {
     // ---- showing -------------------------------------------------------------------------------
 
     /// `top`: a new place or order, so from the start of the list.
-    fn show(self: &Rc<Self>, top: bool) {
+    pub(crate) fn show(self: &Rc<Self>, top: bool) {
         let f = &self.files;
         if !f.loaded.get() {
             return;
@@ -488,15 +537,15 @@ impl Ui {
         let words = if f.search.is_active() { f.search_box.text().trim().to_string() } else { String::new() };
         let picks = if f.search.is_active() { f.picks.borrow().clone() } else { Default::default() };
         let home = place.view == "home" && words.is_empty() && !picks.any();
-        let grid = f.as_grid();
-        f.look.set_visible(!home);
-        let folder = matches!(place.view.as_str(), "home" | "folder");
-        f.upload.set_visible(folder);
+        let (grid, map) = (f.as_grid(), place.view == "places" && words.is_empty() && !picks.any());
+        f.look.set_visible(!home && !map);
+        let (folder, vault) = (matches!(place.view.as_str(), "home" | "folder"), place.view == "vault");
+        f.upload.set_visible(folder || vault && f.vault_open());
         f.new_folder.set_visible(folder);
         f.trash_note.set_revealed(false);
         f.look.set_icon_name(if grid { "view-list-symbolic" } else { "view-grid-symbolic" });
         f.look.set_tooltip_text(Some(if grid { "Show as a list" } else { "Show as tiles" }));
-        let view = if place.view == "home" { "all" } else { &place.view };
+        let view = match &*place.view { "home" => "all", "places" => "photos", v => v };
         let request = json!({ "call": "list", "view": view, "folder": place.folder, "query": words, "filters": picks.request(), "sort": f.sort() });
         let ui = self.clone();
         glib::spawn_future_local(async move {
@@ -505,7 +554,7 @@ impl Ui {
                 if home {
                     over["memories"] = simple("memories").await?;
                 }
-                Ok::<_, Problem>((over, if home { Value::Null } else { ask(request).await? }))
+                Ok::<_, Problem>((over.clone(), if home || map || vault && over["vault"] != "open" { Value::Null } else { ask(request).await? }))
             };
             let r = r.await;
             let f = &ui.files;
@@ -518,13 +567,28 @@ impl Ui {
             };
             ui.show_side(&over);
             ui.show_chips(&picks, &list["understood"]);
+            if vault {
+                f.upload.set_visible(f.vault_open());
+                f.look.set_visible(f.vault_open());
+                if !f.vault_open() {
+                    ui.show_door(&text(&over, "vault"));
+                    return ui.show_chosen();
+                }
+            }
             if home {
                 return ui.show_home(&over);
+            }
+            if map {
+                ui.show_map();
+                return ui.show_chosen();
             }
             let none = vec![];
             let of = |k: &str| list[k].as_array().unwrap_or(&none).clone();
             let all: Vec<_> = of("folders").iter().map(Entry::folder).chain(of("files").iter().map(Entry::file)).map(Entry::boxed).collect();
-            f.places.set(place.view != "folder" || !words.is_empty() || picks.any());
+            if vault && !all.is_empty() {
+                f.title.set_subtitle("Encrypted on this computer");
+            }
+            f.places.set(!vault && (place.view != "folder" || !words.is_empty() || picks.any()));
             let chosen = if top { vec![] } else { f.chosen() };
             f.store.splice(0, f.store.n_items(), &all);
             f.choose_again(&chosen);
@@ -536,6 +600,10 @@ impl Ui {
                     ("system-search-symbolic", "Nothing found".into(), "No file here fits the filters.".into())
                 } else if place.view == "folder" {
                     ("folder-symbolic", "This folder is empty".into(), "Drop files here, or press Upload.".into())
+                } else if vault {
+                    ("system-lock-screen-symbolic", "Your vault is empty".into(), "Files you add here are encrypted on this computer before they're uploaded.".into())
+                } else if place.view == "offline" {
+                    ("folder-download-symbolic", "No offline files".into(), "Right-click a file and choose “Keep offline” to use it without internet.".into())
                 } else if place.view == "trash" {
                     ("user-trash-symbolic", "The trash is empty".into(), String::new())
                 } else {
@@ -593,7 +661,7 @@ impl Ui {
         }
         *f.side_places.borrow_mut() = places;
         f.side.set_header_func(|row, _| {
-            let words = match row.index() { 3 => "Library", 9 => "Folders", _ => return row.set_header(gtk::Widget::NONE) };
+            let words = match row.index() as usize { 3 => "Library", n if n == PLACES.len() => "Folders", _ => return row.set_header(gtk::Widget::NONE) };
             row.set_header(Some(&gtk::Label::builder().label(words).xalign(0.0).css_classes(["caption-heading", "dim-label"]).margin_top(14).margin_bottom(4).margin_start(12).build()));
         });
         f.total.set_label(&format!("{} · {}", size(&over["bytes"]), count(over["files"].as_u64().unwrap_or(0))));
@@ -698,7 +766,7 @@ impl Ui {
             if let ([f], 1) = (&files[..], all.len()) {
                 let x = f.clone();
                 add("save", "Save a copy…", Box::new(move |ui| ui.save_copy(&x)));
-                if *self.files.place.borrow() != Place::folder(&f.folder) {
+                if !f.vault && *self.files.place.borrow() != Place::folder(&f.folder) {
                     let to = f.folder.clone();
                     add("folder", "Show in its folder", Box::new(move |ui| ui.go(Place::folder(&to))));
                 }
@@ -709,15 +777,21 @@ impl Ui {
             if !files.is_empty() {
                 add("favorite", if files.iter().all(|f| f.favorite) { "Remove from favorites" } else { "Add to favorites" }, given(|ui, f| ui.favorite(f)));
                 add("tags", if files.len() == 1 { "Tags and note…" } else { "Add tags…" }, given(|ui, f| ui.ask_tags(f)));
+                if files.iter().all(|f| f.complete) {
+                    add("offline", if files.iter().all(|f| f.offline) { if files.len() == 1 { "Remove offline copy" } else { "Remove offline copies" } } else { "Keep offline" }, given(|ui, f| ui.keep_offline(f)));
+                }
+                if !e.vault {
                 add("move", "Move to…", given(|ui, f| ui.ask_place(f, false)));
                 add("copy", "Copy to…", given(|ui, f| ui.ask_place(f, true)));
+                add("zip", "Make a ZIP…", given(|ui, f| ui.ask_zip(f)));
+                }
             }
             if all.len() == 1 || files.len() == all.len() {
                 let x = all.clone();
                 add("rename", "Rename…", Box::new(move |ui| ui.ask_rename(x.clone())));
             }
             next_part();
-            add("trash", "Move to trash", Box::new(move |ui| ui.trash(all.clone())));
+            add("trash", if e.vault { "Delete for good…" } else { "Move to trash" }, Box::new(move |ui| ui.trash(all.clone())));
         }
         let p = gtk::PopoverMenu::from_model(Some(&menu));
         p.insert_action_group("item", Some(&group));
@@ -743,6 +817,12 @@ impl Ui {
         }
         if e.is_photo() && !e.older {
             return self.open_photo(e);
+        }
+        if e.plays() && !e.older {
+            return self.play(e);
+        }
+        if self.read(e) {
+            return;
         }
         self.open_outside(e);
     }

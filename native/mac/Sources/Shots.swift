@@ -26,6 +26,14 @@ enum Shots {
             need((try? image.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(name + ".png"))) != nil, "couldn't save \(name)")
         }
 
+        /// The map draws itself, so only a picture of the whole screen has it.
+        func screen(_ name: String) async {
+            await shot(name + "-around")
+            let p = Process()
+            (p.executableURL, p.arguments) = (URL(fileURLWithPath: "/usr/sbin/screencapture"), ["-x", folder.appendingPathComponent(name + ".png").path])
+            try? p.run()
+            p.waitUntilExit()
+        }
         func say(_ text: String) { FileHandle.standardError.write(Data((text + "\n").utf8)) }
         say("Started")
         need(model.step == .phone, "sign-in isn't shown")
@@ -50,7 +58,7 @@ enum Shots {
         }
         let (home, camera, documents) = (Place(view: "home"), Place(view: "folder", folder: "/Camera"), Place(view: "folder", folder: "/Documents"))
         await at(home)
-        need(model.overview.files == 22 && model.overview.folders.count == 5, "the first page is wrong")
+        need(model.overview.files == 23 && model.overview.folders.count == 5, "the first page is wrong")
         model.look = .grid
         for dark in [false, true] {
             NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -79,7 +87,8 @@ enum Shots {
         await model.upload([mine])
         need(model.entries.count == were + 1 && model.trouble == nil, "the upload isn't listed")
         for e in model.entries where e.name == "Upload test.txt" { await model.open(e) }
-        need(model.trouble == nil, "opening failed")
+        need(model.trouble == nil && model.reading, "opening failed")
+        model.back()
         await shot("7-after-upload")
 
         // Changing things. Each window is shown once; what it would do is asked of the model.
@@ -166,11 +175,20 @@ enum Shots {
         SlidesWindow.close()
         model.back()
         need(model.photo == nil && model.shown?.place == camera, "the photo is still there")
-        let photos = Array(Model.files(model.entries).prefix(3))
+        /// Presses the button of the question that's on screen.
+        func yes(_ what: String) async {
+            guard let s = model.sure else { return need(false, "\(what) doesn't ask") }
+            model.sure = nil
+            await model.go(ahead: s)
+            need(model.trouble == nil, "\(what) failed")
+        }
+        let photos = Array(Model.files(model.entries).filter { $0.kind == "photo" }.prefix(3))
         await look(.renameMany(photos), "12-rename-many")
         await model.rename(photos, how: ["mode": "number", "text": "Holiday", "start": 1])
         need(model.entries.filter { $0.name.hasPrefix("Holiday") }.count == 3 && model.trouble == nil, "the three have no new names")
         await model.trash(photos.map { .file($0) })
+        await shot("12b-ask-trash")
+        await yes("moving to the trash")
         await shot("13-in-trash")
         let trash = Place(view: "trash")
         model.go(trash)
@@ -180,14 +198,207 @@ enum Shots {
         await model.restore(model.pickedFiles)
         need(model.entries.isEmpty && model.trouble == nil, "they aren't restored")
         await shot("15-trash-empty")
+        // Playing. The time is the player's own: a picture alone wouldn't show that it runs.
+        let (videos, songs) = (Place(view: "videos"), Place(view: "music"))
+        model.go(videos)
+        await at(videos)
+        func film() -> Item? { Model.files(model.entries).first }
+        func playing(_ d: @autoclosure () -> Deck?, past: Double, _ what: String) async {
+            for _ in 0..<400 where d()?.broken == true || (d()?.at ?? 0) <= past { if d()?.broken == true { break }; try? await Task.sleep(nanoseconds: 50_000_000) }
+            need(d()?.broken == false && (d()?.at ?? 0) > past && model.trouble == nil, "\(what) doesn't play: \(d()?.player.currentItem?.error.map { "\($0)" } ?? "at \(d()?.at ?? -1)")")
+        }
+        if let f = film() { Task { await model.open(.file(f)) } }
+        await playing(model.films.deck, past: 1.5, "the video")
+        await shot("20-video")
+        model.films.deck?.jump(21)
+        await playing(model.films.deck, past: 21.3, "the video further on")
+        need(model.films.saying(21) == "Birds in the distance", "the subtitles say \"\(model.films.saying(21))\"")
+        await shot("21-further")
+        model.back()
+        need(!model.film, "the video is still there")
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        if let f = film() { Task { await model.open(.file(f)) } }
+        await playing(model.films.deck, past: 21, "the video where it was stopped")
+        await shot("22-goes-on")
+        model.back()
+        model.go(songs)
+        await at(songs)
+        for case .file(let f) in model.entries where f.name == "Rainy evening.mp3" { await model.open(.file(f)) }
+        await playing(model.music.deck, past: 1, "the song")
+        await shot("23-music")
+        model.music.whole = true
+        await shot("24-now-playing")
+        model.music.stop()
+        // Reading: a PDF, text, an archive, and a ZIP with a password.
+        let everything = Place(view: "all")
+        model.go(everything)
+        await at(everything)
+        func named(_ name: String) -> Item {
+            let f = Model.files(model.entries).first { $0.name == name }
+            need(f != nil, "\(name) isn't there")
+            return f!
+        }
+        let (read, plan) = (model.reader, named("Garden plan.pdf"))
+        await model.open(.file(plan))
+        need(read.about == "3 pages" && model.trouble == nil, "the PDF isn't open")
+        await shot("25-pdf")
+        model.back()
+        await model.open(.file(named("Welcome.txt")))
+        if case .text(let t)? = read.levels.last?.page { need(t.count > 20, "the text is empty") } else { need(false, "the text isn't open") }
+        await shot("26-text")
+        model.back()
+        need(!model.reading, "the text is still there")
+        await model.open(.file(named("Project files.zip")))
+        need(read.about == "5 files" && model.trouble == nil, "the archive isn't open: \(read.about)")
+        await shot("27-archive")
+        func tap(_ name: String) async {
+            guard case .archive(let a)? = read.levels.last?.page, let x = a.all.first(where: { $0.name == name }) else { return need(false, "\(name) isn't in the archive") }
+            await read.open(x)
+        }
+        await tap("Drawings")
+        await ready("the folder in the archive") { read.about == "2 files" }
+        await tap("Sizes.csv")
+        if case .text? = read.levels.last?.page {} else { need(false, "the file in the archive isn't open") }
+        await shot("28-inside")
+        model.back()
+        model.back()
+        await ready("the archive again") { read.about == "5 files" }
+        model.back()
+        await look(.zip([plan]), "29-zip")
+        await model.pack([plan], "Mine", "blue", to: nil)
+        read.answer = "blue"
+        await model.open(.file(named("Mine.zip")))
+        need(read.about == "1 file, with a password" && model.trouble == nil, "the locked ZIP isn't open: \(read.about)")
+        await tap("Garden plan.pdf")
+        need(read.about == "3 pages" && model.trouble == nil, "the PDF in the locked ZIP isn't open")
+        model.back()
+        await look(.unpack(named("Mine.zip"), nil), "30-put")
+        read.close()
+        // Photos on a map. Two of them only say it themselves.
+        let places = Place(view: "places")
+        model.go(places)
+        await at(places)
+        let map = model.atlas
+        for _ in 0..<400 where map.count != 6 || map.finding != nil || map.pins.count != 3 { try? await Task.sleep(nanoseconds: 50_000_000) }
+        need(map.count == 6 && map.pins.count == 3 && model.trouble == nil, "the map has \(map.pins.count) pins for \(map.count) photos")
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        await screen("31-map")
+        if let p = map.pins.first(where: { $0.count == 2 }) { await map.press(p) }
+        for _ in 0..<200 where map.pins.count < 4 { try? await Task.sleep(nanoseconds: 50_000_000) }
+        need(map.pins.contains { $0.count == 1 }, "the map didn't go closer")
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        await screen("32-map-closer")
+        if let p = map.pins.first(where: { $0.count == 1 }) { await map.press(p) }
+        need(model.photo != nil, "the photo on the map didn't open")
+        model.back()
+        // Scanning: two pages, one of them turned and in black and white, become one PDF.
+        model.go(documents)
+        await at(documents)
+        let scan = model.scanner
+        scan.start("/Documents")
+        await shot("40-scan")
+        await scan.add([nil, nil])
+        need(scan.now != nil && model.trouble == nil, "there's no photo of a page")
+        await shot("41-edges")
+        await scan.keep()
+        scan.now?.look = "bw"
+        await scan.turnPage()
+        await scan.keep()
+        need(scan.pages.count == 2 && model.trouble == nil, "there are \(scan.pages.count) pages")
+        await shot("42-pages")
+        await scan.save()
+        need(!model.scanning && model.trouble == nil && model.entries.contains { $0.name.hasPrefix("Scan ") && $0.name.hasSuffix(".pdf") }, "the scan isn't stored")
+        await shot("43-scanned")
+        // A file kept on this Mac, and not any more.
+        let (all, offline) = (Place(view: "all"), Place(view: "offline"))
+        model.go(all)
+        await at(all)
+        if case .file(let f)? = model.entries.first(where: { $0.name == "Welcome.txt" }) { await model.keepOffline([f]) }
+        model.go(offline)
+        await at(offline)
+        need(model.entries.count == 1 && model.trouble == nil, "\(model.entries.count) files are kept offline")
+        await shot("49-offline")
+        await model.keepOffline(Model.files(model.entries))
+        need(model.entries.isEmpty && model.trouble == nil, "the offline copy is still there")
+        await shot("49b-no-offline")
+        // The private vault: set up, looked at, something deleted for good, locked, and opened again.
+        /// Types into the window with password fields, and presses its button.
+        func typed(_ words: [String], _ name: String? = nil) async {
+            for _ in 0..<100 where Secret.now == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+            guard let s = Secret.now else { return need(false, "nothing asks for \(name ?? "a password")") }
+            s.fill(words)
+            if let name { await shot(name) }
+            s.done(true)
+            for _ in 0..<100 where Secret.now === s { try? await Task.sleep(nanoseconds: 50_000_000) }
+        }
+        let vault = Place(view: "vault")
+        model.go(vault)
+        await at(vault)
+        need(model.vault == "none", "there's a vault already: \(model.vault)")
+        await shot("50-vault-new")
+        let making = Task { await model.makeVault() }
+        await typed(["garden gate", "garden gate"], "51-vault-password")
+        await making.value
+        guard case .recovery? = model.asking else { return need(false, "there's no recovery key") }
+        await shot("52-recovery-key")
+        model.asking = nil
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        need(model.vault == "open" && model.entries.count == 5, "the vault has \(model.entries.count) files")
+        await shot("53-vault")
+        if let letter = model.entries.first(where: { $0.name == "Bank letter.pdf" }) { await model.trash([letter]) }
+        await shot("54-vault-delete")
+        await yes("deleting for good")
+        need(model.entries.count == 4, "the letter is still there")
+        await model.lockVault()
+        need(model.vault == "locked" && model.entries.isEmpty, "the vault isn't locked")
+        await model.openVault(["password": "wrong"])
+        need(model.wrong != nil && model.vault == "locked", "a wrong password opened the vault")
+        await shot("55-vault-wrong")
+        await model.openVault(["password": "garden gate"])
+        need(model.vault == "open" && model.entries.count == 4, "the vault didn't open")
+        // A PIN: 2580. Wrong once, then right.
+        let setting = Task { await model.changePin() }
+        await typed(["2580", "2580"], "56-choose-pin")
+        await setting.value
+        need(model.wear.pin, "there's no PIN")
+        let asked = Task { await model.allowed("Change protection", always: true) }
+        await typed(["1111"], "57-pin")
+        await typed(["2580"], "57b-pin-wrong")
+        need(await asked.value, "the right PIN wasn't taken")
+        model.step = .lock
+        await shot("58-locked")
+        need(await model.checkPin("2580") == nil, "the PIN doesn't open the app")
+        model.unlocked()
+        await ready("the files again") { model.ready }
+        // A folder that's kept up to date, and a copy of the library on another drive.
+        let (papers, drive) = (folder.appendingPathComponent("Papers", isDirectory: true), folder.appendingPathComponent("Drive", isDirectory: true))
+        for f in [papers, drive] { try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true) }
+        try? "1 kg apples".write(to: papers.appendingPathComponent("Shopping.txt"), atomically: true, encoding: .utf8)
+        await model.guarded { try await Engine.ask("backupAdd", ["path": papers.path]) }
+        func backup() async -> [String: Any] { ((try? await Engine.object("backups"))?["list"] as? [[String: Any]])?.first ?? [:] }
+        for _ in 0..<300 {
+            if await backup()["level"] as? String == "ok" { break }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        await model.guarded { try await Engine.ask("libraryCopyTo", ["path": drive.path, "go": true]) }
+        let copied = drive.appendingPathComponent("Nimbus library/Backups/Papers/Shopping.txt").path
+        for _ in 0..<300 {
+            if FileManager.default.fileExists(atPath: copied), (try? await Engine.object("libraryCopy"))?["state"] as? String == "idle" { break }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        need(FileManager.default.fileExists(atPath: copied) && model.trouble == nil, "the backup or the copy isn't there")
         // Settings, and the windows about versions and problems.
         model.set("accent", "green")
         model.openSettings()
-        for tab in ["general", "uploads", "account"] {
+        for tab in ["general", "uploads", "backup", "protection", "account"] {
             model.tab = tab
             await shot("16-settings-\(tab)", settings: true)
         }
         NSApp.windows.first { isSettings($0) }?.close()
+        let id = await backup()["id"] as? String ?? ""
+        await model.guarded { try await Engine.ask("backupRemove", ["id": id]) }
+        await model.guarded { try await Engine.ask("libraryCopyStop") }
+        for f in [papers, drive] { try? FileManager.default.removeItem(at: f) }
         need(model.newer != nil && model.trouble == nil, "the newer version isn't shown")
         await model.whatsNew()
         await shot("17-whats-new")

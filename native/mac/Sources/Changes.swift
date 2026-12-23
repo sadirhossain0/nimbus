@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A window that asks something before files are changed.
 enum Asking: Identifiable {
-    case newFolder(String), renameFolder(Folder), rename(Item), renameMany([Item]), tags([Item]), put([Item], copy: Bool), details(Details), unfinished, whatsNew(String, [Note]), newer, report
+    case newFolder(String), renameFolder(Folder), rename(Item), renameMany([Item]), tags([Item]), put([Item], copy: Bool), details(Details), zip([Item]), unpack(Item, [String]?), unfinished, recovery(String), whatsNew(String, [Note]), newer, report
     var id: String {
         switch self {
         case .newFolder(let inside): return "new " + inside
@@ -13,7 +13,10 @@ enum Asking: Identifiable {
         case .tags: return "tags"
         case .put(_, let copy): return copy ? "copy" : "move"
         case .details(let d): return "details " + d.file.key
+        case .zip: return "zip"
+        case .unpack: return "unpack"
         case .unfinished: return "unfinished"
+        case .recovery: return "recovery"
         case .whatsNew: return "what's new"
         case .newer: return "newer"
         case .report: return "report"
@@ -23,10 +26,11 @@ enum Asking: Identifiable {
 
 /// Something that takes files away and asks first.
 enum Sure {
-    case folder(Folder), forever([Item]), empty, version(String)
+    case folder(Folder), trash([Entry]), forever([Item]), empty, version(String)
     var title: String {
         switch self {
         case .folder(let f): return "Delete “\(f.name)”?"
+        case .trash(let all): return "Move \(things(all)) to the Trash?"
         case .forever(let files): return "Delete \(of(files)) for good?"
         case .empty: return "Empty the Trash?"
         case .version: return "Delete this version?"
@@ -34,11 +38,14 @@ enum Sure {
     }
     var text: String {
         if case .folder = self { return "Everything in it goes to the Trash." }
+        if case .trash = self { return "You can put it back from there." }
+        if case .forever(let files) = self, files.first?.vault == true { return "The vault has no trash. This deletes from Telegram and can't be undone." }
         return "This deletes from Telegram and can't be undone."
     }
     var yes: String {
         switch self {
         case .folder: return "Delete"
+        case .trash: return "Move to Trash"
         case .forever, .version: return "Delete for Good"
         case .empty: return "Empty Trash"
         }
@@ -53,17 +60,18 @@ struct Said: Identifiable {
 }
 
 func of(_ files: [Item]) -> String { files.count == 1 ? "“\(files[0].name)”" : count(files.count) }
+func things(_ all: [Entry]) -> String { all.count == 1 ? "“\(all[0].name)”" : Model.files(all).count == all.count ? count(all.count) : "\(all.count) things" }
 func placeName(_ path: String) -> String { Place(view: "folder", folder: path).title }
 
 extension Model {
     var inTrash: Bool { place.view == "trash" }
     var canAdd: Bool { loaded && ["home", "folder"].contains(place.view) }
     /// Whether there are tiles or lines to choose from.
-    var listing: Bool { step == .files && shown?.start == false }
+    var listing: Bool { step == .files && !reading && shown?.start == false }
     /// While a photo is open, that one: the menus are about what's on screen.
     var picked: [Entry] { viewing.indices.contains(at) ? [.file(viewing[at])] : listing ? entries.filter { chosen.contains($0.id) } : [] }
     var pickedFiles: [Item] { Self.files(picked) }
-    static func files(_ all: [Entry]) -> [Item] {
+    nonisolated static func files(_ all: [Entry]) -> [Item] {
         all.compactMap { e -> Item? in
             if case .file(let f) = e { return f }
             return nil
@@ -109,27 +117,54 @@ extension Model {
         let on = files.contains { !$0.favorite }
         await change("Changing Favorites", "favorite", ["keys": files.map(\.key), "on": on]) { _ in Said(words: on ? "Added to Favorites" : "Removed from Favorites") }
     }
+    /// Copies on this Mac, or none of them any more if they're all here.
+    func keepOffline(_ files: [Item]) async {
+        let one = files.count == 1
+        if files.allSatisfy(\.offline) {
+            await change("Removing Offline Copies", "dropOffline", ["keys": files.map(\.key)]) { _ in Said(words: one ? "Offline copy removed" : "Offline copies removed") }
+        } else {
+            await change("Saving for Offline", "keepOffline", ["keys": files.map(\.key)]) { _ in Said(words: one ? "“\(files[0].name)” opens without internet now" : "\(count(files.count)) open without internet now") }
+        }
+    }
     func trash(_ all: [Entry]) async {
         let files = Self.files(all)
-        if !files.isEmpty {
-            let keys = files.map(\.key)
-            await change("Moving to the Trash", "trash", ["keys": keys]) { _ in Said(words: "\(of(files)) moved to the Trash", undo: ["keys": keys]) }
+        if files.first?.vault == true { sure = .forever(files) }
+        else if all.count == 1, case .folder(let f) = all[0] { sure = .folder(f) }
+        else if wear.confirmDelete || files.count < all.count { sure = .trash(all) }
+        else { await toTrash(all) }
+    }
+    private func toTrash(_ all: [Entry]) async {
+        guard !all.isEmpty, await allowed("Delete \(things(all))") else { return }
+        await job("Moving to the Trash") { op in
+            var keys = Self.files(all).map(\.key)
+            var folders: [Any] = []
+            if !keys.isEmpty { try await Engine.ask("trash", ["keys": keys, "op": op]) }
+            for case .folder(let f) in all {
+                let a = try await Engine.object("deleteFolder", ["path": f.path, "op": op])
+                self.moved(f.path, nil)
+                keys += a["keys"] as? [String] ?? []
+                folders += a["folders"] as? [Any] ?? []
+            }
+            self.say(Said(words: "\(things(all)) moved to the Trash", undo: folders.isEmpty ? ["keys": keys] : ["keys": keys, "folders": folders]))
         }
-        for e in all { if case .folder(let f) = e { sure = .folder(f) } }
+        await show()
     }
     func restore(_ files: [Item]) async {
         await change("Restoring", "restore", ["keys": files.map(\.key)]) { _ in Said(words: "\(of(files)) restored") }
     }
     func go(ahead s: Sure) async {
         switch s {
-        case .folder(let f):
-            await change("Moving to the Trash", "deleteFolder", ["path": f.path]) { a in
-                self.moved(f.path, nil)
-                return Said(words: "“\(f.name)” moved to the Trash", undo: ["keys": a["keys"] ?? [], "folders": a["folders"] ?? []])
-            }
-        case .forever(let files): await change("Deleting", "deleteForever", ["keys": files.map(\.key)]) { _ in Said(words: "Deleted for good") }
-        case .empty: await change("Deleting", "deleteForever", [:]) { _ in Said(words: "Deleted for good") }
-        case .version(let key): await change("Deleting", "deleteVersion", ["key": key]) { _ in Said(words: "Version deleted") }
+        case .folder(let f): await toTrash([.folder(f)])
+        case .trash(let all): await toTrash(all)
+        case .forever(let files):
+            guard await allowed("Delete forever") else { return }
+            await change("Deleting", files.first?.vault == true ? "vaultDelete" : "deleteForever", ["keys": files.map(\.key)]) { _ in Said(words: "Deleted for good") }
+        case .empty:
+            guard await allowed("Empty the Trash") else { return }
+            await change("Deleting", "deleteForever", [:]) { _ in Said(words: "Deleted for good") }
+        case .version(let key):
+            guard await allowed("Delete forever") else { return }
+            await change("Deleting", "deleteVersion", ["key": key]) { _ in Said(words: "Version deleted") }
         }
     }
 
@@ -137,13 +172,18 @@ extension Model {
         await change("Making a Folder", "newFolder", ["folder": inside, "name": name]) { _ in Said(words: "“\(name)” made") }
     }
     func rename(_ f: Folder, _ name: String) async {
+        guard await allowed("Rename the folder") else { return }
         await change("Renaming", "renameFolder", ["path": f.path, "name": name]) { a in
             self.moved(f.path, a["path"] as? String ?? f.path)
             return nil
         }
     }
-    func rename(_ f: Item, _ name: String) async { await change("Renaming", "rename", ["key": f.key, "name": name]) }
+    func rename(_ f: Item, _ name: String) async {
+        guard await allowed("Rename the file") else { return }
+        await change("Renaming", "rename", ["key": f.key, "name": name])
+    }
     func rename(_ files: [Item], how: [String: Any]) async {
+        guard await allowed("Rename \(count(files.count))") else { return }
         await change("Renaming", "renameMany", ["keys": files.map(\.key), "how": how, "go": true]) { _ in Said(words: "\(count(files.count)) renamed") }
     }
     /// With a note, these are all of the file's tags. Without, they're added.
@@ -184,8 +224,12 @@ struct Acts: View {
                 let on = files.allSatisfy(\.favorite)
                 Button { Task { await model.favorite(files) } } label: { Label(on ? "Remove from Favorites" : "Add to Favorites", systemImage: on ? "star.fill" : "star") }.help(on ? "Remove from Favorites" : "Add to Favorites")
                 Button { model.asking = .tags(files) } label: { Label(files.count == 1 ? "Tags and Note…" : "Add Tags…", systemImage: "tag") }.help("Tags")
+                if files.allSatisfy(\.complete) { OfflineAct(model: model, files: files) }
+                if !files[0].vault {
                 Button { model.asking = .put(files, copy: false) } label: { Label("Move to…", systemImage: "folder") }.help("Move to another folder")
                 Button { model.asking = .put(files, copy: true) } label: { Label("Copy to…", systemImage: "doc.on.doc") }.help("Copy to a folder")
+                Button { model.asking = .zip(files) } label: { Label("Make a ZIP…", systemImage: "doc.zipper") }.help("Make a ZIP")
+                }
             }
             if all.count == 1 || files.count == all.count {
                 Button { model.rename(all) } label: { Label("Rename…", systemImage: "pencil") }.help("Rename")
@@ -193,8 +237,21 @@ struct Acts: View {
             if all.count == 1, let f = files.first {
                 Button { Task { await model.details(f) } } label: { Label("Get Info", systemImage: "info.circle") }.help("Get Info (⌘I)")
             }
-            Button { Task { await model.trash(all) } } label: { Label("Move to Trash", systemImage: "trash") }.help("Move to Trash (⌘⌫)")
+            if files.first?.vault == true {
+                Button { Task { await model.trash(all) } } label: { Label("Delete for Good…", systemImage: "trash.slash") }.help("Delete for good (⌘⌫)")
+            } else {
+                Button { Task { await model.trash(all) } } label: { Label("Move to Trash", systemImage: "trash") }.help("Move to Trash (⌘⌫)")
+            }
         }
+    }
+}
+
+private struct OfflineAct: View {
+    let model: Model, files: [Item]
+    var body: some View {
+        let here = files.allSatisfy(\.offline)
+        let words = !here ? "Keep Offline" : files.count == 1 ? "Remove Offline Copy" : "Remove Offline Copies"
+        Button { Task { await model.keepOffline(files) } } label: { Label(words, systemImage: here ? "minus.circle" : "arrow.down.circle") }.help(words)
     }
 }
 
@@ -244,8 +301,12 @@ struct AskSheet: View {
             case .rename(let f): NameSheet(title: "Rename", yes: "Rename", now: f.name, file: true, close: close) { name in await model.rename(f, name) }
             case .renameMany(let files): ManySheet(model: model, files: files, close: close)
             case .tags(let files): TagsSheet(model: model, files: files, close: close)
-            case .put(let files, let copy): PutSheet(model: model, files: files, copy: copy, close: close)
+            case .put(let files, let copy): 
+                PutSheet(title: "\(copy ? "Copy" : "Move") \(of(files)) to…", yes: copy ? "Copy" : "Move", from: Set(files.map(\.folder)).count == 1 ? files[0].folder : nil, also: copy, close: close) { to in await model.put(files, in: to, copy: copy) }
+            case .zip(let files): ZipSheet(model: model, files: files, close: close)
+            case .unpack(let f, let paths): PutSheet(title: "Put in…", yes: "Put Here", from: nil, also: true, close: close) { to in await model.reader.take(f, paths, ["folder": to]) }
             case .details(let d): DetailsSheet(model: model, details: d, close: close)
+            case .recovery(let code): RecoverySheet(code: code, close: close).interactiveDismissDisabled()
             case .unfinished: UnfinishedSheet(model: model, close: close)
             case .whatsNew(let version, let notes): WhatsNewSheet(version: version, notes: notes, close: close)
             case .newer: NewerSheet(model: model, close: close)
@@ -397,8 +458,9 @@ private struct ManySheet: View {
 
 /// Every folder, each a little further in than the one it's in.
 private struct PutSheet: View {
-    @ObservedObject var model: Model
-    let files: [Item], copy: Bool, close: () -> Void
+    /// `from` is where new folders go at first. It can only be picked with `also`.
+    let title: String, yes: String, from: String?, also: Bool, close: () -> Void
+    let act: (String) async -> Void
     @State private var all: [String] = []
     @State private var to: String?
     @State private var naming = false
@@ -406,13 +468,12 @@ private struct PutSheet: View {
     @State private var problem: String?
 
     var body: some View {
-        let from = Set(files.map(\.folder)).count == 1 ? files[0].folder : nil
         VStack(alignment: .leading, spacing: 12) {
-            Text("\(copy ? "Copy" : "Move") \(of(files)) to…").font(.headline).lineLimit(1).truncationMode(.middle)
+            Text(title).font(.headline).lineLimit(1).truncationMode(.middle)
             List(all, id: \.self, selection: $to) { p in
                 Label(placeName(p), systemImage: p == "/" ? "house" : "folder")
                     .padding(.leading, p == "/" ? 0 : CGFloat(p.filter { $0 == "/" }.count) * 16)
-                    .foregroundStyle(!copy && p == from ? .tertiary : .primary)
+                    .foregroundStyle(!also && p == from ? .tertiary : .primary)
             }
             .frame(height: 280)
             if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
@@ -424,10 +485,10 @@ private struct PutSheet: View {
                     Button("New Folder") { naming = true }
                 }
                 Spacer()
-                Buttons(yes: copy ? "Copy" : "Move", fine: !naming && to != nil && (copy || to != from), close: close) {
+                Buttons(yes: yes, fine: !naming && to != nil && (also || to != from), close: close) {
                     guard let to else { return }
                     close()
-                    Task { await model.put(files, in: to, copy: copy) }
+                    Task { await act(to) }
                 }
             }
         }

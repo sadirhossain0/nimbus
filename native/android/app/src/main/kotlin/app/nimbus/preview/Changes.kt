@@ -34,11 +34,20 @@ sealed interface Asking {
     data class Rename(val f: Item) : Asking
     data class RenameMany(val files: List<Item>) : Asking
     data class Tags(val files: List<Item>) : Asking
+    data class Zip(val files: List<Item>) : Asking
+    /** Files from an archive, for a folder in Nimbus. No paths: all of them. */
+    data class Unpack(val f: Item, val paths: org.json.JSONArray?) : Asking
+    data class Password(val wrong: Boolean, val answer: (String?) -> Unit) : Asking
     data class Put(val files: List<Item>, val copy: Boolean) : Asking
     data class DeleteVersion(val v: Version) : Asking
     /** Names that are taken: the answer is whether to replace them. */
     data class Taken(val title: String, val answer: (Boolean) -> Unit) : Asking
     data object Unfinished : Asking
+    /** Passwords or PINs. [fits]: whether the button works. */
+    class Secret(val title: String, val about: String, val fields: List<String>, val yes: String, val pin: Boolean = false, val fits: (List<String>) -> Boolean, val act: (List<String>) -> Unit) : Asking
+    data class Recovery(val code: String) : Asking
+    class Pin(val why: String, val then: () -> Unit) : Asking
+    data class Trash(val files: List<Item>) : Asking
     data class DeleteForever(val files: List<Item>?) : Asking
 }
 
@@ -47,14 +56,18 @@ fun Ask(a: Asking, m: Model) {
     val close = { m.asking = null }
     when (a) {
         is Asking.NewFolder -> Words("New folder", "Name", "", "Create", close) { name -> m.newFolder(a.inside, name, a.then) }
-        is Asking.RenameFolder -> Words("Rename folder", "Name", a.d.name, "Rename", close) { m.renameFolder(a.d, it) }
-        is Asking.Rename -> Words("Rename", "Name", a.f.name, "Rename", close) { m.rename(a.f, it) }
-        is Asking.DeleteFolder -> Sure("Delete “${a.d.name}”?", "Everything in it goes to the trash.", "Delete", close) { m.deleteFolder(a.d) }
+        is Asking.RenameFolder -> Words("Rename folder", "Name", a.d.name, "Rename", close) { m.allowed("Rename folder") { m.renameFolder(a.d, it) } }
+        is Asking.Rename -> Words("Rename", "Name", a.f.name, "Rename", close) { m.allowed("Rename file") { m.rename(a.f, it) } }
+        is Asking.DeleteFolder -> Sure("Delete “${a.d.name}”?", "Everything in it goes to the trash.", "Delete", close) { m.allowed("Delete folder") { m.deleteFolder(a.d) } }
         is Asking.DeleteForever -> Sure(
             if (a.files == null) "Empty the trash?" else if (a.files.size == 1) "Delete “${a.files[0].name}” for good?" else "Delete ${count(a.files.size)} for good?",
-            "They're deleted from Telegram. This can't be undone.".let { if (a.files?.size == 1) it.replace("They're", "It's") else it }, if (a.files == null) "Empty trash" else "Delete for good", close,
-        ) { m.deleteForever(a.files) }
-        is Asking.DeleteVersion -> Sure("Delete this version?", "It's deleted from Telegram. This can't be undone.", "Delete for good", close) { m.deleteVersion(a.v) }
+            ((if (a.files?.firstOrNull()?.vault == true) "The vault has no trash. " else "") + "They're deleted from Telegram. This can't be undone.").let { if (a.files?.size == 1) it.replace("They're", "It's") else it }, if (a.files == null) "Empty trash" else "Delete for good", close,
+        ) { m.allowed(if (a.files == null) "Empty trash" else "Delete forever") { m.deleteForever(a.files) } }
+        is Asking.Trash -> Sure("Move ${if (a.files.size == 1) "“${a.files[0].name}”" else count(a.files.size)} to the trash?", "You can put it back from the trash.".let { if (a.files.size > 1) it.replace("it", "them") else it }, "Move to trash", close) { m.trashNow(a.files) }
+        is Asking.Secret -> SecretDialog(a, close)
+        is Asking.Recovery -> RecoveryDialog(a.code, close)
+        is Asking.Pin -> PinDialog(a, m, close)
+        is Asking.DeleteVersion -> Sure("Delete this version?", "It's deleted from Telegram. This can't be undone.", "Delete for good", close) { m.allowed("Delete forever") { m.deleteVersion(a.v) } }
         is Asking.Taken -> AlertDialog(
             close, title = { Text(a.title) }, text = { Text("Replacing keeps the ones that are here as earlier versions.") },
             confirmButton = { TextButton({ close(); a.answer(true) }) { Text("Replace") } },
@@ -63,7 +76,10 @@ fun Ask(a: Asking, m: Model) {
         is Asking.Unfinished -> UnfinishedDialog(m, close)
         is Asking.Tags -> TagsDialog(a.files, m, close)
         is Asking.RenameMany -> RenameManyDialog(a.files, m, close)
-        is Asking.Put -> PutDialog(a, m, close)
+        is Asking.Put -> PutDialog((if (a.copy) "Copy " else "Move ") + (if (a.files.size == 1) "“${a.files[0].name}”" else count(a.files.size)) + " to…", if (a.copy) "Copy here" else "Move here", a.files.map { it.folder }.distinct().singleOrNull(), a.copy, m, close) { m.put(a.files, it, a.copy) }
+        is Asking.Unpack -> PutDialog("Put in…", "Put here", null, true, m, close) { m.reader.toNimbus(a.f, a.paths, it) }
+        is Asking.Zip -> ZipDialog(a.files, m, close)
+        is Asking.Password -> PasswordDialog(a, close)
     }
 }
 
@@ -79,6 +95,13 @@ private fun UnfinishedDialog(m: Model, close: () -> Unit) = AlertDialog(
     close, title = { Text("Unfinished uploads") }, confirmButton = { TextButton(close) { Text("Close") } },
     text = {
         LazyColumn(Modifier.heightIn(max = 360.dp)) {
+            items(m.vaultLeft) { (done, all) ->
+                Column(Modifier.padding(vertical = 8.dp)) {
+                    Text("Private file", style = MaterialTheme.typography.bodyLarge)
+                    Text("${size(done)} of ${size(all)} sent. Add the same file to the vault again to go on.", style = MaterialTheme.typography.bodySmall)
+                    TextButton({ if (m.unfinished.isEmpty()) close(); m.forgetPrivate() }) { Text("Forget it") }
+                }
+            }
             items(m.unfinished) { u ->
                 Column(Modifier.padding(vertical = 8.dp)) {
                     Text(u.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
@@ -181,28 +204,27 @@ private fun RenameManyDialog(files: List<Item>, m: Model, close: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton({ close(); m.renameMany(files, how) }, enabled = plan?.let { it.problem == null && it.changes > 0 } == true) { Text("Rename") } },
+        confirmButton = { TextButton({ close(); m.allowed("Rename files") { m.renameMany(files, how) } }, enabled = plan?.let { it.problem == null && it.changes > 0 } == true) { Text("Rename") } },
         dismissButton = { TextButton(close) { Text("Cancel") } },
     )
 }
 
-/** Every folder, each a little further in than the one it's in. */
+/** Every folder, each a little further in than the one it's in. New ones go in [from] at first, which can only be picked with [also]. */
 @Composable
-private fun PutDialog(a: Asking.Put, m: Model, close: () -> Unit) {
+private fun PutDialog(title: String, yes: String, from: String?, also: Boolean, m: Model, close: () -> Unit, act: (String) -> Unit) {
     val all by produceState<List<String>?>(null) { value = m.folders() }
     var chosen by remember { mutableStateOf<String?>(null) }
-    val from = a.files.map { it.folder }.distinct().singleOrNull()
     AlertDialog(
-        close, title = { Text((if (a.copy) "Copy " else "Move ") + (if (a.files.size == 1) "“${a.files[0].name}”" else count(a.files.size)) + " to…", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        close, title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
                 item {
-                    Row(Modifier.fillMaxWidth().clickable { m.asking = Asking.NewFolder(chosen ?: from ?: "/") { m.asking = null; m.put(a.files, it, a.copy) } }.padding(vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clickable { m.asking = Asking.NewFolder(chosen ?: from ?: "/") { m.asking = null; act(it) } }.padding(vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                         Icon(painterResource(R.drawable.ic_new_folder), null); Text("New folder")
                     }
                 }
                 items(all.orEmpty()) { p ->
-                    val here = !a.copy && p == from
+                    val here = !also && p == from
                     Row(
                         Modifier.fillMaxWidth().selectable(p == chosen, enabled = !here) { chosen = p }.padding(start = (p.count { it == '/' }.takeIf { p != "/" } ?: 0).times(16).dp, top = 4.dp, bottom = 4.dp),
                         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
@@ -213,7 +235,7 @@ private fun PutDialog(a: Asking.Put, m: Model, close: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton({ close(); m.put(a.files, chosen!!, a.copy) }, enabled = chosen != null) { Text(if (a.copy) "Copy here" else "Move here") } },
+        confirmButton = { TextButton({ close(); act(chosen!!) }, enabled = chosen != null) { Text(yes) } },
         dismissButton = { TextButton(close) { Text("Cancel") } },
     )
 }

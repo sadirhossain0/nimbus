@@ -11,6 +11,7 @@ mod js;
 pub mod meta;
 mod picture;
 pub mod retouch;
+pub mod scan;
 pub mod search;
 pub mod session;
 pub mod telegram;

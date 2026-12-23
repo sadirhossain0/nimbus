@@ -26,13 +26,15 @@ pub enum Error {
     /// Telegram's answer, by its own name for the problem ("FLOOD_WAIT") and the number in it.
     Telegram { code: i32, name: String, value: Option<u32> },
     Offline,
+    /// The same, for a file that would open if it were kept on this device.
+    NotHere,
     /// Telegram no longer has this part of an upload: send it again, then finish again.
     MissingPart(u32),
     Other(String),
 }
 
 impl Error {
-    fn is(&self, what: &str) -> bool {
+    pub(crate) fn is(&self, what: &str) -> bool {
         matches!(self, Error::Telegram { name, .. } if name == what)
     }
 
@@ -41,7 +43,7 @@ impl Error {
         match self {
             Error::Telegram { name, value: Some(v), .. } => format!("{name}_{v}"),
             Error::Telegram { name, .. } => name.clone(),
-            Error::Offline => "OFFLINE".into(),
+            Error::Offline | Error::NotHere => "OFFLINE".into(),
             Error::MissingPart(n) => format!("FILE_PART_{n}_MISSING"),
             Error::Other(_) => "APP".into(),
         }
@@ -57,6 +59,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let (name, value) = match self {
             Error::Offline => return f.write_str("No connection to Telegram. Check your internet."),
+            Error::NotHere => return f.write_str("You're offline, and this file isn't kept on this device. Connect to the internet to open it."),
             Error::MissingPart(_) => return f.write_str("Telegram lost a piece of this upload. Try again."),
             Error::Other(t) => return f.write_str(t),
             Error::Telegram { name, value, .. } => (name.as_str(), value),
@@ -69,6 +72,13 @@ impl std::fmt::Display for Error {
         f.write_str(match name {
             _ if self.signed_out() => "Your Telegram sign-in has ended. Sign in again.",
             "CANCELLED" => "Cancelled.",
+            "SCAN_PICTURE" => "This can't be opened as a picture here.",
+            "VAULT_WRONG" => "That doesn't open this vault.",
+            "VAULT_LOCKED" => "The vault is locked. Unlock it to open this file.",
+            "VAULT_EXISTS" => "You already have a vault. Unlock it with its password.",
+            "VAULT_DAMAGED" => "This vault file was changed or damaged in Telegram, so it can't be opened safely.",
+            "ARCHIVE_PASSWORD" => "This archive needs a password.",
+            "ARCHIVE_PASSWORD_WRONG" => "That password isn't right.",
             "PHONE_NUMBER_INVALID" => "That phone number isn't right. Include the country code, like +1.",
             "PHONE_NUMBER_BANNED" => "Telegram has blocked this phone number.",
             "PHONE_CODE_INVALID" | "PHONE_CODE_EMPTY" => "That code isn't right. Check it and try again.",

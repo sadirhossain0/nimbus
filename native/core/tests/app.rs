@@ -61,7 +61,7 @@ fn from_sign_in_to_upload() {
     assert_eq!(told(json!({ "call": "thumb", "x": "my secret" })), "Unknown or malformed call (missing field `key`).");
 
     // Look around.
-    assert_eq!(ok(json!({ "call": "refresh" })), json!({ "files": 22, "changed": true }));
+    assert_eq!(ok(json!({ "call": "refresh" })), json!({ "files": 23, "changed": true }));
     assert_eq!(ok(json!({ "call": "refresh" }))["changed"], false);
     let top = ok(json!({ "call": "list" }));
     let names = |v: &Value| v.as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
@@ -95,8 +95,8 @@ fn from_sign_in_to_upload() {
     assert_eq!(files(json!({ "call": "list", "folder": "/Music", "query": "tick" })), Vec::<String>::new());
     assert_eq!(names(&ok(json!({ "call": "list", "query": "lis" }))["folders"]), ["Lisbon"]);
     let over = ok(json!({ "call": "overview" }));
-    assert_eq!((over["files"].as_u64(), over["counts"]["photos"].as_u64(), names(&over["recent"])[0].clone()), (Some(22), Some(9), "IMG_2047.jpg".into()));
-    assert_eq!((over["folders"][0]["name"].as_str(), over["folders"][0]["files"].as_u64()), (Some("Camera"), Some(8)));
+    assert_eq!((over["files"].as_u64(), over["counts"]["photos"].as_u64(), names(&over["recent"])[0].clone()), (Some(23), Some(9), "IMG_2047.jpg".into()));
+    assert_eq!((over["folders"][0]["name"].as_str(), over["folders"][0]["files"].as_u64()), (Some("Camera"), Some(9)));
 
     // Small pictures are fetched once, and kept.
     let small = ok(json!({ "call": "thumb", "key": over["recent"][0]["key"] }));
@@ -115,7 +115,7 @@ fn from_sign_in_to_upload() {
     let key = ok(json!({ "call": "upload", "path": mine, "name": "Holiday.zip", "folder": "/Trips/Porto", "op": "u" }))["key"].clone();
     let porto = ok(json!({ "call": "list", "folder": "/Trips/Porto" }));
     assert_eq!((porto["files"][0]["key"].clone(), porto["files"][0]["size"].as_u64()), (key.clone(), Some(3_000_000)));
-    assert_eq!(ok(json!({ "call": "refresh" }))["files"], 23, "it's in Telegram, not only on screen");
+    assert_eq!(ok(json!({ "call": "refresh" }))["files"], 24, "it's in Telegram, not only on screen");
     let back = dir.join("back.zip");
     ok(json!({ "call": "download", "key": key, "to": back }));
     assert!(std::fs::read(&back).unwrap() == bytes);
@@ -194,7 +194,7 @@ fn from_sign_in_to_upload() {
     assert_eq!(in_folder("/Music").1, ["Song 09.mp3"]);
     ok(json!({ "call": "deleteForever" }));
     assert_eq!(files(json!({ "call": "list", "view": "trash" })), none());
-    assert_eq!(ok(json!({ "call": "refresh" })), json!({ "files": 23, "changed": false }));
+    assert_eq!(ok(json!({ "call": "refresh" })), json!({ "files": 24, "changed": false }));
     assert!(error(json!({ "call": "trash", "keys": [two[1]] })).contains("no longer exists"));
 
     // Problems are said, and leave nothing behind.
@@ -340,7 +340,7 @@ fn from_sign_in_to_upload() {
     // Filters, typed and picked.
     let l = ok(json!({ "call": "list", "view": "all", "query": "starred documents" }));
     assert_eq!((names(&l["files"]).contains(&"V.txt".to_string()), &l["understood"][0]["label"]), (true, &json!("Favorites")));
-    assert_eq!(files(json!({ "call": "list", "view": "all", "filters": { "exts": ["zip"], "minSize": 5_000_000 } })), ["Project files.zip"]);
+    assert_eq!(files(json!({ "call": "list", "view": "all", "filters": { "exts": ["zip"], "minSize": 10_000 } })), ["Project files.zip"]);
     assert_eq!(files(json!({ "call": "list", "filters": { "since": "2026-12-23", "exts": ["txt"] } })), ["V.txt"]);
     assert_eq!(files(json!({ "call": "list", "view": "all", "filters": { "until": "2001-01-01" } })), none());
     assert_eq!(ok(json!({ "call": "overview" }))["exts"][0], "jpg");
@@ -366,7 +366,7 @@ fn from_sign_in_to_upload() {
     // The next start has the list before asking Telegram; signing out leaves nothing of it behind.
     let again = json!({ "call": "start", "app": "nimbus", "device": "Test", "saved": ready["saved"], "cache": cache, "demo": true });
     assert_eq!(ok(again.clone()), json!({ "signedIn": true, "known": true }));
-    assert_eq!(ok(json!({ "call": "overview" }))["files"], 23);
+    assert_eq!(ok(json!({ "call": "overview" }))["files"], 24);
     assert!(cache.join("files.json").exists());
     ok(json!({ "call": "signOut" }));
     assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 0);

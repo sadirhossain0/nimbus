@@ -11,8 +11,15 @@ demo = ["nimbus-core/demo"]
 
 [dependencies]
 adw = { package = "libadwaita", version = "0.7", features = ["v1_5"] }
+async-channel = "2.5.0"
+gst = { package = "gstreamer", version = "0.23" }
+# Shows films in GTK. Part of the app, as systems rarely have it.
+gstgtk4 = { package = "gst-plugin-gtk4", version = "0.13", features = ["gtk_v4_12"] }
 gtk = { package = "gtk4", version = "0.9", features = ["v4_12"] }
+hayro = "0.10.0"
 keyring = { version = "3", default-features = false, features = ["sync-secret-service", "crypto-rust", "vendored"] }
+# The map of where photos were taken. 1.1 is what Ubuntu 24.04 and Debian 13 have at least.
+shumate = { package = "libshumate", version = "0.6", features = ["v1_1"] }
 nimbus-core = { path = "../core" }
 serde_json = "1"
 ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }

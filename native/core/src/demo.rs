@@ -32,6 +32,9 @@ struct Server {
 
 struct Demo(Mutex<Server>);
 
+/// Takes the connection away, for tests.
+pub static AWAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn no(code: i32, name: &str) -> Error {
     Error::Telegram { code, name: name.into(), value: None }
 }
@@ -198,6 +201,9 @@ impl Wire for Demo {
         Box::pin(async move {
             // About as slow as a good connection, so progress can be seen.
             tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+            if AWAY.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(Error::Offline);
+            }
             let id = u32::from_le_bytes(r[..4].try_into().map_err(|_| no(400, "INPUT_REQUEST_INVALID"))?);
             self.0.lock().unwrap_or_else(PoisonError::into_inner).answer(id, &r[4..])
         })
@@ -219,6 +225,53 @@ macro_rules! pictures {
 /// Each with its small version, the size Telegram makes them.
 const PICTURES: [(&[u8], &[u8]); 8] = pictures!("dawn" "lake" "desert" "forest" "dusk" "field" "snow" "night");
 
+/// Pages to look at.
+const PLAN: &[u8] = include_bytes!("../demo/plan.pdf");
+
+/// An archive with folders in it.
+fn archive() -> Vec<u8> {
+    use std::io::Write;
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
+    let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for (name, bytes) in [("Read me.txt", b"Everything for the shed.\nStart with the drawings.\n".as_slice()), ("Drawings/Plan.pdf", PLAN), ("Drawings/Sizes.csv", b"part,cm\nwall,240\ndoor,90\n"), ("Photos/Before.jpg", PICTURES[5].0), ("Photos/After.jpg", PICTURES[3].0)] {
+        z.start_file(name, o).and_then(|()| z.write_all(bytes).map_err(Into::into)).expect("the demo archive is broken");
+    }
+    z.finish().expect("the demo archive is broken").into_inner()
+}
+
+/// What a camera adds to a JPEG: north and east, in thousandths of a degree.
+fn taken_at(lat: u32, lon: u32) -> Vec<u8> {
+    let mut t = b"II*\0\x08\0\0\0".to_vec();
+    let entry = |tag: u16, kind: u16, count: u32, value: u32| [&tag.to_le_bytes()[..], &kind.to_le_bytes(), &count.to_le_bytes(), &value.to_le_bytes()].concat();
+    t.extend([1, 0]);
+    t.extend(entry(0x8825, 4, 1, 26));
+    t.extend([0; 4]);
+    t.extend([4, 0]);
+    for e in [entry(1, 2, 2, u32::from(b'N')), entry(2, 5, 3, 80), entry(3, 2, 2, u32::from(b'E')), entry(4, 5, 3, 104)] {
+        t.extend(e);
+    }
+    t.extend([0; 4]);
+    for (n, d) in [(lat, 1000u32), (0, 1), (0, 1), (lon, 1000), (0, 1), (0, 1)] {
+        t.extend(n.to_le_bytes());
+        t.extend(d.to_le_bytes());
+    }
+    [&[0xff, 0xe1], &((t.len() + 8) as u16).to_be_bytes()[..], b"Exif\0\0", &t].concat()
+}
+
+/// A quiet note going up and down, for 72 seconds.
+fn recording() -> Vec<u8> {
+    const RATE: u32 = 44_100;
+    let size = RATE * 72 * 2;
+    let mut wav = [b"RIFF".as_slice(), &(36 + size).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &1u16.to_le_bytes(), &1u16.to_le_bytes(), &RATE.to_le_bytes(), &(RATE * 2).to_le_bytes(), &2u16.to_le_bytes(), &16u16.to_le_bytes(), b"data", &size.to_le_bytes()].concat();
+    // Four seconds over and over, which fit together.
+    let round: Vec<u8> = (0..RATE * 4).flat_map(|i| {
+        let t = f64::from(i) / f64::from(RATE) * std::f64::consts::TAU;
+        (((t * 220.0 + (t * 0.25).sin() * 60.0).sin() * 1200.0) as i16).to_le_bytes()
+    }).collect();
+    wav.extend(round.repeat(18));
+    wav
+}
+
 /// NIMBUS_DEMO_FILES=5000 adds that many photos, to see how the apps do with a large library.
 pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
     let file = |folder: &str, name: &str, bytes: Vec<u8>, fav: bool| {
@@ -230,45 +283,72 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
     };
     let photo = |folder: &str, name: &str, n: usize, fav: bool| Stored { picture: Some(PICTURES[n % 8].1.into()), ..file(folder, name, PICTURES[n % 8].0.to_vec(), fav) };
     // Taken on this day some years ago, for the memories.
-    let old = |mut s: Stored, years: u32| {
+    let old = |mut s: Stored, years: u32, place: (f64, f64)| {
         let at = chrono::Local::now().checked_sub_months(chrono::Months::new(12 * years)).map_or(0, |t| t.timestamp_millis());
         let (name, mut meta) = (s.name.clone(), crate::client::upload_details(&s.name, "/Trips/Lisbon", "").meta);
         if s.caption.contains("\"f\":1") {
             meta.insert("f".into(), 1.into());
         }
         meta.insert("ct".into(), at.into());
+        meta.insert("gp".into(), serde_json::json!([place.0, place.1]));
         s.caption = crate::meta::build_caption(app, &name, &meta);
         s
     };
-    let video = |folder: &str, name: &str, n: usize, seconds: f64| Stored { seconds: Some(seconds), ..Stored { picture: Some(PICTURES[n].1.into()), ..file(folder, name, vec![0; 9_437_184], false) } };
+    // Taken somewhere: said by its details, or only by the photo itself.
+    let at = |mut s: Stored, folder: &str, lat: f64, lon: f64| {
+        let mut meta = crate::client::upload_details(&s.name, folder, "").meta;
+        meta.insert("gp".into(), serde_json::json!([lat, lon]));
+        s.caption = crate::meta::build_caption(app, &s.name, &meta);
+        s
+    };
+    let inside = |mut s: Stored, lat: u32, lon: u32| {
+        s.bytes.splice(2..2, taken_at(lat, lon));
+        s
+    };
+    let video = |folder: &str, name: &str, n: usize, seconds: f64| Stored { seconds: Some(seconds), ..Stored { picture: Some(PICTURES[n].1.into()), ..file(folder, name, include_bytes!("../demo/walk.mp4").to_vec(), false) } };
     let note = |s: &str| s.as_bytes().to_vec();
     let many = std::env::var("NIMBUS_DEMO_FILES").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
     let mut messages: Vec<Stored> = (0..many).map(|i| photo("/Camera", &format!("IMG_{:05}.jpg", i + 1), i, false)).collect();
     messages.extend([
-        file("/Documents", "Rental agreement.pdf", vec![0; 184_320], true),
+        file("/Documents", "Rental agreement.pdf", PLAN.to_vec(), true),
         file("/Documents", "Budget 2026.csv", note("month,rent,food\nJan,900,310\nFeb,900,280\n"), false),
         file("/Documents/School", "Biology notes.txt", note("Cells: the smallest unit of life.\n"), false),
         file("/Work", "Presentation.pptx", vec![0; 2_411_724], false),
-        file("/Work", "Project files.zip", vec![0; 5_242_880], false),
+        file("/Work", "Project files.zip", archive(), false),
         file("/Trips/Lisbon", "Packing list.txt", note("Passport\nCharger\nSunscreen\n"), false),
-        file("/Trips/Lisbon", "Tickets.pdf", vec![0; 92_160], false),
-        file("/Music", "Rainy evening.mp3", vec![0; 3_145_728], true),
-        file("/Music", "Long way home.mp3", vec![0; 4_194_304], false),
-        old(photo("/Trips/Lisbon", "Harbour.jpg", 4, true), 1),
-        old(photo("/Trips/Lisbon", "Old town.jpg", 2, false), 3),
-        photo("/Camera", "IMG_2041.jpg", 7, false),
-        photo("/Camera", "IMG_2042.jpg", 6, false),
+        file("/Trips/Lisbon", "Tickets.pdf", PLAN.to_vec(), false),
+        file("/Music", "Rainy evening.mp3", include_bytes!("../demo/song.mp3").to_vec(), true),
+        file("/Music", "Long way home.mp3", include_bytes!("../demo/song.mp3").to_vec(), false),
+        old(photo("/Trips/Lisbon", "Harbour.jpg", 4, true), 1, (38.7069, -9.1449)),
+        old(photo("/Trips/Lisbon", "Old town.jpg", 2, false), 3, (38.7117, -9.1303)),
+        file("/Camera", "Morning walk.srt", note("1\n00:00:01,000 --> 00:00:14,000\nThe lake is quiet this early.\n\n2\n00:00:15,000 --> 00:00:40,000\n<i>Birds in the distance</i>\n"), false),
+        inside(photo("/Camera", "IMG_2041.jpg", 7, false), 60_391, 5_322),
+        inside(photo("/Camera", "IMG_2042.jpg", 6, false), 60_397, 5_305),
         photo("/Camera", "IMG_2043.jpg", 5, true),
-        file("/", "Recording.wav", vec![0; 12_582_912], false),
-        file("/", "Garden plan.pdf", vec![0; 1_258_291], false),
+        file("/", "Recording.wav", recording(), false),
+        file("/", "Garden plan.pdf", PLAN.to_vec(), false),
         file("/", "Welcome.txt", note("This is a demo account. Nothing here is in Telegram.\n"), false),
         photo("/Camera", "IMG_2044.jpg", 3, false),
-        photo("/Camera", "IMG_2045.jpg", 2, false),
+        at(photo("/Camera", "IMG_2045.jpg", 2, false), "/Camera", 46.0207, 7.7491),
         video("/Camera", "Morning walk.mp4", 1, 45.0),
-        photo("/Camera", "IMG_2046.jpg", 1, false),
+        at(photo("/Camera", "IMG_2046.jpg", 1, false), "/Camera", 45.9766, 7.6585),
         photo("/Camera", "IMG_2047.jpg", 0, false),
     ]);
     let wire = Arc::new(Demo(Mutex::new(Server { first: messages.len() as i32, messages, parts: HashMap::new() })));
     let tg = Telegram::over(app, Api { id: 1, hash: String::new(), device: "Demo".into() }, wire);
     Client::demo(app, tg, Channel { id: CHANNEL.to_string(), hash: "1".into(), title: "Nimbus Cloud".into() }, signed_in, cache)
+}
+
+/// The made-up account's vault has something to look at, stored like anything else in it.
+pub async fn fill_vault(c: &Client) -> Result<(), Error> {
+    let room = std::env::temp_dir().join(format!("nimbus-demo-{}", std::process::id()));
+    let broken = |_| Error::Other("The demo account is broken.".into());
+    std::fs::create_dir_all(&room).map_err(broken)?;
+    for (name, bytes) in [("Bank letter.pdf", PLAN), ("Door codes.txt", b"Front door: ask Sam\nShed: the old one\n".as_slice()), ("Passport.jpg", PICTURES[5].0), ("Surprise.jpg", PICTURES[4].0), ("The ring.jpg", PICTURES[7].0)] {
+        let path = room.join(name);
+        std::fs::write(&path, bytes).map_err(broken)?;
+        c.upload(crate::client::Upload { path, name: name.into(), vault: true, ..Default::default() }, &Default::default()).await?;
+    }
+    let _ = std::fs::remove_dir_all(room);
+    Ok(())
 }

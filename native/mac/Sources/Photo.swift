@@ -203,7 +203,7 @@ struct PhotoPage: View {
         default:
             switch e.charactersIgnoringModifiers?.lowercased() {
             case "r": model.turn()
-            case "e": model.editing = model.photo
+            case "e": if model.photo?.vault == false { model.editing = model.photo }
             case "s": if let f = model.photo { Task { await model.favorite([f]) } }
             case "+", "=": closer(1.4, room)
             case "-": closer(1 / 1.4, room)
@@ -221,10 +221,10 @@ struct PhotoTools: View {
         if let f = model.photo {
             Button { Task { await model.favorite([f]) } } label: { Label(f.favorite ? "Remove from Favorites" : "Add to Favorites", systemImage: f.favorite ? "star.fill" : "star") }.help(f.favorite ? "Remove from Favorites (S)" : "Add to Favorites (S)")
             Button { model.turn() } label: { Label("Turn", systemImage: "rotate.right") }.help("Turn (R)")
-            Button { model.editing = f } label: { Label("Edit", systemImage: "slider.horizontal.3") }.help("Edit (E)")
+            if !f.vault { Button { model.editing = f } label: { Label("Edit", systemImage: "slider.horizontal.3") }.help("Edit (E)") }
             Button { model.slideshow() } label: { Label("Slideshow", systemImage: "play.fill") }.disabled(model.viewing.count < 2).help("Slideshow")
-            Button { Task { await model.share(f) } } label: { Label("Share", systemImage: "square.and.arrow.up") }.help("Share")
-            Button { Task { await model.trash([.file(f)]) } } label: { Label("Move to Trash", systemImage: "trash") }.help("Move to Trash")
+            if !f.vault { Button { Task { await model.share(f) } } label: { Label("Share", systemImage: "square.and.arrow.up") }.help("Share") }
+            Button { Task { await model.trash([.file(f)]) } } label: { Label(f.vault ? "Delete for Good" : "Move to Trash", systemImage: "trash") }.help(f.vault ? "Delete for good" : "Move to Trash")
         }
     }
 }

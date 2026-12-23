@@ -11,7 +11,7 @@ for arch in ${ARCHS:-arm64 x86_64}; do
   rustup target add "$target"
   cargo build --release --locked "$@" --target "$target" --manifest-path ../core/Cargo.toml
   swiftc -O -parse-as-library -target "$arch-apple-macos13.0" Sources/*.swift -import-objc-header ../core/include/nimbus_core.h \
-    "../core/target/$target/release/libnimbus_core.a" -o "build/Nimbus-$arch"
+    "../core/target/$target/release/libnimbus_core.a" -lc++ -o "build/Nimbus-$arch"
 done
 lipo -create build/Nimbus-* -output "$APP/Contents/MacOS/Nimbus"
 cp Info.plist "$APP/Contents/"

@@ -8,7 +8,7 @@ struct Picks: Hashable {
     private static let mb = 1 << 20
     static let sizes: [(String, Int?, Int?)] = [("Any Size", nil, nil), ("Under 10 MB", nil, 10 * mb), ("Over 100 MB", 100 * mb, nil), ("Over 1 GB", 1024 * mb, nil)]
 
-    var kind = 0, when = 0, size = 0, ext = "", tag = "", favorites = false
+    var kind = 0, when = 0, size = 0, ext = "", tag = "", favorites = false, offline = false
     /// The day, not this moment: two empty ones must be the same.
     var since = Calendar.current.startOfDay(for: Date()), until = Calendar.current.startOfDay(for: Date())
 
@@ -16,7 +16,7 @@ struct Picks: Hashable {
     var any: Bool { !parts.isEmpty }
 
     var request: [String: Any] {
-        var a: [String: Any] = ["cats": kind > 0 ? [Self.kinds[kind].0] : [], "exts": ext.isEmpty ? [] : [ext], "tags": tag.isEmpty ? [] : [tag], "fav": favorites]
+        var a: [String: Any] = ["cats": kind > 0 ? [Self.kinds[kind].0] : [], "exts": ext.isEmpty ? [] : [ext], "tags": tag.isEmpty ? [] : [tag], "fav": favorites, "offline": offline]
         a["minSize"] = Self.sizes[size].1
         a["maxSize"] = Self.sizes[size].2
         if days {
@@ -44,6 +44,7 @@ struct Picks: Hashable {
         add(!ext.isEmpty, "." + ext) { $0.ext = "" }
         add(!tag.isEmpty, "#" + tag) { $0.tag = "" }
         add(favorites, "Favorites") { $0.favorites = false }
+        add(offline, "Available Offline") { $0.offline = false }
         return all
     }
 }
@@ -104,6 +105,7 @@ struct FilterView: View {
                     }
                 }
                 Toggle("Favorites only", isOn: $model.picks.favorites)
+                Toggle("Available offline", isOn: $model.picks.offline)
             }
             HStack {
                 Button("Clear") { model.picks = Picks() }.disabled(!model.picks.any)

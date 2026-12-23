@@ -5,7 +5,7 @@ using System.Windows.Controls;
 namespace Nimbus;
 
 /// <summary>What's picked in the filter window. The numbers are places in the lists here.</summary>
-public sealed record Picks(int Kind = 0, int When = 0, int Size = 0, string? Ext = null, string? Tag = null, bool Favorites = false, DateTime? Since = null, DateTime? Until = null)
+public sealed record Picks(int Kind = 0, int When = 0, int Size = 0, string? Ext = null, string? Tag = null, bool Favorites = false, DateTime? Since = null, DateTime? Until = null, bool Offline = false)
 {
     public static readonly (string Id, string Words)[] Kinds = [("", "Any"), ("photo", "Photos"), ("video", "Videos"), ("audio", "Audio"), ("document", "Documents"), ("archive", "Archives")];
     /// <summary>The last one shows two days to pick.</summary>
@@ -18,7 +18,7 @@ public sealed record Picks(int Kind = 0, int When = 0, int Size = 0, string? Ext
 
     public object Request() => new
     {
-        cats = Kind > 0 ? new[] { Kinds[Kind].Id } : [], exts = Ext != null ? new[] { Ext } : [], tags = Tag != null ? new[] { Tag } : [], fav = Favorites,
+        cats = Kind > 0 ? new[] { Kinds[Kind].Id } : [], exts = Ext != null ? new[] { Ext } : [], tags = Tag != null ? new[] { Tag } : [], fav = Favorites, offline = Offline,
         minSize = Sizes[Size].Min, maxSize = Sizes[Size].Max, when = When > 0 && !Days ? Whens[When].ToLowerInvariant() : null,
         since = Days ? Since?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : null, until = Days ? Until?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : null,
     };
@@ -34,6 +34,7 @@ public sealed record Picks(int Kind = 0, int When = 0, int Size = 0, string? Ext
         if (Ext != null) yield return ("." + Ext, this with { Ext = null });
         if (Tag != null) yield return ("#" + Tag, this with { Tag = null });
         if (Favorites) yield return ("Favorites", this with { Favorites = false });
+        if (Offline) yield return ("Available offline", this with { Offline = false });
     }
 }
 
@@ -100,6 +101,8 @@ public partial class FilesPage
         if (known.Length == 0) tag.Visibility = body.Children[^2].Visibility = Visibility.Collapsed;
         var favorites = new CheckBox { Content = "Favorites only", IsChecked = was.Favorites, Margin = new Thickness(0, 14, 0, 0) };
         body.Children.Add(favorites);
+        var offline = new CheckBox { Content = "Available offline", IsChecked = was.Offline, Margin = new Thickness(0, 8, 0, 0) };
+        body.Children.Add(offline);
         var clear = new Button { Content = "Clear" };
         var w = new Asking(Main, "Filters", "", "Done", body, clear);
 
@@ -115,10 +118,11 @@ public partial class FilesPage
         foreach (var b in boxes) b.SelectionChanged += (_, _) => Changed();
         foreach (var d in new[] { since, until }) d.SelectedDateChanged += (_, _) => Changed();
         favorites.Click += (_, _) => Changed();
+        offline.Click += (_, _) => Changed();
         clear.Click += (_, _) =>
         {
             foreach (var b in boxes) b.SelectedIndex = 0;
-            favorites.IsChecked = false;
+            favorites.IsChecked = offline.IsChecked = false;
             Changed();
         };
         Changed();

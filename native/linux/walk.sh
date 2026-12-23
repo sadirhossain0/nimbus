@@ -4,8 +4,8 @@
 # Needs xvfb, xdotool, imagemagick and dbus. The window's title says where it is.
 set -euo pipefail; ALL=()
 if [ -z "${WALKING:-}" ]; then
-  # Four parts, each with a computer of its own, so it's done sooner.
-  for LOOK in light dark; do for HALF in 1 2 3 4; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; done; done
+  # Ten parts, each with a computer of its own, so it's done sooner. Eight at once: with more, a small machine can't keep up with the typing.
+  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8 9 10; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; while [ $(jobs -rp | wc -l) -ge 8 ]; do sleep 0.5; done; done; done
   for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
   exit ${BAD:-0}
 fi
@@ -14,7 +14,12 @@ export GSK_RENDERER=cairo XDG_CACHE_HOME="$HOME_DIR/cache" XDG_CONFIG_HOME="$HOM
 mkdir -p "$HOME_DIR/config/app.nimbus.cloud.Preview"
 # The third part is someone who just updated, and there's a newer version already.
 [ $HALF = 3 ] && LIKES='{"seen":"0.9.0"}' || LIKES='{"autoUpdate":false}'
+# The ninth part is someone with a PIN: 2580.
+[ $HALF = 9 ] && LIKES=$(python3 -c 'import hashlib,json; print(json.dumps({"autoUpdate": False, "lockOnOpen": True, "protect": True, "pin": {"salt": "ab", "hash": hashlib.pbkdf2_hmac("sha256", b"2580", b"ab", 150000).hex()}}))')
 echo "$LIKES" > "$HOME_DIR/config/app.nimbus.cloud.Preview/settings.json"
+# The tenth part has a folder to back up, and a drive.
+export NIMBUS_PICK="$HOME_DIR/Papers:$HOME_DIR/Drive"; mkdir -p "$HOME_DIR/Papers/Letters" "$HOME_DIR/Drive"
+echo "Dear Sam" > "$HOME_DIR/Papers/Letters/Sam.txt"; echo "1 kg apples" > "$HOME_DIR/Papers/Shopping.txt"
 "$1" --demo > "$OUT/log-$LOOK-$HALF.txt" 2>&1 & APP=$!
 trap 'kill $APP 2>/dev/null || true; rm -rf "$HOME_DIR"' EXIT
 shot() { sleep 1.3; import -window root "$OUT/$LOOK-$1.png"; }
@@ -27,6 +32,7 @@ if [ $HALF = 3 ]; then key Tab Tab Return; shot 27-qr; key Return; fi
 xdotool type "+1 555 0100"; key Return; sleep 0.6
 if [ $HALF = 1 ]; then xdotool type "9"; key Return; shot 2-wrong-code; key Return; key ctrl+a; fi
 xdotool type "12345"; key Return
+if [ $HALF = 9 ]; then at "Nimbus is locked"; xdotool type "1111"; key Return; sleep 1; shot 110-pin-wrong; xdotool type "2580"; key Return; fi
 at "Home"
 if [ $HALF = 4 ]; then
 # One photo: turned, the next one, cropped, adjusted, saved, a slideshow, and back.
@@ -38,6 +44,65 @@ xdotool mousemove 527 569 click 1; shot 55-square; xdotool mousemove 570 660 cli
 xdotool mousemove 650 520 click --repeat 5 1; sleep 0.5; shot 56-adjust
 xdotool mousemove 1046 24 click 1; sleep 2; shot 57-saved; key F10; shot 58-menu; key Escape
 key F5; sleep 4.3; shot 59-slideshow; key Escape; at "IMG"; key Escape; at "Camera"; shot 60-back
+elif [ $HALF = 5 ]; then
+# A film runs, jumps, stops and goes on from there. Then music while looking around.
+STOPPED="$XDG_CACHE_HOME/app.nimbus.cloud.Preview/stopped.json"
+xdotool type "morning walk.mp4"; sleep 1; key Return; at "Morning walk"; sleep 2; shot 70-film
+key Right Right; key space; shot 71-further; key Escape; sleep 0.7
+python3 -c 'import json,sys; t=str(json.load(open(sys.argv[1]))); print("stopped:", t); import re; sys.exit(not any(20 < float(x) < 44 for x in re.findall(r"\b\d+\.\d+", t)))' "$STOPPED" || { shot failed; echo "The film didn't run"; exit 1; }
+key Return; at "Morning walk"; sleep 2; shot 72-goes-on; key Escape; sleep 0.6
+xdotool mousemove 80 371 click 1; at "Music"; sleep 0.6; xdotool mousemove 330 180 click --repeat 2 --delay 80 1; sleep 2.5; shot 73-music
+xdotool mousemove 500 690 click 1; sleep 1; shot 74-now-playing; key space; shot 75-paused; key Escape
+elif [ $HALF = 6 ]; then
+# Reading: a PDF, text, an archive with folders, taking files out of it, a ZIP with a password, and checking a file.
+OPENED="$XDG_CACHE_HOME/app.nimbus.cloud.Preview/open"
+xdotool type "garden plan"; sleep 1; key Return; sleep 1.5; shot 80-pdf; key Page_Down Page_Down; key ctrl+plus; sleep 0.5; shot 81-pdf-closer; key Escape
+key ctrl+a; xdotool type "welcome"; sleep 1; key Return; sleep 0.8; shot 82-text; key Escape
+key ctrl+a; xdotool type "project files"; sleep 1; key Return; sleep 0.8; shot 83-archive
+key Return; sleep 0.8; shot 84-inside; key Down; key Return; sleep 1.2; shot 85-csv-inside
+key Escape; key Escape; sleep 0.5
+key ctrl+a; xdotool type "welcome"; sleep 1; xdotool mousemove 330 180 click 1; sleep 0.5; xdotool click 3; sleep 0.8; shot 86-menu
+key Down Down Down Down Down Down Down Down Down Return; sleep 0.6; key ctrl+a; xdotool type "Mine"; key Tab; xdotool type "blue"; shot 87-zip; key Return; sleep 1.5
+xdotool mousemove 80 80 click 1; at "Home"; xdotool type "mine.zip"; sleep 1; key Return; sleep 1; shot 88-locked; key Return; sleep 1; xdotool type "red"; key Return; sleep 0.8; shot 89-wrong; xdotool type "blue"; key Return; sleep 1.2; shot 90-unlocked
+grep -qs "demo account" "$OPENED"/*/inside/*/0/Welcome.txt || { shot failed; echo "The locked ZIP didn't open"; exit 1; }
+key Escape; key Escape; sleep 0.5; xdotool mousemove 330 180 click 1; sleep 0.4; key alt+Return; sleep 0.8; shot 91-details
+elif [ $HALF = 7 ]; then
+# Photos on a map. Two of them only say it themselves.
+xdotool mousemove 80 334 click 1; at "Places"; sleep 5; shot 95-map
+# A file kept on this computer.
+xdotool mousemove 80 80 click 1; at "Home"; xdotool type "welcome"; sleep 1; xdotool mousemove 330 180 click 1; sleep 0.4; xdotool click 3; sleep 0.8; key Down Down Down Down Down Down; shot 95b-menu; key Return; sleep 1.5; shot 95c-kept
+[ -s "$XDG_CONFIG_HOME/app.nimbus.cloud.Preview/offline/index.json" ] || [ -s "$XDG_CACHE_HOME/app.nimbus.cloud.Preview/offline/index.json" ] || { shot failed; echo "Nothing is kept offline"; exit 1; }
+key Escape Escape; xdotool mousemove 80 483 click 1; at "Offline files"; sleep 0.8; shot 95d-offline; xdotool mousemove 80 334 click 1; at "Places"; sleep 2
+python3 -c 'import json,sys; f=json.load(open(sys.argv[1])); sys.exit(len([x for x in f.values() if x]) != 2)' "$XDG_CACHE_HOME/app.nimbus.cloud.Preview/places.json" || { shot failed; echo "The photos weren't read"; exit 1; }
+xdotool mousemove 720 180 click 1; sleep 3; shot 96-closer; xdotool mousemove 300 600; key ctrl+f; xdotool type "imgx"; key Escape; key Escape; at "Places"
+elif [ $HALF = 8 ]; then
+# Scanning: a photo of a page is straightened, a corner moved, looked at in black and white, and two pages become one PDF.
+convert -size 900x1200 xc:'#4b3a2e' -fill '#dedacf' -draw 'polygon 180,144 738,240 684,1080 108,960' -fill '#333' -draw 'polygon 250,300 480,340 476,362 246,322' \
+  -draw 'polygon 240,420 640,488 638,500 238,432' -draw 'polygon 234,480 620,546 618,558 232,492' -draw 'polygon 228,540 630,608 628,620 226,552' "$HOME_DIR/page.jpg"
+pages() { at "Choose photos"; xdotool type --delay 60 "$HOME_DIR/page.jpg"; sleep 1; key shift+End; key Delete; key Return; at "Check the edges"; sleep 1; }
+xdotool mousemove 943 28 click 1; sleep 0.6; key Down Down Return; at "Scan a document"; shot 100-scan; key Tab; xdotool mousemove 540 525 click 1; pages; shot 101-edges
+key Tab; key Left Left Left; shot 102-corner; key Return; at "Scan a document"; sleep 0.6; shot 103-page
+xdotool mousemove 540 690 click 1; pages; xdotool mousemove 555 690 click 1; sleep 0.4; xdotool mousemove 926 28 click 1; at "Scan a document"; sleep 0.6; shot 104-two
+xdotool mousemove 926 28 click 1; at "Home"; sleep 1; shot 105-saved; xdotool type "scan 20"; sleep 1; key Return; sleep 1.5; shot 106-pdf
+[ "$(cat "$XDG_CACHE_HOME"/app.nimbus.cloud.Preview/open/*/Scan*.pdf | grep -ac "/Type /Page ")" = 2 ] || { shot failed; echo "The scan isn't a PDF of two pages"; exit 1; }
+elif [ $HALF = 9 ]; then
+# The private vault: set up, looked through, something deleted with the PIN, locked, and opened again.
+sleep 1.5; xdotool mousemove 80 446 click 1; at "Private vault"; sleep 0.6; shot 111-vault-new; key Return; sleep 0.6; xdotool type "garden gate"; key Return; xdotool type "garden gate"; shot 112-vault-password; key Return; sleep 7; shot 113-recovery-key
+key space; key Tab; key Return; sleep 1.5; shot 114-vault
+key ctrl+f; xdotool type "ring"; sleep 1; key Return; at "The ring"; sleep 1; shot 115-private-photo; key F10; shot 116-private-menu; key Escape; key Escape; key Escape
+at "Private vault"; sleep 0.6; xdotool mousemove 330 180 click 1; sleep 0.5; xdotool click 3; shot 117-menu; key Escape; key Delete; shot 118-delete; key Tab; key Return; shot 119-pin; xdotool type "2580"; key Return; sleep 1.2; shot 120-gone
+xdotool mousemove 829 28 click 1; sleep 0.8; xdotool type "wrong"; key Return; sleep 5; shot 121-locked; xdotool type "garden gate"; key Return; sleep 6; shot 122-open-again
+ls "$XDG_CACHE_HOME/app.nimbus.cloud.Preview"; key ctrl+comma; sleep 0.6; xdotool mousemove 540 400 click --repeat 5 5; shot 123-protection; key Escape
+fi
+if [ $HALF = 9 ]; then :
+elif [ $HALF = 10 ]; then
+# Settings, Backup: a folder that's kept up to date, and a copy of the library on another drive.
+key ctrl+comma; xdotool mousemove 590 63 click 1; shot 120-backup
+xdotool mousemove 748 131 click 1; sleep 7; shot 121-backed-up
+xdotool mousemove 736 296 click 1; sleep 1.5; shot 122-copy-sure; key Return; sleep 6; shot 123-copied
+[ "$(cat "$HOME_DIR/Drive/Nimbus library/Backups/Papers/Letters/Sam.txt")" = "Dear Sam" ] || { shot failed; echo "The backup or the copy isn't there"; exit 1; }
+xdotool mousemove 400 230 click 1; shot 124-more
+key Escape
 elif [ $HALF = 3 ]; then
 shot 28-updated; key Escape; shot 29-newer-banner
 key ctrl+comma; shot 30-settings; xdotool mousemove 655 349 click 1; sleep 0.5; shot 31-green; key Escape
@@ -70,12 +135,12 @@ xdotool mousemove 330 180 click 1; sleep 0.5; key F2; xdotool type "Harbour"; sh
 xdotool keydown ctrl; xdotool mousemove 530 180 click 1; xdotool keyup ctrl; shot 11-two-chosen
 key F2; xdotool type "Holiday"; shot 12-rename-many; key Escape
 xdotool click 3; shot 13-menu; key Escape
-key Delete; shot 14-in-trash
-xdotool mousemove 80 409 click 1; at "Trash"; shot 15-trash
+key Delete; shot 14-trash-sure; key Return; shot 14-in-trash
+xdotool mousemove 80 520 click 1; at "Trash"; shot 15-trash
 key ctrl+a; shot 16-trash-chosen
 # The left button of the bar puts them back.
 xdotool mousemove 972 696 click 1; sleep 1.5; shot 17-restored
-xdotool mousemove 80 480 click 1; at "Camera"; xdotool mousemove 530 180 click 1; sleep 0.5; xdotool click 3; sleep 0.8; key Down Down Down Down Return; xdotool type "sea "; shot 18-tags; key Escape
+xdotool mousemove 80 591 click 1; at "Camera"; xdotool mousemove 530 180 click 1; sleep 0.5; xdotool click 3; sleep 0.8; key Down Down Down Down Return; xdotool type "sea "; shot 18-tags; key Escape
 xdotool click 3; sleep 0.8; key Down Down Down Down Down Return; shot 19-move; key Escape
 else
 # Filters: the chips say what's looked for, typed or picked. Then the details of a file.

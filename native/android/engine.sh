@@ -16,7 +16,7 @@ for abi in "$@"; do
   esac
   rustup target add "$target"
   up="${target//-/_}"
-  export "CC_$up=$BIN/$clang" "AR_$up=$BIN/llvm-ar" "CARGO_TARGET_${up^^}_LINKER=$BIN/$clang"
+  export "CC_$up=$BIN/$clang" "CXX_$up=$BIN/$clang++" "AR_$up=$BIN/llvm-ar" "CARGO_TARGET_${up^^}_LINKER=$BIN/$clang"
   cargo build --release --locked --features "$FEATURES" --target "$target" --manifest-path ../core/Cargo.toml
   mkdir -p "app/src/main/jniLibs/$abi"
   cp "../core/target/$target/release/libnimbus_core.so" "app/src/main/jniLibs/$abi/"

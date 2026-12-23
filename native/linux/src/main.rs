@@ -1,8 +1,10 @@
 //! Nimbus for Linux. Everything that isn't a screen is in ../core.
 mod about;
+mod backup;
 mod engine;
 mod files;
 mod items;
+mod lock;
 mod window;
 
 use adw::prelude::*;

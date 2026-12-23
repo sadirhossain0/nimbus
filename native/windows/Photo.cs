@@ -53,7 +53,7 @@ public sealed class PhotoPage : Grid
     private readonly DockPanel bar = new() { Background = Brushes.Black, Height = 48 };
     private readonly TextBlock title = new() { FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis }, number = new() { FontSize = 12, Opacity = 0.7 }, sorry = new() { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, MaxWidth = 420, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly ProgressBar wait = new() { IsIndeterminate = true, Width = 160, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button star, before, after;
+    private readonly Button star, edit, before, after;
     private readonly DispatcherTimer slides = new() { Interval = TimeSpan.FromSeconds(4) };
     private List<FileEntry> list = [];
     private int at, turn, turns;
@@ -62,7 +62,8 @@ public sealed class PhotoPage : Grid
     private Point was;
     /// <summary>When the slideshow started.</summary>
     private DateTime since;
-    private (WindowState State, WindowStyle Style)? window;
+    private FullScreen? screen;
+    private bool Full => screen is { On: true };
 
     public FileEntry? Now => at < list.Count ? list[at] : null;
     public bool IsReady => wait.Visibility != Visibility.Visible;
@@ -88,7 +89,7 @@ public sealed class PhotoPage : Grid
         var more = Act("\uE712", "More", () => { });
         more.Click += (_, _) => More(more);
         Side(more, Dock.Right);
-        Side(Act("\uE70F", "Edit (E)", () => page.Edit(Now!)), Dock.Right);
+        Side(edit = Act("\uE70F", "Edit (E)", () => page.Edit(Now!)), Dock.Right);
         Side(Act("\uE7AD", "Turn (R)", Turn), Dock.Right);
         star = Act("\uE734", "Add to favorites (S)", () => page.Star(Now!));
         Side(star, Dock.Right);
@@ -160,15 +161,15 @@ public sealed class PhotoPage : Grid
         }
         if (Now is not FileEntry f) return;
         Add("Slideshow", "F5", Slides);
-        Add("Full screen", "F11", () => Fill(window == null));
+        Add("Full screen", "F11", () => Fill(!Full));
         menu.Items.Add(new Separator());
         Add("Save a copy…", "", async () => await page.SaveCopy(f));
         Add("Open in another app", "", async () => await page.OpenOutside(f));
         Add("Details", "", async () => await page.ShowDetails(f));
         menu.Items.Add(new Separator());
         Add("Tags and note…", "", async () => await page.EditTags([f]));
-        Add("Move to…", "", async () => await page.Put([f], false));
-        Add("Move to trash", "Delete", async () => await page.Trash([f]));
+        if (!f.Vault) Add("Move to…", "", async () => await page.Put([f], false));
+        Add(f.Vault ? "Delete for good…" : "Move to trash", "Delete", async () => await page.Trash([f]));
         menu.IsOpen = true;
     }
 
@@ -217,6 +218,7 @@ public sealed class PhotoPage : Grid
         number.Text = $"{at + 1} of {list.Count}";
         number.Visibility = list.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         star.Content = f.Favorite ? "\uE735" : "\uE734";
+        edit.Visibility = f.Vault ? Visibility.Collapsed : Visibility.Visible;
         star.ToolTip = f.Favorite ? "Remove from favorites (S)" : "Add to favorites (S)";
         AutomationProperties.SetName(star, f.Favorite ? "Remove from favorites" : "Add to favorites");
         AutomationProperties.SetName(picture, f.Name);
@@ -347,24 +349,7 @@ public sealed class PhotoPage : Grid
         away.Completed += (_, _) => last.Source = null;
         last.BeginAnimation(OpacityProperty, away);
     }
-    private void Fill(bool on)
-    {
-        var w = page.Main;
-        if (on == (window != null)) return;
-        if (on)
-        {
-            window = (w.WindowState, w.WindowStyle);
-            // From a maximized window it wouldn't cover the taskbar.
-            w.WindowState = WindowState.Normal;
-            w.WindowStyle = WindowStyle.None;
-            w.WindowState = WindowState.Maximized;
-        }
-        else if (window is var (state, style))
-        {
-            window = null;
-            (w.WindowStyle, w.WindowState) = (style, state);
-        }
-    }
+    private void Fill(bool on) => (screen ??= new(page.Main)).Set(on);
     /// <summary>Whether this key meant something here.</summary>
     public bool Press(Key key)
     {
@@ -374,13 +359,13 @@ public sealed class PhotoPage : Grid
         {
             case Key.Left or Key.PageUp: Move(-1); break;
             case Key.Right or Key.PageDown: Move(1); break;
-            case Key.Escape when window != null: Fill(false); break;
+            case Key.Escape when Full: Fill(false); break;
             case Key.Escape or Key.BrowserBack: Close(); break;
             case Key.Delete when Now is FileEntry f: _ = page.Trash([f]); break;
             case Key.F5: Slides(); break;
-            case Key.F11 or Key.F: Fill(window == null); break;
+            case Key.F11 or Key.F: Fill(!Full); break;
             case Key.R: Turn(); break;
-            case Key.E when Now is FileEntry f: page.Edit(f); break;
+            case Key.E when Now is FileEntry { Vault: false } f: page.Edit(f); break;
             case Key.S when Now is FileEntry f: page.Star(f); break;
             case Key.Add or Key.OemPlus: Closer(1.4, middle); break;
             case Key.Subtract or Key.OemMinus: Closer(1 / 1.4, middle); break;

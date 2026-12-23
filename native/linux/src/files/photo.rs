@@ -1,6 +1,6 @@
 //! Photos, one at a time over everything: looking closer, turning, a slideshow, and editing.
 use super::*;
-use gtk::subclass::prelude::*;
+pub(super) use gtk::subclass::prelude::*;
 
 /// What the engine calls a crop: parts of the picture.
 type Crop = [f64; 4];
@@ -20,6 +20,8 @@ mod canvas {
         pub zoom: Cell<f64>,
         pub moved: Cell<(f64, f64)>,
         pub crop: Cell<Option<Crop>>,
+        /// The corners of a page being scanned, and the one that's chosen.
+        pub quad: Cell<Option<(super::super::scan::Quad, Option<usize>)>>,
     }
     #[glib::object_subclass]
     impl ObjectSubclass for Canvas {
@@ -74,6 +76,28 @@ mod canvas {
                     rect(cx, cy, 4.0, 22.0, &white);
                 }
             }
+            if let (Some((q, chosen)), Some(b), true) = (self.quad.get(), me.bounds_of_picture(), self.picture.borrow().is_some()) {
+                let c = s.append_cairo(&gtk::graphene::Rect::new(0.0, 0.0, w as f32, h as f32));
+                let p = q.map(|p| (b.0 + p[0] * b.2, b.1 + p[1] * b.3));
+                let around = || { c.move_to(p[0].0, p[0].1); p[1..].iter().for_each(|p| c.line_to(p.0, p.1)); c.close_path() };
+                c.set_fill_rule(gtk::cairo::FillRule::EvenOdd);
+                c.rectangle(b.0, b.1, b.2, b.3);
+                around();
+                c.set_source_rgba(0.0, 0.0, 0.0, 0.5);
+                let _ = c.fill();
+                c.set_source_rgb(0.36, 0.62, 1.0);
+                c.set_line_width(2.0);
+                around();
+                let _ = c.stroke();
+                for (i, (x, y)) in p.into_iter().enumerate() {
+                    c.arc(x, y, if chosen == Some(i) { 12.0 } else { 9.0 }, 0.0, std::f64::consts::TAU);
+                    c.set_source_rgb(1.0, 1.0, 1.0);
+                    let _ = c.fill_preserve();
+                    c.set_source_rgb(0.18, 0.44, 0.88);
+                    c.set_line_width(3.0);
+                    let _ = c.stroke();
+                }
+            }
             s.pop();
         }
     }
@@ -82,14 +106,14 @@ glib::wrapper! {
     pub struct Canvas(ObjectSubclass<canvas::Canvas>) @extends gtk::Widget, @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 impl Canvas {
-    fn new() -> Canvas {
+    pub(super) fn new() -> Canvas {
         let c: Canvas = glib::Object::builder().property("focusable", true).property("hexpand", true).property("vexpand", true).property("overflow", gtk::Overflow::Hidden).build();
         c.imp().zoom.set(1.0);
         c
     }
     /// How large one of its dots is when the whole picture just fits.
     fn fits(&self, t: &gdk::Texture, turn: i64) -> f64 {
-        let edge = if self.imp().crop.get().is_some() { 24.0 } else { 0.0 };
+        let edge = if self.imp().crop.get().is_some() || self.imp().quad.get().is_some() { 24.0 } else { 0.0 };
         let (tw, th) = if turn % 180 == 0 { (t.width(), t.height()) } else { (t.height(), t.width()) };
         ((f64::from(self.width()) - 2.0 * edge) / f64::from(tw)).min((f64::from(self.height()) - 2.0 * edge) / f64::from(th)).max(0.001)
     }
@@ -101,11 +125,11 @@ impl Canvas {
         let (w, h) = (f64::from(t.width()) * k, f64::from(t.height()) * k);
         Some(if turn % 180 == 0 { (w, h) } else { (h, w) })
     }
-    fn bounds_of_picture(&self) -> Option<(f64, f64, f64, f64)> {
+    pub(super) fn bounds_of_picture(&self) -> Option<(f64, f64, f64, f64)> {
         let (w, h) = self.size_of_picture()?;
         Some(((f64::from(self.width()) - w) / 2.0, (f64::from(self.height()) - h) / 2.0, w, h))
     }
-    fn show(&self, t: Option<gdk::Texture>, turn: i64) {
+    pub(super) fn show(&self, t: Option<gdk::Texture>, turn: i64) {
         self.imp().turn.set(turn);
         *self.imp().picture.borrow_mut() = t;
         self.queue_draw();
@@ -135,7 +159,7 @@ impl Canvas {
 }
 
 /// The right way up, off the thread that draws.
-async fn read(path: String) -> Option<gdk::Texture> {
+pub(super) async fn read(path: String) -> Option<gdk::Texture> {
     gio::spawn_blocking(move || {
         let p = gtk::gdk_pixbuf::Pixbuf::from_file(path).ok()?;
         Some(gdk::Texture::for_pixbuf(&p.apply_embedded_orientation().unwrap_or(p)))
@@ -168,22 +192,28 @@ pub struct Viewer {
     turns: Cell<u32>,
     pub desk: Desk,
 }
+/// Files in the vault stay there, and have no trash.
+fn photo_menu(vault: bool) -> gio::Menu {
+    let last: &[(&str, &str)] = if vault { &[("Tags and note…", "tags"), ("Delete for good…", "trash")] } else { &[("Tags and note…", "tags"), ("Move to…", "move"), ("Move to trash", "trash")] };
+    let menu = gio::Menu::new();
+    for part in [&[("Slideshow", "slideshow"), ("Fullscreen", "fullscreen")][..], &[("Save a copy…", "save"), ("Open in another app", "outside"), ("Details", "details")], last] {
+        let m = gio::Menu::new();
+        for (words, name) in part {
+            m.append(Some(words), Some(&format!("photo.{name}")));
+        }
+        menu.append_section(None, &m);
+    }
+    menu
+}
+
 impl Viewer {
     pub fn new() -> Viewer {
         let canvas = Canvas::new();
         let title = adw::WindowTitle::new("", "");
-        let menu = gio::Menu::new();
-        for part in [&[("Slideshow", "slideshow"), ("Fullscreen", "fullscreen")][..], &[("Save a copy…", "save"), ("Open in another app", "outside"), ("Details", "details")], &[("Tags and note…", "tags"), ("Move to…", "move"), ("Move to trash", "trash")]] {
-            let m = gio::Menu::new();
-            for (words, name) in part {
-                m.append(Some(words), Some(&format!("photo.{name}")));
-            }
-            menu.append_section(None, &m);
-        }
         let act = |icon: &str, tip: &str, name: &str| gtk::Button::builder().icon_name(icon).tooltip_text(tip).action_name(format!("photo.{name}")).build();
         let bar = adw::HeaderBar::builder().title_widget(&title).build();
         bar.pack_start(&act("go-previous-symbolic", "Back (Escape)", "close"));
-        let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text("More (F10)").menu_model(&menu).build();
+        let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text("More (F10)").menu_model(&photo_menu(false)).build();
         bar.pack_end(&more);
         let star = act("non-starred-symbolic", "Add to favorites", "favorite");
         bar.pack_end(&act("document-edit-symbolic", "Edit (E)", "edit"));
@@ -212,7 +242,7 @@ impl Viewer {
         all.insert_action_group("photo", Some(&acts));
         Viewer { all, acts, canvas, title, star, more, before, after, wait, sorry, list: RefCell::default(), at: Cell::new(0), job: RefCell::default(), turn: Cell::new(0), show: Cell::new(0), showing: Cell::new(false), since: Cell::new(std::time::Instant::now()), turns: Cell::new(0), desk: Desk::new() }
     }
-    fn now(&self) -> Option<Shared> {
+    pub(super) fn now(&self) -> Option<Shared> {
         self.list.borrow().get(self.at.get()).cloned()
     }
     /// Nothing of the last account stays.
@@ -362,8 +392,6 @@ impl Ui {
         v.at.set(list.iter().position(|x| x.id == e.id).unwrap_or(0));
         *v.list.borrow_mut() = list;
         v.canvas.show(None, 0);
-        // Typing here isn't a search.
-        self.files.search_bar.set_key_capture_widget(gtk::Widget::NONE);
         self.files.over.set_visible_child_name("photo");
         self.show_photo();
         v.canvas.grab_focus();
@@ -374,11 +402,9 @@ impl Ui {
         self.stop_loading();
         self.window.set_fullscreened(false);
         self.files.over.set_visible_child_name("files");
-        self.files.search_bar.set_key_capture_widget(Some(&self.window));
         v.list.take();
         self.title();
-        let on = if self.files.as_grid() { self.files.grid.upcast_ref::<gtk::Widget>() } else { self.files.lines.upcast_ref() };
-        on.grab_focus();
+        self.focus_files();
     }
     fn stop_loading(&self) {
         let v = &self.files.photo;
@@ -406,6 +432,10 @@ impl Ui {
         self.window.set_title(Some(&e.name));
         v.star.set_icon_name(if e.favorite { "starred-symbolic" } else { "non-starred-symbolic" });
         v.star.set_tooltip_text(Some(if e.favorite { "Remove from favorites (S)" } else { "Add to favorites (S)" }));
+        v.more.set_menu_model(Some(&photo_menu(e.vault)));
+        for name in ["edit", "move"] {
+            if let Some(a) = v.acts.lookup_action(name).and_downcast::<gio::SimpleAction>() { a.set_enabled(!e.vault) }
+        }
         let quiet = v.showing.get();
         v.before.set_visible(n > 1 && !quiet);
         v.after.set_visible(n > 1 && !quiet);

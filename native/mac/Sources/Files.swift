@@ -22,10 +22,11 @@ struct Files: View {
                 Chips(model: model)
                 Content(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
                 PickedBar(model: model)
+                MusicBar(music: model.music)
                 Jobs(model: model)
             }
-            .accessibilityHidden(!model.viewing.isEmpty)
-            .overlay { if !model.viewing.isEmpty { PhotoPage(model: model) } }
+            .accessibilityHidden(model.film || model.reading || !model.viewing.isEmpty)
+            .overlay { if !model.viewing.isEmpty { PhotoPage(model: model) } else if model.film { FilmPage(films: model.films) } else if model.reading { ReadPage(reader: model.reader) } }
             .overlay(alignment: .bottom) { SaidView(model: model).padding(.bottom, model.picked.isEmpty || !model.viewing.isEmpty ? 0 : 40).animation(.easeOut(duration: 0.15), value: model.said?.id) }
             .overlay { if dropping { RoundedRectangle(cornerRadius: 8).strokeBorder(model.wear.colour, lineWidth: 3).padding(4).allowsHitTesting(false) } }
             .onDrop(of: [.fileURL], isTargeted: $dropping) { items in
@@ -37,7 +38,7 @@ struct Files: View {
                 }
                 return true
             }
-            .navigationTitle(model.photo?.name ?? model.place.title)
+            .navigationTitle(model.photo?.name ?? (model.film ? "Video" : model.reading ? model.reader.title : model.place.title))
             .navigationSubtitle(subtitle)
             .toolbar { tools }
         }
@@ -53,19 +54,22 @@ struct Files: View {
         }
         .onDisappear { if let k = keys { NSEvent.removeMonitor(k) } }
         .sheet(item: $model.editing) { EditSheet(model: model, file: $0) }
+        .sheet(isPresented: $model.scanning) { ScanSheet(model: model, scanner: model.scanner) }
         .sheet(item: $model.asking) { AskSheet(model: model, asking: $0) }
         .alert(model.sure?.title ?? "", isPresented: Binding(get: { model.sure != nil }, set: { if !$0 { model.sure = nil } }), presenting: model.sure) { s in
             Button(s.yes, role: .destructive) { Task { await model.go(ahead: s) } }
             Button("Cancel", role: .cancel) {}
         } message: { Text($0.text) }
         .confirmationDialog("Sign out of this Mac?", isPresented: $leaving) {
-            Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
+            Button("Sign Out", role: .destructive) { Task { if await model.allowed("Sign out") { await model.signOut() } } }
         } message: { Text("Your files stay in Telegram.") }
     }
 
     private var subtitle: String {
+        if model.film { return "" }
+        if model.reading { return model.reader.about }
         if !model.viewing.isEmpty { return model.viewing.count > 1 ? "\(model.at + 1) of \(model.viewing.count)" : "" }
-        guard let s = model.shown, s.place == model.place, !s.start else { return "" }
+        guard let s = model.shown, s.place == model.place, !s.start, !s.map else { return "" }
         let folders = model.entries.filter { if case .folder = $0 { return true } else { return false } }.count
         let files = model.entries.count - folders
         return folders == 0 ? count(files) : "\(folders == 1 ? "1 folder" : "\(folders) folders"), \(count(files))"
@@ -76,11 +80,12 @@ struct Files: View {
             Button { model.back() } label: { Label("Back", systemImage: "chevron.left") }.disabled(!model.canGoBack).help("Back")
         }
         ToolbarItemGroup {
-            if model.photo != nil { PhotoTools(model: model) } else { fileTools }
+            if model.photo != nil { PhotoTools(model: model) } else if model.film { FilmTools(films: model.films) } else if model.reading { ReadTools(reader: model.reader, model: model) } else { fileTools }
         }
     }
 
     @ViewBuilder private var fileTools: some View {
+        if model.place.view == "vault", model.vault == "open" { Button { Task { await model.lockVault() } } label: { Label("Lock Vault", systemImage: "lock") }.help("Lock the vault") }
         Button { model.filtering.toggle() } label: { Label("Filters", systemImage: model.picks.any ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") }
             .disabled(!model.loaded).help("Filters (⇧⌘F)")
             .popover(isPresented: $model.filtering, arrowEdge: .bottom) { FilterView(model: model) }
@@ -102,7 +107,8 @@ struct Files: View {
             Button("Empty Trash") { model.sure = .empty }.disabled(model.overview.counts["trash"] ?? 0 == 0).help("Delete everything here for good")
         } else {
             Button { model.asking = .newFolder(model.place.folder) } label: { Label("New Folder", systemImage: "folder.badge.plus") }.disabled(!model.canAdd).help("New folder")
-            Button { model.pick() } label: { Label("Upload", systemImage: "arrow.up.doc") }.disabled(!model.loaded).help("Upload files or folders to this folder")
+            Button { model.scanner.start(model.place.folder) } label: { Label("Scan", systemImage: "doc.viewfinder") }.disabled(!model.canAdd).help("Scan a document")
+            Button { model.pick() } label: { Label("Upload", systemImage: "arrow.up.doc") }.disabled(!model.loaded || model.shut).help("Upload files or folders to this folder")
         }
     }
 }
@@ -195,7 +201,11 @@ private struct Content: View {
             Message(symbol: "wifi.slash", title: "Your files couldn't be loaded") { Button("Try Again") { Task { await model.refresh() } } }
         } else if let s = model.shown {
             let home = s.start
-            if home ? model.overview.files == 0 && model.overview.folders.isEmpty : model.entries.isEmpty {
+            if s.map {
+                PlacesPage(atlas: model.atlas, shown: s)
+            } else if s.place.view == "vault", model.vault != "open" {
+                VaultDoor(model: model)
+            } else if home ? model.overview.files == 0 && model.overview.folders.isEmpty : model.entries.isEmpty {
                 empty(s)
             } else if home {
                 Home(model: model)
@@ -216,6 +226,10 @@ private struct Content: View {
             Message(symbol: "arrow.up.doc", title: s.place.view == "home" ? "No files yet" : "This folder is empty", text: "Drop files here, or press Upload.") {
                 Button("Upload…") { model.pick() }
             }
+        } else if s.place.view == "vault" {
+            Message(symbol: "lock", title: "Your vault is empty", text: "Files you add here are encrypted on this Mac before they're uploaded.") { Button("Upload…") { model.pick() } }
+        } else if s.place.view == "offline" {
+            Message(symbol: "arrow.down.circle", title: "No offline files", text: "Right-click a file and choose “Keep Offline” to use it without internet.")
         } else if s.place.view == "trash" {
             Message(symbol: "trash", title: "The Trash is empty")
         } else {
@@ -224,7 +238,7 @@ private struct Content: View {
     }
 }
 
-private struct Message<More: View>: View {
+struct Message<More: View>: View {
     let symbol: String, title: String
     var text: String?
     @ViewBuilder var more: () -> More
@@ -321,7 +335,7 @@ private struct Grid: View {
 
     /// Arrows, Return and Space, unless they're meant for a text field, the side list or a dialog.
     private func press(_ e: NSEvent, _ scroll: ScrollViewProxy) -> Bool {
-        guard let w = e.window, w.isKeyWindow, w.attachedSheet == nil, !model.filtering, model.preview == nil, model.viewing.isEmpty, e.modifierFlags.intersection([.option, .control]).isEmpty else { return false }
+        guard let w = e.window, w.isKeyWindow, w.attachedSheet == nil, !model.filtering, model.preview == nil, !model.film, !model.reading, model.viewing.isEmpty, e.modifierFlags.intersection([.option, .control]).isEmpty else { return false }
         let held = e.modifierFlags.intersection([.command, .shift])
         guard !(w.firstResponder is NSText), !(w.firstResponder is NSTableView), !model.entries.isEmpty else { return false }
         if held == .command, e.charactersIgnoringModifiers == "a" { model.pickAll(); return true }
@@ -372,6 +386,7 @@ private struct Tile: View {
             Text(file.name).lineLimit(1).truncationMode(.middle)
             HStack(spacing: 4) {
                 if file.favorite { Image(systemName: "star.fill").foregroundStyle(.yellow).accessibilityLabel("Favorite") }
+                if file.offline { Image(systemName: "arrow.down.circle.fill").accessibilityLabel("Kept offline").help("Kept offline") }
                 Text(file.complete ? "\(size(file.size)) · \(file.date.formatted(.dateTime.day().month().year()))" : "Parts are missing").lineLimit(1)
             }
             .font(.caption).foregroundStyle(.secondary)
@@ -399,6 +414,7 @@ private struct Lines: View {
                     Text(e.name).lineLimit(1).truncationMode(.middle)
                     if case .file(let f) = e {
                         if f.favorite { Image(systemName: "star.fill").font(.caption).foregroundStyle(.yellow).accessibilityLabel("Favorite") }
+                        if f.offline { Image(systemName: "arrow.down.circle.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Kept offline").help("Kept offline") }
                         if places, f.folder != "/" { Text(f.folder.dropFirst()).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     }
                 }
@@ -423,7 +439,7 @@ private struct Lines: View {
         }
         .onAppear {
             keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
-                guard e.keyCode == 49, let w = e.window, w.isKeyWindow, !(w.firstResponder is NSText), !model.filtering, model.preview == nil, model.viewing.isEmpty, model.chosen.count == 1, case .file(let f)? = find(model.chosen) else { return e }
+                guard e.keyCode == 49, let w = e.window, w.isKeyWindow, !(w.firstResponder is NSText), !model.filtering, model.preview == nil, !model.film, !model.reading, model.viewing.isEmpty, model.chosen.count == 1, case .file(let f)? = find(model.chosen) else { return e }
                 Task { await model.peek(f) }
                 return nil
             }
@@ -444,8 +460,8 @@ struct Choices: View {
                 Button("Quick Look") { Task { await model.peek(f) } }
                 Divider()
                 Button("Save a Copy…") { model.saveCopy(f) }
-                Button("Share…") { Task { await model.share(f) } }
-                if model.place != Place(view: "folder", folder: f.folder) { Button("Show in Its Folder") { model.go(Place(view: "folder", folder: f.folder)) } }
+                if !f.vault { Button("Share…") { Task { await model.share(f) } } }
+                if !f.vault, model.place != Place(view: "folder", folder: f.folder) { Button("Show in Its Folder") { model.go(Place(view: "folder", folder: f.folder)) } }
             }
             Divider()
         }

@@ -43,7 +43,7 @@ impl Ui {
         if let Some(s) = d["seconds"].as_u64().filter(|s| *s > 0) {
             row("Length", &length(s));
         }
-        row("Folder", if e.folder == "/" { "My files" } else { e.folder.trim_start_matches('/') });
+        row("Folder", if e.vault { "Private vault" } else if e.folder == "/" { "My files" } else { e.folder.trim_start_matches('/') });
         if let Some(t) = moment(&d["taken"]) {
             row("Taken", &t);
         }
@@ -60,6 +60,9 @@ impl Ui {
         if let Some(n) = d["parts"].as_u64().filter(|n| *n > 1) {
             let missing = d["missing"].as_u64().unwrap_or(0);
             row("Stored as", &if missing > 0 { format!("{n} parts, {missing} missing") } else { format!("{n} parts") });
+        }
+        if d["missing"].as_u64().unwrap_or(0) == 0 {
+            group.add(&self.check_row(&e.id));
         }
         all.append(&group);
 
@@ -90,7 +93,7 @@ impl Ui {
                 button("edit-undo-symbolic", "Make it the current one", Box::new(move |ui| ui.change("Restoring", json!({ "call": "restoreVersion", "key": k }), Self::said("The earlier version is the current one again".into()))));
                 button("user-trash-symbolic", "Delete for good…", Box::new(move |ui| {
                     let k = key.clone();
-                    ui.sure("Delete this version?", "This deletes from Telegram and can't be undone.", "Delete for good", true, None, move |ui| ui.change("Deleting", json!({ "call": "deleteVersion", "key": k }), Self::said("Version deleted".into())));
+                    ui.sure("Delete this version?", "This deletes from Telegram and can't be undone.", "Delete for good", true, None, move |ui| { let k = k.clone(); ui.guard("Delete forever", move |ui| ui.change("Deleting", json!({ "call": "deleteVersion", "key": k }), Self::said("Version deleted".into()))) });
                 }));
                 list.add(&r);
             }

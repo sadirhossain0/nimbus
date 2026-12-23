@@ -18,7 +18,7 @@ struct Details {
         row("Size", file.complete ? size(file.size) : "Parts are missing")
         if number("width") > 0, number("height") > 0 { row("Dimensions", "\(number("width")) × \(number("height"))") }
         if file.seconds > 0 { row("Length", Duration.seconds(file.seconds).formatted(.time(pattern: file.seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))) }
-        row("Folder", file.folder == "/" ? "My Files" : String(file.folder.dropFirst()))
+        row("Folder", file.vault ? "Private Vault" : file.folder == "/" ? "My Files" : String(file.folder.dropFirst()))
         row("Taken", moment(a["taken"]))
         row("Uploaded", moment(a["uploaded"]))
         row("In the Trash since", moment(a["trashed"]))
@@ -59,6 +59,7 @@ struct DetailsSheet: View {
                             }
                         }
                     }
+                    if details.file.complete { CheckRow(file: details.file) }
                     if !details.versions.isEmpty { versions }
                 }
                 .frame(maxWidth: .infinity)
