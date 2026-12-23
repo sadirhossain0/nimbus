@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+mod backup;
 mod edit;
 pub use edit::{norm_tag, patched, Naming};
 use edit::Change;
@@ -156,6 +157,9 @@ pub struct Client {
     streams: Mutex<play::Streams>,
     vault: Mutex<Option<vault::Open>>,
     offline: Mutex<offline::Offline>,
+    backups: Mutex<backup::Backups>,
+    /// The list has come from Telegram since the app started.
+    fresh: AtomicBool,
 }
 
 impl Client {
@@ -184,6 +188,7 @@ impl Client {
         let c = Self::over(app, tg, cache);
         // Never next to those of the real account.
         *lock(&c.offline) = offline::Offline::at(cache.join("offline"));
+        *lock(&c.backups) = backup::Backups::at(cache.join("backup"));
         *lock(&c.channel) = Some(channel);
         c.signed_in.store(signed_in, Relaxed);
         if signed_in {
@@ -198,8 +203,9 @@ impl Client {
         // Left there when the app was stopped with the vault open.
         let _ = std::fs::remove_dir_all(cache.join(vault::OPENED));
         // Not in the cache: systems empty that when they need room.
-        let offline = Mutex::new(offline::Offline::at(crate::about::home().unwrap_or_else(|| cache.into()).join("offline")));
-        Client { offline, tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        let home = crate::about::home().unwrap_or_else(|| cache.into());
+        let (offline, backups) = (Mutex::new(offline::Offline::at(home.join("offline"))), Mutex::new(backup::Backups::at(home.join("backup"))));
+        Client { offline, backups, fresh: AtomicBool::new(false), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -310,6 +316,8 @@ impl Client {
         self.scan_close();
         self.vault_lock();
         self.forget_offline();
+        self.forget_backups();
+        self.fresh.store(false, Relaxed);
         for f in [PICTURES, OPENED, EASEL] {
             let _ = std::fs::remove_dir_all(self.cache.join(f));
         }
@@ -354,6 +362,7 @@ impl Client {
             self.keep_list();
         }
         self.tidy_offline();
+        self.fresh.store(true, Relaxed);
         Ok(json!({ "files": lock(&self.library).files.iter().filter(|f| f.trashed.is_none()).count(), "changed": changed }))
     }
 

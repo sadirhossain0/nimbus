@@ -42,6 +42,9 @@ qrcodegen = "1.8"
 zip = { version = "9.10.1", default-features = false, features = ["deflate", "aes-crypto", "deflate64"] }
 unrar = "0.5.8"
 
+[target.'cfg(not(target_os = "android"))'.dependencies]
+notify = "8"
+
 [dev-dependencies]
 num-bigint = "0.4"
 grammers-tl-types = { version = "0.12", features = ["deserializable-functions"] }

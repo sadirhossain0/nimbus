@@ -131,7 +131,7 @@ impl Unfinished {
     }
 }
 
-fn changed_at(m: &std::fs::Metadata) -> i64 {
+pub(super) fn changed_at(m: &std::fs::Metadata) -> i64 {
     m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64)
 }
 
@@ -468,7 +468,7 @@ impl Client {
     /// Uploads that stopped half-way: `there` when the file still is where it was, so it can go on by itself.
     /// `changed` tells apart two files with one name.
     pub fn unfinished(&self) -> Value {
-        json!(lock(&self.unfinished).iter().filter(|r| r.sent() > 0 && r.sealed.is_none()).map(|r| {
+        json!(lock(&self.unfinished).iter().filter(|r| r.sent() > 0 && r.sealed.is_none() && !self.backed_up(&r.path)).map(|r| {
             let there = std::fs::metadata(&r.path).is_ok_and(|m| m.is_file() && m.len() == r.size && changed_at(&m) == r.changed);
             json!({ "path": r.path, "name": r.name, "folder": r.folder, "size": r.size, "done": r.sent().min(r.size), "there": there, "changed": r.changed })
         }).collect::<Vec<_>>())

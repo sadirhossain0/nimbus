@@ -63,6 +63,14 @@ enum Call {
     KeepOffline { keys: Vec<String>, op: Option<String> },
     /// Without `keys`, all of them.
     DropOffline { keys: Option<Vec<String>> },
+    /// Folders on this computer that are backed up while the app runs, once `ready` was asked. `stored` goes up when there are new files to show.
+    /// Each has a `level` (ok, busy, waiting, paused, behind, stopped, problem), and says so in `title`, `detail` and `fix`.
+    Backups,
+    BackupAdd { path: PathBuf, folder: Option<String> },
+    BackupSet { id: String, folder: Option<String>, paused: Option<bool> },
+    BackupRemove { id: String },
+    /// Without `id`, all of them.
+    BackupNow { id: Option<String> },
     /// The files in what was picked or dropped, also in folders, and the folder each goes to.
     /// `files`: ones the app found itself, where it has no paths to give (Android).
     Plan { #[serde(default)] paths: Vec<PathBuf>, #[serde(default)] files: Vec<crate::client::Found>, folder: String, #[serde(default)] vault: bool },
@@ -268,7 +276,11 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Code { code } => wait(client()?.code(&code))?,
         Call::Password { password } => wait(client()?.password(&password))?,
         Call::Qr => wait(client()?.qr())?,
-        Call::Ready => wait(client()?.ready())?,
+        Call::Ready => {
+            let (c, r) = (client()?, wait(client()?.ready())?);
+            wait(async { c.keep_backing_up(as_chosen); Ok::<_, Error>(()) })?;
+            r
+        }
         Call::SignOut => {
             let r = wait(client()?.sign_out());
             // Without a connection the person is still signed out here; Telegram lists it under Devices.
@@ -291,6 +303,11 @@ fn run(c: Call) -> Result<Value, Fail> {
         }
         Call::KeepOffline { keys, op } => wait(client()?.keep_offline(&keys, &OPS.begin(op).op))?,
         Call::DropOffline { keys } => client()?.drop_offline(keys.as_deref())?,
+        Call::Backups => client()?.backups(),
+        Call::BackupAdd { path, folder } => client()?.backup_add(&path, folder.as_deref())?,
+        Call::BackupSet { id, folder, paused } => client()?.backup_set(&id, folder.as_deref(), paused)?,
+        Call::BackupRemove { id } => client()?.backup_remove(&id)?,
+        Call::BackupNow { id } => client()?.backup_now(id.as_deref()),
         Call::Plan { paths, files, folder, vault } => client()?.plan(&paths, files, &folder, vault)?,
         Call::Unfinished => client()?.unfinished(),
         Call::DropUnfinished { name, folder, changed } => { wait(client()?.drop_unfinished(&name, &folder, changed))? }
