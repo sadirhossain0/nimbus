@@ -22,7 +22,8 @@ struct NimbusApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("New Folder") { model.asking = .newFolder(model.place.folder) }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!model.canAdd)
-                Button("Upload…") { model.pick() }.keyboardShortcut("o").disabled(!model.loaded)
+                Button("Upload…") { model.pick() }.keyboardShortcut("o").disabled(!model.loaded || model.inTrash)
+                Button("Get Info") { if let f = model.pickedFiles.first { Task { await model.details(f) } } }.keyboardShortcut("i").disabled(model.picked.count != 1 || model.pickedFiles.count != 1)
                 Button("Refresh") { Task { await model.refresh() } }.keyboardShortcut("r").disabled(!model.ready || model.refreshing)
             }
             CommandGroup(after: .pasteboard) {
@@ -31,6 +32,7 @@ struct NimbusApp: App {
                 Button("Move to Trash") { let all = model.picked; Task { await model.trash(all) } }.keyboardShortcut(.delete).disabled(model.picked.isEmpty || model.inTrash)
                 Divider()
                 Button("Find") { model.find() }.keyboardShortcut("f").disabled(!model.ready)
+                Button("Filters…") { model.filtering = true }.keyboardShortcut("f", modifiers: [.command, .shift]).disabled(!model.loaded)
             }
             CommandGroup(before: .toolbar) {
                 Button("As Icons") { model.look = .grid }.keyboardShortcut("1").disabled(!model.ready)

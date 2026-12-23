@@ -168,6 +168,15 @@
             <DockPanel>
                 <DockPanel DockPanel.Dock="Top" Margin="16,12,16,8">
                     <Button x:Name="Back" Style="{StaticResource IconButton}" Content="&#xE72B;" ToolTip="Back (Alt+Left)" AutomationProperties.Name="Back" Margin="0,0,8,0" Click="OnBack" />
+                    <Button x:Name="UploadMore" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE70D;" FontSize="12" Padding="8,10" ToolTip="More to upload" AutomationProperties.Name="More to upload" Click="OnMore">
+                        <Button.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Upload files…" InputGestureText="Ctrl+O" Click="OnUpload" />
+                                <MenuItem Header="Upload a folder…" InputGestureText="Ctrl+Shift+O" Click="OnUploadFolder" />
+                                <MenuItem Header="Paste" InputGestureText="Ctrl+V" Click="OnPaste" />
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
                     <Button x:Name="Upload" DockPanel.Dock="Right" Style="{DynamicResource AccentButtonStyle}" ToolTip="Upload files to this folder (Ctrl+O)" AutomationProperties.Name="Upload" Click="OnUpload" VerticalAlignment="Center" Margin="8,0,0,0">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE898;" FontFamily="{StaticResource Icons}" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center" /><TextBlock Text="Upload" /></StackPanel>
                     </Button>
@@ -176,6 +185,7 @@
                         <Button.ContextMenu><ContextMenu x:Name="Sorts" /></Button.ContextMenu>
                     </Button>
                     <Button x:Name="LookButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="OnLook" />
+                    <Button x:Name="FilterButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE71C;" ToolTip="Filters (Ctrl+Shift+F)" AutomationProperties.Name="Filters" Click="OnFilter" />
                     <Grid DockPanel.Dock="Right" Width="240" Margin="8,0" VerticalAlignment="Center">
                         <TextBox x:Name="SearchBox" x:FieldModifier="public" Padding="32,6,8,6" TextChanged="OnSearch" PreviewKeyDown="OnSearchKey" AutomationProperties.Name="Search names and tags" />
                         <TextBlock Text="&#xE721;" FontFamily="{StaticResource Icons}" FontSize="14" Opacity="0.7" Margin="11,0" VerticalAlignment="Center" IsHitTestVisible="False" />
@@ -183,6 +193,13 @@
                     </Grid>
                     <TextBlock x:Name="PageTitle" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="4,0,0,2" />
                 </DockPanel>
+                <WrapPanel x:Name="Chips" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,4" />
+                <Border x:Name="Left" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,8" Padding="14,8" CornerRadius="6" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Show" Click="OnUnfinished" />
+                        <TextBlock x:Name="LeftText" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </DockPanel>
+                </Border>
                 <Border x:Name="Offline" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,8" Padding="14,8" CornerRadius="6" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Content="Try again" Click="OnRefresh" />

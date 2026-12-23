@@ -279,6 +279,45 @@ public partial class MainWindow : Window
             };
             Entry One(string name) => FilesPage.Entries.First(x => x.Name == name);
             List<FileEntry> Files() => [.. FilesPage.Entries.OfType<FileEntry>()];
+            FilesPage.Answer = async w =>
+            {
+                await Task.Delay(300);
+                await Shot("7b-taken", w);
+                return true;
+            };
+            await File.WriteAllTextAsync(mine, "hello again");
+            await FilesPage.Send([mine]);
+            Need(FilesPage.Entries.Count == were + 1 && last == null, "replacing made another file");
+            FilesPage.Answer = async w =>
+            {
+                await Task.Delay(700);
+                await Shot("7c-details", w);
+                Need(Under<TextBlock>(w).Any(t => t.Text == "Earlier versions"), "the earlier version isn't there");
+                return true;
+            };
+            await FilesPage.ShowDetails((FileEntry)One("Upload test.txt"));
+            var plans = Directory.CreateDirectory(Path.Combine(to, "Plans", "Deep")).FullName;
+            await File.WriteAllTextAsync(Path.Combine(plans, "one.txt"), "one");
+            await FilesPage.Send([Path.Combine(to, "Plans")]);
+            Need(FilesPage.Entries.Any(x => x.Name == "Plans") && last == null, "the folder isn't uploaded");
+            Directory.Delete(Path.Combine(to, "Plans"), true);
+            FilesPage.Answer = async w =>
+            {
+                await Task.Delay(300);
+                Under<ComboBox>(w).First().SelectedIndex = 4;
+                await Shot("7d-filters", w);
+                return true;
+            };
+            await FilesPage.PickFilters();
+            await Shot("7e-filtered");
+            Need(FilesPage.Entries.Count > 0 && FilesPage.Entries.All(x => x is FileEntry { Kind: "document" }), "the filter let others through");
+            FilesPage.GoBack();
+            await Task.Delay(500);
+            FilesPage.SearchBox.Text = "documents over 1kb";
+            await At(documents, "documents over 1kb");
+            await Shot("7f-understood");
+            FilesPage.GoBack();
+            await At(documents);
             Reply("8-new-folder", "Receipts");
             await FilesPage.NewFolder();
             Need(FilesPage.Entries.Any(x => x.Name == "Receipts") && last == null, "the folder isn't there");

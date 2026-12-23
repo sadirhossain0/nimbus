@@ -9,6 +9,7 @@ struct Files: View {
     @ObservedObject var model: Model
     @State private var leaving = false
     @State private var dropping = false
+    @State private var keys: Any?
 
     var body: some View {
         NavigationSplitView {
@@ -16,6 +17,8 @@ struct Files: View {
         } detail: {
             VStack(spacing: 0) {
                 if model.offline { OfflineBar(model: model) }
+                LeftBar(model: model)
+                Chips(model: model)
                 Content(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
                 PickedBar(model: model)
                 Jobs(model: model)
@@ -23,7 +26,7 @@ struct Files: View {
             .overlay(alignment: .bottom) { SaidView(model: model).padding(.bottom, model.picked.isEmpty ? 0 : 40).animation(.easeOut(duration: 0.15), value: model.said?.id) }
             .overlay { if dropping { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: 3).padding(4).allowsHitTesting(false) } }
             .onDrop(of: [.fileURL], isTargeted: $dropping) { items in
-                guard model.loaded else { return false }
+                guard model.loaded, !model.inTrash else { return false }
                 Task { @MainActor in
                     var urls: [URL] = []
                     for i in items { if let u = await i.fileURL() { urls.append(u) } }
@@ -37,6 +40,15 @@ struct Files: View {
         }
         .searchable(text: $model.query, placement: .toolbar, prompt: "Search names and tags")
         .quickLookPreview($model.preview)
+        .onAppear {
+            // ⌘V outside a text field: files copied in Finder, or a picture.
+            keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+                guard e.modifierFlags.intersection([.command, .shift, .option, .control]) == .command, e.charactersIgnoringModifiers == "v", let w = e.window, w.attachedSheet == nil, w.sheetParent == nil, !model.filtering, !(w.firstResponder is NSText) else { return e }
+                Task { await model.paste() }
+                return nil
+            }
+        }
+        .onDisappear { if let k = keys { NSEvent.removeMonitor(k) } }
         .sheet(item: $model.asking) { AskSheet(model: model, asking: $0) }
         .alert(model.sure?.title ?? "", isPresented: Binding(get: { model.sure != nil }, set: { if !$0 { model.sure = nil } }), presenting: model.sure) { s in
             Button(s.yes, role: .destructive) { Task { await model.go(ahead: s) } }
@@ -48,7 +60,7 @@ struct Files: View {
     }
 
     private var subtitle: String {
-        guard let s = model.shown, s.place == model.place, s.place.view != "home" || !s.words.isEmpty else { return "" }
+        guard let s = model.shown, s.place == model.place, !s.start else { return "" }
         let folders = model.entries.filter { if case .folder = $0 { return true } else { return false } }.count
         let files = model.entries.count - folders
         return folders == 0 ? count(files) : "\(folders == 1 ? "1 folder" : "\(folders) folders"), \(count(files))"
@@ -59,6 +71,9 @@ struct Files: View {
             Button { model.back() } label: { Label("Back", systemImage: "chevron.left") }.disabled(!model.canGoBack).help("Back")
         }
         ToolbarItemGroup {
+            Button { model.filtering.toggle() } label: { Label("Filters", systemImage: model.picks.any ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") }
+                .disabled(!model.loaded).help("Filters (⇧⌘F)")
+                .popover(isPresented: $model.filtering, arrowEdge: .bottom) { FilterView(model: model) }
             Picker("View", selection: $model.look) {
                 Label("Icons", systemImage: "square.grid.2x2").tag(Look.grid)
                 Label("List", systemImage: "list.bullet").tag(Look.list)
@@ -77,7 +92,7 @@ struct Files: View {
                 Button("Empty Trash") { model.sure = .empty }.disabled(model.overview.counts["trash"] ?? 0 == 0).help("Delete everything here for good")
             } else {
                 Button { model.asking = .newFolder(model.place.folder) } label: { Label("New Folder", systemImage: "folder.badge.plus") }.disabled(!model.canAdd).help("New folder")
-                Button { model.pick() } label: { Label("Upload", systemImage: "arrow.up.doc") }.disabled(!model.loaded).help("Upload files to this folder")
+                Button { model.pick() } label: { Label("Upload", systemImage: "arrow.up.doc") }.disabled(!model.loaded).help("Upload files or folders to this folder")
             }
         }
     }
@@ -167,7 +182,7 @@ private struct Content: View {
         if !model.loaded && !model.refreshing {
             Message(symbol: "wifi.slash", title: "Your files couldn't be loaded") { Button("Try Again") { Task { await model.refresh() } } }
         } else if let s = model.shown {
-            let home = s.place.view == "home" && s.words.isEmpty
+            let home = s.start
             if home ? model.overview.files == 0 && model.overview.folders.isEmpty : model.entries.isEmpty {
                 empty(s)
             } else if home {
@@ -175,7 +190,7 @@ private struct Content: View {
             } else if model.look == .grid {
                 Grid(model: model).id(s)
             } else {
-                Lines(model: model, places: s.place.view != "folder" || !s.words.isEmpty).id(s)
+                Lines(model: model, places: s.place.view != "folder" || !s.words.isEmpty || s.picks.any).id(s)
             }
         } else {
             ProgressView()
@@ -183,8 +198,8 @@ private struct Content: View {
     }
 
     @ViewBuilder private func empty(_ s: Shown) -> some View {
-        if !s.words.isEmpty {
-            Message(symbol: "magnifyingglass", title: "Nothing found", text: "No file here is called “\(s.words)”.")
+        if !s.words.isEmpty || s.picks.any {
+            Message(symbol: "magnifyingglass", title: "Nothing found", text: s.picks.any || !model.understood.isEmpty ? "No file here is like that." : "No file here is called “\(s.words)”.")
         } else if ["home", "folder"].contains(s.place.view) {
             Message(symbol: "arrow.up.doc", title: s.place.view == "home" ? "No files yet" : "This folder is empty", text: "Drop files here, or press Upload.") {
                 Button("Upload…") { model.pick() }
@@ -293,7 +308,7 @@ private struct Grid: View {
 
     /// Arrows, Return and Space, unless they're meant for a text field, the side list or a dialog.
     private func press(_ e: NSEvent, _ scroll: ScrollViewProxy) -> Bool {
-        guard let w = e.window, w.isKeyWindow, w.attachedSheet == nil, model.preview == nil, e.modifierFlags.intersection([.option, .control]).isEmpty else { return false }
+        guard let w = e.window, w.isKeyWindow, w.attachedSheet == nil, !model.filtering, model.preview == nil, e.modifierFlags.intersection([.option, .control]).isEmpty else { return false }
         let held = e.modifierFlags.intersection([.command, .shift])
         guard !(w.firstResponder is NSText), !(w.firstResponder is NSTableView), !model.entries.isEmpty else { return false }
         if held == .command, e.charactersIgnoringModifiers == "a" { model.pickAll(); return true }
@@ -395,7 +410,7 @@ private struct Lines: View {
         }
         .onAppear {
             keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
-                guard e.keyCode == 49, let w = e.window, w.isKeyWindow, !(w.firstResponder is NSText), model.preview == nil, model.chosen.count == 1, case .file(let f)? = find(model.chosen) else { return e }
+                guard e.keyCode == 49, let w = e.window, w.isKeyWindow, !(w.firstResponder is NSText), !model.filtering, model.preview == nil, model.chosen.count == 1, case .file(let f)? = find(model.chosen) else { return e }
                 Task { await model.peek(f) }
                 return nil
             }
