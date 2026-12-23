@@ -43,6 +43,7 @@ public partial class FilesPage
         Row("Note", f.Note);
         if ((int?)d["parts"] is > 1 and var parts) Row("Stored as", (int?)d["missing"] is > 0 and var gone ? $"{parts} parts, {gone} missing" : $"{parts} parts");
         body.Children.Add(table);
+        if (f.Complete) body.Children.Add(CheckLine(f));
 
         var w = new Asking(Main, f.Name, "", "Close", new ScrollViewer { Content = body, MaxHeight = 480, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, no: null);
         Func<Task>? then = null;

@@ -146,6 +146,7 @@ public partial class FilesPage
             yield return (files.Count == 1 ? "Tags and note…" : "Add tags…", "\uE8EC", async () => await EditTags(files));
             yield return ("Move to…", "\uE8DE", async () => await Put(files, false));
             yield return ("Copy to…", "\uE8C8", async () => await Put(files, true));
+            yield return ("Make a ZIP…", "\uF012", async () => await MakeZip(files));
         }
         if (all.Count == 1 || files.Count == all.Count) yield return ("Rename… (F2)", "\uE8AC", async () => await Rename(all));
         yield return ("Move to trash (Delete)", "\uE74D", async () => await Trash(all));
@@ -332,12 +333,18 @@ public partial class FilesPage
         await Change("Saving", "tag", new { keys = Keys(files), tags = list, note = note?.Text });
     }
 
-    /// <summary>Every folder, each a little further in than the one it's in.</summary>
     public async Task Put(IReadOnlyList<FileEntry> files, bool copy)
     {
-        string[]? all = null;
-        if (!await Main.Guarded(async () => all = [.. (await Engine.Ask("folders"))!.AsArray().Select(p => (string)p!)])) return;
         var from = files.Select(f => f.Folder).Distinct().Count() == 1 ? files[0].Folder : null;
+        if (await PickFolder($"{(copy ? "Copy" : "Move")} {Of(files)} to…", copy ? "Copy" : "Move", from, copy) is not string to) return;
+        await Change(copy ? "Copying" : "Moving", copy ? "copy" : "move", new { keys = Keys(files), folder = to }, _ => Toast($"{Of(files)} {(copy ? "copied" : "moved")} to {FolderName(to)}"));
+    }
+
+    /// <summary>Every folder, each a little further in than the one it's in. New ones go in <paramref name="from"/> at first, which can only be picked with <paramref name="also"/>.</summary>
+    public async Task<string?> PickFolder(string title, string yes, string? from, bool also)
+    {
+        string[]? all = null;
+        if (!await Main.Guarded(async () => all = [.. (await Engine.Ask("folders"))!.AsArray().Select(p => (string)p!)])) return null;
         var list = new ListBox { Height = 300, Background = System.Windows.Media.Brushes.Transparent };
         System.Windows.Automation.AutomationProperties.SetName(list, "Folders");
         foreach (var p in all!)
@@ -345,13 +352,13 @@ public partial class FilesPage
             var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(p == "/" ? 0 : p.Count(c => c == '/') * 18, 0, 0, 0) };
             line.Children.Add(new TextBlock { Text = p == "/" ? "\uE80F" : "\uE8B7", FontFamily = (System.Windows.Media.FontFamily)Resources["Icons"], FontSize = 16, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center });
             line.Children.Add(new TextBlock { Text = FolderName(p) });
-            var item = new ListBoxItem { Content = line, Tag = p, IsEnabled = copy || p != from };
+            var item = new ListBoxItem { Content = line, Tag = p, IsEnabled = also || p != from };
             System.Windows.Automation.AutomationProperties.SetName(item, FolderName(p));
             list.Items.Add(item);
         }
         string? made = null;
         var add = new Button { Content = "New folder" };
-        var w = new Asking(Main, $"{(copy ? "Copy" : "Move")} {Of(files)} to…", "", copy ? "Copy" : "Move", list, add);
+        var w = new Asking(Main, title, "", yes, list, add);
         w.Yes.IsEnabled = false;
         list.SelectionChanged += (_, _) => w.Yes.IsEnabled = list.SelectedItem != null;
         list.MouseDoubleClick += (_, _) => { if (list.SelectedItem != null) w.DialogResult = true; };
@@ -362,9 +369,7 @@ public partial class FilesPage
             if (await Main.Guarded(async () => made = (string)(await Engine.Ask("newFolder", new { folder = inside, name }))!["path"]!)) w.DialogResult = true;
         };
         w.Loaded += (_, _) => list.Focus();
-        if (!await Ask(w)) return;
-        var to = made ?? (string)((ListBoxItem)list.SelectedItem).Tag;
-        await Change(copy ? "Copying" : "Moving", copy ? "copy" : "move", new { keys = Keys(files), folder = to }, _ => Toast($"{Of(files)} {(copy ? "copied" : "moved")} to {FolderName(to)}"));
+        return await Ask(w) ? made ?? (string)((ListBoxItem)list.SelectedItem).Tag : null;
     }
 
     // ---- buttons ---------------------------------------------------------------------------------

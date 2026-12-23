@@ -497,6 +497,57 @@ public partial class MainWindow : Window
             await Shot("28-music");
             Need(!songs.Trouble, "the song doesn't play");
             songs.Stop();
+            // Reading: a PDF, text, an archive, and a ZIP with a password.
+            Place all = new("all");
+            FilesPage.Go(all);
+            await At(all);
+            var read = FilesPage.Read;
+            var plan = (FileEntry)One("Garden plan.pdf");
+            await FilesPage.Open(plan);
+            await Ready(() => read.PdfDrawn, "the PDF");
+            await Shot("29-pdf");
+            for (var i = 0; i < 2; i++) read.Press(Key.PageDown, ModifierKeys.None);
+            read.Press(Key.OemPlus, ModifierKeys.Control);
+            await Task.Delay(600);
+            await Shot("30-pdf-closer");
+            read.Back();
+            await FilesPage.Open(One("Welcome.txt"));
+            await Ready(() => read.Page is TextBox { Text.Length: > 20 }, "the text");
+            await Shot("31-text");
+            read.Back();
+            void Press(string name) => Under<Button>(read).First(b => System.Windows.Automation.AutomationProperties.GetName(b) == name).RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            await FilesPage.Open(One("Project files.zip"));
+            await Ready(() => read.Page is DockPanel && read.About == "5 files", "the archive");
+            await Shot("32-archive");
+            Press("Drawings");
+            await Ready(() => read.About == "2 files", "the folder in the archive");
+            Press("Sizes.csv");
+            await Ready(() => read.Page is TextBox, "a file in the archive");
+            await Shot("33-inside");
+            read.Close();
+            FilesPage.Answer = async w =>
+            {
+                await Task.Delay(300);
+                Under<TextBox>(w).First().Text = "Mine";
+                Under<PasswordBox>(w).First().Password = "blue";
+                await Shot("34-zip", w);
+                return true;
+            };
+            await FilesPage.MakeZip([plan]);
+            Need(last == null, "the ZIP wasn't made");
+            FilesPage.Answer = async w =>
+            {
+                await Task.Delay(300);
+                Under<PasswordBox>(w).First().Password = "blue";
+                await Shot("35-password", w);
+                return true;
+            };
+            await FilesPage.Open(One("Mine.zip"));
+            await Ready(() => read.About == "1 file, with a password", "the locked ZIP");
+            Press("Garden plan.pdf");
+            await Ready(() => read.PdfDrawn, "the PDF in the locked ZIP");
+            read.Close();
+            Need(last == null, "reading failed");
             await SignOut();
             Need(SignInPage.IsVisible, "still signed in");
         }

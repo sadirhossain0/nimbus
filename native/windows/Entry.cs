@@ -39,6 +39,8 @@ public sealed record FileEntry(string Id, string Name, string About, string Fold
 {
     /// <summary>An earlier version of a file.</summary>
     public bool Older { get; init; }
+    /// <summary>What it opens with in this app; nothing: another app.</summary>
+    public string Opens { get; init; } = "";
     /// <summary>Turned, it's another small picture.</summary>
     public string Picture => $"{Id} {Turn}";
     public string Star => Favorite ? "\uE735" : "";
@@ -51,7 +53,7 @@ public sealed record FileEntry(string Id, string Name, string About, string Fold
         var complete = (bool)a["complete"]!;
         var size = complete ? Words.Size((long)a["size"]!) : "Parts missing";
         return new((string)a["key"]!, (string)a["name"]!, $"{size} · {date}", (string)a["folder"]!, (string)a["category"]!, size, date, (int?)a["seconds"] ?? 0, (bool)a["favorite"]!, (bool)a["hasThumb"]!, complete,
-            [.. a["tags"]?.AsArray().Select(t => (string)t!) ?? []], (string?)a["note"] ?? "", (int?)a["turn"] ?? 0);
+            [.. a["tags"]?.AsArray().Select(t => (string)t!) ?? []], (string?)a["note"] ?? "", (int?)a["turn"] ?? 0) { Opens = (string?)a["opens"] ?? "" };
     }
 }
 
