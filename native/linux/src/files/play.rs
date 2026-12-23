@@ -195,6 +195,8 @@ pub struct Film {
     used: Cell<std::time::Instant>,
     kept: Cell<std::time::Instant>,
     awake: Cell<u32>,
+    /// "Continuing from …", while it's there.
+    note: RefCell<Option<adw::Toast>>,
 }
 impl Film {
     pub fn new() -> Film {
@@ -251,7 +253,7 @@ impl Film {
         let acts = gio::SimpleActionGroup::new();
         all.insert_action_group("film", Some(&acts));
         let now = std::time::Instant::now();
-        Film { all, acts, title, picture, words, wait, sorry, sorry_words, play, before, after, place, at_words, long_words, fast, subs, loud, list: RefCell::default(), n: Cell::new(0), deck: RefCell::default(), lines: RefCell::default(), turn: Cell::new(0), used: Cell::new(now), kept: Cell::new(now), awake: Cell::new(0) }
+        Film { all, acts, title, picture, words, wait, sorry, sorry_words, play, before, after, place, at_words, long_words, fast, subs, loud, list: RefCell::default(), n: Cell::new(0), deck: RefCell::default(), lines: RefCell::default(), turn: Cell::new(0), used: Cell::new(now), kept: Cell::new(now), awake: Cell::new(0), note: RefCell::default() }
     }
     fn now(&self) -> Option<Shared> {
         self.list.borrow().get(self.n.get()).cloned()
@@ -265,6 +267,11 @@ impl Film {
         self.picture.set_paintable(gdk::Paintable::NONE);
         self.lines.take();
         self.list.take();
+        self.unnote();
+    }
+    fn unnote(&self) {
+        let t = self.note.take();
+        if let Some(t) = t { t.dismiss() }
     }
     fn keep(&self) {
         self.kept.set(std::time::Instant::now());
@@ -280,7 +287,6 @@ impl Film {
         self.all.set_reveal_top_bars(on);
         self.all.set_reveal_bottom_bars(on);
         if on { self.all.remove_css_class("quiet") } else { self.all.add_css_class("quiet") }
-        self.words.set_margin_bottom(if on { 104 } else { 36 });
     }
     /// The bars, the time and the line being said, as they are now.
     fn draw(&self) {
@@ -294,6 +300,8 @@ impl Film {
         self.wait.set_visible(d.waiting() && !self.sorry.is_visible());
         let said = self.lines.borrow().iter().filter(|l| l.0 <= at && at < l.1).map(|l| l.2.as_str()).collect::<Vec<_>>().join("\n");
         self.words.set_visible(!said.is_empty());
+        // Above the bar and the note.
+        self.words.set_margin_bottom(if self.note.borrow().is_some() { 110 } else if self.all.reveals_bottom_bars() { 104 } else { 36 });
         if self.words.label() != said {
             self.words.set_label(&said);
         }
@@ -375,6 +383,7 @@ impl Ui {
         v.turn.set(v.turn.get() + 1);
         let turn = v.turn.get();
         v.deck.take();
+        v.unnote();
         v.lines.take();
         v.words.set_visible(false);
         v.sorry.set_visible(false);
@@ -428,6 +437,9 @@ impl Ui {
                 let t = adw::Toast::builder().title(format!("Continuing from {}", clock(from))).button_label("Start over").build();
                 let me = Rc::downgrade(&ui);
                 t.connect_button_clicked(move |_| if let Some(d) = me.upgrade().and_then(|ui| ui.files.film.deck()) { d.jump(0.0) });
+                let me = Rc::downgrade(&ui);
+                t.connect_dismissed(move |_| if let Some(ui) = me.upgrade() { ui.files.film.note.take(); });
+                *v.note.borrow_mut() = Some(t.clone());
                 ui.files.all.add_toast(t);
             }
             let subs = a["subtitles"].clone();

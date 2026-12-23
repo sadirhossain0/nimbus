@@ -468,6 +468,35 @@ public partial class MainWindow : Window
             await Shot("24-green");
             await Engine.Ask("settings", new { set = new { accent = "system" } });
             Need(last == null, "a window failed");
+            // Playing. The time is the player's own: a picture alone wouldn't show that it runs.
+            Place videos = new("videos"), music = new("music");
+            FilesPage.Go(videos);
+            await At(videos);
+            await FilesPage.Open(Files()[0]);
+            var film = FilesPage.Films;
+            await Ready(() => film.Trouble != "" || film.Deck is { Ready: true, At: > 1.5 }, "the video");
+            await Shot("25-video");
+            Need(film.Trouble == "", $"the video doesn't play: {film.Trouble}");
+            film.Press(Key.Right); film.Press(Key.Right);
+            await Ready(() => film.Deck!.At > 20.5, "the place further on");
+            film.Press(Key.Space);
+            await Task.Delay(400);
+            await Shot("26-further");
+            Need(film.Said == "Birds in the distance", $"the subtitles say \"{film.Said}\"");
+            film.Close();
+            await FilesPage.Open(Files()[0]);
+            await Ready(() => film.Deck is { Ready: true, At: > 20 }, "the video where it was stopped");
+            await Shot("27-goes-on");
+            film.Close();
+            FilesPage.Go(music);
+            await At(music);
+            await FilesPage.Open(Files().First(f => f.Name == "Rainy evening.mp3"));
+            var songs = FilesPage.Music;
+            await Ready(() => songs.Trouble || songs.Deck is { Ready: true, At: > 1 }, "the song");
+            songs.ShowPanel(true);
+            await Shot("28-music");
+            Need(!songs.Trouble, "the song doesn't play");
+            songs.Stop();
             await SignOut();
             Need(SignInPage.IsVisible, "still signed in");
         }

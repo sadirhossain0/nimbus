@@ -240,6 +240,7 @@
                     </DockPanel>
                 </Border>
                 <ProgressBar x:Name="Busy" DockPanel.Dock="Top" IsIndeterminate="True" Visibility="Hidden" Height="3" MinHeight="3" />
+                <Border x:Name="MusicPlace" DockPanel.Dock="Bottom" />
                 <ItemsControl x:Name="Jobs" DockPanel.Dock="Bottom" Focusable="False">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type local:Job}">

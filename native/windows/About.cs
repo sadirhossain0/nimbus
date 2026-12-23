@@ -232,6 +232,10 @@ public partial class FilesPage
         Row("Make small pictures", "For photos and videos", Tick("thumbnails", on => new { thumbnails = on }));
         Row("Keep a checksum", "Shows later whether a file is still the same", Tick("checksums", on => new { checksums = on }));
 
+        Heading("Playing");
+        Row("Go on where I stopped", "For videos", Tick("rememberPosition", on => new { rememberPosition = on }));
+        Row("Play the next video", "When one ends, the one after it in the list starts", Tick("autoplayNext", on => new { autoplayNext = on }));
+
         Heading("This computer");
         TextBlock kept = null!;
         async Task Count(bool clear)

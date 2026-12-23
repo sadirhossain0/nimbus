@@ -23,11 +23,13 @@ public partial class FilesPage : UserControl
 
     /// <summary>What lies over the files while it's open.</summary>
     public PhotoPage Photo { get; }
+    public FilmPage Films { get; }
+    public MusicBar Music { get; }
     private readonly EditPage editor;
     public EditPage Editor => editor;
     private Memories? memories;
     private string remembered = "";
-    private bool Viewing => Photo.IsVisible || editor.IsVisible;
+    private bool Viewing => Photo.IsVisible || Films.IsVisible || editor.IsVisible;
 
     private Place place = new("home");
     private readonly Stack<Place> before = new();
@@ -46,7 +48,13 @@ public partial class FilesPage : UserControl
     {
         InitializeComponent();
         (Photo, editor) = (new(this) { Visibility = Visibility.Collapsed }, new(this) { Visibility = Visibility.Collapsed });
-        foreach (UIElement x in new UIElement[] { Photo, editor })
+        Films = new(this) { Visibility = Visibility.Collapsed };
+        Music = new(this);
+        MusicPlace.Child = Music.Bar;
+        Grid.SetColumn(Music.Panel, 1);
+        Music.Panel.HorizontalAlignment = HorizontalAlignment.Right;
+        All.Children.Add(Music.Panel);
+        foreach (UIElement x in new UIElement[] { Photo, editor, Films })
         {
             Grid.SetColumnSpan(x, 2);
             Panel.SetZIndex(x, 1);
@@ -65,7 +73,7 @@ public partial class FilesPage : UserControl
             };
             Sorts.Items.Add(item);
         }
-        Loaded += (_, _) => { Window.GetWindow(this).PreviewKeyDown += OnWindowKey; Window.GetWindow(this).PreviewMouseDown += (_, e) => { if (e.ChangedButton == MouseButton.XButton1 && IsVisible) { if (editor.IsVisible) return; if (Photo.IsVisible) Photo.Close(); else GoBack(); } }; };
+        Loaded += (_, _) => { Window.GetWindow(this).PreviewKeyDown += OnWindowKey; Window.GetWindow(this).PreviewMouseDown += (_, e) => { if (e.ChangedButton == MouseButton.XButton1 && IsVisible) { if (editor.IsVisible) return; if (Photo.IsVisible) Photo.Close(); else if (Films.IsVisible) Films.Close(); else GoBack(); } }; };
     }
 
     private string Words => SearchBox.Text.Trim();
@@ -92,6 +100,8 @@ public partial class FilesPage : UserControl
         before.Clear();
         editor.Leave();
         if (Photo.IsVisible) Photo.Close();
+        if (Films.IsVisible) Films.Close();
+        Music.Stop();
         memories = null;
         SearchBox.Text = "";
         picks = new();
@@ -357,6 +367,8 @@ public partial class FilesPage : UserControl
         // In the trash nothing opens.
         if (InTrash) return;
         if (f is { Kind: "photo", Complete: true, Older: false }) Photo.Open(f, Entries);
+        else if (f is { Kind: "video", Complete: true, Older: false }) { Music.Pause(); Films.Open(f, Entries); }
+        else if (f is { Kind: "audio", Complete: true, Older: false }) Music.Open(f, Entries);
         else await OpenOutside(f);
     }
     /// <summary>In the app Windows opens this kind of file with.</summary>
@@ -495,12 +507,15 @@ public partial class FilesPage : UserControl
         {
             if (Keyboard.FocusedElement is (System.Windows.Controls.MenuItem or System.Windows.Controls.ContextMenu)) return;
             if (editor.IsVisible) { if (key == Key.Escape) { editor.Leave(); e.Handled = true; } }
-            else if ((held, key) is (ModifierKeys.Alt, Key.Left)) { Photo.Close(); e.Handled = true; }
-            else if (held is ModifierKeys.None or ModifierKeys.Shift) e.Handled = Photo.Press(key);
+            else if ((held, key) is (ModifierKeys.Alt, Key.Left)) { if (Films.IsVisible) Films.Close(); else Photo.Close(); e.Handled = true; }
+            else if (held is ModifierKeys.None or ModifierKeys.Shift) e.Handled = Films.IsVisible ? Films.Press(key) : Photo.Press(key);
             return;
         }
         switch (held, key)
         {
+            case (_, Key.MediaPlayPause) when Music.Deck != null: Music.Toggle(); break;
+            case (_, Key.MediaNextTrack) when Music.Deck != null: Music.Step("next"); break;
+            case (_, Key.MediaPreviousTrack) when Music.Deck != null: Music.Step("back"); break;
             case (ModifierKeys.None, Key.F5) or (ModifierKeys.Control, Key.R): OnRefresh(this, e); break;
             case (ModifierKeys.Control, Key.F): SearchBox.Focus(); SearchBox.SelectAll(); break;
             case (ModifierKeys.Control | ModifierKeys.Shift, Key.N): if (loaded && FolderButton.IsVisible) OnNewFolder(this, e); break;
