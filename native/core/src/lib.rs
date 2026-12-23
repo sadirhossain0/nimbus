@@ -10,6 +10,7 @@ mod jni_bridge;
 mod js;
 pub mod meta;
 mod picture;
+pub mod retouch;
 pub mod search;
 pub mod session;
 pub mod telegram;

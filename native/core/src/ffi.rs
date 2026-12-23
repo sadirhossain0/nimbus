@@ -4,6 +4,7 @@
 //! Answers are {"ok": …} or {"error": "…", "code": "…", "signedOut": false}. See include/nimbus_core.h.
 use crate::about;
 use crate::search::Picked;
+use crate::retouch::{self, Drag, Edit};
 use crate::client::{Upload, Client, Naming, Ops, Sort, View};
 use crate::telegram::{Api, Error};
 use crate::{config::App, meta, session};
@@ -85,6 +86,18 @@ enum Call {
     Restore { keys: Vec<String>, #[serde(default)] folders: Vec<String>, op: Option<String> },
     /// From Telegram, for good. Only files in the trash; without `keys` all of them.
     DeleteForever { keys: Option<Vec<String>>, op: Option<String> },
+    /// These files as they are now, for a viewer to keep up with changes. Those in the trash or gone aren't in the answer.
+    Look { keys: Vec<String> },
+    /// Photos: quarter turns, 90 or -90. Files have a `turn` to show them with; `thumb` is turned already.
+    Turn { keys: Vec<String>, by: i64, op: Option<String> },
+    /// A small picture of the photo with these changes, not cropped, for drawing the crop's box over it.
+    Preview { key: String, #[serde(default)] edit: Edit, op: Option<String> },
+    /// Stores the edited photo; the one before becomes an earlier version. Answers with the new `key`.
+    SaveEdit { key: String, edit: Edit, op: Option<String> },
+    /// Where the crop's box is after a drag. Answers at once.
+    Crop { #[serde(flatten)] drag: Drag },
+    /// From this day in earlier years: a `title` and `years`, each with a `title`, a `date` and its `files`.
+    Memories,
     /// Null when nothing with this name is running.
     Progress { op: String },
     Cancel { op: String },
@@ -125,6 +138,13 @@ static RUNTIME: LazyLock<Option<tokio::runtime::Runtime>> = LazyLock::new(|| tok
 
 fn wait<T, E: Into<Fail>>(f: impl Future<Output = Result<T, E>>) -> Result<T, Fail> {
     RUNTIME.as_ref().ok_or("This device couldn't start Nimbus's connection.")?.block_on(f).map_err(Into::into)
+}
+/// Uploads the way the settings say.
+fn as_chosen(file: &mut Upload) {
+    let s = about::settings();
+    file.part_mb.get_or_insert(s.split_mb);
+    file.thumbnail.get_or_insert(s.thumbnails);
+    file.checksum.get_or_insert(s.checksums);
 }
 fn set_client(c: Option<Client>) {
     let old = std::mem::replace(&mut *CLIENT.lock().unwrap_or_else(PoisonError::into_inner), c.map(Arc::new));
@@ -190,11 +210,8 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Download { key, to, op } => wait(client()?.download(&key, &to, &OPS.begin(op).op))?,
         Call::Open { key, op } => wait(client()?.open(&key, &OPS.begin(op).op))?,
         Call::Upload { mut file, op } => {
-            let s = about::settings();
-            file.part_mb.get_or_insert(s.split_mb);
-            file.thumbnail.get_or_insert(s.thumbnails);
-            file.checksum.get_or_insert(s.checksums);
-             wait(client()?.upload(file, &OPS.begin(op).op))?
+            as_chosen(&mut file);
+            wait(client()?.upload(file, &OPS.begin(op).op))?
         }
         Call::Plan { paths, files, folder } => client()?.plan(&paths, files, &folder)?,
         Call::Unfinished => client()?.unfinished(),
@@ -211,6 +228,12 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Copy { keys, folder, op } => wait(client()?.copy_files(&keys, &folder, &OPS.begin(op).op))?,
         Call::Favorite { keys, on, op } => wait(client()?.favorite(&keys, on, &OPS.begin(op).op))?,
         Call::Tag { keys, tags, note, op } => wait(client()?.tag(&keys, tags, note.as_deref(), &OPS.begin(op).op))?,
+        Call::Look { keys } => client()?.look(&keys),
+        Call::Turn { keys, by, op } => wait(client()?.turn(&keys, by, &OPS.begin(op).op))?,
+        Call::Preview { key, edit, op } => wait(client()?.preview(&key, edit, &OPS.begin(op).op))?,
+        Call::SaveEdit { key, edit, op } => wait(client()?.save_edit(&key, edit, as_chosen, &OPS.begin(op).op))?,
+        Call::Crop { drag } => json!(retouch::dragged(&drag)),
+        Call::Memories => client()?.memories(chrono::Local::now()),
         Call::Trash { keys, op } => wait(client()?.trash(&keys, &OPS.begin(op).op))?,
         Call::Restore { keys, folders, op } => wait(client()?.restore(&keys, &folders, &OPS.begin(op).op))?,
         Call::DeleteForever { keys, op } => wait(client()?.delete_forever(keys.as_deref(), &OPS.begin(op).op))?,

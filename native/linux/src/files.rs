@@ -12,6 +12,7 @@ use std::time::Duration;
 mod changes;
 mod details;
 mod finding;
+mod photo;
 mod sending;
 
 /// Name for the engine ("home" is only here), words for people, icon, and its number in the overview.
@@ -50,6 +51,9 @@ impl Place {
 
 pub struct Files {
     pub all: adw::ToastOverlay,
+    /// The files, or a viewer over them.
+    over: gtk::Stack,
+    pub photo: photo::Viewer,
     split: adw::OverlaySplitView,
     side: gtk::ListBox,
     side_places: RefCell<Vec<Place>>,
@@ -230,8 +234,13 @@ impl Files {
         let split = adw::OverlaySplitView::builder().sidebar(&side_view).content(&main).min_sidebar_width(200.0).max_sidebar_width(260.0).build();
         split.bind_property("collapsed", &show_side, "visible").sync_create().build();
         split.bind_property("show-sidebar", &show_side, "active").bidirectional().sync_create().build();
+        let photo = photo::Viewer::new();
+        let over = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).transition_duration(150).build();
+        over.add_named(&split, Some("files"));
+        over.add_named(&photo.all, Some("photo"));
+        over.add_named(&photo.desk.all, Some("edit"));
         Files {
-            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&split)); t }, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
+            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&over)); t }, over, photo, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
             home, store, grid, lines, grid_at, lines_at, places, jobs, jobs_at, drop_area: main.upcast(), place: RefCell::new(Place::view("home")), before: RefCell::default(), likes: Likes::read(), shown: RefCell::default(), loaded: Cell::new(false),
             refreshing: Cell::new(false), turn: Cell::new(0), next_job: Cell::new(0), enter: Cell::new(false), menu,
         }
@@ -259,6 +268,12 @@ impl Files {
         self.side.remove_all();
         self.side_places.borrow_mut().clear();
         self.shown.take();
+        self.photo.forget();
+        self.over.set_visible_child_name("files");
+    }
+    /// Whether a viewer is over the files.
+    pub fn viewing(&self) -> bool {
+        self.over.visible_child_name().is_some_and(|n| n != "files")
     }
 
     pub fn whose(&self) -> String {
@@ -279,6 +294,7 @@ impl Ui {
     /// Connects every button, key and gesture of the files.
     pub fn connect_files(self: &Rc<Self>) {
         let f = &self.files;
+        self.connect_photos();
         self.on(&f.back, |ui| ui.back());
         self.on(&f.again, |ui| ui.refresh());
         let ui = Rc::downgrade(self);
@@ -287,8 +303,8 @@ impl Ui {
         self.action("search", |ui| if ui.showing_files() { ui.files.search.set_active(!ui.files.search.is_active()) });
         self.action("upload", |ui| if ui.files.upload.is_sensitive() && ui.showing_files() { ui.pick(false) });
         self.action("refresh", |ui| if ui.showing_files() { ui.refresh() });
-        self.action("back", |ui| ui.back());
-        self.action("up", |ui| ui.up());
+        self.action("back", |ui| if ui.files.viewing() { ui.close_photo() } else { ui.back() });
+        self.action("up", |ui| if !ui.files.viewing() { ui.up() });
         self.connect_changes();
         self.connect_sending();
         self.connect_finding();
@@ -719,6 +735,13 @@ impl Ui {
         if !e.complete {
             return self.trouble(Problem::new("Parts of this file are missing in Telegram, so it can't be opened.", "MISSING"));
         }
+        if e.is_photo() && !e.older {
+            return self.open_photo(e);
+        }
+        self.open_outside(e);
+    }
+    /// In the app the system opens this kind of file with.
+    fn open_outside(self: &Rc<Self>, e: &Shared) {
         let (ui, e) = (self.clone(), e.clone());
         let job = Job::new(&self.files, &format!("Opening {}", e.name));
         glib::spawn_future_local(async move {

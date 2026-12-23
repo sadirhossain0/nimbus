@@ -68,7 +68,7 @@ impl Ui {
         let press = gtk::EventControllerKey::builder().propagation_phase(gtk::PropagationPhase::Capture).build();
         let ui = Rc::downgrade(self);
         press.connect_key_pressed(move |_, key, _, held| {
-            let Some(ui) = ui.upgrade().filter(|ui| !gtk::prelude::RootExt::focus(&ui.window).is_some_and(|w| w.is::<gtk::Text>() || w.ancestor(gtk::Popover::static_type()).is_some())) else { return glib::Propagation::Proceed };
+            let Some(ui) = ui.upgrade().filter(|ui| ui.showing_files() && !gtk::prelude::RootExt::focus(&ui.window).is_some_and(|w| w.is::<gtk::Text>() || w.ancestor(gtk::Popover::static_type()).is_some())) else { return glib::Propagation::Proceed };
             let held = held & (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK);
             if held == gdk::ModifierType::CONTROL_MASK && key == gdk::Key::a && ui.files.listing() {
                 ui.files.selection.select_all();
@@ -165,6 +165,7 @@ impl Ui {
                 Err(p) => ui.trouble(p),
             }
             ui.show(false);
+            ui.follow_photos();
         });
     }
     pub(super) fn said(words: String) -> impl FnOnce(&Rc<Ui>, &Value) -> Option<Done> {

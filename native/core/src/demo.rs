@@ -223,6 +223,17 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
         Stored { caption: crate::meta::build_caption(app, name, &meta), name: name.into(), mime: crate::meta::guess_mime(name, ""), bytes, ..Default::default() }
     };
     let photo = |folder: &str, name: &str, n: usize, fav: bool| Stored { picture: Some(PICTURES[n % 8].1.into()), ..file(folder, name, PICTURES[n % 8].0.to_vec(), fav) };
+    // Taken on this day some years ago, for the memories.
+    let old = |mut s: Stored, years: u32| {
+        let at = chrono::Local::now().checked_sub_months(chrono::Months::new(12 * years)).map_or(0, |t| t.timestamp_millis());
+        let (name, mut meta) = (s.name.clone(), crate::client::upload_details(&s.name, "/Trips/Lisbon", "").meta);
+        if s.caption.contains("\"f\":1") {
+            meta.insert("f".into(), 1.into());
+        }
+        meta.insert("ct".into(), at.into());
+        s.caption = crate::meta::build_caption(app, &name, &meta);
+        s
+    };
     let video = |folder: &str, name: &str, n: usize, seconds: f64| Stored { seconds: Some(seconds), ..Stored { picture: Some(PICTURES[n].1.into()), ..file(folder, name, vec![0; 9_437_184], false) } };
     let note = |s: &str| s.as_bytes().to_vec();
     let many = std::env::var("NIMBUS_DEMO_FILES").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
@@ -237,8 +248,8 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
         file("/Trips/Lisbon", "Tickets.pdf", vec![0; 92_160], false),
         file("/Music", "Rainy evening.mp3", vec![0; 3_145_728], true),
         file("/Music", "Long way home.mp3", vec![0; 4_194_304], false),
-        photo("/Trips/Lisbon", "Harbour.jpg", 4, true),
-        photo("/Trips/Lisbon", "Old town.jpg", 2, false),
+        old(photo("/Trips/Lisbon", "Harbour.jpg", 4, true), 1),
+        old(photo("/Trips/Lisbon", "Old town.jpg", 2, false), 3),
         photo("/Camera", "IMG_2041.jpg", 7, false),
         photo("/Camera", "IMG_2042.jpg", 6, false),
         photo("/Camera", "IMG_2043.jpg", 5, true),

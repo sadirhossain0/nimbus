@@ -1,7 +1,6 @@
 //! Small pictures and what a photo says about itself (src/core/thumbs.ts).
 use chrono::{Local, NaiveDate, TimeZone};
-use image::{metadata::Orientation, DynamicImage, ImageDecoder, ImageReader};
-use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom};
 
 /// The longest side of a small picture.
 const SMALL: u32 = 320;
@@ -14,12 +13,7 @@ pub struct Small {
 
 /// None: a kind this can't read. Then the file has none, unless the app made one.
 pub fn small(file: &mut std::fs::File) -> Option<Small> {
-    file.seek(SeekFrom::Start(0)).ok()?;
-    let reader = ImageReader::new(BufReader::new(file)).with_guessed_format().ok()?;
-    let mut decoder = reader.into_decoder().ok()?;
-    let turn = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    let mut image = DynamicImage::from_decoder(decoder).ok()?;
-    image.apply_orientation(turn);
+    let mut image = crate::retouch::read(file)?;
     let size = (image.width() as i32, image.height() as i32);
     if image.width().max(image.height()) > SMALL {
         image = image.thumbnail(SMALL, SMALL);
@@ -43,7 +37,7 @@ pub fn small(file: &mut std::fs::File) -> Option<Small> {
 }
 
 /// When (milliseconds) and where a JPEG was taken.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Taken {
     pub at: Option<i64>,
     pub place: Option<(f64, f64)>,
