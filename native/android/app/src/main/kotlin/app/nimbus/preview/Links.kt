@@ -77,12 +77,12 @@ class Links(private val m: Model) {
     fun check() = does { checked = (Engine.ask("uploadBotCheck") as JSONArray).map { it.getBoolean("ok") to it.getString("text") } }
 }
 
-private fun Context.copyLink(m: Model, words: String, said: String = "Link copied") {
+internal fun Context.copyLink(m: Model, words: String, said: String = "Link copied") {
     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Nimbus", words))
     // Newer phones show what was copied themselves.
     if (Build.VERSION.SDK_INT < 33) m.said = Said(said)
 }
-private fun Context.shareLink(url: String, title: String, words: String = "") =
+internal fun Context.shareLink(url: String, title: String, words: String = "") =
     startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_TEXT, "$words $url".trim()), null))
 
 @Composable

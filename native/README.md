@@ -77,7 +77,7 @@ Ticked: in all four.
 **With others**
 - [x] Telegram chats: opening, saving and copying what's in them into Nimbus, whole groups too (by topic), and sending files to a chat
 - [x] Upload links through your own bot, album links (private or public), downloader bot
-- [ ] Shared spaces
+- [x] Shared spaces
 - [x] Storage: what takes the room and how to free it, missing parts, files stored twice, and whether everything is backed up
 - [ ] Activity: how long is left, and a notice when something long is finished
 

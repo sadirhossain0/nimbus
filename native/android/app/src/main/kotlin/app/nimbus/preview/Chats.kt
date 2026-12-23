@@ -160,9 +160,11 @@ fun Model.saveCopies(files: List<Item>, tree: Uri) {
 private val faces = listOf(0xFFE17076, 0xFF7BC862, 0xFF65AADD, 0xFFA695E7, 0xFFEE7AAE, 0xFF6EC9CB, 0xFFF0A35B).map(::Color)
 
 @Composable
-private fun Face(c: Chat) = Box(Modifier.size(40.dp).clip(CircleShape).background(faces[c.title.sumOf { it.code } % faces.size]), Alignment.Center) {
-    if (c.kind == "saved") Icon(Icons.Default.Star, null, tint = Color.White)
-    else Text(c.title.split(' ').filter { it.isNotEmpty() }.take(2).joinToString("") { it.substring(0, it.offsetByCodePoints(0, 1)) }.uppercase(), color = Color.White, style = MaterialTheme.typography.titleSmall)
+private fun Face(c: Chat) = Face(c.title, c.kind == "saved")
+@Composable
+internal fun Face(name: String, saved: Boolean = false) = Box(Modifier.size(40.dp).clip(CircleShape).background(faces[name.sumOf { it.code } % faces.size]), Alignment.Center) {
+    if (saved) Icon(Icons.Default.Star, null, tint = Color.White)
+    else Text(name.split(' ').filter { it.isNotEmpty() }.take(2).joinToString("") { it.substring(0, it.offsetByCodePoints(0, 1)) }.uppercase(), color = Color.White, style = MaterialTheme.typography.titleSmall)
 }
 
 @Composable

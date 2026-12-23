@@ -42,7 +42,14 @@ data class Item(
     val copy: Boolean = false,
     /** In a Telegram chat, not stored. */
     val chat: Boolean = false,
-)
+    /** In a shared space: who added it, and whether this account may change it and delete it. */
+    val by: String = "",
+    val mine: Boolean = false,
+    val canRemove: Boolean = false,
+) {
+    /** The path of the shared space it's in. */
+    val space get() = if (folder.startsWith("/space:")) "/" + folder.split('/')[1] else null
+}
 data class Listing(val folders: List<Folder> = emptyList(), val files: List<Item> = emptyList())
 data class Overview(val files: Int = 0, val bytes: Long = 0, val folders: List<Folder> = emptyList(), val recent: List<Item> = emptyList(), val trash: Int = 0, val tags: List<String> = emptyList(), val exts: List<String> = emptyList())
 data class Trouble(val text: String, val details: String)
@@ -54,7 +61,7 @@ data class Place(val view: String, val folder: String = "/") {
     val title get() = when (view) {
         "home" -> "Nimbus"; "vault" -> "Private vault"; "offline" -> "Offline files"; "duplicates" -> "Stored twice"; "missing" -> "Missing parts"; "folder" -> if (folder == "/") "Files" else folder.substringAfterLast('/')
         "person" -> "No name yet"
-        "chats" -> "Telegram chats"; "chat" -> "Telegram chat"
+        "chats" -> "Telegram chats"; "chat" -> "Telegram chat"; "spaces" -> "Shared spaces"; "space" -> "Shared space"
         else -> view.replaceFirstChar { it.uppercase() }
     }
 }
@@ -117,6 +124,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     val atlas = Atlas(this)
     val scanner = Scanner(this)
     val chats = Chats(this)
+    val spaces = Spaces(this)
     internal fun later(work: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) { viewModelScope.launch(block = work) }
     internal fun reload() = show()
     override fun onCleared() { films.close(); music.stop(); Going.mine = { null } }
@@ -232,7 +240,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     /** Nothing of the last library stays on screen. */
     private fun clearScreen() {
         Pictures.forget()
-        films.close(); music.stop(); reader.close(); atlas.forget(); scanner.forget(); chats.forget(); links.forget()
+        films.close(); music.stop(); reader.close(); atlas.forget(); scanner.forget(); chats.forget(); spaces.forget(); links.forget()
         person = null; inside = null; costly = null
         before.clear()
         place = Place("home"); listing = Listing(); listed = null; overview = Overview(); query = null; picks = Picks(); understood = emptyList(); unfinished = emptyList(); details = null; viewing = null; editing = null; memories = "" to emptyList(); asking = null; chosen = emptyMap(); newer = null; pages.clear()
@@ -458,6 +466,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         if (refreshing) return
         refreshing = true
         if (loaded && place.view in listOf("chat", "chats")) { chats.leave(); show() }
+        if (loaded && place.view == "space") spaces.read() else if (loaded && place.view == "spaces") show()
         viewModelScope.launch {
             try {
                 val a = Engine.ask("ready") as JSONObject
@@ -544,6 +553,9 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                 } else if (at.view == "chats") {
                     listing = Listing(); understood = emptyList()
                     chats.load()
+                } else if (at.view == "spaces") {
+                    listing = Listing(); understood = emptyList()
+                    spaces.load()
                 } else if (at.view == "chat") {
                     understood = emptyList()
                     listing = Listing(files = chats.list(at.folder, words))
@@ -557,16 +569,18 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                     listing = Listing(); understood = emptyList()
                 } else {
                     // Photos are always in order of time, like in every gallery.
+                    if (at.view == "space") spaces.ready(at)
                     val a = Engine.ask("list", *request, "sort" to if (view in listOf("photos", "person")) "newest" else sort) as JSONObject
                     listing = withContext(Dispatchers.Default) { Listing(a.getJSONArray("folders").map(::folder), a.getJSONArray("files").map(::item)) }
-                    freed = a.getLong("freed")
+                    freed = a.optLong("freed")
+                    if (at.view == "space") spaces.show(a.optJSONObject("space"))
                     if (at.view == "person") person = a.optJSONObject("person")?.let(::person)
                     understood = a.getJSONArray("understood").map { it.getString("label") to it.getString("rest") }
                 }
                 listed = next
                 if (chosen.isNotEmpty()) chosen = onScreen().filter { it.key in chosen }.associateBy { it.key }
                 follow()
-                if (words.isEmpty() || at.view in listOf("vault", "trash", "chats", "chat")) { inside = null; return@guarded }
+                if (words.isEmpty() || at.view in listOf("vault", "trash", "chats", "chat", "spaces", "space")) { inside = null; return@guarded }
                 // Not for every letter.
                 delay(250)
                 inside = inside(words, Engine.ask("smartFound", *request) as JSONObject)
@@ -673,7 +687,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         val hidden = place.view == "vault"
         if (hidden && vault != "open") { said = Said("Unlock the vault first"); return }
         // Outside a folder they go to the top one.
-        val to = if (place.view == "folder") place.folder else "/"
+        val to = if (place.view in listOf("folder", "space")) place.folder else "/"
         viewModelScope.launch {
             guarded {
                 val found = withContext(Dispatchers.IO) { readable { outside.found(uris) } }
@@ -782,10 +796,10 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     fun showBigVideos() { go(Place("videos")); pick(Picks(size = "Over 1 GB")) }
     fun chooseNone() { chosen = emptyMap() }
 
-    private fun keys(files: List<Item>) = JSONArray(files.map { it.key })
+    internal fun keys(files: List<Item>) = JSONArray(files.map { it.key })
 
     /** Asks the engine for a change, and shows what's there after it: also after a problem half-way. */
-    private fun change(title: String, words: String?, call: String, vararg fields: Pair<String, Any?>, undo: ((Any?) -> Unit)? = null, then: (Any?) -> Unit = {}) {
+    internal fun change(title: String, words: String?, call: String, vararg fields: Pair<String, Any?>, undo: ((Any?) -> Unit)? = null, then: (Any?) -> Unit = {}) {
         chosen = emptyMap()
         transfer(title) { t ->
             try {
@@ -797,7 +811,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
             }
         }
     }
-    private fun of(files: List<Item>) = if (files.size == 1) "“${files[0].name}”" else count(files.size)
+    internal fun of(files: List<Item>) = if (files.size == 1) "“${files[0].name}”" else count(files.size)
 
     fun newFolder(inside: String, name: String, then: ((String) -> Unit)?) = change("Making a folder", if (then == null) "Folder made" else null, "newFolder", "folder" to inside, "name" to name) { a ->
         then?.invoke((a as JSONObject).getString("path"))
@@ -814,11 +828,16 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         before.removeAll { it.folder == d.path || it.folder.startsWith(d.path + "/") }
         if (place.folder == d.path) place = d.path.substringBeforeLast('/').let { if (it.isEmpty()) Place("folder") else Place("folder", it) }
     }
+    /** Out of a shared space that isn't there any more. */
+    internal fun leaveSpace(id: String) {
+        before.removeAll { it.space == id }
+        if (place.space == id) { place = Place("spaces"); query = null; picks = Picks(); show() }
+    }
     fun rename(f: Item, name: String) = change("Renaming", null, "rename", "key" to f.key, "name" to name)
     fun takeFromChat(files: List<Item>, to: String) = change("Copying to Nimbus", null, "chatTake", "keys" to keys(files), "folder" to to) { said = Said((it as JSONObject).getString("words")) }
     fun send(files: List<Item>, chat: String) = change("Sending", null, "chatSend", "keys" to keys(files), "chat" to chat) { said = Said((it as JSONObject).getString("words")) }
     fun put(files: List<Item>, to: String, copy: Boolean) {
-        val where = if (to == "/") "My files" else to.substringAfterLast('/')
+        val where = if (to == "/") "My files" else if (to.startsWith("/space:")) spaces.title(placeAt(to)) else to.substringAfterLast('/')
         change(if (copy) "Copying" else "Moving", "${of(files)} ${if (copy) "copied" else "moved"} to $where", if (copy) "copy" else "move", "keys" to keys(files), "folder" to to)
     }
     fun favorite(files: List<Item>) {
@@ -867,7 +886,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    suspend fun folders(): List<String> = try { (Engine.ask("folders") as JSONArray).words() } catch (e: Engine.Problem) { emptyList() }
+    suspend fun folders(space: String? = null): List<String> = try { (Engine.ask("folders", "space" to space) as JSONArray).words() } catch (e: Engine.Problem) { emptyList() }
 
     internal fun <T> readable(work: () -> T): T = try { work() } catch (e: Exception) {
         throw Engine.Problem(app.getString(R.string.cant_read), "READ_${e.javaClass.simpleName}", false)
@@ -880,6 +899,7 @@ internal fun item(a: JSONObject) = Item(
     a.getBoolean("favorite"), a.getBoolean("hasThumb"), if (a.isNull("seconds")) 0 else a.getInt("seconds"), a.getBoolean("complete"),
     a.getJSONArray("tags").words(), if (!a.isNull("note")) a.getString("note") else if (a.has("text") && !a.isNull("text")) a.getString("text") else null, a.optInt("turn"), if (a.isNull("opens")) null else a.getString("opens"),
     a.optBoolean("vault"), a.optBoolean("offline"), a.optBoolean("copy"), a.optBoolean("chat"),
+    a.optJSONObject("space")?.getString("by").orEmpty(), a.optJSONObject("space")?.getBoolean("mine") == true, a.optJSONObject("space")?.getBoolean("remove") == true,
 )
 internal fun <T> JSONArray.map(f: (JSONObject) -> T): List<T> = (0 until length()).map { f(getJSONObject(it)) }
 internal fun JSONArray.words(): List<String> = (0 until length()).map { getString(it) }
