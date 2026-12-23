@@ -61,6 +61,9 @@ impl Ui {
             let missing = d["missing"].as_u64().unwrap_or(0);
             row("Stored as", &if missing > 0 { format!("{n} parts, {missing} missing") } else { format!("{n} parts") });
         }
+        if d["missing"].as_u64().unwrap_or(0) == 0 {
+            group.add(&self.check_row(&e.id));
+        }
         all.append(&group);
 
         let view = adw::ToolbarView::builder().content(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).child(&all).build()).build();

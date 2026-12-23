@@ -55,6 +55,7 @@ impl Ui {
         self.action("favorite", |ui| if ui.can_change() { ui.favorite(ui.files.chosen_files()) });
         self.action("move", |ui| if ui.can_change() { ui.ask_place(ui.files.chosen_files(), false) });
         self.action("copy-to", |ui| if ui.can_change() { ui.ask_place(ui.files.chosen_files(), true) });
+        self.action("zip", |ui| if ui.can_change() { ui.ask_zip(ui.files.chosen_files()) });
         self.action("tags", |ui| if ui.can_change() { ui.ask_tags(ui.files.chosen_files()) });
         self.action("restore", |ui| ui.restore(ui.files.chosen_files()));
         self.action("delete-forever", |ui| ui.ask_delete_forever(Some(ui.files.chosen_files())));
@@ -127,6 +128,7 @@ impl Ui {
                 add(if on { "starred-symbolic" } else { "non-starred-symbolic" }, if on { "Remove from favorites" } else { "Add to favorites" }, "favorite");
                 add("go-jump-symbolic", "Move to…", "move");
                 add("edit-copy-symbolic", "Copy to…", "copy-to");
+                add("package-x-generic-symbolic", "Make a ZIP…", "zip");
                 add("user-bookmarks-symbolic", if files.len() == 1 { "Tags and note…" } else { "Add tags…" }, "tags");
             }
             if folders == 0 || all.len() == 1 {
@@ -345,43 +347,49 @@ impl Ui {
         glib::timeout_add_local_once(Duration::from_millis(60), move || { tags.grab_focus(); tags.set_position(-1); });
     }
 
-    /// Every folder, each a little further in than the one it's in.
     pub(super) fn ask_place(self: &Rc<Self>, files: Vec<Shared>, copy: bool) {
         if files.is_empty() {
             return;
         }
-        let ui = self.clone();
+        let from = files.iter().all(|f| f.folder == files[0].folder).then(|| files[0].folder.clone());
+        let title = format!("{} {}", if copy { "Copy" } else { "Move" }, of(&files));
+        self.pick_folder(&title, if copy { "Copy" } else { "Move" }, from.map(|f| (f, copy)), move |ui, to| {
+            let words = format!("{} {} to {}", of(&files), if copy { "copied" } else { "moved" }, place_name(to));
+            ui.change(if copy { "Copying" } else { "Moving" }, json!({ "call": if copy { "copy" } else { "move" }, "keys": keys(&files), "folder": to }), Self::said(words));
+        });
+    }
+    /// Every folder, each a little further in than the one it's in. `from`: where new folders go at first, and whether that one can be picked too.
+    pub(super) fn pick_folder(self: &Rc<Self>, title: &str, words: &str, from: Option<(String, bool)>, then: impl Fn(&Rc<Ui>, &str) + 'static) {
+        let (ui, title, words) = (self.clone(), title.to_string(), words.to_string());
         glib::spawn_future_local(async move {
             let all = match simple("folders").await {
                 Ok(a) => a.as_array().cloned().unwrap_or_default().iter().filter_map(|p| p.as_str().map(String::from)).collect::<Vec<_>>(),
                 Err(p) => return ui.trouble(p),
             };
-            let from = files.iter().all(|f| f.folder == files[0].folder).then(|| files[0].folder.clone());
             let list = gtk::ListBox::builder().css_classes(["navigation-sidebar"]).build();
             for p in &all {
                 let depth = if p == "/" { 0 } else { p.matches('/').count() as i32 };
                 let row = gtk::Box::builder().spacing(10).margin_start(depth * 18).build();
                 row.append(&gtk::Image::from_icon_name(if p == "/" { "user-home-symbolic" } else { "folder-symbolic" }));
                 row.append(&gtk::Label::builder().label(place_name(p)).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build());
-                let here = !copy && from.as_ref() == Some(p);
+                let here = from.as_ref().is_some_and(|f| !f.1 && f.0 == *p);
                 list.append(&gtk::ListBoxRow::builder().child(&row).sensitive(!here).selectable(!here).build());
             }
-            let go = gtk::Button::builder().label(if copy { "Copy" } else { "Move" }).css_classes(["suggested-action"]).sensitive(false).build();
+            let go = gtk::Button::builder().label(words).css_classes(["suggested-action"]).sensitive(false).build();
             let new = gtk::Button::builder().icon_name("folder-new-symbolic").tooltip_text("New folder").build();
             let bar = adw::HeaderBar::builder().show_end_title_buttons(true).build();
             bar.pack_start(&new);
             bar.pack_end(&go);
             let view = adw::ToolbarView::builder().content(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&list).build()).build();
             view.add_top_bar(&bar);
-            let d = adw::Dialog::builder().title(format!("{} {}", if copy { "Copy" } else { "Move" }, of(&files))).content_width(400).content_height(480).child(&view).build();
+            let d = adw::Dialog::builder().title(title).content_width(400).content_height(480).child(&view).build();
             let b = go.clone();
             list.connect_selected_rows_changed(move |l| b.set_sensitive(l.selected_row().is_some()));
             let put = {
                 let (ui, d) = (ui.clone(), d.downgrade());
                 Rc::new(move |to: &str| {
                     if let Some(d) = d.upgrade() { d.close(); }
-                    let words = format!("{} {} to {}", of(&files), if copy { "copied" } else { "moved" }, place_name(to));
-                    ui.change(if copy { "Copying" } else { "Moving" }, json!({ "call": if copy { "copy" } else { "move" }, "keys": keys(&files), "folder": to }), Self::said(words));
+                    then(&ui, to);
                 })
             };
             let (l, folders, act) = (list.clone(), all.clone(), put.clone());
@@ -391,7 +399,7 @@ impl Ui {
             list.connect_row_activated(move |_, r| if let Some(p) = folders.get(r.index() as usize) { act(p) });
             let (l, me) = (list.clone(), ui.clone());
             new.connect_clicked(move |_| {
-                let inside = l.selected_row().and_then(|r| all.get(r.index() as usize).cloned()).or(from.clone()).unwrap_or("/".into());
+                let inside = l.selected_row().and_then(|r| all.get(r.index() as usize).cloned()).or(from.as_ref().map(|f| f.0.clone())).unwrap_or("/".into());
                 let put = put.clone();
                 me.ask_name(&format!("New folder in {}", place_name(&inside)), "", 0, "Create", move |ui, name| {
                     let put = put.clone();

@@ -14,6 +14,7 @@ mod details;
 mod finding;
 mod photo;
 mod play;
+mod read;
 mod sending;
 
 /// Name for the engine ("home" is only here), words for people, icon, and its number in the overview.
@@ -720,6 +721,7 @@ impl Ui {
                 add("tags", if files.len() == 1 { "Tags and note…" } else { "Add tags…" }, given(|ui, f| ui.ask_tags(f)));
                 add("move", "Move to…", given(|ui, f| ui.ask_place(f, false)));
                 add("copy", "Copy to…", given(|ui, f| ui.ask_place(f, true)));
+                add("zip", "Make a ZIP…", given(|ui, f| ui.ask_zip(f)));
             }
             if all.len() == 1 || files.len() == all.len() {
                 let x = all.clone();
@@ -755,6 +757,9 @@ impl Ui {
         }
         if e.plays() && !e.older {
             return self.play(e);
+        }
+        if self.read(e) {
+            return;
         }
         self.open_outside(e);
     }

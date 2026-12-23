@@ -28,6 +28,8 @@ pub struct Entry {
     pub older: bool,
     seconds: Option<u64>,
     kind: String,
+    /// What it opens with in this app; nothing: another app.
+    pub opens: String,
     colour: String,
 }
 pub type Shared = Rc<Entry>;
@@ -43,7 +45,7 @@ impl Entry {
     pub fn folder(f: &Value) -> Shared {
         Rc::new(Entry {
             id: text(f, "path"), is_folder: true, name: text(f, "name"), folder: String::new(), size: count(f["files"].as_u64().unwrap_or(0)), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, older: false,
-            seconds: None, kind: "folder".into(), colour: text(f, "colour"),
+            seconds: None, kind: "folder".into(), opens: String::new(), colour: text(f, "colour"),
         })
     }
     pub fn file(f: &Value) -> Shared {
@@ -51,12 +53,12 @@ impl Entry {
         Rc::new(Entry {
             id: text(f, "key"), is_folder: false, name: text(f, "name"), folder: text(f, "folder"), size: size(&f["size"]), date: date.trim().into(), complete: f["complete"] == true, thumb: f["hasThumb"] == true,
             favorite: f["favorite"] == true, tags: f["tags"].as_array().map(|t| t.iter().filter_map(|t| t.as_str().map(Into::into)).collect()).unwrap_or_default(),
-            note: f["note"].as_str().map(Into::into), turn: f["turn"].as_i64().unwrap_or(0), older: false, seconds: f["seconds"].as_u64(), kind: text(f, "category"), colour: String::new(),
+            note: f["note"].as_str().map(Into::into), turn: f["turn"].as_i64().unwrap_or(0), older: false, seconds: f["seconds"].as_u64(), kind: text(f, "category"), opens: text(f, "opens"), colour: String::new(),
         })
     }
     /// One of its earlier versions, to open or save.
     pub fn version(&self, key: &str) -> Shared {
-        Rc::new(Entry { id: key.into(), is_folder: false, name: self.name.clone(), folder: self.folder.clone(), size: String::new(), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, older: true, seconds: None, kind: self.kind.clone(), colour: String::new() })
+        Rc::new(Entry { id: key.into(), is_folder: false, name: self.name.clone(), folder: self.folder.clone(), size: String::new(), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, turn: 0, older: true, seconds: None, kind: self.kind.clone(), opens: self.opens.clone(), colour: String::new() })
     }
     pub fn boxed(self: Rc<Self>) -> glib::BoxedAnyObject {
         glib::BoxedAnyObject::new(self)
@@ -107,6 +109,7 @@ pub fn style() {
         gridview > child { border-radius: 16px; padding: 0; }
         .bare { padding: 0; border-radius: 16px; font-weight: normal; }
         .badge { background: rgba(0,0,0,.6); color: white; border-radius: 6px; padding: 1px 6px; font-size: .8em; }
+        .sheet { background: white; box-shadow: 0 1px 4px alpha(black, 0.3); }
         .kind-photo { color: #2bb3c9; } .kind-video { color: #9a6bf2; } .kind-audio { color: #e45fa5; } .kind-document { color: #4b8df8; } .kind-archive { color: #f08a3c; }
         .folder-card { padding: 14px; } .small-pill { padding: 2px 10px; font-weight: normal; font-size: .9em; }
         .side-count { opacity: .55; font-size: .9em; }

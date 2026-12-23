@@ -4,8 +4,8 @@
 # Needs xvfb, xdotool, imagemagick and dbus. The window's title says where it is.
 set -euo pipefail; ALL=()
 if [ -z "${WALKING:-}" ]; then
-  # Five parts, each with a computer of its own, so it's done sooner.
-  for LOOK in light dark; do for HALF in 1 2 3 4 5; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; done; done
+  # Six parts, each with a computer of its own, so it's done sooner.
+  for LOOK in light dark; do for HALF in 1 2 3 4 5 6; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; done; done
   for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
   exit ${BAD:-0}
 fi
@@ -47,6 +47,19 @@ python3 -c 'import json,sys; t=str(json.load(open(sys.argv[1]))); print("stopped
 key Return; at "Morning walk"; sleep 2; shot 72-goes-on; key Escape; sleep 0.6
 xdotool mousemove 80 334 click 1; at "Music"; sleep 0.6; xdotool mousemove 330 180 click --repeat 2 --delay 80 1; sleep 2.5; shot 73-music
 xdotool mousemove 500 690 click 1; sleep 1; shot 74-now-playing; key space; shot 75-paused; key Escape
+elif [ $HALF = 6 ]; then
+# Reading: a PDF, text, an archive with folders, taking files out of it, a ZIP with a password, and checking a file.
+OPENED="$XDG_CACHE_HOME/app.nimbus.cloud.Preview/open"
+xdotool type "garden plan"; sleep 1; key Return; sleep 1.5; shot 80-pdf; key Page_Down Page_Down; key ctrl+plus; sleep 0.5; shot 81-pdf-closer; key Escape
+key ctrl+a; xdotool type "welcome"; sleep 1; key Return; sleep 0.8; shot 82-text; key Escape
+key ctrl+a; xdotool type "project files"; sleep 1; key Return; sleep 0.8; shot 83-archive
+key Return; sleep 0.8; shot 84-inside; key Down; key Return; sleep 1.2; shot 85-csv-inside
+key Escape; key Escape; sleep 0.5
+key ctrl+a; xdotool type "welcome"; sleep 1; xdotool mousemove 330 180 click 1; sleep 0.5; xdotool click 3; sleep 0.8; shot 86-menu
+key Down Down Down Down Down Down Down Down Return; sleep 0.6; key ctrl+a; xdotool type "Mine"; key Tab; xdotool type "blue"; shot 87-zip; key Return; sleep 1.5
+xdotool mousemove 80 80 click 1; at "Home"; xdotool type "mine.zip"; sleep 1; key Return; sleep 1; shot 88-locked; key Return; sleep 1; xdotool type "red"; key Return; sleep 0.8; shot 89-wrong; xdotool type "blue"; key Return; sleep 1.2; shot 90-unlocked
+grep -qs "demo account" "$OPENED"/*/inside/*/0/Welcome.txt || { shot failed; echo "The locked ZIP didn't open"; exit 1; }
+key Escape; key Escape; sleep 0.5; xdotool mousemove 330 180 click 1; sleep 0.4; key alt+Return; sleep 0.8; shot 91-details
 elif [ $HALF = 3 ]; then
 shot 28-updated; key Escape; shot 29-newer-banner
 key ctrl+comma; shot 30-settings; xdotool mousemove 655 349 click 1; sleep 0.5; shot 31-green; key Escape
