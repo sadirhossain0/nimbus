@@ -45,6 +45,16 @@ public static class Theme
         Put(["AccentTextFillColorPrimaryBrush"], () => Brush((string)mine![IsDark(app.ThemeMode) ? "dark" : "light"]!));
     }
 
+    public static bool Dark => IsDark(Application.Current.ThemeMode);
+    /// <summary>For the map, which isn't drawn by Windows' own look.</summary>
+    public static string Accent
+    {
+        get
+        {
+            var c = Application.Current.TryFindResource("AccentFillColorDefaultBrush") is SolidColorBrush b ? b.Color : SystemParameters.WindowGlassColor;
+            return $"#{c.R:x2}{c.G:x2}{c.B:x2}";
+        }
+    }
     private static bool IsDark(ThemeMode now) => now == ThemeMode.Dark || now == ThemeMode.System
         && Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is 0;
 }

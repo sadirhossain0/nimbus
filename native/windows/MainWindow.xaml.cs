@@ -504,6 +504,21 @@ public partial class MainWindow : Window
             await Shot("28-music");
             Need(!songs.Trouble, "the song doesn't play");
             songs.Stop();
+            // Photos on a map. Two of them only say it themselves.
+            Place places = new("places");
+            FilesPage.Go(places);
+            var map = FilesPage.Map;
+            await Ready(() => map.Failed || map is { Drawn: true, Found: 6 }, "the map");
+            Need(!map.Failed, "the map isn't shown");
+            await Task.Delay(1500);
+            async Task Picture(string name) { using var f = File.Create(Path.Combine(to, name + ".png")); await map.Picture(f); }
+            await Shot("33-map-around");
+            await Picture("33-map");
+            Need(map.Pins == 3, $"there are {map.Pins} pins");
+            await map.Press(0);
+            await Ready(() => map.Pins > 3, "pins closer by");
+            await Task.Delay(1500);
+            await Picture("34-map-closer");
             // Reading: a PDF, text, an archive, and a ZIP with a password.
             Place all = new("all");
             FilesPage.Go(all);

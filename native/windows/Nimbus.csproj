@@ -23,6 +23,9 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The map of where photos were taken. -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <EmbeddedResource Include="map\*.html;map\*.js;map\*.css" LogicalName="map/%(Filename)%(Extension)" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.0" />
     <Content Include="..\core\target\release\nimbus_core.dll" Link="nimbus_core.dll" CopyToOutputDirectory="PreserveNewest" />
     <Resource Include="nimbus.ico" />

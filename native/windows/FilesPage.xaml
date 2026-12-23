@@ -278,6 +278,7 @@
                         <TextBlock x:Name="NoteText" Opacity="0.7" HorizontalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="Again" Content="Try again" Margin="0,12,0,0" HorizontalAlignment="Center" Click="OnRefresh" />
                     </StackPanel>
+                    <ContentControl x:Name="MapPlace" Focusable="False" />
                     <Border x:Name="DropHere" Visibility="Collapsed" IsHitTestVisible="False" BorderThickness="3" CornerRadius="8" Margin="4" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" />
                 </Grid>
             </DockPanel>

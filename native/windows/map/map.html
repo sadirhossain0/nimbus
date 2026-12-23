@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- The map inside Nimbus for Windows. Only the app talks to it: it says what to show, and hears what was pressed. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src https://tiles.openfreemap.org; worker-src blob:">
+<title>Map</title>
+<link rel="stylesheet" href="maplibre-gl.css">
+<style>
+  html, body, #map { margin: 0; height: 100%; }
+  body { background: #d0d4d6; font: 12px "Segoe UI Variable", "Segoe UI", sans-serif; }
+  body.dark { background: #0c0c0c; }
+  .pin { width: 62px; height: 62px; padding: 3px; border: 0; border-radius: 10px; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); cursor: pointer; }
+  .pin img { display: block; width: 56px; height: 56px; border-radius: 8px; object-fit: cover; background: #ccd; }
+  .pin:hover, .pin:focus-visible { background: var(--accent); outline: 0; }
+  .pin span { position: absolute; top: -6px; right: -6px; min-width: 12px; padding: 2px 6px; border-radius: 99px; background: var(--accent); color: #fff; font-weight: 600; text-align: center; }
+  .dark .maplibregl-ctrl-group { background: #2b2b2b; } .dark .maplibregl-ctrl-group button span { filter: invert(1); }
+  .dark .maplibregl-ctrl-attrib { background: rgba(20, 20, 20, .7); color: #ccc; } .dark .maplibregl-ctrl-attrib a { color: #ccc; }
+</style>
+<div id="map"></div>
+<script src="maplibre-gl.js"></script>
+<script src="map.js"></script>
+</html>

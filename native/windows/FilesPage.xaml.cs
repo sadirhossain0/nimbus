@@ -13,7 +13,7 @@ public partial class FilesPage : UserControl
 {
     /// <summary>Name for the engine ("home" is only here), icon, and its number in the overview.</summary>
     private static readonly (string View, string Icon)[] Views =
-        [("home", "\uE80F"), ("recent", "\uE81C"), ("favorites", "\uE734"), ("all", "\uE8FD"), ("photos", "\uE91B"), ("videos", "\uE714"), ("music", "\uE8D6"), ("documents", "\uE8A5"), ("trash", "\uE74D")];
+        [("home", "\uE80F"), ("recent", "\uE81C"), ("favorites", "\uE734"), ("all", "\uE8FD"), ("photos", "\uE91B"), ("videos", "\uE714"), ("places", "\uE707"), ("music", "\uE8D6"), ("documents", "\uE8A5"), ("trash", "\uE74D")];
     private static readonly (string Id, string Words)[] Orders = [("newest", "Newest first"), ("oldest", "Oldest first"), ("name", "Name"), ("largest", "Largest first")];
 
     public MainWindow Main { get; set; } = null!;
@@ -30,6 +30,8 @@ public partial class FilesPage : UserControl
     private Memories? memories;
     private string remembered = "";
     public ReadPage Read { get; }
+    public MapPage Map { get; }
+    public bool Covered => Viewing;
     private bool Viewing => Read.IsVisible || Photo.IsVisible || Films.IsVisible || editor.IsVisible;
 
     private Place place = new("home");
@@ -52,6 +54,8 @@ public partial class FilesPage : UserControl
         Films = new(this) { Visibility = Visibility.Collapsed };
         Read = new(this) { Visibility = Visibility.Collapsed };
         Music = new(this);
+        MapPlace.Content = Map = new(this) { Visibility = Visibility.Collapsed };
+        Music.Panel.IsVisibleChanged += (_, _) => Map.Margin = new(0, 0, Music.Panel.IsVisible ? Music.Panel.Width : 0, 0);
         MusicPlace.Child = Music.Bar;
         Grid.SetColumn(Music.Panel, 1);
         Music.Panel.HorizontalAlignment = HorizontalAlignment.Right;
@@ -61,6 +65,7 @@ public partial class FilesPage : UserControl
             Grid.SetColumnSpan(x, 2);
             Panel.SetZIndex(x, 1);
             All.Children.Add(x);
+            x.IsVisibleChanged += (_, _) => Map.Cover(Viewing);
         }
         Jobs.ItemsSource = jobs;
         foreach (var (id, words) in Orders)
@@ -80,6 +85,7 @@ public partial class FilesPage : UserControl
 
     private string Words => SearchBox.Text.Trim();
     /// <summary>On the first page, with nothing being looked for.</summary>
+    private bool OnMap => place.View == "places" && Words == "" && !picks.Any;
     private bool AtStart => place.View == "home" && Words == "" && !picks.Any;
 
     // ---- loading ---------------------------------------------------------------------------------
@@ -105,6 +111,7 @@ public partial class FilesPage : UserControl
         if (Films.IsVisible) Films.Close();
         if (Read.IsVisible) Read.Close();
         Music.Stop();
+        Map.Forget();
         memories = null;
         SearchBox.Text = "";
         picks = new();
@@ -154,7 +161,7 @@ public partial class FilesPage : UserControl
         UploadMore.IsEnabled = FilterButton.IsEnabled = Upload.IsEnabled = SearchBox.IsEnabled = loaded;
         Busy.Visibility = refreshing ? Visibility.Visible : Visibility.Hidden;
         SearchHint.Visibility = SearchBox.Text == "" ? Visibility.Visible : Visibility.Collapsed;
-        LookButton.Visibility = Sort.Visibility = AtStart ? Visibility.Collapsed : Visibility.Visible;
+        LookButton.Visibility = Sort.Visibility = AtStart || OnMap ? Visibility.Collapsed : Visibility.Visible;
         FilterButton.SetResourceReference(ForegroundProperty, picks.Any ? "AccentTextFillColorPrimaryBrush" : "TextFillColorPrimaryBrush");
         Upload.Visibility = UploadMore.Visibility = FolderButton.Visibility = place.View is "home" or "folder" ? Visibility.Visible : Visibility.Collapsed;
         FolderButton.IsEnabled = loaded;
@@ -195,6 +202,7 @@ public partial class FilesPage : UserControl
     private async Task Move(Place to)
     {
         place = to;
+        Map.Leave();
         // What was looked for belongs to the place before.
         SearchBox.TextChanged -= OnSearch;
         SearchBox.Text = "";
@@ -224,7 +232,20 @@ public partial class FilesPage : UserControl
         {
             var over = (await Engine.Ask("overview"))!;
             var home = at.View == "home" && words == "" && !filters.Any;
-            var list = home ? over : (await Engine.Ask("list", new { view = at.View == "home" ? "all" : at.View, folder = at.Folder, query = words, filters = filters.Request(), sort = likes.Sort }))!;
+            if (at.View == "places" && words == "" && !filters.Any)
+            {
+                if (mine != turn) return;
+                ShowSide(over);
+                ShowChips(null);
+                (Entries, Shown, filtered) = ([], (at, words), false);
+                Pick([]);
+                TrashNote.Visibility = Note.Visibility = Visibility.Collapsed;
+                Lay(true);
+                await Map.Show();
+                return;
+            }
+            Map.Leave();
+            var list = home ? over : (await Engine.Ask("list", new { view = at.View switch { "home" => "all", "places" => "photos", var v => v }, folder = at.Folder, query = words, filters = filters.Request(), sort = likes.Sort }))!;
             var old = home ? await Engine.Ask("memories") : null;
             var entries = await Task.Run(() => list["folders"]!.AsArray().Select(f => (Entry)FolderEntry.From(f!)).Concat(list[home ? "recent" : "files"]!.AsArray().Select(f => FileEntry.From(f!))).ToList());
             if (mine != turn) return;
