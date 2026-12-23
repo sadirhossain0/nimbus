@@ -63,6 +63,10 @@ ROW=; for _ in $(seq 20); do ROW=$(adb shell "content query --uri content://medi
 [ -n "$ROW" ] || fail "the phone didn't find Mine.png"
 MINE="content://media/external/images/media/$ROW"
 send() { adb shell am start -n "$ID/app.nimbus.preview.MainActivity" -a android.intent.action.SEND -d "$MINE" -t image/png --eu android.intent.extra.STREAM "$MINE" --grant-read-uri-permission >/dev/null; }
-send; see "Mine.png"; shot 24-shared; send; see "Replace"; shot 25-taken; tap "Replace"; sleep 3
+send; see "Mine.png"; shot 24-shared
+# Another picture under that name: the same one again wouldn't leave an earlier version.
+adb push "$OUT/4-folder.png" /sdcard/Download/Mine.png
+adb shell content call --uri content://media --method scan_file --arg /sdcard/Download/Mine.png >/dev/null 2>&1 || true
+sleep 2; send; see "Replace"; shot 25-taken; tap "Replace"; sleep 3
 tap "More for Mine.png"; tap "Details"; see "Dimensions"; adb shell input swipe 150 500 150 150 400; see "Earlier versions"; shot 26-versions
 echo "All screens done"
