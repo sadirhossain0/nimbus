@@ -74,6 +74,7 @@ public partial class FilesPage
     /// <summary>Once the files are on screen: the notes after an update, and a look for a newer version twice a day.</summary>
     private async void Opened()
     {
+        FollowBackups();
         try
         {
             var a = (await Engine.Ask("about", new { opened = true }))!;
@@ -248,6 +249,9 @@ public partial class FilesPage
         Heading("Playing");
         Row("Go on where I stopped", "For videos", Tick("rememberPosition", on => new { rememberPosition = on }));
         Row("Play the next video", "When one ends, the one after it in the list starts", Tick("autoplayNext", on => new { autoplayNext = on }));
+
+        Heading("Backup");
+        Row("Folder backup and a copy of your library", "Keep folders on this computer in Nimbus, and your files on another drive", Leave("Open", ShowBackup));
 
         Heading("This computer");
         TextBlock kept = null!;

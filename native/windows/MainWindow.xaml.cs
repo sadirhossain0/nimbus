@@ -613,6 +613,22 @@ public partial class MainWindow : Window
             await FilesPage.KeepOffline([(FileEntry)One("Welcome.txt")]);
             Need(FilesPage.Entries.Count == 0 && last == null, "the offline copy is still there");
             await Shot("49b-no-offline");
+            // A folder that's kept up to date, and a copy of the library on another drive.
+            var (papers, drive) = (Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "nimbus-walk", "Papers")).FullName, Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "nimbus-walk", "Drive")).FullName);
+            await File.WriteAllTextAsync(Path.Combine(papers, "Shopping.txt"), "1 kg apples");
+            await Engine.Ask("backupAdd", new { path = papers });
+            for (var i = 0; i < 200 && (string?)(await Engine.Ask("backups"))!["list"]![0]!["level"] != "ok"; i++) await Task.Delay(100);
+            await Engine.Ask("libraryCopyTo", new { path = drive, go = true });
+            var copied = Path.Combine(drive, "Nimbus library", "Backups", "Papers", "Shopping.txt");
+            for (var i = 0; i < 300 && !(File.Exists(copied) && ((string)(await Engine.Ask("libraryCopy"))!["title"]!).StartsWith("Up to date")); i++) await Task.Delay(100);
+            Need(File.Exists(copied), "the backup or the copy isn't there");
+            FilesPage.Answer = async w => { await Task.Delay(1500); await Shot("60-backup", w); return false; };
+            await FilesPage.ShowBackup();
+            FilesPage.Answer = null;
+            await Engine.Ask("libraryCopyStop");
+            await Engine.Ask("backupRemove", new { id = (string)(await Engine.Ask("backups"))!["list"]![0]!["id"]! });
+            Directory.Delete(drive, true);
+            Directory.Delete(papers, true);
             // The private vault: set up, a photo, locked, and opened again. Then a PIN.
             Place vault = new("vault");
             FilesPage.Go(vault);

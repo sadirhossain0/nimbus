@@ -143,6 +143,8 @@ final class Model: ObservableObject {
     /// The code to scan: rows of 0 and 1.
     @Published var dots: [String] = []
     var asksCode: Task<Void, Never>?
+    /// Looks after the backups. See Backup.swift.
+    var following: Task<Void, Never>?
     @Published var wear: Wear
     /// Which part of the settings is open.
     @Published var tab = "general"

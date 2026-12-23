@@ -370,14 +370,35 @@ enum Shots {
         need(await model.checkPin("2580") == nil, "the PIN doesn't open the app")
         model.unlocked()
         await ready("the files again") { model.ready }
+        // A folder that's kept up to date, and a copy of the library on another drive.
+        let (papers, drive) = (folder.appendingPathComponent("Papers", isDirectory: true), folder.appendingPathComponent("Drive", isDirectory: true))
+        for f in [papers, drive] { try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true) }
+        try? "1 kg apples".write(to: papers.appendingPathComponent("Shopping.txt"), atomically: true, encoding: .utf8)
+        await model.guarded { try await Engine.ask("backupAdd", ["path": papers.path]) }
+        func backup() async -> [String: Any] { ((try? await Engine.object("backups"))?["list"] as? [[String: Any]])?.first ?? [:] }
+        for _ in 0..<300 {
+            if await backup()["level"] as? String == "ok" { break }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        await model.guarded { try await Engine.ask("libraryCopyTo", ["path": drive.path, "go": true]) }
+        let copied = drive.appendingPathComponent("Nimbus library/Backups/Papers/Shopping.txt").path
+        for _ in 0..<300 {
+            if FileManager.default.fileExists(atPath: copied), (try? await Engine.object("libraryCopy"))?["state"] as? String == "idle" { break }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        need(FileManager.default.fileExists(atPath: copied) && model.trouble == nil, "the backup or the copy isn't there")
         // Settings, and the windows about versions and problems.
         model.set("accent", "green")
         model.openSettings()
-        for tab in ["general", "uploads", "protection", "account"] {
+        for tab in ["general", "uploads", "backup", "protection", "account"] {
             model.tab = tab
             await shot("16-settings-\(tab)", settings: true)
         }
         NSApp.windows.first { isSettings($0) }?.close()
+        let id = await backup()["id"] as? String ?? ""
+        await model.guarded { try await Engine.ask("backupRemove", ["id": id]) }
+        await model.guarded { try await Engine.ask("libraryCopyStop") }
+        for f in [papers, drive] { try? FileManager.default.removeItem(at: f) }
         need(model.newer != nil && model.trouble == nil, "the newer version isn't shown")
         await model.whatsNew()
         await shot("17-whats-new")

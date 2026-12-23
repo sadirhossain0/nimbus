@@ -94,6 +94,7 @@ extension Model {
 
     /// Once the files are on screen: the notes after an update, and a look for a newer version twice a day.
     func opened() async {
+        followBackups()
         guard let a = try? await Engine.object("about", ["opened": true]) else { return }
         if a["updated"] as? Bool == true, !demo { showNotes(a) }
         // Nobody asked for this one, so a problem with it isn't shown.
@@ -331,10 +332,11 @@ struct SettingsView: View {
         TabView(selection: $model.tab) {
             general.tabItem { Label("General", systemImage: "gearshape") }.tag("general")
             uploads.tabItem { Label("Uploads", systemImage: "arrow.up.doc") }.tag("uploads")
+            BackupSettings(model: model).tabItem { Label("Backup", systemImage: "externaldrive.badge.timemachine") }.tag("backup")
             Protection(model: model).tabItem { Label("Protection", systemImage: "lock") }.tag("protection")
             account.tabItem { Label("Account", systemImage: "person.crop.circle") }.tag("account")
         }
-        .frame(width: 480, height: 340)
+        .frame(width: 520, height: 400)
         .tint(model.wear.colour)
         .task { await count() }
     }
