@@ -737,7 +737,8 @@ public partial class MainWindow : Window
             var asked = 0;
             FilesPage.Answer = async w => { await Task.Delay(300); await Shot($"49x-upload-link-{++asked}", w); return true; };
             await FilesPage.UploadLink("/Trips", "Trips");
-            for (var i = 0; i < 200 && (int)(await Engine.Ask("backups"))!["news"]!["n"]! == 0; i++) await Task.Delay(100);
+            // (The chat that was copied is news too.)
+            for (var i = 0; i < 200 && (string)(await Engine.Ask("backups"))!["news"]!["words"]! != "2 files from Sam Lee arrived in Trips"; i++) await Task.Delay(100);
             Need(last == null && (string)(await Engine.Ask("backups"))!["news"]!["words"]! == "2 files from Sam Lee arrived in Trips", "nothing was sent with the link");
             asked = 0;
             FilesPage.Answer = async w =>
