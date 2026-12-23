@@ -358,7 +358,7 @@ impl One {
 impl Client {
     // ---- on and off -----------------------------------------------------------------------------
 
-    /// How each of the three is doing: `on`, `state` (off, downloading, looking, ready, waiting, error), a `title` in words, how far it is
+    /// How each of the three is doing: its words for people (`name`, `about`, `hint`, and `removeTitle`, `removeAbout`, `removed`), `on`, `state` (off, downloading, looking, ready, waiting, error), a `title` in words, how far it is
     /// (`part`, null when that isn't known), the `error`, whether anything of it is `kept` on this device, and the `mb` it fetches the first time.
     pub fn smart(&self) -> Value {
         let s = lock(&self.smart);
@@ -381,7 +381,13 @@ impl Client {
                 ("looking", Some(g.done as f64 / g.total as f64), match k { Photos => format!("Looking at your photos… {} of {}", g.done, g.total), People => format!("Looking for faces… {} of {} photos", g.done, g.total), Text => format!("Reading your photos and PDFs… {} of {}", g.done, g.total) })
             };
             let kept = on || k.models().iter().any(|m| s.model(m.name).exists());
-            json!({ "on": on, "state": state, "title": title, "part": part.map(|p: f64| p.clamp(0.0, 1.0)), "error": if g.error.is_empty() { Value::Null } else { json!(g.error) }, "kept": kept, "mb": megabytes(size) })
+            let once = format!("The first time, about {} MB is downloaded once.", megabytes(size));
+            let (name, about, hint, remove, removed) = match k {
+                Photos => ("Search photos by what's in them", format!("Type things like “beach”, “dog” or “birthday cake” in search. Works on this device: your photos and searches aren't sent anywhere. {once}"), "Things and places work best (“dog”, “pizza”, “snow”, “Eiffel Tower”); English words only. New photos are added while Nimbus is open.", ("Remove photo search?", "The photo model and what it learned about your photos are deleted from this device. Your photos stay as they are."), "Photo search removed from this device"),
+                People => ("Group photos by the people in them", format!("Finds faces and puts photos of the same person together, under People. Works on this device: photos, faces and names aren't sent anywhere or included in settings backups. {once}"), "", ("Remove people in photos?", "The face finder, the faces it found and the names you gave are deleted from this device. Your photos stay as they are."), "People in photos removed from this device"),
+                Text => ("Search text in photos and PDFs", format!("Find a receipt, a ticket or a screenshot by the words written in it. Read on this device: your files and searches aren't sent anywhere. {once}"), "Each file is downloaded once to read it, so on a big library this can be a lot of data. PDFs are searched in any language, photos in English and other languages with Latin letters, Chinese and Japanese. Vault files are never read.", ("Remove text search?", "The text reader and the words it found in your files are deleted from this device. Your files stay as they are."), "Text search removed from this device"),
+            };
+            json!({ "name": name, "about": about, "hint": hint, "removeTitle": remove.0, "removeAbout": remove.1, "removed": removed, "on": on, "state": state, "title": title, "part": part.map(|p: f64| p.clamp(0.0, 1.0)), "error": if g.error.is_empty() { Value::Null } else { json!(g.error) }, "kept": kept, "mb": megabytes(size) })
         };
         json!({ "photos": of(Photos), "people": of(People), "text": of(Text), "mobile": s.on.mobile })
     }
@@ -724,7 +730,7 @@ impl Client {
         let typed = search::parse(query, chrono::Local::now().date_naive());
         let filters = filters.and(typed.filters);
         let nothing = json!({ "photos": [], "written": [], "looked": null, "read": null });
-        if typed.words.is_empty() || matches!(view, View::Vault | View::Trash) {
+        if typed.words.is_empty() || matches!(view, View::Vault | View::Trash | View::Person) {
             return Ok(nothing);
         }
         let on = lock(&self.smart).on.clone();
@@ -817,13 +823,16 @@ impl Client {
             None => json!(all.iter().map(One::shown).collect::<Vec<_>>()),
         }
     }
-    /// One person, with their `files`. Null: they're not in the photos any more.
-    pub fn person(&self, id: &str) -> Value {
-        self.everyone().into_iter().find(|p| p.id == id).map_or(Value::Null, |p| {
-            let mut v = p.shown();
-            v["files"] = p.files.iter().map(|f| self.shown(f)).collect();
-            v
-        })
+    /// For `list`: the person, and the keys of the photos they're in.
+    pub(super) fn person_seen(&self, id: &str) -> (Value, HashSet<String>) {
+        self.everyone().into_iter().find(|p| p.id == id).map_or((Value::Null, HashSet::new()), |p| (p.shown(), p.files.iter().map(|f| f.key.clone()).collect()))
+    }
+    /// The names of who's in a photo, in words. Null when there's nobody with a name.
+    pub(super) fn who(&self, key: &str) -> Value {
+        let s = lock(&self.smart);
+        let mut names: Vec<&str> = s.people.iter().filter(|p| p.faces.iter().any(|f| f.rsplit_once('#').is_some_and(|x| x.0 == key))).filter_map(|p| s.names.get(&p.id)).filter(|n| !n.hidden && !n.name.is_empty()).map(|n| n.name.as_str()).collect();
+        names.sort();
+        if names.is_empty() { Value::Null } else { json!(names.join(", ")) }
     }
     /// What's said about a person, begun with the faces they have now.
     fn said(s: &Smart, id: &str) -> Name {

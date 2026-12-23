@@ -108,6 +108,7 @@ impl Entry {
 pub fn style() {
     let mut css = String::from(
         ".picture { border-radius: 12px; background: alpha(currentColor, .07); }
+        .face { border-radius: 999px; }
         .tile { padding: 6px; border-radius: 16px; }
         gridview, listview { background: transparent; } listview > row { border-radius: 10px; }
         gridview > child { border-radius: 16px; padding: 0; }

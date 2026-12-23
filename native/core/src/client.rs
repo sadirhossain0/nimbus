@@ -112,6 +112,8 @@ pub enum View {
     Offline,
     /// The private vault's, while it's open.
     Vault,
+    /// Photos someone's in: the folder is that person's id.
+    Person,
 }
 impl View {
     fn shows(self, f: &CloudFile) -> bool {
@@ -125,7 +127,7 @@ impl View {
             View::Trash => true,
             View::Folder | View::All | View::Recent | View::Offline | View::Vault => true,
             View::Favorites => f.fav,
-            View::Photos => f.category == Category::Photo,
+            View::Photos | View::Person => f.category == Category::Photo,
             View::Videos => f.category == Category::Video,
             View::Music => f.category == Category::Audio,
             View::Documents => f.category == Category::Document,
@@ -428,7 +430,8 @@ impl Client {
     /// One screen's folders and files, in order. With words to look for, everything under the folder that has them all.
     /// Old versions and vault files aren't part of this.
     pub fn list(&self, view: View, folder: &str, query: &str, filters: Filters, sort: Sort) -> Value {
-        let folder = meta::norm_path(folder);
+        let person = if view == View::Person { self.person_seen(folder) } else { Default::default() };
+        let folder = if view == View::Person { folder.to_string() } else { meta::norm_path(folder) };
         let typed = search::parse(query, chrono::Local::now().date_naive());
         let (words, filters) = (typed.words, filters.and(typed.filters));
         let looking = !words.is_empty() || filters.any();
@@ -445,6 +448,7 @@ impl Client {
             vec![]
         };
         let mut files: Vec<&CloudFile> = if view == View::Vault { &private } else { &lib.files }.iter().filter(|f| view.shows(f) && (!in_folder || if looking { under(&f.folder, &folder) } else { f.folder == folder }))
+            .filter(|f| view != View::Person || person.1.contains(&f.key))
             .filter(|f| !(filters.offline || view == View::Offline) || lock(&self.offline).has(&f.key))
             .filter(|f| filters.fits(f, when(f)) && search::has_words(f, &words)).collect();
         match sort {
@@ -463,7 +467,7 @@ impl Client {
         if view == View::Recent {
             files.truncate(200);
         }
-        json!({ "path": folder, "parent": (in_folder && folder != "/").then(|| meta::parent_path(&folder)), "folders": folders, "files": files.into_iter().map(|f| self.shown(f)).collect::<Vec<_>>(), "understood": typed.parts })
+        json!({ "path": folder, "parent": (in_folder && folder != "/").then(|| meta::parent_path(&folder)), "folders": folders, "files": files.into_iter().map(|f| self.shown(f)).collect::<Vec<_>>(), "understood": typed.parts, "person": person.0 })
     }
 
     /// For the first screen and the side list: how much there is of everything, the top folders, and what's new.

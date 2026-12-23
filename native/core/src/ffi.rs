@@ -180,9 +180,8 @@ enum Call {
     SmartNetwork { mobile: Option<bool>, metered: Option<bool> },
     /// Next to `list`, with the same place, words and filters: photos that show them, and files they're written in.
     SmartFound { #[serde(default)] view: View, #[serde(default)] folder: String, query: String, #[serde(default)] filters: Picked },
-    /// Everyone in the photos; with a `key`, those in that one.
+    /// Everyone in the photos; with a `key`, those in that one. Their photos: `list` with the view `person` and their id as the folder.
     People { key: Option<String> },
-    Person { id: String },
     /// Answers with the `id` they have then: someone with the same name is the same person.
     PersonName { id: String, name: String },
     PersonHide { id: String, hidden: bool },
@@ -434,7 +433,6 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::SmartNetwork { mobile, metered } => client()?.smart_network(mobile, metered)?,
         Call::SmartFound { view, folder, query, filters } => wait(client()?.smart_found(view, &folder, &query, filters.filters()))?,
         Call::People { key } => client()?.people(key.as_deref()),
-        Call::Person { id } => client()?.person(&id),
         Call::PersonName { id, name } => client()?.person_name(&id, &name)?,
         Call::PersonHide { id, hidden } => client()?.person_hide(&id, hidden)?,
         Call::PersonJoin { id, into } => client()?.person_join(&id, &into)?,

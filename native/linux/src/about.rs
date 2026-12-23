@@ -258,6 +258,8 @@ impl Ui {
             g.add(&r);
         }
 
+        self.smart_group(&page, &d);
+
         self.running_group(&group("Running in the background"));
 
         let g = group("This computer");

@@ -68,9 +68,9 @@ fn finds_by_what_is_in_them() {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     assert_eq!(p.iter().map(|p| (p.1.as_str(), p.2)).collect::<Vec<_>>(), [("", 4), ("", 3), ("", 2)]);
-    let one = |id: &str| ok(json!({ "call": "person", "id": id }));
+    let one = |id: &str| ok(json!({ "call": "list", "view": "person", "folder": id }));
     let first = one(&p[0].0);
-    let face = ok(json!({ "call": "thumb", "key": first["face"] }));
+    let face = ok(json!({ "call": "thumb", "key": first["person"]["face"] }));
     assert_eq!(image::load_from_memory(&std::fs::read(face.as_str().unwrap()).unwrap()).unwrap().width(), 224);
     ok(json!({ "call": "personName", "id": p[2].0, "name": "  Maya  " }));
     assert_eq!(people()[0].1, "Maya");
@@ -81,10 +81,11 @@ fn finds_by_what_is_in_them() {
     let maya = one(&p[2].0);
     let keys: Vec<Value> = maya["files"].as_array().unwrap().iter().filter(|f| f["name"] == "Old town.jpg").map(|f| f["key"].clone()).collect();
     assert_eq!(ok(json!({ "call": "people", "key": keys[0] })).as_array().unwrap().len(), 1);
+    assert_eq!(ok(json!({ "call": "details", "key": keys[0] }))["who"], "Maya");
     ok(json!({ "call": "personNot", "id": p[2].0, "keys": keys }));
     assert_eq!(people().iter().find(|p| p.1 == "Maya").unwrap().2, 3);
     ok(json!({ "call": "personHide", "id": p[0].0, "hidden": true }));
-    assert_eq!(one(&p[0].0)["hidden"], true);
+    assert_eq!(one(&p[0].0)["person"]["hidden"], true);
 
     // Everything's still there the next time, before anything is looked at again.
     let names = people();

@@ -258,7 +258,9 @@ pub fn found(text: &str, words: &[String]) -> Option<[String; 3]> {
     }
     let from = from?;
     let part = |a: usize, b: usize| spread[a..b].iter().map(|x| x.1).collect::<String>();
-    let start = spread[..from].iter().rposition(|x| x.1 == '\n').map_or(0, |i| i + 1).max(from.saturating_sub(40));
+    let start = spread[..from].iter().rposition(|x| x.1 == '\n').map_or(0, |i| i + 1).max(from.saturating_sub(18));
+    // From the start of a word, when there's one.
+    let start = if start > 0 && spread[start - 1].1 != '\n' { spread[start..from].iter().position(|x| x.1 == ' ').map_or(start, |i| start + i + 1) } else { start };
     let end = spread[to..].iter().position(|x| x.1 == '\n').map_or(spread.len(), |i| to + i).min(to + 60);
     let cut = |i: usize| i > 0 && i < spread.len() && spread[i - 1].1 != '\n' && spread[i].1 != '\n';
     Some([format!("{}{}", if cut(start) { "…" } else { "" }, part(start, from)), part(from, to), format!("{}{}", part(to, end), if cut(end) { "…" } else { "" })])

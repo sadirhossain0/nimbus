@@ -51,6 +51,9 @@ impl Ui {
         if let Some(t) = moment(&d["trashed"]) {
             row("Moved to the trash", &t);
         }
+        if let Some(who) = d["who"].as_str() {
+            row("People", who);
+        }
         if !e.tags.is_empty() {
             row("Tags", &e.tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" "));
         }
