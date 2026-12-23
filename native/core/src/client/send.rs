@@ -46,6 +46,9 @@ pub(super) struct Unfinished {
     /// Parts that are messages already.
     stored: Vec<u64>,
     pieces: Option<Pieces>,
+    /// What it takes the place of, also when it goes on later.
+    #[serde(default)]
+    replace: Option<String>,
 }
 /// The part that's on its way.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -150,9 +153,10 @@ impl Client {
         }
 
         let part = u.part_mb.unwrap_or(PART_MB).clamp(1, PART_MB_MOST) * 1024 * 1024;
-        let fresh = Unfinished { path: u.path.clone(), name: name.clone(), folder: meta::norm_path(&u.folder), size, changed: changed_at(&info), part, group: None, stored: vec![], pieces: None };
+        let fresh = Unfinished { path: u.path.clone(), name: name.clone(), folder: meta::norm_path(&u.folder), size, changed: changed_at(&info), part, group: None, stored: vec![], pieces: None, replace: None };
         let mut rec = lock(&self.unfinished).iter().find(|r| r.is(&fresh)).cloned().unwrap_or(fresh);
         rec.path = u.path.clone();
+        rec.replace = old.as_ref().map(|o| o.key.clone()).or(rec.replace);
         let parts = size.div_ceil(rec.part);
         if parts > 1 && rec.group.is_none() {
             rec.group = Some(hex(&crate::telegram::random::<5>()));
@@ -228,8 +232,9 @@ impl Client {
         }
         self.forget_unfinished(&rec);
         let key = key.unwrap_or_else(|| format!("g:main:{}", rec.group.as_deref().unwrap_or_default()));
-        if let Some(o) = old {
-            self.keep_as_version(&o.key, &key).await?;
+        // Gone meanwhile: then there's nothing to keep.
+        if let Some(o) = rec.replace.filter(|o| self.file(o).is_ok()) {
+            self.keep_as_version(&o, &key).await?;
         }
         Ok(json!({ "key": key }))
     }

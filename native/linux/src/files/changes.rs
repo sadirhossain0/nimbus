@@ -2,7 +2,7 @@
 use super::*;
 
 /// What a change says when it worked, and what takes it back.
-struct Done {
+pub(super) struct Done {
     words: String,
     undo: Option<Value>,
 }
@@ -74,6 +74,10 @@ impl Ui {
                 ui.files.selection.select_all();
                 return glib::Propagation::Stop;
             }
+            if held == gdk::ModifierType::CONTROL_MASK && key == gdk::Key::v && ui.showing_files() {
+                ui.paste();
+                return glib::Propagation::Stop;
+            }
             let all = if held.is_empty() && ui.files.listing() { ui.files.chosen() } else { vec![] };
             match key {
                 _ if all.is_empty() => return glib::Propagation::Proceed,
@@ -130,11 +134,14 @@ impl Ui {
             }
             add("user-trash-symbolic", "Move to trash (Delete)", "trash");
         }
+        if let ([_], 0) = (&files[..], folders) {
+            add("help-about-symbolic", "Details (Alt+Enter)", "details");
+        }
         add("window-close-symbolic", "Choose nothing", "choose-none");
     }
 
     /// Asks the engine for a change, and shows what's there after it: also after a problem half-way.
-    fn change(self: &Rc<Self>, title: &str, request: Value, done: impl FnOnce(&Rc<Ui>, &Value) -> Option<Done> + 'static) {
+    pub(super) fn change(self: &Rc<Self>, title: &str, request: Value, done: impl FnOnce(&Rc<Ui>, &Value) -> Option<Done> + 'static) {
         self.change_boxed(title, request, Box::new(done));
     }
     #[allow(clippy::type_complexity)]
@@ -160,7 +167,7 @@ impl Ui {
             ui.show(false);
         });
     }
-    fn said(words: String) -> impl FnOnce(&Rc<Ui>, &Value) -> Option<Done> {
+    pub(super) fn said(words: String) -> impl FnOnce(&Rc<Ui>, &Value) -> Option<Done> {
         move |_, _| Some(Done { words, undo: None })
     }
 
@@ -191,7 +198,7 @@ impl Ui {
     // ---- windows that ask ----------------------------------------------------------------------
 
     /// `yes` runs when the button with `words` is pressed. Red: it takes something away.
-    fn sure(self: &Rc<Self>, title: &str, about: &str, words: &str, red: bool, child: Option<&gtk::Widget>, yes: impl Fn(&Rc<Ui>) + 'static) -> adw::AlertDialog {
+    pub(super) fn sure(self: &Rc<Self>, title: &str, about: &str, words: &str, red: bool, child: Option<&gtk::Widget>, yes: impl Fn(&Rc<Ui>) + 'static) -> adw::AlertDialog {
         let d = adw::AlertDialog::builder().heading(title).body(about).close_response("no").default_response(if red { "no" } else { "yes" }).build();
         d.add_responses(&[("no", "Cancel"), ("yes", words)]);
         d.set_response_appearance("yes", if red { adw::ResponseAppearance::Destructive } else { adw::ResponseAppearance::Suggested });

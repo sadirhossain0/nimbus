@@ -50,6 +50,10 @@ impl Entry {
             note: f["note"].as_str().map(Into::into), seconds: f["seconds"].as_u64(), kind: text(f, "category"), colour: String::new(),
         })
     }
+    /// One of its earlier versions, to open or save.
+    pub fn version(&self, key: &str) -> Shared {
+        Rc::new(Entry { id: key.into(), is_folder: false, name: self.name.clone(), folder: self.folder.clone(), size: String::new(), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None, seconds: None, kind: self.kind.clone(), colour: String::new() })
+    }
     pub fn boxed(self: Rc<Self>) -> glib::BoxedAnyObject {
         glib::BoxedAnyObject::new(self)
     }
@@ -127,7 +131,7 @@ pub struct Preview {
     small: bool,
 }
 impl Preview {
-    fn new(width: i32, height: i32, icon: i32) -> Preview {
+    pub fn new(width: i32, height: i32, icon: i32) -> Preview {
         let icon = gtk::Image::builder().pixel_size(icon).build();
         let picture = gtk::Picture::builder().content_fit(gtk::ContentFit::Cover).can_shrink(true).visible(false).build();
         let badge = gtk::Label::builder().css_classes(["badge"]).halign(gtk::Align::End).valign(gtk::Align::End).margin_end(8).margin_bottom(8).visible(false).build();
@@ -138,7 +142,7 @@ impl Preview {
         Preview { all, icon, picture, badge, now: Rc::default(), small: width < 100 }
     }
 
-    fn set(&self, e: &Shared) {
+    pub fn set(&self, e: &Shared) {
         *self.now.borrow_mut() = e.id.clone();
         self.icon.set_icon_name(Some(e.icon()));
         restyle(&self.icon, &e.style());
