@@ -35,7 +35,7 @@ public sealed record FolderEntry(string Id, string Name, string About, Brush Tin
     }
 }
 
-public sealed record FileEntry(string Id, string Name, string About, string Folder, string Kind, string Size, string Date, int Seconds, bool Favorite, bool HasThumb, bool Complete) : Entry(Id, Name, About)
+public sealed record FileEntry(string Id, string Name, string About, string Folder, string Kind, string Size, string Date, int Seconds, bool Favorite, bool HasThumb, bool Complete, string[] Tags, string Note) : Entry(Id, Name, About)
 {
     public string Star => Favorite ? "\uE735" : "";
     public Thickness StarRoom => new(0, 0, Favorite ? 5 : 0, 0);
@@ -46,7 +46,8 @@ public sealed record FileEntry(string Id, string Name, string About, string Fold
         var date = DateTimeOffset.FromUnixTimeMilliseconds((long)a["date"]!).LocalDateTime.ToString("d");
         var complete = (bool)a["complete"]!;
         var size = complete ? Words.Size((long)a["size"]!) : "Parts missing";
-        return new((string)a["key"]!, (string)a["name"]!, $"{size} · {date}", (string)a["folder"]!, (string)a["category"]!, size, date, (int?)a["seconds"] ?? 0, (bool)a["favorite"]!, (bool)a["hasThumb"]!, complete);
+        return new((string)a["key"]!, (string)a["name"]!, $"{size} · {date}", (string)a["folder"]!, (string)a["category"]!, size, date, (int?)a["seconds"] ?? 0, (bool)a["favorite"]!, (bool)a["hasThumb"]!, complete,
+            [.. a["tags"]?.AsArray().Select(t => (string)t!) ?? []], (string?)a["note"] ?? "");
     }
 }
 
@@ -94,6 +95,16 @@ public sealed class Cell : Button
 {
     /// <summary>Whether the click being handled came from the mouse.</summary>
     public bool ByMouse { get; private set; }
+    public static readonly DependencyProperty IsChosenProperty = DependencyProperty.Register(nameof(IsChosen), typeof(bool), typeof(Cell));
+    public bool IsChosen { get => (bool)GetValue(IsChosenProperty); set => SetValue(IsChosenProperty, value); }
+
+    public Cell()
+    {
+        void Look() => IsChosen = DataContext is Entry e && Chosen.Ids.Contains(e.Id);
+        Loaded += (_, _) => { Chosen.Changed -= Look; Chosen.Changed += Look; Look(); };
+        Unloaded += (_, _) => Chosen.Changed -= Look;
+        DataContextChanged += (_, _) => Look();
+    }
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         ByMouse = true;

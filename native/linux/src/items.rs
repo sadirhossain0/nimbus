@@ -19,7 +19,9 @@ pub struct Entry {
     pub date: String,
     pub complete: bool,
     pub thumb: bool,
-    favorite: bool,
+    pub favorite: bool,
+    pub tags: Vec<String>,
+    pub note: Option<String>,
     seconds: Option<u64>,
     kind: String,
     colour: String,
@@ -36,7 +38,7 @@ pub fn size(n: &Value) -> String {
 impl Entry {
     pub fn folder(f: &Value) -> Shared {
         Rc::new(Entry {
-            id: text(f, "path"), is_folder: true, name: text(f, "name"), folder: String::new(), size: count(f["files"].as_u64().unwrap_or(0)), date: String::new(), complete: true, thumb: false, favorite: false,
+            id: text(f, "path"), is_folder: true, name: text(f, "name"), folder: String::new(), size: count(f["files"].as_u64().unwrap_or(0)), date: String::new(), complete: true, thumb: false, favorite: false, tags: vec![], note: None,
             seconds: None, kind: "folder".into(), colour: text(f, "colour"),
         })
     }
@@ -44,7 +46,8 @@ impl Entry {
         let date = glib::DateTime::from_unix_local(f["date"].as_i64().unwrap_or(0) / 1000).and_then(|d| d.format("%e %b %Y")).unwrap_or_default();
         Rc::new(Entry {
             id: text(f, "key"), is_folder: false, name: text(f, "name"), folder: text(f, "folder"), size: size(&f["size"]), date: date.trim().into(), complete: f["complete"] == true, thumb: f["hasThumb"] == true,
-            favorite: f["favorite"] == true, seconds: f["seconds"].as_u64(), kind: text(f, "category"), colour: String::new(),
+            favorite: f["favorite"] == true, tags: f["tags"].as_array().map(|t| t.iter().filter_map(|t| t.as_str().map(Into::into)).collect()).unwrap_or_default(),
+            note: f["note"].as_str().map(Into::into), seconds: f["seconds"].as_u64(), kind: text(f, "category"), colour: String::new(),
         })
     }
     pub fn boxed(self: Rc<Self>) -> glib::BoxedAnyObject {
@@ -83,7 +86,7 @@ pub fn style() {
         .bare { padding: 0; border-radius: 16px; font-weight: normal; }
         .badge { background: rgba(0,0,0,.6); color: white; border-radius: 6px; padding: 1px 6px; font-size: .8em; }
         .kind-photo { color: #2bb3c9; } .kind-video { color: #9a6bf2; } .kind-audio { color: #e45fa5; } .kind-document { color: #4b8df8; } .kind-archive { color: #f08a3c; }
-        .folder-card { padding: 14px; }
+        .folder-card { padding: 14px; } .small-pill { padding: 2px 10px; font-weight: normal; font-size: .9em; }
         .side-count { opacity: .55; font-size: .9em; }
         .drop-here { box-shadow: inset 0 0 0 3px @accent_bg_color; }",
     );

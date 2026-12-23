@@ -1,0 +1,189 @@
+package app.nimbus.preview
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+
+/** A window that asks something before files are changed. */
+sealed interface Asking {
+    data class NewFolder(val inside: String, val then: ((String) -> Unit)? = null) : Asking
+    data class RenameFolder(val d: Folder) : Asking
+    data class DeleteFolder(val d: Folder) : Asking
+    data class Rename(val f: Item) : Asking
+    data class RenameMany(val files: List<Item>) : Asking
+    data class Tags(val files: List<Item>) : Asking
+    data class Put(val files: List<Item>, val copy: Boolean) : Asking
+    data class DeleteForever(val files: List<Item>?) : Asking
+}
+
+@Composable
+fun Ask(a: Asking, m: Model) {
+    val close = { m.asking = null }
+    when (a) {
+        is Asking.NewFolder -> Words("New folder", "Name", "", "Create", close) { name -> m.newFolder(a.inside, name, a.then) }
+        is Asking.RenameFolder -> Words("Rename folder", "Name", a.d.name, "Rename", close) { m.renameFolder(a.d, it) }
+        is Asking.Rename -> Words("Rename", "Name", a.f.name, "Rename", close) { m.rename(a.f, it) }
+        is Asking.DeleteFolder -> Sure("Delete “${a.d.name}”?", "Everything in it goes to the trash.", "Delete", close) { m.deleteFolder(a.d) }
+        is Asking.DeleteForever -> Sure(
+            if (a.files == null) "Empty the trash?" else if (a.files.size == 1) "Delete “${a.files[0].name}” for good?" else "Delete ${count(a.files.size)} for good?",
+            "They're deleted from Telegram. This can't be undone.".let { if (a.files?.size == 1) it.replace("They're", "It's") else it }, if (a.files == null) "Empty trash" else "Delete for good", close,
+        ) { m.deleteForever(a.files) }
+        is Asking.Tags -> TagsDialog(a.files, m, close)
+        is Asking.RenameMany -> RenameManyDialog(a.files, m, close)
+        is Asking.Put -> PutDialog(a, m, close)
+    }
+}
+
+@Composable
+private fun Sure(title: String, text: String, yes: String, close: () -> Unit, act: () -> Unit) = AlertDialog(
+    close, title = { Text(title) }, text = { Text(text) },
+    confirmButton = { TextButton({ close(); act() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(yes) } },
+    dismissButton = { TextButton(close) { Text("Cancel") } },
+)
+
+/** One name. The ending of a file's name isn't selected, so typing keeps it. */
+@Composable
+private fun Words(title: String, label: String, now: String, yes: String, close: () -> Unit, act: (String) -> Unit) {
+    val dot = now.lastIndexOf('.').takeIf { it > 0 && title == "Rename" } ?: now.length
+    var text by remember { mutableStateOf(TextFieldValue(now, TextRange(0, dot))) }
+    val fine = text.text.isNotBlank() && text.text.trim() != now
+    val go = { if (fine) { close(); act(text.text.trim()) } }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    AlertDialog(
+        close, title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text(label) }, singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { go() }),
+            )
+        },
+        confirmButton = { TextButton(go, enabled = fine) { Text(yes) } }, dismissButton = { TextButton(close) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun TagsDialog(files: List<Item>, m: Model, close: () -> Unit) {
+    val one = files.singleOrNull()
+    var tags by remember { mutableStateOf(TextFieldValue(one?.tags?.joinToString(" ").orEmpty())) }
+    var note by remember { mutableStateOf(one?.note.orEmpty()) }
+    val typed = tags.text.split(' ', ',').map { it.trimStart('#') }.filter { it.isNotEmpty() }
+    // The last one is still being typed: offer the ones that begin like it.
+    val part = if (tags.text.isEmpty() || tags.text.last() == ' ') "" else typed.lastOrNull().orEmpty()
+    val offer = m.overview.tags.filter { it !in typed && it.startsWith(part, ignoreCase = true) }.take(12)
+    AlertDialog(
+        close, title = { Text(if (one != null) "Tags and note" else "Add tags to ${count(files.size)}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(tags, { tags = it }, Modifier.fillMaxWidth(), label = { Text("Tags") }, supportingText = { Text("Put a space between tags") }, singleLine = true)
+                if (offer.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(offer) { t -> SuggestionChip({ (tags.text.dropLast(part.length) + t + " ").let { tags = TextFieldValue(it, TextRange(it.length)) } }, { Text("#$t") }) }
+                }
+                if (one != null) OutlinedTextField(note, { note = it.take(300) }, Modifier.fillMaxWidth(), label = { Text("Note") }, minLines = 3, maxLines = 6)
+            }
+        },
+        confirmButton = { TextButton({ close(); m.tag(files, typed, note.takeIf { one != null }) }, enabled = one != null || typed.isNotEmpty()) { Text("Save") } },
+        dismissButton = { TextButton(close) { Text("Cancel") } },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RenameManyDialog(files: List<Item>, m: Model, close: () -> Unit) {
+    var mode by remember { mutableStateOf("number") }
+    var text by remember { mutableStateOf("") }
+    var with by remember { mutableStateOf("") }
+    var start by remember { mutableStateOf("1") }
+    var before by remember { mutableStateOf(false) }
+    var plan by remember { mutableStateOf<Model.Names?>(null) }
+    val how = when (mode) {
+        "number" -> mapOf("mode" to mode, "text" to text, "start" to (start.toIntOrNull() ?: 1))
+        "replace" -> mapOf("mode" to mode, "find" to text, "with" to with)
+        else -> mapOf("mode" to mode, "text" to text, "before" to before)
+    }
+    LaunchedEffect(how) { delay(100); plan = m.newNames(files, how) }
+    AlertDialog(
+        close, title = { Text("Rename ${count(files.size)}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                    listOf("number" to "Name and number", "replace" to "Replace", "add" to "Add").forEach { (id, words) -> FilterChip(mode == id, { mode = id; text = "" }, { Text(words) }) }
+                }
+                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(when (mode) { "number" -> "Name"; "replace" -> "Find"; else -> "Text to add" }) }, singleLine = true)
+                when (mode) {
+                    "number" -> OutlinedTextField(start, { s -> start = s.filter { it.isDigit() }.take(6) }, Modifier.fillMaxWidth(), label = { Text("Start at") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    "replace" -> OutlinedTextField(with, { with = it }, Modifier.fillMaxWidth(), label = { Text("Replace with") }, singleLine = true)
+                    else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(before, { before = true }, { Text("Before the name") }); FilterChip(!before, { before = false }, { Text("After") })
+                    }
+                }
+                plan?.let { p ->
+                    p.names.take(4).forEach { (from, to) ->
+                        Column {
+                            Text(from, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(to, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    if (p.names.size > 4) Text("and ${p.names.size - 4} more", style = MaterialTheme.typography.bodySmall)
+                    p.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            }
+        },
+        confirmButton = { TextButton({ close(); m.renameMany(files, how) }, enabled = plan?.let { it.problem == null && it.changes > 0 } == true) { Text("Rename") } },
+        dismissButton = { TextButton(close) { Text("Cancel") } },
+    )
+}
+
+/** Every folder, each a little further in than the one it's in. */
+@Composable
+private fun PutDialog(a: Asking.Put, m: Model, close: () -> Unit) {
+    val all by produceState<List<String>?>(null) { value = m.folders() }
+    var chosen by remember { mutableStateOf<String?>(null) }
+    val from = a.files.map { it.folder }.distinct().singleOrNull()
+    AlertDialog(
+        close, title = { Text((if (a.copy) "Copy " else "Move ") + (if (a.files.size == 1) "“${a.files[0].name}”" else count(a.files.size)) + " to…", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                item {
+                    Row(Modifier.fillMaxWidth().clickable { m.asking = Asking.NewFolder(chosen ?: from ?: "/") { m.asking = null; m.put(a.files, it, a.copy) } }.padding(vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                        Icon(painterResource(R.drawable.ic_new_folder), null); Text("New folder")
+                    }
+                }
+                items(all.orEmpty()) { p ->
+                    val here = !a.copy && p == from
+                    Row(
+                        Modifier.fillMaxWidth().selectable(p == chosen, enabled = !here) { chosen = p }.padding(start = (p.count { it == '/' }.takeIf { p != "/" } ?: 0).times(16).dp, top = 4.dp, bottom = 4.dp),
+                        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+                    ) {
+                        RadioButton(p == chosen, null, enabled = !here)
+                        Text(if (p == "/") "My files" else p.substringAfterLast('/'), Modifier.padding(vertical = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (here) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ close(); m.put(a.files, chosen!!, a.copy) }, enabled = chosen != null) { Text(if (a.copy) "Copy here" else "Move here") } },
+        dismissButton = { TextButton(close) { Text("Cancel") } },
+    )
+}

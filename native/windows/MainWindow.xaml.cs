@@ -169,6 +169,16 @@ public partial class MainWindow : Window
 
     // ---- the check on GitHub -----------------------------------------------------------------------
 
+    private static IEnumerable<T> Under<T>(DependencyObject at) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(at); i++)
+        {
+            var c = VisualTreeHelper.GetChild(at, i);
+            if (c is T t) yield return t;
+            foreach (var x in Under<T>(c)) yield return x;
+        }
+    }
+
     /// <summary>"--demo --shots FOLDER": walks through the app on the made-up account and saves a picture of
     /// each screen. Without the demo engine it does nothing.</summary>
     private async Task WalkIfAsked()
@@ -186,17 +196,17 @@ public partial class MainWindow : Window
             Environment.Exit(1);
         }
         var dark = false;
-        async Task Shot(string name)
+        async Task Shot(string name, Window? of = null)
         {
             await Task.Delay(700);
-            var view = (FrameworkElement)Content;
-            var image = new RenderTargetBitmap((int)ActualWidth, (int)ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            var (view, wide, high) = ((FrameworkElement)(of ?? this).Content, of?.ActualWidth ?? ActualWidth, of?.ActualHeight ?? ActualHeight);
+            var image = new RenderTargetBitmap((int)wide, (int)high, 96, 96, PixelFormats.Pbgra32);
             var back = new DrawingVisual();
             using (var d = back.RenderOpen()) 
             {
                 // The window's own colour is see-through: Windows draws the material behind it.
-                d.DrawRectangle(dark ? new SolidColorBrush(Color.FromRgb(32, 32, 32)) : Brushes.White, null, new Rect(0, 0, ActualWidth, ActualHeight));
-                d.DrawRectangle(Background, null, new Rect(0, 0, ActualWidth, ActualHeight));
+                d.DrawRectangle(dark ? new SolidColorBrush(Color.FromRgb(32, 32, 32)) : Brushes.White, null, new Rect(0, 0, wide, high));
+                d.DrawRectangle(Background, null, new Rect(0, 0, wide, high));
             }
             image.Render(back);
             image.Render(view);
@@ -257,6 +267,60 @@ public partial class MainWindow : Window
             await FilesPage.Open(FilesPage.Entries.First(x => x.Name == "Upload test.txt"));
             Need(last == null, "opening failed");
             await Shot("7-after-upload");
+
+            // Changing things, through the same windows a person gets.
+            void Reply(string name, string text, bool yes = true) => FilesPage.Answer = async w =>
+            {
+                await Task.Delay(300);
+                if (text != "" && Under<TextBox>(w).FirstOrDefault() is TextBox t) t.Text = text;
+                await Shot(name, w);
+                Need(!yes || w.Yes.IsEnabled, $"the button is off in {name}");
+                return yes;
+            };
+            Entry One(string name) => FilesPage.Entries.First(x => x.Name == name);
+            List<FileEntry> Files() => [.. FilesPage.Entries.OfType<FileEntry>()];
+            Reply("8-new-folder", "Receipts");
+            await FilesPage.NewFolder();
+            Need(FilesPage.Entries.Any(x => x.Name == "Receipts") && last == null, "the folder isn't there");
+            Reply("9-rename-folder", "Bills");
+            await FilesPage.Rename([One("Receipts")]);
+            Need(FilesPage.Entries.Any(x => x.Name == "Bills") && last == null, "the folder has no new name");
+            Reply("10-rename", "Sent.txt");
+            await FilesPage.Rename([One("Upload test.txt")]);
+            Need(last == null, "renaming failed");
+            Reply("11-tags", "sea home");
+            await FilesPage.EditTags([(FileEntry)One("Sent.txt")]);
+            Need(((FileEntry)One("Sent.txt")).Tags.Length == 2 && last == null, "the tags aren't there");
+            FilesPage.Pick(One("Sent.txt"), ModifierKeys.None);
+            await Shot("12-chosen");
+            FilesPage.Answer = async w =>
+            {
+                await Task.Delay(300);
+                var list = Under<ListBox>(w).First();
+                list.SelectedIndex = list.Items.Cast<ListBoxItem>().ToList().FindIndex(i => (string)i.Tag == "/Documents/Bills");
+                await Shot("13-move", w);
+                return w.Yes.IsEnabled;
+            };
+            await FilesPage.Put([(FileEntry)One("Sent.txt")], false);
+            Need(!FilesPage.Entries.Any(x => x.Name == "Sent.txt") && last == null, "the file didn't move");
+            FilesPage.Go(camera);
+            await At(camera);
+            var photos = Files();
+            FilesPage.Pick(photos[0], ModifierKeys.None);
+            FilesPage.Pick(photos[2], ModifierKeys.Shift);
+            await Shot("14-three-chosen");
+            Reply("15-rename-many", "Holiday");
+            await FilesPage.Rename(photos[..3]);
+            Need(FilesPage.Entries.Count(x => x.Name.StartsWith("Holiday")) == 3 && last == null, "the three have no new names");
+            await FilesPage.Trash(Files()[..2]);
+            await Shot("16-in-trash");
+            Place trash = new("trash");
+            FilesPage.Go(trash);
+            await At(trash);
+            await Shot("17-trash");
+            await FilesPage.Restore(Files());
+            Need(FilesPage.Entries.Count == 0 && last == null, "they aren't restored");
+            await Shot("18-trash-empty");
             await SignOut();
             Need(SignInPage.IsVisible, "still signed in");
         }

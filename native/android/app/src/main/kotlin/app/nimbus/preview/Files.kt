@@ -55,20 +55,32 @@ private val tabs = listOf(
 private val sorts = listOf("newest" to "Newest first", "oldest" to "Oldest first", "name" to "Name", "largest" to "Largest first")
 
 /** What a press on something does: open it, or show what can be done with it. */
-private class Touch(val open: (Item) -> Unit, val more: (Item) -> Unit, val go: (Place) -> Unit)
+private class Touch(val open: (Item) -> Unit, val hold: (Item) -> Unit, val more: (Item) -> Unit, val go: (Place) -> Unit, val folder: (Folder) -> Unit, val chosen: () -> Map<String, Item>)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Files(m: Model) {
     val snack = remember { SnackbarHostState() }
-    LaunchedEffect(m.said) { m.said?.let { snack.showSnackbar(it); m.said = null } }
+    LaunchedEffect(m.said) { m.said?.let {
+        val r = snack.showSnackbar(it.text, it.undo?.let { "Undo" }, duration = if (it.undo != null) SnackbarDuration.Long else SnackbarDuration.Short)
+        if (m.said === it) m.said = null
+        if (r == SnackbarResult.ActionPerformed) it.undo?.invoke()
+    } }
     BackHandler(m.query != null || m.canGoBack) { m.back() }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { m.upload(it) }
     var sheet by remember { mutableStateOf<Item?>(null) }
     var saving by remember { mutableStateOf<Item?>(null) }
     val save = rememberLauncherForActivityResult(SaveAs()) { to -> saving?.let { f -> to?.let { m.saveCopy(f, it) } }; saving = null }
     val haptic = LocalHapticFeedback.current
-    val touch = remember(m) { Touch(m::open, { haptic.performHapticFeedback(HapticFeedbackType.LongPress); sheet = it }, m::go) }
+    var about by remember { mutableStateOf<Folder?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    val touch = remember(m) {
+        Touch(
+            // In the trash nothing opens: a tap shows what can be done with the file.
+            { if (m.chosen.isNotEmpty()) m.choose(it) else if (m.place.view == "trash") sheet = it else m.open(it) },
+            { haptic.performHapticFeedback(HapticFeedbackType.LongPress); m.choose(it) }, { sheet = it }, m::go, { haptic.performHapticFeedback(HapticFeedbackType.LongPress); about = it }, m::chosen,
+        )
+    }
     // Beside the files instead of below them where there's room for it.
     val wide = LocalConfiguration.current.screenWidthDp >= 600
     val at = tabs.indexOfFirst { it.to.view == m.place.view }.takeIf { it >= 0 } ?: 0
@@ -79,11 +91,11 @@ fun Files(m: Model) {
         }
         Scaffold(
             Modifier.weight(1f),
-            topBar = { Bar(m) },
+            topBar = { if (m.chosen.isNotEmpty()) ChosenBar(m) else Bar(m) },
             snackbarHost = { SnackbarHost(snack) },
             floatingActionButton = {
-                if (m.loaded && m.query == null && m.place.view in listOf("home", "folder"))
-                    ExtendedFloatingActionButton({ Text("Upload") }, { Icon(Icons.Default.Add, null) }, { pick.launch(arrayOf("*/*")) })
+                if (m.loaded && m.query == null && m.chosen.isEmpty() && m.place.view in listOf("home", "folder"))
+                    ExtendedFloatingActionButton({ Text("New") }, { Icon(Icons.Default.Add, null) }, { adding = true })
             },
             bottomBar = {
                 Column {
@@ -108,7 +120,15 @@ fun Files(m: Model) {
         }
     }
     sheet?.let { f -> ItemSheet(f, m, { sheet = null }) { saving = f; save.launch(f.name to f.mime) } }
+    about?.let { d -> FolderSheet(d, m) { about = null } }
+    if (adding) ModalBottomSheet({ adding = false }) {
+        Column(Modifier.navigationBarsPadding()) {
+            Choice("Upload files", painterResource(R.drawable.ic_file)) { adding = false; pick.launch(arrayOf("*/*")) }
+            Choice("New folder", painterResource(R.drawable.ic_new_folder)) { adding = false; m.asking = Asking.NewFolder(m.place.folder) }
+        }
+    }
     m.viewing?.let { (photos, first) -> Viewer(m, photos, first, more = { sheet = it }) }
+    m.asking?.let { Ask(it, m) }
 }
 
 /** "Save as", with the file's own kind, so Android keeps the name's ending. */
@@ -163,6 +183,13 @@ private fun Bar(m: Model) {
                 IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Menu") }
                 DropdownMenu(menu, { menu = false }) {
                     if (m.account.isNotEmpty()) DropdownMenuItem({ Text(m.account) }, {}, enabled = false)
+                    if (m.place.view == "folder" && m.place.folder != "/") {
+                        val d = Folder(m.place.folder, m.place.title, 0, 0, "#000000")
+                        DropdownMenuItem({ Text("Rename folder") }, { menu = false; m.asking = Asking.RenameFolder(d) })
+                        DropdownMenuItem({ Text("Delete folder") }, { menu = false; m.asking = Asking.DeleteFolder(d) })
+                    }
+                    if (m.place.view == "trash") DropdownMenuItem({ Text("Empty trash") }, { menu = false; m.asking = Asking.DeleteForever(null) }, enabled = m.listing.files.isNotEmpty())
+                    if (m.place.view != "home") DropdownMenuItem({ Text("Choose all") }, { menu = false; m.chooseAll() }, enabled = m.listing.files.isNotEmpty())
                     DropdownMenuItem({ Text("Refresh") }, { menu = false; m.refresh() })
                     DropdownMenuItem({ Text("Sign out") }, { menu = false; leaving = true })
                 }
@@ -172,6 +199,41 @@ private fun Bar(m: Model) {
     if (leaving) AlertDialog(
         { leaving = false }, title = { Text("Sign out of this device?") }, text = { Text("Your files stay in Telegram.") },
         confirmButton = { TextButton({ leaving = false; m.signOut() }) { Text("Sign out") } }, dismissButton = { TextButton({ leaving = false }) { Text("Cancel") } },
+    )
+}
+
+/** What can be done with the chosen files. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChosenBar(m: Model) {
+    val files = m.chosen.values.toList()
+    var menu by remember { mutableStateOf(false) }
+    @Composable fun Entry(words: String, act: () -> Unit) = DropdownMenuItem({ Text(words) }, { menu = false; act() })
+    TopAppBar(
+        { Text("${files.size}") }, colors = TopAppBarDefaults.topAppBarColors(MaterialTheme.colorScheme.secondaryContainer),
+        navigationIcon = { IconButton(m::chooseNone) { Icon(Icons.Default.Close, "Choose none") } },
+        actions = {
+            if (m.place.view == "trash") {
+                IconButton({ m.restore(files) }) { Icon(painterResource(R.drawable.ic_restore), "Restore") }
+                IconButton({ m.asking = Asking.DeleteForever(files) }) { Icon(Icons.Default.Delete, "Delete for good") }
+            } else {
+                val all = files.all { it.favorite }
+                IconButton({ m.favorite(files) }) { Icon(star(all), if (all) "Remove from favorites" else "Add to favorites") }
+                IconButton({ m.asking = Asking.Put(files, false) }) { Icon(painterResource(R.drawable.ic_move), "Move") }
+                IconButton({ m.trash(files) }) { Icon(Icons.Default.Delete, "Move to trash") }
+            }
+            Box {
+                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More") }
+                DropdownMenu(menu, { menu = false }) {
+                    if (m.place.view != "trash") {
+                        Entry("Copy to…") { m.asking = Asking.Put(files, true) }
+                        Entry("Rename…") { m.asking = files.singleOrNull()?.let { Asking.Rename(it) } ?: Asking.RenameMany(files) }
+                        Entry(if (files.size == 1) "Tags and note…" else "Add tags…") { m.asking = Asking.Tags(files) }
+                    }
+                    Entry("Choose all") { m.chooseAll() }
+                }
+            }
+        },
     )
 }
 
@@ -212,6 +274,7 @@ private fun Body(m: Model, touch: Touch) {
             when {
                 none && words.isNotEmpty() -> Message(rememberVectorPainter(Icons.Default.Search), "Nothing found", "No file here is called “$words”.")
                 none && place.view in listOf("home", "folder") -> Message(painterResource(R.drawable.ic_folder), if (place.view == "home") "No files yet" else "This folder is empty", "Press Upload to add files.")
+                none && place.view == "trash" -> Message(rememberVectorPainter(Icons.Default.Delete), "The trash is empty", null)
                 none -> Message(painterResource(R.drawable.ic_file), "No ${place.title.lowercase()} yet", null)
                 place.view == "home" && words.isEmpty() -> Home(m.overview, touch)
                 place.view == "photos" && words.isEmpty() -> Photos(m.listing.files, touch)
@@ -246,7 +309,7 @@ private fun Home(o: Overview, touch: Touch) = LazyVerticalGrid(
 ) {
     item("kinds", { GridItemSpan(maxLineSpan) }) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf("recent" to R.drawable.ic_recent, "videos" to R.drawable.ic_video, "music" to R.drawable.ic_audio, "documents" to R.drawable.ic_document)) { (view, icon) ->
+            items(listOf("recent" to R.drawable.ic_recent, "videos" to R.drawable.ic_video, "music" to R.drawable.ic_audio, "documents" to R.drawable.ic_document, "trash" to R.drawable.ic_restore)) { (view, icon) ->
                 val to = Place(view)
                 AssistChip({ touch.go(to) }, { Text(to.title) }, leadingIcon = { Icon(painterResource(icon), null, Modifier.size(AssistChipDefaults.IconSize)) })
             }
@@ -273,7 +336,7 @@ private fun Photos(files: List<Item>, touch: Touch) {
     ) {
         months.forEach { (month, photos) ->
             item(month, { GridItemSpan(maxLineSpan) }, "heading") { Text(month, Modifier.padding(16.dp, 16.dp, 16.dp, 8.dp), style = MaterialTheme.typography.titleMedium) }
-            items(photos, { it.key }, contentType = { "photo" }) { f -> Picture(f, Modifier.aspectRatio(1f).press(f, touch).semantics { contentDescription = f.name }) }
+            items(photos, { it.key }, contentType = { "photo" }) { f -> Mark(f, touch) { Picture(f, Modifier.aspectRatio(1f).press(f, touch).semantics { contentDescription = f.name }) } }
         }
     }
 }
@@ -286,7 +349,7 @@ private fun Listed(l: Listing, grid: Boolean, places: Boolean, touch: Touch) = L
 ) {
     items(l.folders, { "folder ${it.path}" }, contentType = { "folder" }) { d ->
         if (grid) FolderCard(d, touch) else ListItem(
-            { Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.clickable { touch.go(Place("folder", d.path)) },
+            { Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.press(d, touch),
             supportingContent = { Text("${count(d.files)} · ${size(d.bytes)}") },
             leadingContent = { Box(Modifier.size(48.dp), Alignment.Center) { Icon(painterResource(R.drawable.ic_folder), null, Modifier.size(32.dp), tint(d)) } },
         )
@@ -294,18 +357,30 @@ private fun Listed(l: Listing, grid: Boolean, places: Boolean, touch: Touch) = L
     items(l.files, { it.key }, contentType = { "file" }) { f ->
         if (grid) Tile(f, touch) else ListItem(
             { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.press(f, touch),
+            colors = if (f.key in touch.chosen()) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
             supportingContent = { Text(about(f) + if (places && f.folder != "/") " · ${f.folder.trim('/')}" else "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            leadingContent = { Picture(f, Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), small = true) },
+            leadingContent = { Mark(f, touch) { Picture(f, Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), small = true) } },
             trailingContent = { IconButton({ touch.more(f) }) { Icon(Icons.Default.MoreVert, "More for ${f.name}") } },
         )
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-private fun Modifier.press(f: Item, touch: Touch) = combinedClickable(onLongClickLabel = "More", onLongClick = { touch.more(f) }, onClick = { touch.open(f) })
+private fun Modifier.press(f: Item, touch: Touch) = combinedClickable(onLongClickLabel = "Choose", onLongClick = { touch.hold(f) }, onClick = { touch.open(f) })
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.press(d: Folder, touch: Touch) = combinedClickable(onLongClickLabel = "More", onLongClick = { touch.folder(d) }, onClick = { touch.go(Place("folder", d.path)) })
+
+/** A tick over what's chosen. */
+@Composable
+private fun Mark(f: Item, touch: Touch, what: @Composable () -> Unit) = Box {
+    what()
+    if (f.key in touch.chosen()) Box(Modifier.matchParentSize().clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = .45f)), Alignment.Center) {
+        Icon(Icons.Default.CheckCircle, "Chosen", tint = MaterialTheme.colorScheme.onPrimary)
+    }
+}
 
 @Composable
-private fun FolderCard(d: Folder, touch: Touch) = Card({ touch.go(Place("folder", d.path)) }) {
+private fun FolderCard(d: Folder, touch: Touch) = Card(Modifier.clip(CardDefaults.shape).press(d, touch)) {
     Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(2.dp)) {
         Icon(painterResource(R.drawable.ic_folder), null, Modifier.size(36.dp), tint(d))
         Spacer(Modifier.height(4.dp))
@@ -316,7 +391,7 @@ private fun FolderCard(d: Folder, touch: Touch) = Card({ touch.go(Place("folder"
 
 @Composable
 private fun Tile(f: Item, touch: Touch) = Column(Modifier.clip(RoundedCornerShape(12.dp)).press(f, touch)) {
-    Picture(f, Modifier.fillMaxWidth().aspectRatio(4 / 3f).clip(RoundedCornerShape(12.dp)))
+    Mark(f, touch) { Picture(f, Modifier.fillMaxWidth().aspectRatio(4 / 3f).clip(RoundedCornerShape(12.dp))) }
     Column(Modifier.padding(4.dp, 6.dp)) {
         Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
         Text(about(f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -338,31 +413,64 @@ private fun Picture(f: Item, modifier: Modifier, small: Boolean = false) = Box(m
     )
 }
 
+@Composable
+private fun star(full: Boolean) = if (full) rememberVectorPainter(Icons.Default.Star) else painterResource(R.drawable.ic_star_border)
+
+@Composable
+private fun Choice(words: String, icon: Painter, act: () -> Unit) =
+    ListItem({ Text(words) }, Modifier.clickable(role = Role.Button, onClick = act), leadingContent = { Icon(icon, null) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent))
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FolderSheet(d: Folder, m: Model, close: () -> Unit) = ModalBottomSheet(close) {
+    Column(Modifier.navigationBarsPadding()) {
+        ListItem(
+            { Text(d.name, maxLines = 2, overflow = TextOverflow.Ellipsis) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            leadingContent = { Icon(painterResource(R.drawable.ic_folder), null, Modifier.size(40.dp), tint(d)) }, supportingContent = { Text("${count(d.files)} · ${size(d.bytes)}") },
+        )
+        HorizontalDivider()
+        Choice("Open", painterResource(R.drawable.ic_folder)) { close(); m.go(Place("folder", d.path)) }
+        Choice("Rename", rememberVectorPainter(Icons.Default.Edit)) { close(); m.asking = Asking.RenameFolder(d) }
+        Choice("Delete", rememberVectorPainter(Icons.Default.Delete)) { close(); m.asking = Asking.DeleteFolder(d) }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ItemSheet(f: Item, m: Model, close: () -> Unit, save: () -> Unit) = ModalBottomSheet(close) {
-    val clear = ListItemDefaults.colors(containerColor = Color.Transparent)
-    @Composable fun Choice(words: String, icon: Painter, act: () -> Unit) =
-        ListItem({ Text(words) }, Modifier.clickable(role = Role.Button) { close(); act() }, leadingContent = { Icon(icon, null) }, colors = clear)
+    @Composable fun Do(words: String, icon: Painter, act: () -> Unit) = Choice(words, icon) { close(); act() }
+    val one = listOf(f)
     Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         ListItem(
-            { Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis) }, colors = clear, leadingContent = { Picture(f, Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)), small = true) },
-            supportingContent = { Text("${about(f)}\n${if (f.folder == "/") "Not in a folder" else "In ${f.folder.trim('/')}"}") },
+            { Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent), leadingContent = { Picture(f, Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)), small = true) },
+            supportingContent = {
+                Text(listOfNotNull(about(f), if (f.folder == "/") "Not in a folder" else "In ${f.folder.trim('/')}", f.tags.joinToString(" ") { "#$it" }.ifEmpty { null }, f.note).joinToString("\n"))
+            },
         )
         HorizontalDivider()
-        if (m.viewing == null) Choice("Open", painterResource(R.drawable.ic_file)) { m.open(f) }
-        if (f.complete) {
-            Choice("Share", rememberVectorPainter(Icons.Default.Share)) { m.hand(f, After.Share) }
-            Choice("Save a copy", painterResource(R.drawable.ic_save), save)
+        if (m.place.view == "trash" && m.viewing == null) {
+            Do("Restore", painterResource(R.drawable.ic_restore)) { m.restore(one) }
+            Do("Delete for good", rememberVectorPainter(Icons.Default.Delete)) { m.asking = Asking.DeleteForever(one) }
+            return@Column
         }
-        if (m.place != Place("folder", f.folder)) Choice("Show in its folder", painterResource(R.drawable.ic_folder)) { m.viewing = null; m.go(Place("folder", f.folder)) }
+        if (m.viewing == null) Do("Open", painterResource(R.drawable.ic_file)) { m.open(f) }
+        if (f.complete) {
+            Do("Share", rememberVectorPainter(Icons.Default.Share)) { m.hand(f, After.Share) }
+            Do("Save a copy", painterResource(R.drawable.ic_save), save)
+        }
+        Do(if (f.favorite) "Remove from favorites" else "Add to favorites", star(f.favorite)) { m.favorite(one) }
+        Do("Rename", rememberVectorPainter(Icons.Default.Edit)) { m.asking = Asking.Rename(f) }
+        Do("Move to…", painterResource(R.drawable.ic_move)) { m.asking = Asking.Put(one, false) }
+        if (f.complete) Do("Copy to…", painterResource(R.drawable.ic_copy)) { m.asking = Asking.Put(one, true) }
+        Do("Tags and note", painterResource(R.drawable.ic_tag)) { m.asking = Asking.Tags(one) }
+        if (m.place != Place("folder", f.folder)) Do("Show in its folder", painterResource(R.drawable.ic_folder)) { m.viewing = null; m.go(Place("folder", f.folder)) }
+        Do("Move to trash", rememberVectorPainter(Icons.Default.Delete)) { m.viewing = null; m.trash(one) }
     }
 }
 
 // ---- words -------------------------------------------------------------------------------------
 
 private fun tint(d: Folder) = Color(android.graphics.Color.parseColor(d.colour))
-private fun count(n: Int) = if (n == 1) "1 file" else "$n files"
 @Composable private fun size(bytes: Long): String = Formatter.formatShortFileSize(LocalContext.current, bytes)
 @Composable private fun about(f: Item) =
     (if (f.favorite) "★ " else "") + size(f.size) + " · " + DateUtils.formatDateTime(LocalContext.current, f.date, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_ABBREV_MONTH)

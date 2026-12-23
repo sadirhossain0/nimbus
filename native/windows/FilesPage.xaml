@@ -3,6 +3,7 @@
     <UserControl.Resources>
         <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
         <BooleanToVisibilityConverter x:Key="Show" />
+        <SolidColorBrush x:Key="Picked" Color="{DynamicResource {x:Static SystemColors.AccentColorKey}}" Opacity="0.25" />
 
         <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="FontFamily" Value="{StaticResource Icons}" />
@@ -26,8 +27,8 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Back" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" /></Trigger>
+                            <Trigger Property="IsChosen" Value="True"><Setter TargetName="Back" Property="Background" Value="{DynamicResource Picked}" /></Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Back" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
                                 <Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -35,6 +36,7 @@
                 </Setter.Value>
             </Setter>
             <EventSetter Event="Click" Handler="OnCell" />
+            <EventSetter Event="GotKeyboardFocus" Handler="OnCellFocus" />
             <EventSetter Event="MouseDoubleClick" Handler="OnCellTwice" />
             <EventSetter Event="ContextMenuOpening" Handler="OnCellMenu" />
         </Style>
@@ -169,6 +171,7 @@
                     <Button x:Name="Upload" DockPanel.Dock="Right" Style="{DynamicResource AccentButtonStyle}" ToolTip="Upload files to this folder (Ctrl+O)" AutomationProperties.Name="Upload" Click="OnUpload" VerticalAlignment="Center" Margin="8,0,0,0">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE898;" FontFamily="{StaticResource Icons}" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center" /><TextBlock Text="Upload" /></StackPanel>
                     </Button>
+                    <Button x:Name="FolderButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8F4;" ToolTip="New folder (Ctrl+Shift+N)" AutomationProperties.Name="New folder" Click="OnNewFolder" />
                     <Button x:Name="Sort" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8CB;" ToolTip="Sort" AutomationProperties.Name="Sort" Click="OnMore">
                         <Button.ContextMenu><ContextMenu x:Name="Sorts" /></Button.ContextMenu>
                     </Button>
@@ -184,6 +187,12 @@
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Content="Try again" Click="OnRefresh" />
                         <TextBlock Text="You're offline. These are your files from last time." VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </DockPanel>
+                </Border>
+                <Border x:Name="TrashNote" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,8" Padding="14,8" CornerRadius="6" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Empty trash" Click="OnEmptyTrash" />
+                        <TextBlock Text="Files stay here until you empty the trash." VerticalAlignment="Center" TextWrapping="Wrap" />
                     </DockPanel>
                 </Border>
                 <ProgressBar x:Name="Busy" DockPanel.Dock="Top" IsIndeterminate="True" Visibility="Hidden" Height="3" MinHeight="3" />
@@ -202,7 +211,13 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <Grid>
+                <Border x:Name="PickedBar" DockPanel.Dock="Bottom" Visibility="Collapsed" Padding="24,6,16,6" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                    <DockPanel>
+                        <StackPanel x:Name="PickedActs" DockPanel.Dock="Right" Orientation="Horizontal" />
+                        <TextBlock x:Name="PickedWords" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                </Border>
+                <Grid Background="Transparent" MouseLeftButtonDown="OnEmptySpace">
                     <ItemsControl x:Name="Rows" Focusable="False" SizeChanged="OnRowsSize" KeyboardNavigation.DirectionalNavigation="Contained" KeyboardNavigation.TabNavigation="Once"
                                   VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel">
                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel Margin="16,0,16,16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -219,7 +234,10 @@
                         <Button x:Name="Again" Content="Try again" Margin="0,12,0,0" HorizontalAlignment="Center" Click="OnRefresh" />
                     </StackPanel>
                     <Border x:Name="Said" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="16" Padding="16,10" CornerRadius="8" Background="#2B2B2B">
-                        <TextBlock x:Name="SaidText" Foreground="White" TextTrimming="CharacterEllipsis" />
+                        <DockPanel>
+                            <Button x:Name="Undo" DockPanel.Dock="Right" Content="Undo" Click="OnUndo" Foreground="White" Background="#444444" BorderBrush="#555555" Margin="16,0,0,0" Visibility="Collapsed" />
+                            <TextBlock x:Name="SaidText" Foreground="White" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        </DockPanel>
                     </Border>
                     <Border x:Name="DropHere" Visibility="Collapsed" IsHitTestVisible="False" BorderThickness="3" CornerRadius="8" Margin="4" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" />
                 </Grid>

@@ -41,5 +41,13 @@ adb shell am start -W -n "$ID/app.nimbus.preview.MainActivity" --ez demo true
 see "Sign in to Nimbus"; tap "Phone number"; adb shell input text "+15550100"; adb shell input keyevent ENTER
 see "Enter the code"; tap "Code"; adb shell input text 12345; adb shell input keyevent ENTER
 see "Camera"; shot 9-home-dark
-adb shell cmd uimode night no
+adb shell cmd uimode night no; sleep 2
+# Change things: a folder, a new name, two at once, the trash and back.
+hold() { see "$1"; adb shell input swipe $P $P 900; sleep 1; }
+tap "New"; tap "New folder"; see "Create"; adb shell input text Receipts; shot 10-new-folder; tap "Create"; see "Receipts"; shot 11-folder-made
+tap "Camera"; hold "IMG_2047.jpg"; see "1 file"; tap "IMG_2046.jpg"; see "2"; shot 12-two-chosen
+tap "Move to trash"; see "Undo"; shot 13-in-trash; tap "Undo"; see "IMG_2047.jpg"; shot 14-undone
+hold "IMG_2047.jpg"; tap "More"; shot 15-more; tap "Rename"; sleep 1; adb shell input text Harbour; shot 16-rename; tap "Rename"; see "Harbour.jpg"; shot 17-renamed
+hold "Harbour.jpg"; tap "Move"; see "Documents"; shot 18-move; tap "Documents"; tap "Move here"; sleep 2; shot 19-moved
+[ -z "$(where "Harbour.jpg")" ] || fail "Harbour.jpg didn't move"
 echo "All screens done"
