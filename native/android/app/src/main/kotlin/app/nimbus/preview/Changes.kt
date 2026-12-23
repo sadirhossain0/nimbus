@@ -138,10 +138,10 @@ private fun Words(title: String, label: String, now: String, yes: String, close:
     val fine = text.text.isNotBlank() && text.text.trim() != now
     val go = { if (fine) { close(); act(text.text.trim()) } }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
     AlertDialog(
         close, title = { Text(title) },
         text = {
+            LaunchedEffect(Unit) { focus.requestFocus() }
             Column {
                 if (about != null) Text(about, Modifier.padding(bottom = 12.dp))
                 OutlinedTextField(
