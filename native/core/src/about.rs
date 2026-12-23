@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -133,6 +134,16 @@ fn keep_pin(change: impl FnOnce(&mut Settings)) -> Result<(), String> {
     *s = new;
     Ok(())
 }
+/// Whoever is here knew the PIN, or the system said it's them.
+static UNLOCKED: AtomicBool = AtomicBool::new(false);
+pub fn unlocked() {
+    UNLOCKED.store(true, Relaxed);
+}
+/// The app waits for its PIN: then nothing else gives files away either.
+pub fn locked() -> bool {
+    let s = settings();
+    s.lock_on_open && s.pin.is_some() && !UNLOCKED.load(Relaxed)
+}
 /// An error says what to tell the person.
 pub fn pin_check(pin: &str) -> Result<(), String> {
     // One try at a time, or the wait could be gone around.
@@ -152,6 +163,7 @@ pub fn pin_check(pin: &str) -> Result<(), String> {
             p.until = if p.wrong < PIN_TRIES { 0 } else { now() + (30_000i64 << (p.wrong - PIN_TRIES).min(7)).min(3_600_000) };
         })?;
     }
+    UNLOCKED.fetch_or(right, Relaxed);
     if right { Ok(()) } else { Err("That PIN isn't right.".into()) }
 }
 /// `pin` is the one there is. Without a `new` one there's none any more, and nothing asks for it.
@@ -164,6 +176,7 @@ pub fn pin_set(pin: Option<&str>, new: Option<&str>) -> Result<(), String> {
         let salt: String = crate::telegram::random::<16>().iter().map(|b| format!("{b:02x}")).collect();
         Pin { hash: pin_hash(n, &salt), salt, wrong: 0, until: 0 }
     });
+    unlocked();
     keep_pin(|s| {
         if made.is_none() {
             (s.lock_on_open, s.protect, s.biometric) = (false, false, false);

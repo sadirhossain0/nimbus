@@ -117,7 +117,7 @@ fn wanted(s: &Shot, c: &Chosen) -> bool {
     }
     if is_screen(dir) { c.screenshots } else { dir.split('/').next().is_some_and(|p| p.eq_ignore_ascii_case("DCIM")) }
 }
-fn numbered(name: &str, n: usize) -> String {
+pub(super) fn numbered(name: &str, n: usize) -> String {
     match name.rsplit_once('.') {
         Some((a, b)) if !a.is_empty() => format!("{a} ({n}).{b}"),
         _ => format!("{name} ({n})"),
