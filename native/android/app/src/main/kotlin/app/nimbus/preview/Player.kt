@@ -113,7 +113,8 @@ fun FilmPage(m: Model, tiny: Boolean, more: (Item) -> Unit) {
         Modifier.fillMaxSize().background(Color.Black).pointerInput(d) {
             detectTapGestures(onTap = { bars = !bars; used++ }, onDoubleTap = { p ->
                 val by = when { p.x < size.width * .4f -> -10; p.x > size.width * .6f -> 10; else -> 0 }
-                if (by == 0) d.toggle() else { d.jump(d.at + by); skipped = by }
+                // Paused, the bars stay: a still picture alone doesn't say why.
+                if (by == 0) { d.toggle(); bars = true; used++ } else { d.jump(d.at + by); skipped = by }
             })
         },
         Alignment.Center,

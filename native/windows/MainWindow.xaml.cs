@@ -472,6 +472,12 @@ public partial class MainWindow : Window
             Place videos = new("videos"), music = new("music");
             FilesPage.Go(videos);
             await At(videos);
+            // Renamed above; its subtitles are found by its name.
+            await Engine.Ask("rename", new { key = Files()[0].Id, name = "Morning walk.mp4" });
+            FilesPage.Go(music);
+            await At(music);
+            FilesPage.Go(videos);
+            await At(videos);
             await FilesPage.Open(Files()[0]);
             var film = FilesPage.Films;
             await Ready(() => film.Trouble != "" || film.Deck is { Ready: true, At: > 1.5 }, "the video");
