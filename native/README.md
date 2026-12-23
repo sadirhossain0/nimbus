@@ -104,6 +104,14 @@ Linux systems ask for it over MPRIS (`linux/src/files/outside.rs`), Windows has 
 
 A small video window stays over the others on Windows. On Linux only the person can ask for that (Super and right click, "Always on Top"): GNOME doesn't let an app do it.
 
+## Videos a system can't play
+
+Linux (GStreamer) and Android play nearly everything themselves. Macs open only MP4 and MOV, and Windows has no Dolby or DTS sound and lacks some codecs. There, the engine converts a film while it plays (`core/src/client/convert.rs`), with an [ffmpeg](https://ffmpeg.org) that comes beside the app as a program of its own (GPL, its notice next to it; `desktop/fetch-engine.cjs` gets and checks it).
+
+The player gets a list of pieces a few seconds long (HLS), so it knows the length and can jump anywhere before any of it is converted. If only the box or the sound is the trouble, the picture is taken over as it is, which costs next to nothing. Everything stays in memory. On Windows these play in `windows/Reel.cs` with the system's newer player: WPF's own can't open such a list.
+
+Try it: `NIMBUS_FFMPEG=/usr/bin/ffmpeg cargo test --features demo --test convert -- --ignored`. `odd.sh` makes films for the walks.
+
 ## The map
 
 The engine finds where photos were taken and groups them for a zoom level (`core/src/client/place.rs`); each app draws them on its system's own map. That's MapKit on Mac, libshumate on Linux and [MapLibre Native](https://github.com/maplibre/maplibre-native) on Android. WPF has no map, so Windows shows `windows/map/` in WebView2, with a copy of [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) 4.7.1 (its licence is next to it).
