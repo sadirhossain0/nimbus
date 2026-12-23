@@ -9,8 +9,9 @@ fail() { shot failed; echo "FAILED: $1"; adb logcat -d -b crash -t 60 || true; e
 where() {
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
   adb exec-out cat /sdcard/ui.xml | python3 -c '
-import re, sys
+import html, re, sys
 for node in re.findall(r"<node [^>]*>", sys.stdin.read()):
+    node = html.unescape(node)
     if re.search(r"(text|content-desc)=\"" + re.escape(sys.argv[1]), node):
         a, b, c, d = map(int, re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node).groups())
         print((a + c) // 2, (b + d) // 2); break' "$1"
@@ -22,11 +23,14 @@ adb install -r "$1" >/dev/null
 adb logcat -c || true
 adb shell am start -W -n "$ID/app.nimbus.preview.MainActivity" --ez demo true
 see "Sign in to Nimbus"; shot 1-sign-in
+tap "Use a QR code"; see "QR code"; shot 1b-qr; tap "Use a phone number"
 tap "Phone number"; adb shell input text "+15550100"; adb shell input keyevent ENTER
 see "Enter the code"; tap "Code"; adb shell input text 9; adb shell input keyevent ENTER
 see "That code isn"; shot 2-wrong-code; tap "OK"
 tap "9"; adb shell input keyevent DEL; adb shell input text 12345; adb shell input keyevent ENTER
-see "Camera"; shot 3-home
+see "Camera"; see "What's new"; shot 3-home
+# A newer version: what changed in it, and not being told again.
+tap "What's new"; see "Skip this version"; shot 3b-newer; tap "Skip this version"; see "Camera"
 adb shell input swipe 150 450 150 100 600; see "IMG_2047.jpg"; shot 3-home-recent
 adb shell input swipe 150 150 150 550 600; tap "Camera"; see "IMG_2046.jpg"; shot 4-folder
 adb shell input keyevent BACK; tap "Photos"; sleep 2; shot 5-photos
@@ -64,4 +68,10 @@ MINE="content://media/external/images/media/$ROW"
 send() { adb shell am start -n "$ID/app.nimbus.preview.MainActivity" -a android.intent.action.SEND -d "$MINE" -t image/png --eu android.intent.extra.STREAM "$MINE" --grant-read-uri-permission >/dev/null; }
 send; see "Mine.png"; shot 24-shared; send; see "Replace"; shot 25-taken; tap "Replace"; sleep 3
 tap "More for Mine.png"; tap "Details"; see "Dimensions"; adb shell input swipe 150 500 150 150 400; see "Earlier versions"; shot 26-versions
+adb shell input keyevent BACK; sleep 1; tap "Home"; tap "Menu"; tap "Settings"; see "Appearance"; shot 27-settings
+tap "Dark"; tap "Green"; sleep 1; shot 28-settings-green
+adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; sleep 1; shot 29-settings-below
+tap "What's new"; shot 30-whats-new; adb shell input keyevent BACK
+tap "Report a problem"; see "What were you doing"; shot 31-report; adb shell input keyevent BACK
+adb shell input keyevent BACK; see "Camera"; shot 32-home-green
 echo "All screens done"

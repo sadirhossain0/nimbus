@@ -126,6 +126,14 @@ fun Files(m: Model) {
                         }
                     }
                 }
+                AnimatedVisibility(m.newer != null) {
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(m.newer?.let { "Nimbus ${it.version} is available." }.orEmpty(), Modifier.weight(1f).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
+                            TextButton({ m.pages.add(Page.Newer) }) { Text("What's new") }
+                        }
+                    }
+                }
                 Chips(m)
                 PullToRefreshBox(m.refreshing && m.loaded, m::refresh, Modifier.fillMaxSize()) { Body(m, touch) }
             }
@@ -144,6 +152,7 @@ fun Files(m: Model) {
         }
     }
     m.viewing?.let { (photos, first) -> Viewer(m, photos, first, more = { sheet = it }) }
+    AnimatedContent(m.pages.lastOrNull(), transitionSpec = { fadeIn() + slideInVertically { it / 12 } togetherWith fadeOut() }, label = "page") { if (it != null) Pages(m, it) }
     m.asking?.let { Ask(it, m) }
 }
 
@@ -208,15 +217,14 @@ private fun Bar(m: Model, filter: () -> Unit) {
                     if (m.place.view == "trash") DropdownMenuItem({ Text("Empty trash") }, { menu = false; m.asking = Asking.DeleteForever(null) }, enabled = m.listing.files.isNotEmpty())
                     if (m.place.view != "home") DropdownMenuItem({ Text("Choose all") }, { menu = false; m.chooseAll() }, enabled = m.listing.files.isNotEmpty())
                     DropdownMenuItem({ Text("Refresh") }, { menu = false; m.refresh() })
+                    DropdownMenuItem({ Text("Settings") }, { menu = false; m.pages.add(Page.Settings) })
+                    DropdownMenuItem({ Text("Report a problem") }, { menu = false; m.pages.add(Page.Report) })
                     DropdownMenuItem({ Text("Sign out") }, { menu = false; leaving = true })
                 }
             }
         },
     )
-    if (leaving) AlertDialog(
-        { leaving = false }, title = { Text("Sign out of this device?") }, text = { Text("Your files stay in Telegram.") },
-        confirmButton = { TextButton({ leaving = false; m.signOut() }) { Text("Sign out") } }, dismissButton = { TextButton({ leaving = false }) { Text("Cancel") } },
-    )
+    if (leaving) Leaving(m) { leaving = false }
 }
 
 /** What can be done with the chosen files. */

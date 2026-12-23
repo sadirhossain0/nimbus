@@ -13,6 +13,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -29,7 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
@@ -49,12 +50,14 @@ class MainActivity : ComponentActivity() {
         model.start(demo = intent.getBooleanExtra("demo", false))
         if (state == null) takeShared(intent)
         setContent {
-            val dark = isSystemInDarkTheme()
+            val dark = when (model.wear.theme) { "light" -> false; "dark" -> true; else -> isSystemInDarkTheme() }
+            // The clock and the battery on top have to be readable on the chosen theme too.
+            LaunchedEffect(dark) { SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }.let { enableEdgeToEdge(it, it) } }
             val colors = when {
                 Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
                 else -> if (dark) darkColorScheme() else lightColorScheme()
             }
-            MaterialTheme(colors) {
+            MaterialTheme(model.wear.on(colors, dark)) {
                 Surface(Modifier.fillMaxSize()) {
                     AnimatedContent(when (model.step) { Step.Loading -> 0; Step.Files -> 2; else -> 1 }, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") {
                         when (it) {
@@ -117,6 +120,7 @@ private fun SignIn(m: Model) {
     // Not saved: the system would write a password to disk.
     var secret by remember(m.step) { mutableStateOf("") }
     val (title, text, label) = when (m.step) {
+        Step.Qr -> Triple("Sign in with your phone", "In Telegram on your phone, open Settings, Devices, Link Desktop Device, and point it at this code.", "")
         Step.Code -> Triple("Enter the code", "Telegram sent a code to your Telegram app.", "Code")
         Step.Password -> Triple("Enter your password", "Your account has two-step verification." + (m.hint?.let { " Hint: $it" } ?: ""), "Telegram password")
         else -> Triple("Sign in to Nimbus", "Use the phone number of your Telegram account.", "Phone number, like +1 555 0100")
@@ -138,6 +142,14 @@ private fun SignIn(m: Model) {
             Image(painterResource(R.mipmap.ic_launcher_fg), null, Modifier.size(96.dp).align(Alignment.CenterHorizontally))
             Text(title, style = MaterialTheme.typography.headlineSmall)
             Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (m.step == Step.Qr) {
+                // The screen stays on: whoever scans it doesn't touch this one.
+                val view = LocalView.current
+                DisposableEffect(view) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
+                Dots(m.dots, Modifier.widthIn(max = 280.dp).fillMaxWidth().align(Alignment.CenterHorizontally))
+                TextButton(m::otherNumber, Modifier.fillMaxWidth()) { Text("Use a phone number") }
+                return@Column
+            }
             OutlinedTextField(
                 value, { if (m.step == Step.Phone) phone = it else secret = it }, Modifier.fillMaxWidth(), enabled = !m.busy, singleLine = true, label = { Text(label) },
                 visualTransformation = if (m.step == Step.Password) PasswordVisualTransformation() else VisualTransformation.None,
@@ -145,7 +157,8 @@ private fun SignIn(m: Model) {
                 keyboardActions = KeyboardActions(onDone = { next() }),
             )
             Button(next, Modifier.fillMaxWidth(), enabled = !m.busy && value.isNotBlank()) { Text(if (m.busy) "One moment…" else if (m.step == Step.Phone) "Next" else "Sign in") }
-            if (m.step != Step.Phone) TextButton(m::otherNumber, Modifier.fillMaxWidth(), enabled = !m.busy) { Text("Use another number") }
+            if (m.step == Step.Phone) TextButton(m::useQr, Modifier.fillMaxWidth(), enabled = !m.busy) { Text("Use a QR code") }
+            else TextButton(m::otherNumber, Modifier.fillMaxWidth(), enabled = !m.busy) { Text("Use another number") }
         }
     }
 }

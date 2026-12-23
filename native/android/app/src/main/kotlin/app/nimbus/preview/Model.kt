@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class Step { Loading, Phone, Code, Password, Files }
+enum class Step { Loading, Phone, Qr, Code, Password, Files }
 
 data class Folder(val path: String, val name: String, val files: Int, val bytes: Long, val colour: String)
 data class Item(
@@ -91,6 +91,19 @@ class Model(private val app: Application) : AndroidViewModel(app) {
     /** The photos to swipe through in the viewer, and the one it opened with. */
     var viewing by mutableStateOf<Pair<List<Item>, Int>?>(null)
 
+    /** Screens over the files; the last one is on top. */
+    val pages = mutableStateListOf<Page>()
+    var wear by mutableStateOf(Wear()); private set
+    var version by mutableStateOf(""); private set
+    var newer by mutableStateOf<Newer?>(null); private set
+    var checking by mutableStateOf(false); private set
+    /** Someone asked, and there's nothing newer. */
+    var newest by mutableStateOf(false); private set
+    var kept by mutableStateOf<Long?>(null); private set
+    /** The code to scan: rows of 0 and 1. */
+    var dots by mutableStateOf<List<String>>(emptyList()); private set
+    private var scanning: Job? = null
+
     private val likes = app.getSharedPreferences("likes", Context.MODE_PRIVATE)
     var grid by mutableStateOf(likes.getBoolean("grid", false)); private set
     var sort by mutableStateOf(likes.getString("sort", null) ?: "newest"); private set
@@ -111,6 +124,8 @@ class Model(private val app: Application) : AndroidViewModel(app) {
         if (started) return
         started = true
         this.demo = demo
+        // Before the first screen, so it doesn't change its colours a moment later.
+        runCatching { wear = Wear(Engine.now("settings", "at" to File(app.filesDir, "settings.json").path) as JSONObject) }
         viewModelScope.launch {
             val saved = if (demo) null else withContext(Dispatchers.IO) { keep.signIn }
             // An unreadable saved sign-in shouldn't stop a new one.
@@ -140,7 +155,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
         if (!demo) keep.signIn = null
         Pictures.forget()
         before.clear()
-        place = Place("home"); listing = Listing(); listed = null; overview = Overview(); query = null; picks = Picks(); understood = emptyList(); unfinished = emptyList(); details = null; viewing = null; asking = null; chosen = emptyMap()
+        place = Place("home"); listing = Listing(); listed = null; overview = Overview(); query = null; picks = Picks(); understood = emptyList(); unfinished = emptyList(); details = null; viewing = null; asking = null; chosen = emptyMap(); newer = null; pages.clear()
         loaded = false; offline = false; account = ""
         step = Step.Phone
         // Starting without a sign-in also empties what's kept of the last one.
@@ -162,20 +177,89 @@ class Model(private val app: Application) : AndroidViewModel(app) {
         busy = true
         viewModelScope.launch {
             guarded {
-                val a = Engine.ask(call, *fields) as JSONObject
-                when (a.getString("step")) {
-                    "code" -> step = Step.Code
-                    "password" -> { hint = a.optString("hint").takeUnless { a.isNull("hint") }; step = Step.Password }
-                    "done" -> { save(a); enter(false) }
-                }
+                next(Engine.ask(call, *fields) as JSONObject)
             }
             busy = false
+        }
+    }
+    private fun next(a: JSONObject) {
+        when (a.getString("step")) {
+            "code" -> step = Step.Code
+            "password" -> { hint = a.optString("hint").takeUnless { a.isNull("hint") }; step = Step.Password }
+            "done" -> { save(a); enter(false) }
         }
     }
     fun sendCode(phone: String) = signingIn("sendCode", "phone" to phone)
     fun code(code: String) = signingIn("code", "code" to code)
     fun password(password: String) = signingIn("password", "password" to password)
-    fun otherNumber() { step = Step.Phone }
+    fun otherNumber() { scanning?.cancel(); step = Step.Phone }
+
+    /** Shows a code, and asks every few seconds whether it was scanned. Each code works for half a minute. */
+    fun useQr() {
+        dots = emptyList()
+        step = Step.Qr
+        scanning?.cancel()
+        scanning = viewModelScope.launch {
+            val fine = guarded {
+                while (step == Step.Qr) {
+                    val a = Engine.ask("qr") as JSONObject
+                    if (step != Step.Qr) return@guarded
+                    if (a.getString("step") != "qr") { next(a); return@guarded }
+                    dots = a.getJSONArray("dots").words()
+                    delay(3000)
+                }
+            }
+            if (!fine && step == Step.Qr) step = Step.Phone
+        }
+    }
+
+    // ---- settings, versions and problems ---------------------------------------------------
+
+    fun set(name: String, value: Any) { viewModelScope.launch { guarded { wear = Wear(Engine.ask("settings", "set" to JSONObject().put(name, value)) as JSONObject) } } }
+    fun countKept(clear: Boolean) { viewModelScope.launch { guarded { kept = (Engine.ask("kept", "clear" to clear) as JSONObject).getLong("bytes") } } }
+
+    /** Once the files are on screen: the notes after an update, and a look for a newer version twice a day. */
+    private fun opened() {
+        viewModelScope.launch {
+            try {
+                val a = Engine.ask("about", "opened" to true) as JSONObject
+                version = a.getString("version")
+                if (a.getBoolean("updated") && !demo) pages.add(Page.WhatsNew(version, notes(a.getJSONArray("notes"))))
+                // Nobody asked for this one, so a problem with it isn't shown.
+                if (a.getBoolean("due")) lookForNewer(a, false)
+            } catch (e: Engine.Problem) { }
+        }
+    }
+    fun whatsNew() { viewModelScope.launch { guarded { pages.add(Page.WhatsNew(version, notes((Engine.ask("about") as JSONObject).getJSONArray("notes")))) } } }
+
+    private suspend fun lookForNewer(about: JSONObject, asked: Boolean): Boolean {
+        val answer = if (demo) "demo" else withContext(Dispatchers.IO) {
+            val c = java.net.URL(about.getString("ask")).openConnection() as java.net.HttpURLConnection
+            try {
+                c.connectTimeout = 20_000; c.readTimeout = 20_000
+                c.setRequestProperty("User-Agent", "Nimbus"); c.setRequestProperty("Accept", "application/vnd.github+json")
+                if (c.responseCode != 200) throw IOException("${c.responseCode}")
+                c.inputStream.bufferedReader().readText()
+            } catch (e: IOException) {
+                throw Engine.Problem("Couldn't check for a new version. Try again later.", "UPDATE ${e.message?.takeIf { it.length == 3 } ?: e.javaClass.simpleName}", false)
+            } finally { c.disconnect() }
+        }
+        val a = Engine.ask("releases", "answer" to answer) as JSONObject
+        val there = a.getBoolean("newer")
+        newer = if (there && (asked || !a.getBoolean("skipped"))) Newer(a) else null
+        return there
+    }
+    fun checkForNewer() {
+        if (checking) return
+        checking = true; newest = false
+        viewModelScope.launch {
+            guarded { if (lookForNewer(Engine.ask("about") as JSONObject, true)) pages.add(Page.Newer) else newest = true }
+            checking = false
+        }
+    }
+    fun skip(version: String) { newer = null; set("skipped", version) }
+    suspend fun report(note: String): JSONObject? =
+        runCatching { Engine.ask("report", "note" to note, "system" to "Android ${Build.VERSION.RELEASE}, ${device()}", "language" to java.util.Locale.getDefault().toLanguageTag()) as JSONObject }.getOrNull()
 
     // ---- loading ---------------------------------------------------------------------------
 
@@ -184,6 +268,7 @@ class Model(private val app: Application) : AndroidViewModel(app) {
         loaded = known
         step = Step.Files
         if (known) show()
+        opened()
         refresh()
     }
 
@@ -492,6 +577,6 @@ private fun item(a: JSONObject) = Item(
     a.getBoolean("favorite"), a.getBoolean("hasThumb"), if (a.isNull("seconds")) 0 else a.getInt("seconds"), a.getBoolean("complete"),
     a.getJSONArray("tags").words(), if (a.isNull("note")) null else a.getString("note"),
 )
-private fun <T> JSONArray.map(f: (JSONObject) -> T): List<T> = (0 until length()).map { f(getJSONObject(it)) }
-private fun JSONArray.words(): List<String> = (0 until length()).map { getString(it) }
+internal fun <T> JSONArray.map(f: (JSONObject) -> T): List<T> = (0 until length()).map { f(getJSONObject(it)) }
+internal fun JSONArray.words(): List<String> = (0 until length()).map { getString(it) }
 fun count(n: Int) = if (n == 1) "1 file" else "$n files"

@@ -13,11 +13,14 @@ object Engine {
     class Problem(message: String, val code: String, val signedOut: Boolean) : Exception(message)
 
     /** Null values are left out. Returns what's under "ok". */
-    suspend fun ask(call: String, vararg fields: Pair<String, Any?>): Any? = withContext(Dispatchers.IO) {
+    suspend fun ask(call: String, vararg fields: Pair<String, Any?>): Any? = withContext(Dispatchers.IO) { now(call, *fields) }
+
+    /** Only for what doesn't wait for anything, before there's a screen. */
+    fun now(call: String, vararg fields: Pair<String, Any?>): Any? {
         val request = JSONObject().put("call", call)
         for ((k, v) in fields) request.put(k, v)
         val answer = JSONObject(call(request.toString()))
         if (answer.has("error")) throw Problem(answer.getString("error"), answer.optString("code"), answer.optBoolean("signedOut"))
-        answer.opt("ok").takeUnless { it == JSONObject.NULL }
+        return answer.opt("ok").takeUnless { it == JSONObject.NULL }
     }
 }
