@@ -79,7 +79,8 @@ enum Shots {
         await model.upload([mine])
         need(model.entries.count == were + 1 && model.trouble == nil, "the upload isn't listed")
         for e in model.entries where e.name == "Upload test.txt" { await model.open(e) }
-        need(model.trouble == nil, "opening failed")
+        need(model.trouble == nil && model.reading, "opening failed")
+        model.back()
         await shot("7-after-upload")
 
         // Changing things. Each window is shown once; what it would do is asked of the model.

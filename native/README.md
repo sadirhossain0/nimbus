@@ -88,4 +88,8 @@ Linux needs GStreamer with its "good" plugins and libav for playing. On Android,
 
 PDFs are drawn by the system on Android (`PdfRenderer`), Mac (PDFKit) and Windows (`Windows.Data.Pdf`), and by [hayro](https://github.com/LaurenzV/hayro) on Linux. Android can't open PDFs with a password itself, so those go to another app.
 
-RAR archives are read with the UnRAR source by Alexander Roshal. Its licence allows using it for free to read RAR archives, but not to recreate the RAR compression, and it doesn't fit together with the GPL. So don't add GPL libraries (like Poppler) to these apps.
+RAR archives are read with the UnRAR source by Alexander Roshal, through the `unrar` crate. Its licence asks for this paragraph to be included wherever it's used:
+
+> UnRAR source code may be used in any software to handle RAR archives without limitations free of charge, but cannot be used to develop RAR (WinRAR) compatible archiver and to re-create RAR compression algorithm, which is proprietary. Distribution of modified UnRAR source code in separate form or as a part of other software is permitted, provided that full text of this paragraph, starting from "UnRAR source code" words, is included in license, or in documentation if license is not available, and in source code comments of resulting package.
+
+That doesn't fit together with the GPL, so don't add GPL libraries (like Poppler) to these apps.

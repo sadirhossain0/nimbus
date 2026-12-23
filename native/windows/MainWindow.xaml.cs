@@ -286,6 +286,11 @@ public partial class MainWindow : Window
                 for (var i = 0; i < 100 && FilesPage.Shown != (place, words); i++) await Task.Delay(50);
                 Need(FilesPage.Shown == (place, words) && last == null, $"never got to {place.Title} {words}");
             }
+            async Task Ready(Func<bool> what, string name)
+            {
+                for (var i = 0; i < 100 && !what(); i++) await Task.Delay(50);
+                Need(what() && last == null, $"never got to {name}");
+            }
             Place home = new("home"), camera = new("folder", "/Camera"), documents = new("folder", "/Documents");
             await At(home);
             Need(FilesPage.Entries.Count == 17, $"the first page has {FilesPage.Entries.Count}");
@@ -318,7 +323,8 @@ public partial class MainWindow : Window
             await FilesPage.Send([mine]);
             Need(FilesPage.Entries.Count == were + 1 && last == null, "the upload isn't listed");
             await FilesPage.Open(FilesPage.Entries.First(x => x.Name == "Upload test.txt"));
-            Need(last == null, "opening failed");
+            await Ready(() => FilesPage.Read.Page is TextBox { Text: "hello" }, "the uploaded text");
+            FilesPage.Read.Back();
             await Shot("7-after-upload");
 
             // Changing things, through the same windows a person gets.
@@ -399,11 +405,6 @@ public partial class MainWindow : Window
             await At(camera);
             var photos = Files();
             // One photo: next, turned, edited, a slideshow.
-            async Task Ready(Func<bool> what, string name)
-            {
-                for (var i = 0; i < 100 && !what(); i++) await Task.Delay(50);
-                Need(what() && last == null, $"never got to {name}");
-            }
             var viewer = FilesPage.Photo;
             await FilesPage.Open(photos[0]);
             await Ready(() => viewer.IsVisible && viewer.IsReady, "the photo");
