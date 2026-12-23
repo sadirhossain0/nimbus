@@ -186,7 +186,7 @@ impl Ui {
             Ok(s) => s,
             Err(p) => return self.trouble(p),
         };
-        let page = adw::PreferencesPage::new();
+        let page = adw::PreferencesPage::builder().title("General").icon_name("emblem-system-symbolic").build();
         let group = |title: &str| {
             let g = adw::PreferencesGroup::builder().title(title).build();
             page.add(&g);
@@ -326,6 +326,7 @@ impl Ui {
         g.add(&press("Keyboard shortcuts", "", Box::new(|ui, _| ui.keys())));
         g.add(&press("Report a problem", "You see everything before it's sent", Box::new(|ui, _| ui.report())));
         d.add(&page);
+        self.backup_page(&d);
         d.present(Some(&self.window));
     }
 

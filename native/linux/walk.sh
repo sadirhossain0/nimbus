@@ -4,8 +4,8 @@
 # Needs xvfb, xdotool, imagemagick and dbus. The window's title says where it is.
 set -euo pipefail; ALL=()
 if [ -z "${WALKING:-}" ]; then
-  # Nine parts, each with a computer of its own, so it's done sooner.
-  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8 9; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; done; done
+  # Ten parts, each with a computer of its own, so it's done sooner.
+  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8 9 10; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; done; done
   for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
   exit ${BAD:-0}
 fi
@@ -17,6 +17,9 @@ mkdir -p "$HOME_DIR/config/app.nimbus.cloud.Preview"
 # The ninth part is someone with a PIN: 2580.
 [ $HALF = 9 ] && LIKES=$(python3 -c 'import hashlib,json; print(json.dumps({"autoUpdate": False, "lockOnOpen": True, "protect": True, "pin": {"salt": "ab", "hash": hashlib.pbkdf2_hmac("sha256", b"2580", b"ab", 150000).hex()}}))')
 echo "$LIKES" > "$HOME_DIR/config/app.nimbus.cloud.Preview/settings.json"
+# The tenth part has a folder to back up, and a drive.
+export NIMBUS_PICK="$HOME_DIR/Papers:$HOME_DIR/Drive"; mkdir -p "$HOME_DIR/Papers/Letters" "$HOME_DIR/Drive"
+echo "Dear Sam" > "$HOME_DIR/Papers/Letters/Sam.txt"; echo "1 kg apples" > "$HOME_DIR/Papers/Shopping.txt"
 "$1" --demo > "$OUT/log-$LOOK-$HALF.txt" 2>&1 & APP=$!
 trap 'kill $APP 2>/dev/null || true; rm -rf "$HOME_DIR"' EXIT
 shot() { sleep 1.3; import -window root "$OUT/$LOOK-$1.png"; }
@@ -92,6 +95,14 @@ xdotool mousemove 829 28 click 1; sleep 0.8; xdotool type "wrong"; key Return; s
 ls "$XDG_CACHE_HOME/app.nimbus.cloud.Preview"; key ctrl+comma; sleep 0.6; xdotool mousemove 540 400 click --repeat 5 5; shot 123-protection; key Escape
 fi
 if [ $HALF = 9 ]; then :
+elif [ $HALF = 10 ]; then
+# Settings, Backup: a folder that's kept up to date, and a copy of the library on another drive.
+key ctrl+comma; xdotool mousemove 590 63 click 1; shot 120-backup
+xdotool mousemove 748 131 click 1; sleep 7; shot 121-backed-up
+xdotool mousemove 736 296 click 1; sleep 1.5; shot 122-copy-sure; key Return; sleep 6; shot 123-copied
+[ "$(cat "$HOME_DIR/Drive/Nimbus library/Backups/Papers/Letters/Sam.txt")" = "Dear Sam" ] || { shot failed; echo "The backup or the copy isn't there"; exit 1; }
+xdotool mousemove 400 230 click 1; shot 124-more
+key Escape
 elif [ $HALF = 3 ]; then
 shot 28-updated; key Escape; shot 29-newer-banner
 key ctrl+comma; shot 30-settings; xdotool mousemove 655 349 click 1; sleep 0.5; shot 31-green; key Escape

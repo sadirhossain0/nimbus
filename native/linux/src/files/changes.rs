@@ -392,7 +392,7 @@ impl Ui {
         });
     }
     /// Every folder, each a little further in than the one it's in. `from`: where new folders go at first, and whether that one can be picked too.
-    pub(super) fn pick_folder(self: &Rc<Self>, title: &str, words: &str, from: Option<(String, bool)>, then: impl Fn(&Rc<Ui>, &str) + 'static) {
+    pub(crate) fn pick_folder(self: &Rc<Self>, title: &str, words: &str, from: Option<(String, bool)>, then: impl Fn(&Rc<Ui>, &str) + 'static) {
         let (ui, title, words) = (self.clone(), title.to_string(), words.to_string());
         glib::spawn_future_local(async move {
             let all = match simple("folders").await {

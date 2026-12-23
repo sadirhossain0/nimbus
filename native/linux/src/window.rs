@@ -102,6 +102,7 @@ impl Ui {
         ui.connect_files();
         ui.connect_about();
         ui.connect_lock();
+        ui.follow_backups();
         ui
     }
 
