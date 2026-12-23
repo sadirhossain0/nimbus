@@ -102,6 +102,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     val music = Music(app, viewModelScope, ::guarded)
     val reader = Reader(this)
     val atlas = Atlas(this)
+    val scanner = Scanner(this)
     internal fun later(work: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) { viewModelScope.launch(block = work) }
     internal fun reload() = show()
     override fun onCleared() { films.close(); music.stop() }
@@ -132,11 +133,11 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     var sort by mutableStateOf(likes.getString("sort", null) ?: "newest"); private set
 
     private val keep = Keep(app)
-    private val outside = Outside(app)
+    internal val outside = Outside(app)
     /** How many uploads run now. */
     private var sending = 0
     private var started = false
-    private var demo = false
+    internal var demo = false; private set
     private var showing: Job? = null
     private var ops = 0
     private var shared = emptyList<Uri>()
@@ -177,7 +178,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     private suspend fun signedOut() {
         if (!demo) keep.signIn = null
         Pictures.forget()
-        films.close(); music.stop(); reader.close(); atlas.forget()
+        films.close(); music.stop(); reader.close(); atlas.forget(); scanner.forget()
         before.clear()
         place = Place("home"); listing = Listing(); listed = null; overview = Overview(); query = null; picks = Picks(); understood = emptyList(); unfinished = emptyList(); details = null; viewing = null; editing = null; memories = "" to emptyList(); asking = null; chosen = emptyMap(); newer = null; pages.clear()
         loaded = false; offline = false; account = ""

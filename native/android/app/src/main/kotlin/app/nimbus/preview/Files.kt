@@ -147,12 +147,14 @@ fun Files(m: Model, tiny: Boolean = false) {
         Column(Modifier.navigationBarsPadding()) {
             Choice("Upload files", painterResource(R.drawable.ic_file)) { adding = false; pick.launch(arrayOf("*/*")) }
             Choice("Upload a folder", painterResource(R.drawable.ic_folder)) { adding = false; pickFolder.launch(null) }
+            Choice("Scan a document", painterResource(R.drawable.ic_scan)) { adding = false; m.scanner.start(m.place.folder) }
             Choice("Paste", painterResource(R.drawable.ic_paste)) { adding = false; m.paste() }
             Choice("New folder", painterResource(R.drawable.ic_new_folder)) { adding = false; m.asking = Asking.NewFolder(m.place.folder) }
         }
     }
     m.viewing?.let { (photos, first) -> Viewer(m, photos, first, snack, more = { sheet = it }) }
     m.editing?.let { Editor(it, m) }
+    if (m.scanner.open) ScanPage(m)
     if (m.reader.levels.isNotEmpty()) ReadPage(m, snack) { sheet = it }
     if (m.music.whole) NowPlaying(m)
     if (m.films.deck != null) FilmPage(m, tiny) { sheet = it }
