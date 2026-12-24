@@ -98,7 +98,7 @@ fn odd_films_are_converted() {
             assert!(head.starts_with("HTTP/1.1 200") && head.contains("video/mp2t"));
             let (p, alone) = pictures(&piece);
             assert!(alone, "{name}: piece {n} doesn't start by itself");
-            if n < long.len() - 1 { assert!((p.len() as f64 - l * 25.0).abs() <= 3.0, "{name}: piece {n} of {l} s has {} pictures", p.len()) }
+            if n < long.len() - 1 { assert!((p.len() as f64 - l * 25.0).abs() <= 3.0, "{name}: piece {n} of {l} s has {} pictures, shown from {:?} to {:?}; the one after it from {:?}", p.len(), p.iter().min(), p.iter().max(), pictures(&at(n + 1).1).0.iter().min()) }
             if n == long.len() - 2 {
                 // Made from another start, it's the same moment.
                 assert!((p[0] as i64 - end.0[0] as i64).abs() < 1000 && p.len().abs_diff(end.0.len()) < 2, "{name}: {} and {}", p[0], end.0[0]);
