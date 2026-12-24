@@ -213,6 +213,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         runCatching { wear = Wear(Engine.now("settings", "at" to File(app.filesDir, "settings.json").path) as JSONObject) }
         viewModelScope.launch {
             var saved = if (demo) null else withContext(Dispatchers.IO) { keep.signIn }
+            if (saved != null) launch(Dispatchers.IO) { runCatching { keep.clearEarlier() } }
             if (saved == null && !demo) guarded { saved = withContext(Dispatchers.IO) { keep.takeOver(app.cacheDir.path) }; if (saved != null) wearAgain() }
             // An unreadable saved sign-in shouldn't stop a new one.
             CameraBackup.give()
@@ -234,7 +235,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         true
     } catch (e: Engine.Problem) {
         if (e.signedOut) signedOut()
-        if (e.code != "CANCELLED") trouble = Trouble(e.message!!, "Nimbus Preview (Android ${Build.VERSION.RELEASE}): ${e.code}")
+        if (e.code != "CANCELLED") trouble = Trouble(e.message!!, "${app.applicationInfo.loadLabel(app.packageManager)} (Android ${Build.VERSION.RELEASE}): ${e.code}")
         false
     }
 
@@ -384,7 +385,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     }
     /** The engine fetches the new version and checks it; Android asks before it installs it. */
     fun update() {
-        if (!demo && !app.packageManager.canRequestPackageInstalls()) {
+        if (!demo && Build.VERSION.SDK_INT >= 26 && !app.packageManager.canRequestPackageInstalls()) {
             said = Said("Allow Nimbus to install new versions, then press Update again")
             runCatching { app.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
             return

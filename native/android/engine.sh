@@ -9,9 +9,9 @@ if [ "${1:-}" = --features ]; then FEATURES="jni,$2"; shift 2; fi
 BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 for abi in "$@"; do
   case "$abi" in
-    arm64-v8a) target=aarch64-linux-android; clang=aarch64-linux-android26-clang ;;
-    armeabi-v7a) target=armv7-linux-androideabi; clang=armv7a-linux-androideabi26-clang ;;
-    x86_64) target=x86_64-linux-android; clang=x86_64-linux-android26-clang ;;
+    arm64-v8a) target=aarch64-linux-android; clang=aarch64-linux-android24-clang ;;
+    armeabi-v7a) target=armv7-linux-androideabi; clang=armv7a-linux-androideabi24-clang ;;
+    x86_64) target=x86_64-linux-android; clang=x86_64-linux-android24-clang ;;
     *) echo "Unknown ABI: $abi" >&2; exit 1 ;;
   esac
   rustup target add "$target"

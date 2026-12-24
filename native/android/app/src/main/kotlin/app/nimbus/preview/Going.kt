@@ -1,5 +1,6 @@
 package app.nimbus.preview
 
+import androidx.core.content.ContextCompat
 import android.app.*
 import android.content.Context
 import android.content.Intent
@@ -39,8 +40,8 @@ object Notices {
 
     private fun show(c: Context, id: Int, channel: String, about: String, title: String, words: String, page: String?) {
         if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        manager(c).createNotificationChannel(NotificationChannel(channel, about, NotificationManager.IMPORTANCE_DEFAULT))
-        manager(c).notify(id, Notification.Builder(c, channel).setSmallIcon(R.drawable.ic_offline).setContentTitle(title).setContentText(words).setStyle(Notification.BigTextStyle().bigText(words)).setContentIntent(open(c, id, page)).setAutoCancel(true).build())
+        kindOfNotice(c, channel, about, NotificationManager.IMPORTANCE_DEFAULT)
+        manager(c).notify(id, noticeOf(c, channel).setSmallIcon(R.drawable.ic_offline).setContentTitle(title).setContentText(words).setStyle(Notification.BigTextStyle().bigText(words)).setContentIntent(open(c, id, page)).setAutoCancel(true).build())
     }
 }
 
@@ -57,7 +58,7 @@ class Going : Service() {
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
         val first = what() ?: Work("Finishing", null)
         try {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("working", "Uploads and downloads in progress", NotificationManager.IMPORTANCE_LOW))
+            kindOfNotice(this, "working", "Uploads and downloads in progress", NotificationManager.IMPORTANCE_LOW)
             if (Build.VERSION.SDK_INT >= 29) startForeground(WORKING, notice(first), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(WORKING, notice(first))
         } catch (e: RuntimeException) { stopSelf(); return START_NOT_STICKY }
         stayAwake()
@@ -78,7 +79,7 @@ class Going : Service() {
         }
         return START_NOT_STICKY
     }
-    private fun notice(w: Work) = Notification.Builder(this, "working").setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle(w.title).setContentText(w.about.ifEmpty { null })
+    private fun notice(w: Work) = noticeOf(this, "working").setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle(w.title).setContentText(w.about.ifEmpty { null })
         .setProgress(100, ((w.part ?: 0f) * 100).toInt(), w.part == null).setContentIntent(Notices.open(this, WORKING, null)).setOngoing(true).setOnlyAlertOnce(true).build()
 
     @Suppress("DEPRECATION")
@@ -108,7 +109,7 @@ class Going : Service() {
         fun screen(c: Context, on: Boolean) {
             shown = on
             // Android allows it only now, a moment after the app was on the screen.
-            if (!on && what() != null) runCatching { c.startForegroundService(Intent(c, Going::class.java)) }
+            if (!on && what() != null) runCatching { ContextCompat.startForegroundService(c, Intent(c, Going::class.java)) }
         }
     }
 }

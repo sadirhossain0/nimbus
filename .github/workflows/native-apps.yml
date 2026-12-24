@@ -4,7 +4,7 @@ name: Native apps
 
 on:
   pull_request:
-    paths: ["native/**", ".github/workflows/native-apps.yml"]
+    paths: ["native/**", "android/**", ".github/workflows/native-apps.yml"]
   workflow_dispatch:
 
 permissions:
@@ -191,3 +191,46 @@ jobs:
           unzip -l ../../Nimbus-Preview.apk | grep nimbus_core
       - uses: actions/upload-artifact@v4
         with: { name: Nimbus-Preview-Android, path: Nimbus-Preview.apk }
+
+  android-in-place:
+    # Over the app people use now, as an update would. Signed with a key that's thrown away; neither app is kept.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      NIMBUS_DEBUGGABLE: "1"
+      NIMBUS_RELEASE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17, cache: gradle }
+      - name: The current app, and the native one that replaces it
+        run: |
+          KEY=$(openssl rand -hex 16)
+          keytool -genkeypair -keystore android/nimbus-release.jks -alias nimbus -keyalg RSA -keysize 2048 -validity 100 -storepass "$KEY" -keypass "$KEY" -dname CN=Test
+          printf 'storePassword=%s\nkeyAlias=nimbus\n' "$KEY" > android/keystore.properties
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;35.0.0" > /dev/null
+          npm ci
+          android/build-apk.sh
+          cd native/android
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          ./engine.sh -- x86_64
+          # Nothing that Android 7 doesn't have, which the current app still runs on.
+          gradle -q --no-daemon -PinPlace=99.0.0 :app:lintDebug :app:assembleDebug
+          test -z "$(git status --porcelain --untracked-files=normal -- . ../../android)"
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install it over the current one
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: node native/android/in-place.mjs android/nimbus.apk native/android/app/build/outputs/apk/debug/app-debug.apk native/core/tests/vectors/carry.json
