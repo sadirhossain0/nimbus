@@ -211,10 +211,13 @@ impl Client {
     /// Once Telegram has said what there is: copies of what's gone, or was replaced, go too.
     pub(super) fn tidy_offline(&self) {
         // This list is only of what's in the library: files of a chat or a shared space are read by themselves.
-        let elsewhere = |src: &str| src.starts_with("chat:") || src.starts_with("space:");
+        let elsewhere = |src: &str| ["chat:", "space:", "share:"].iter().any(|s| src.starts_with(s));
         let there: HashSet<(String, i64)> = lock(&self.items).iter().map(|i| (i.src.clone(), i.id)).collect();
         let old: HashSet<String> = lock(&self.library).versions.iter().map(|f| f.key.clone()).collect();
         let _ = lock(&self.offline).drop_where(|f| old.contains(&f.key) || f.parts.iter().any(|p| !elsewhere(&p.0) && !there.contains(&(p.0.clone(), p.1))));
+    }
+    pub(super) fn drop_unshared(&self, there: &HashSet<(String, i64)>) {
+        let _ = lock(&self.offline).drop_where(|f| f.parts.iter().any(|p| p.0.starts_with("share:") && !there.contains(&(p.0.clone(), p.1))));
     }
     pub(super) fn forget_offline(&self) {
         let mut o = lock(&self.offline);

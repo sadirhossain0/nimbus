@@ -23,8 +23,10 @@ mod links;
 mod party;
 pub use chats::{Chat, Found, Sort as Kind, Wanted};
 mod second;
+mod shares;
 mod spaces;
 pub use party::{Line, Party};
+pub use shares::{Copy, Share};
 pub use spaces::{Shared, Space};
 pub(crate) use second::copy_title;
 pub use second::There;
@@ -462,7 +464,7 @@ impl Telegram {
         match src {
             "main" => Ok(*lock(&self.channel)),
             "saved" => Ok(None),
-            _ if src.starts_with("chat:") || src.starts_with("space:") => Ok(match self.peer(src)? {
+            _ if ["chat:", "space:", "share:"].iter().any(|s| src.starts_with(s)) => Ok(match self.peer(src)? {
                 enums::InputPeer::Channel(c) => Some((c.channel_id, c.access_hash)),
                 _ => None,
             }),
@@ -476,6 +478,9 @@ impl Telegram {
         }
         if src.starts_with("space:") {
             return lock(&self.talks).get(src).cloned().ok_or_else(|| Error::Other("This space isn't available any more.".into()));
+        }
+        if src.starts_with("share:") {
+            return lock(&self.talks).get(src).cloned().ok_or_else(|| Error::Other("This shared library isn't available any more.".into()));
         }
         if src.starts_with("party:") {
             return lock(&self.talks).get(src).cloned().ok_or_else(|| Error::Other("The watch party ended.".into()));

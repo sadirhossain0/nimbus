@@ -134,6 +134,10 @@ impl Telegram {
 
     /// Joins a group whose name ends like this. The invite is looked at first, so a link to some other chat isn't joined by mistake.
     pub(super) async fn join_group(&self, link: &str, suffix: &str, wrong: &str) -> Res<Vec<enums::Chat>> {
+        self.join_named(link, suffix, false, wrong).await
+    }
+    /// `wide`: a channel, not a group.
+    pub(super) async fn join_named(&self, link: &str, suffix: &str, wide: bool, wrong: &str) -> Res<Vec<enums::Chat>> {
         let hash = invite_hash(link).ok_or_else(|| Error::Other("That isn't an invite link. It looks like t.me/+AbCdEf…".into()))?;
         let plain = |e: Error| match &e {
             Error::Telegram { name, .. } if name.starts_with("INVITE_HASH_") => Error::Other("This invite link doesn't work any more. Ask for a new one.".into()),
@@ -142,11 +146,11 @@ impl Telegram {
             _ => e,
         };
         let look = functions::messages::CheckChatInvite { hash: hash.clone() };
-        let ours = |c: &enums::Chat| matches!(c, enums::Chat::Channel(c) if c.megagroup && c.title.ends_with(suffix));
+        let ours = |c: &enums::Chat| matches!(c, enums::Chat::Channel(c) if (if wide { c.broadcast } else { c.megagroup }) && c.title.ends_with(suffix));
         let there = match self.ask(&look).await.map_err(plain)? {
             enums::ChatInvite::Already(i) if ours(&i.chat) => Some(i.chat),
             enums::ChatInvite::Peek(i) if ours(&i.chat) => None,
-            enums::ChatInvite::Invite(i) if i.megagroup && i.title.ends_with(suffix) => None,
+            enums::ChatInvite::Invite(i) if (if wide { i.broadcast } else { i.megagroup }) && i.title.ends_with(suffix) => None,
             _ => return Err(Error::Other(wrong.into())),
         };
         Ok(match there {

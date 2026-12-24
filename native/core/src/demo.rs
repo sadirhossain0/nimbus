@@ -38,8 +38,9 @@ struct Stored {
     when: i32,
 }
 
-/// The group behind a shared space.
+/// The group behind a shared space, or a channel only its owner writes in.
 struct Group {
+    wide: bool,
     title: String,
     owner: i64,
     open: bool,
@@ -137,6 +138,8 @@ const TALKS: [(i64, &str, &str); 8] = [
     (102, "Night photos", "channel"), (103, "Film club", "group"), (104, "Street recordings", "forum"), (105, "Alex Morgan", "user"), (106, "Members only", "closed"), (107, "Work notes", "mine"), (108, "Print helper", "bot"), (NIMBUS, "Nimbus Cloud", "mine"),
 ];
 pub const NIMBUS: i64 = 109;
+/// Somebody shares this with whoever has the link t.me/+samlibrary.
+pub const SHARED: i64 = GROUP + 5;
 const TOPICS: [(i32, &str); 3] = [(10, "Rain"), (20, "Trains"), (1, "General")];
 fn talk_user(id: i64, name: &str, bot: bool) -> enums::User {
     let (first, last) = name.split_once(' ').unwrap_or((name, ""));
@@ -173,13 +176,13 @@ impl Server {
             pin_messages: true, manage_topics: false, send_photos: not, send_videos: not, send_roundvideos: not, send_audios: not, send_voices: not, send_docs: not, send_plain: not, edit_rank: false,
             send_reactions: false, manage_linked_peers: false, until_date: 0,
         }.into();
-        let flags = 1 << 8 | 1 << 13 | 1 << 18 | i32::from(g.owner == who) | i32::from(!g.members.contains(&who)) << 2;
+        let flags = if g.wide { 1 << 5 } else { 1 << 8 } | 1 << 13 | 1 << 18 | i32::from(g.owner == who) | i32::from(!g.members.contains(&who)) << 2;
         let photo: enums::ChatPhoto = enums::ChatPhoto::Empty;
         Some(built(&[types::Channel::CONSTRUCTOR_ID.to_bytes(), i32::to_bytes(&flags), 0i32.to_bytes(), id.to_bytes(), 1i64.to_bytes(), text(&g.title), photo.to_bytes(), g.made.to_bytes(), rights.to_bytes()]))
     }
     /// A group's own number is in its invite link.
     fn invited(&self, hash: &str) -> Result<i64, Error> {
-        let id = if hash == "recipes" { Some(GROUP + 3) } else { hash.strip_prefix("space").and_then(|n| n.parse().ok()) };
+        let id = if hash == "recipes" { Some(GROUP + 3) } else if hash == "samlibrary" { Some(SHARED) } else { hash.strip_prefix("space").and_then(|n| n.parse().ok()) };
         id.filter(|i| self.groups.contains_key(i)).ok_or_else(|| no(400, "INVITE_HASH_EXPIRED"))
     }
     /// Telegram's own rules for a group: who may be in it, post in it, and change or delete what's there.
@@ -405,7 +408,8 @@ impl Server {
                 answer::<f::messages::SendMultiMedia>(updates(vec![], vec![]))
             }
             f::messages::UpdatePinnedMessage::CONSTRUCTOR_ID => {
-                self.pin = read::<f::messages::UpdatePinnedMessage>(b)?.id;
+                let r = read::<f::messages::UpdatePinnedMessage>(b)?;
+                if place(&r.peer) == CHANNEL { self.pin = r.id }
                 answer::<f::messages::UpdatePinnedMessage>(updates(vec![], vec![]))
             }
             f::contacts::ResolveUsername::CONSTRUCTOR_ID => {
@@ -516,9 +520,9 @@ impl Server {
             }
             f::channels::CreateChannel::CONSTRUCTOR_ID => {
                 let r: f::channels::CreateChannel = read(b)?;
-                if r.megagroup {
+                if r.megagroup || r.title.ends_with(&format!(" · {}", App::Tv.name())) && !r.title.contains(" copy · ") {
                     let id = self.groups.keys().max().copied().unwrap_or(GROUP) + 1;
-                    self.groups.insert(id, Group { title: r.title, owner: who, open: true, members: vec![who], made: moment() });
+                    self.groups.insert(id, Group { wide: r.broadcast, title: r.title, owner: who, open: !r.broadcast, members: vec![who], made: moment() });
                     self.talks.insert(id, vec![]);
                     return answer::<f::channels::CreateChannel>(updates(vec![], self.group_chat(who, id).into_iter().collect()));
                 }
@@ -587,7 +591,7 @@ impl Server {
                     return answer::<f::messages::CheckChatInvite>(types::ChatInviteAlready { chat }.into());
                 }
                 answer::<f::messages::CheckChatInvite>(types::ChatInvite {
-                    channel: true, broadcast: false, public: false, megagroup: true, request_needed: false, verified: false, scam: false, fake: false, can_refulfill_subscription: false,
+                    channel: true, broadcast: g.is_some_and(|g| g.wide), public: false, megagroup: !g.is_some_and(|g| g.wide), request_needed: false, verified: false, scam: false, fake: false, can_refulfill_subscription: false,
                     title: g.map_or("Film club", |g| &g.title).into(), about: None, photo: types::PhotoEmpty { id: 0 }.into(), participants_count: g.map_or(1, |g| g.members.len() as i32), participants: None, color: 0,
                     subscription_pricing: None, subscription_form_id: None, bot_verification: None,
                 }.into())
@@ -779,10 +783,11 @@ pub fn made(app: App, signed_in: bool, cache: &std::path::Path, files: Vec<Made>
     let mut talks: HashMap<i64, Vec<Stored>> = [ME, 102, 103, 104, 105, 106, 107, 108].map(|t| (t, vec![])).into();
     for (i, (chat, topic, m)) in chats.into_iter().enumerate() {
         // Only the other app's storage has details in the words.
-        let caption = if chat == NIMBUS { crate::meta::build_caption(App::Nimbus, &m.name, &m.meta) } else { String::new() };
-        talks.entry(chat).or_default().push(Stored { caption, topic, mime: crate::meta::guess_mime(&m.name, ""), name: m.name, bytes: m.bytes, picture: m.picture.map(Into::into), seconds: m.video.map(|v| v.2), size: m.video.map(|v| (v.0, v.1)), doc: 10_000 + i as i64, ..Default::default() });
+        let caption = if chat == NIMBUS { crate::meta::build_caption(App::Nimbus, &m.name, &m.meta) } else if chat == SHARED { crate::meta::build_caption(app, &m.name, &m.meta) } else { String::new() };
+        talks.entry(chat).or_default().push(Stored { by: if chat == SHARED { 105 } else { 0 }, caption, topic, mime: crate::meta::guess_mime(&m.name, ""), name: m.name, bytes: m.bytes, picture: m.picture.map(Into::into), seconds: m.video.map(|v| v.2), size: m.video.map(|v| (v.0, v.1)), doc: 10_000 + i as i64, ..Default::default() });
     }
-    opened(app, signed_in, cache, Server { talks, first: messages.len() as i32, docs, messages, today: chrono::Utc::now().timestamp() as i32 - 3600, ..Default::default() })
+    let groups = talks.contains_key(&SHARED).then(|| (SHARED, Group { wide: true, title: format!("Sam's library · {}", app.name()), owner: 105, open: false, members: vec![105], made: 0 })).into_iter().collect();
+    opened(app, signed_in, cache, Server { talks, groups, first: messages.len() as i32, docs, messages, today: chrono::Utc::now().timestamp() as i32 - 3600, ..Default::default() })
 }
 fn opened(app: App, signed_in: bool, cache: &std::path::Path, server: Server) -> Client {
     let server = Arc::new(Mutex::new(server));
@@ -881,9 +886,9 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
     let shared = |by: i64, s: Stored| Stored { by, ..s };
     let title = |t: &str| format!("{t} · {} space", app.name());
     let groups = [
-        (GROUP + 1, Group { title: title("Summer trip"), owner: ME, open: true, members: vec![ME, 105, 201], made: 0 }),
-        (GROUP + 2, Group { title: title("Film night"), owner: 105, open: true, members: vec![105, ME, 202], made: 0 }),
-        (GROUP + 3, Group { title: title("Recipes"), owner: 202, open: false, members: vec![202, 105], made: 0 }),
+        (GROUP + 1, Group { wide: false, title: title("Summer trip"), owner: ME, open: true, members: vec![ME, 105, 201], made: 0 }),
+        (GROUP + 2, Group { wide: false, title: title("Film night"), owner: 105, open: true, members: vec![105, ME, 202], made: 0 }),
+        (GROUP + 3, Group { wide: false, title: title("Recipes"), owner: 202, open: false, members: vec![202, 105], made: 0 }),
     ].into_iter().collect();
     talks.extend([
         (GROUP + 1, vec![

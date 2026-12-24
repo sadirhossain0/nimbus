@@ -14,6 +14,16 @@ impl Client {
     pub fn every(&self) -> Vec<CloudFile> {
         lock(&self.library).files.clone()
     }
+    /// What other people share with this account, from now on. Copies kept on this device of what isn't there any more go.
+    pub fn set_shared(&self, files: Vec<CloudFile>) {
+        let there: std::collections::HashSet<(String, i64)> = files.iter().flat_map(|f| f.parts.iter().map(|p| (p.src.clone(), p.id))).collect();
+        *lock(&self.shared) = files;
+        self.drop_unshared(&there);
+        self.changes.fetch_add(1, Relaxed);
+    }
+    pub fn shared(&self) -> Vec<CloudFile> {
+        lock(&self.shared).clone()
+    }
     /// Goes up whenever the library changes.
     pub fn changes(&self) -> u64 {
         self.changes.load(Relaxed)
