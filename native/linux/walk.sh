@@ -94,15 +94,17 @@ convert -size 900x1200 xc:'#4b3a2e' -fill '#dedacf' -draw 'polygon 180,144 738,2
   -draw 'polygon 240,420 640,488 638,500 238,432' -draw 'polygon 234,480 620,546 618,558 232,492' -draw 'polygon 228,540 630,608 628,620 226,552' "$HOME_DIR/page.jpg"
 # GTK completes the path while it's typed, and on a busy machine can leave a piece of it out: then it says so, and it's chosen again, typed more slowly.
 pages() {
-  for N in 1 2 3; do
-    xdotool mousemove 540 $1 click 1; at "Choose photos"; xdotool type "/"; sleep 1; key ctrl+a; xdotool type --delay $((60 * N * N)) "$HOME_DIR/page.jpg"; sleep 1; key shift+End; key Delete; key Return
+  for N in 1 2 3 4 5; do
+    xdotool mousemove 540 $1 click 1; at "Choose photos"; xdotool type "/"; sleep 1; key ctrl+a; xdotool type --delay $((80 * N)) "$HOME_DIR/page.jpg"; sleep 1; key shift+End; key Delete; key Return
     for T in $(seq 24); do
       xdotool search --onlyvisible --name "^Check the edges" >/dev/null 2>&1 && { sleep 1; return; }
       # The first Enter can go to the name it was completing.
       [ $T = 10 ] && xdotool search --onlyvisible --name "^Choose photos" >/dev/null 2>&1 && key Return
       sleep 0.25
     done
-    key Escape Escape
+    # It closes what the app says, or the names in the file window: then that window is closed too. One more would leave the scanner.
+    key Escape
+    xdotool search --onlyvisible --name "^Choose photos" >/dev/null 2>&1 && key Escape
   done
   at "Check the edges"
 }
