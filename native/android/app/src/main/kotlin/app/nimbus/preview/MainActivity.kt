@@ -179,7 +179,7 @@ private fun SignIn(m: Model) {
                 return@Column
             }
             OutlinedTextField(
-                value, { if (m.step == Step.Phone) phone = it else secret = it }, Modifier.fillMaxWidth(), enabled = !m.busy, singleLine = true, label = { Text(label) },
+                value, { if (m.step == Step.Phone) phone = it else secret = it }, Modifier.fillMaxWidth(), readOnly = m.busy, singleLine = true, label = { Text(label) },
                 visualTransformation = if (m.step == Step.Password) PasswordVisualTransformation() else VisualTransformation.None,
                 keyboardOptions = KeyboardOptions(keyboardType = when (m.step) { Step.Phone -> KeyboardType.Phone; Step.Code -> KeyboardType.Number; else -> KeyboardType.Password }, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { next() }),
