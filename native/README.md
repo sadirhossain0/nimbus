@@ -108,15 +108,15 @@ Before the switch:
 - The version that writes the note has to be out for a while first. Without a note, someone who keeps files in Saved Messages would start in a new, empty channel.
 - On a Mac the update is a disk image, as now: the person drags the new Nimbus over the old one. That isn't tried yet, and neither is an AppImage that replaces itself with the native one.
 - Someone who installed the current app for everyone on a Windows computer keeps it beside the new one, and has to remove it.
-- The native Linux app needs a system as new as Ubuntu 24.04, and the current one runs on older ones too. The current app must not offer them a version that can't start: its update check needs a rule for that, in the version that writes the note.
 - On Linux a pinned icon has to be pinned again: the menu entry has another name.
 - An Android release needs engines for x86_64 too (and x86 for Nimbus TV): the current app runs on those.
-- On a computer the earlier app's downloads stay on the disk. Something has to clear them.
 - KWallet isn't tried yet. If the password can't be read there, the person signs in once more.
 - The first release with the native apps needs the line `<!-- needs: glibc 2.39, macos 13 -->` in its text. The current app reads it (`src/core/updates.ts`) and doesn't offer that version to an older Linux or Mac, where it couldn't start. The app that reads the line also has to be out for a while first.
 - An AppImage of the current app that's left on the disk can still be opened beside the new one, with the same sign-in.
 
 Builds made with `NIMBUS_RELEASE=1` have the current app's name and place. On Windows the installer finds the current app, also in a folder someone chose, has its own uninstaller remove it as an update does, and puts the new one there (`windows/try-in-place.ps1`). The package for Ubuntu has the current one's name, `nimbus-desktop` or `nimbus-tv-desktop`, so it replaces it (`linux/try-in-place.sh`). The Mac app gets the current one's name and identifier (`VERSION=1.13.0 mac/build.sh`). Their own folders are never the ones the current app uses. The checks try Windows and Ubuntu over the newest release.
+
+What the current app downloaded on a computer goes two weeks after the new one took over. Its sign-in and lists stay, so going back to it works. An app put in its place on Android can't go back, so there they go on the next start.
 
 On Android, `-PinPlace=1.13.0` builds that version of the current app: the same package name, signing key, name on the home screen and placed widgets, and Android 7 as the oldest. The engine in it needs `NIMBUS_RELEASE=1`. `android/in-place.mjs` installs it over the current app on an emulator in the checks. Once the sign-in works, the next start clears what the earlier app left. Never put such a build in a release before the switch: the current app installs any APK it finds in the newest one.
 

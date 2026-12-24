@@ -23,7 +23,7 @@ mod albums;
 mod backup;
 mod camera;
 mod carry;
-pub use carry::{carried, take, unlock, wanted, Earlier, ALSO};
+pub use carry::{carried, take, tidy, unlock, wanted, Earlier, ALSO};
 mod chats;
 pub use frames::{Film, Look, Looks};
 pub use chats::{Copied, Placer, Turn};
@@ -372,6 +372,9 @@ impl Client {
         let saved = self.saved()?;
         // The app keeps it from here on.
         let _ = carried();
+        if crate::update::released() {
+            std::thread::spawn(|| tidy(edit::now()));
+        }
         Ok(json!({ "account": account, "saved": saved }))
     }
 

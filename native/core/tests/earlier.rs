@@ -1,7 +1,7 @@
 //! Taking over from the app before: what it kept, its PIN and settings, and what it was busy with. Run with --features demo.
 //! One test: the settings are everyone's.
 #![cfg(feature = "demo")]
-use nimbus_core::client::{carried, take, wanted, Earlier};
+use nimbus_core::client::{carried, take, tidy, wanted, Earlier};
 use nimbus_core::{about, config::App};
 use serde_json::{json, Map, Value};
 use std::path::Path;
@@ -145,4 +145,30 @@ fn on_a_computer(dir: &Path, sign_in: &str, note: &str) {
     assert_eq!(at(&home.join("backup/abc123-done.json")), json!({ "a/b.txt": [3, 1700000000123i64] }));
     assert_eq!(at(&home.join("library-copy.json"))["dir"], "/tmp/Copy");
     assert!(about::settings().keep_running);
+
+    // Two weeks later its downloads go, and nothing that's needed to go back to it.
+    let day = 24 * 60 * 60 * 1000;
+    let film = old.join("File System/000/film.mkv");
+    std::fs::create_dir_all(film.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(old.join("IndexedDB")).unwrap();
+    std::fs::write(&film, "film").unwrap();
+    let now = chrono::Utc::now().timestamp_millis();
+    tidy(now + 15 * day);
+    assert!(film.exists(), "not before this app keeps the sign-in itself");
+    carried().unwrap();
+    tidy(now + 13 * day);
+    assert!(film.exists(), "not yet");
+    let mut open = std::process::Command::new("/bin/sh").args(["-c", "sleep 60; : nimbus"]).spawn().unwrap();
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(format!("here-{}", open.id()), &link).unwrap();
+    tidy(now + 15 * day);
+    assert!(film.exists(), "not while someone uses it");
+    let _ = (open.kill(), open.wait());
+    tidy(now + 15 * day);
+    assert!(!old.join("File System").exists() && !old.join("IndexedDB").exists());
+    assert!(["secure.json", "backups.json", "library-copy.json", "tray.json"].iter().all(|n| old.join(n).exists()), "its own lists stay");
+    // Once: what it downloads after someone went back to it is theirs.
+    std::fs::create_dir_all(old.join("IndexedDB")).unwrap();
+    tidy(now + 30 * day);
+    assert!(old.join("IndexedDB").exists());
 }
