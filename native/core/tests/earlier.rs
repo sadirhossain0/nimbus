@@ -78,6 +78,18 @@ fn takes_over() {
     assert!(!wanted());
     assert_eq!(take(App::Nimbus, earlier(json!({ "signIn": sign_in, "note": note })), &cache, None).unwrap(), Value::Null);
 
+    // What the current app really writes (tests/carryOver.test.ts), into an app that has nothing yet.
+    about::set(Some(dir.join("own/settings.json")), Map::new()).unwrap();
+    let own = include_str!("vectors/carry.json");
+    let saved = take(App::Nimbus, earlier(json!({ "signIn": sign_in, "note": own })), &dir.join("cache3"), None).unwrap();
+    assert!(saved.as_str().unwrap().contains("Nimbus Cloud"));
+    let s = about::set(None, Map::new()).unwrap();
+    assert_eq!((&s["theme"], &s["pin"], &s["lockOnOpen"], &s["protect"]), (&json!("light"), &json!(true), &json!(true), &json!(true)));
+    assert!(about::pin_check("1111").is_err());
+    about::pin_check("2468").unwrap();
+    assert_eq!(at(&dir.join("cache3/stopped.json"))["main:9"]["of"], 300);
+    assert!(at(&dir.join("own/backup/camera.json"))["on"] == true && at(&dir.join("own/smart/on.json"))["photos"] == true);
+
     #[cfg(not(windows))]
     on_a_computer(&dir, &sign_in, &note);
     let _ = std::fs::remove_dir_all(&dir);

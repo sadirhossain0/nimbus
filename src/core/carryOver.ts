@@ -11,7 +11,7 @@ import { FLAVOR, NS } from "../config";
 import { allPositions, recentKeys } from "./history";
 import { useLibrary } from "./library";
 import { collectPrefs } from "./prefsBackup";
-import { removeSecret, writeProtected } from "./secureStore";
+import { removeSecret, secureKind, writeProtected } from "./secureStore";
 import { useSecurity } from "./security";
 import { isDemo, onLogout } from "./session";
 import { settings } from "./settings";
@@ -74,16 +74,21 @@ export async function collectCarry(): Promise<Record<string, unknown> | null> {
 }
 
 let last = "";
+/** When it was written. A position in a film changes all the time; every few minutes is enough. */
+let wrote = 0;
+const OFTEN = 5 * 60_000;
 let gone = 0;
 /** Writes it down if it changed. Returns whether it's there. */
 export async function keepCarry(): Promise<boolean> {
+  if (secureKind() !== "system") return false; // a browser or an LG TV: no native app will come
   const round = gone;
   const note = await collectCarry().catch(() => null);
   if (!note || round !== gone) return false; // signed out meanwhile
   const compare = JSON.stringify({ ...note, prefs: { ...(note.prefs as object), at: 0 } });
   if (compare === last) return true;
-  if (!writeProtected(CARRY, JSON.stringify(note))) return false;
+  if (!writeProtected(CARRY, JSON.stringify(note), `${NS}-telegram`)) return false;
   last = compare;
+  wrote = Date.now();
   return true;
 }
 
@@ -106,5 +111,5 @@ export function installCarryOver() {
   };
   useLibrary.subscribe(opened);
   opened();
-  document.addEventListener("visibilitychange", () => document.hidden && later());
+  document.addEventListener("visibilitychange", () => document.hidden && Date.now() - wrote > OFTEN && later());
 }

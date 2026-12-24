@@ -1,0 +1,72 @@
+{
+ "v": 1,
+ "app": "nimbus",
+ "account": "77",
+ "dest": "channel",
+ "channel": {
+  "id": "42",
+  "hash": "-7",
+  "title": "Nimbus Cloud"
+ },
+ "prefs": {
+  "app": "nimbus",
+  "ver": "",
+  "at": 1766000000000,
+  "dev": "Linux app",
+  "s": {
+   "theme": "light",
+   "accent": "#9ecaff",
+   "view": "list",
+   "homeView": "grid",
+   "sort": "date",
+   "sortDesc": true,
+   "splitMB": 1990,
+   "parallelUploads": 2,
+   "workers": 4,
+   "verifyHash": true,
+   "makeThumbs": true,
+   "confirmDelete": true,
+   "autoplayNext": true,
+   "rememberPosition": true,
+   "cacheMB": 64,
+   "autoUpdate": true,
+   "layout": "drive",
+   "deskView": "grid",
+   "detailsPane": true,
+   "lbZoom": 220
+  },
+  "l": {}
+ },
+ "pin": {
+  "salt": "AQgPFh0kKzI5QEdOVVxjag==",
+  "hash": "uTFakjORMvXGW7yeaLil9OjQokX65a4lkYk7mt+gDwk=",
+  "lockOnOpen": true,
+  "protect": true,
+  "biometric": false
+ },
+ "recent": [
+  "main:5"
+ ],
+ "positions": {
+  "main:9": {
+   "t": 60,
+   "d": 300,
+   "at": 1766000000000
+  }
+ },
+ "drive": {
+  "on": true,
+  "token": "secret-address",
+  "port": 4918
+ },
+ "camera": {
+  "on": true,
+  "cloud": "/Phone",
+  "done": []
+ },
+ "smart": {
+  "photos": true,
+  "people": false,
+  "text": false
+ }
+}

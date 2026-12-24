@@ -375,8 +375,9 @@ impl Client {
     pub(super) fn forget_camera(&self) {
         let mut c = lock(&self.camera);
         c.halt();
-        let _ = std::fs::remove_file(c.done_at());
-        let _ = std::fs::remove_file(&c.at);
+        for f in [c.done_at(), c.at.with_file_name(BEFORE), c.at.clone()] {
+            let _ = std::fs::remove_file(f);
+        }
         *c = Camera::at(c.at.parent().unwrap_or(Path::new("")));
     }
     pub(super) fn is_camera(&self, path: &Path) -> bool {
