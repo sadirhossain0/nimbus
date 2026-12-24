@@ -215,14 +215,15 @@ private fun Bar(m: Model, filter: () -> Unit) {
     var sorting by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     TopAppBar(
-        title = { Text(m.place.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = { Text(if (m.place.view == "person") m.person?.title ?: "No name yet" else m.place.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = { if (tabs.none { it.to == m.place }) IconButton(m::back) { Icon(Icons.AutoMirrored.Default.ArrowBack, "Back") } },
         actions = {
             IconButton({ m.search("") }, enabled = m.loaded && !shut) { Icon(Icons.Default.Search, "Search") }
             if (m.place.view == "vault" && !shut) IconButton({ m.lockVault() }) { Icon(Icons.Default.Lock, "Lock the vault") }
             if (m.place.view == "photos") IconButton({ m.go(Place("places")) }) { Icon(painterResource(R.drawable.ic_place), "Places") }
+            if (m.place.view == "photos") IconButton({ m.go(Place("people")) }) { Icon(painterResource(R.drawable.ic_people), "People") }
             // Photos are always a grid in order of time, and the first page has neither.
-            if (!shut && m.place.view !in listOf("home", "photos") && (m.place.view != "places" || m.query != null)) {
+            if (!shut && m.place.view !in listOf("home", "photos", "person") && (m.place.view !in listOf("places", "people") || m.query != null)) {
                 IconButton({ m.look(!m.grid) }) { Icon(painterResource(if (m.grid) R.drawable.ic_document else R.drawable.ic_grid), if (m.grid) "Show as a list" else "Show as tiles") }
                 Box {
                     IconButton({ sorting = true }) { Icon(painterResource(R.drawable.ic_sort), "Sort") }
@@ -237,13 +238,19 @@ private fun Bar(m: Model, filter: () -> Unit) {
                 IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Menu") }
                 DropdownMenu(menu, { menu = false }) {
                     if (m.account.isNotEmpty()) DropdownMenuItem({ Text(m.account) }, {}, enabled = false)
+                    m.person?.takeIf { m.place.view == "person" }?.let { p ->
+                        DropdownMenuItem({ Text(if (p.name.isEmpty()) "Add a name" else "Rename person") }, { menu = false; m.asking = Asking.NamePerson(p) })
+                        DropdownMenuItem({ Text("Same person as…") }, { menu = false; m.askSame(p) })
+                        DropdownMenuItem({ Text(if (p.hidden) "Show in People" else "Hide from People") }, { menu = false; if (p.hidden) m.hidePerson(p, false) else m.asking = Asking.HidePerson(p) })
+                        HorizontalDivider()
+                    }
                     if (m.place.view == "folder" && m.place.folder != "/") {
                         val d = Folder(m.place.folder, m.place.title, 0, 0, "#000000")
                         DropdownMenuItem({ Text("Rename folder") }, { menu = false; m.asking = Asking.RenameFolder(d) })
                         DropdownMenuItem({ Text("Delete folder") }, { menu = false; m.asking = Asking.DeleteFolder(d) })
                     }
                     if (m.place.view == "trash") DropdownMenuItem({ Text("Empty trash") }, { menu = false; m.asking = Asking.DeleteForever(null) }, enabled = m.listing.files.isNotEmpty())
-                    if (m.place.view !in listOf("home", "places")) DropdownMenuItem({ Text("Choose all") }, { menu = false; m.chooseAll() }, enabled = m.listing.files.isNotEmpty())
+                    if (m.place.view !in listOf("home", "places", "people")) DropdownMenuItem({ Text("Choose all") }, { menu = false; m.chooseAll() }, enabled = m.listing.files.isNotEmpty())
                     DropdownMenuItem({ Text("Refresh") }, { menu = false; m.refresh() })
                     DropdownMenuItem({ Text("Settings") }, { menu = false; m.pages.add(Page.Settings) })
                     DropdownMenuItem({ Text("Report a problem") }, { menu = false; m.pages.add(Page.Report) })
@@ -279,6 +286,7 @@ private fun ChosenBar(m: Model) {
                 IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                 DropdownMenu(menu, { menu = false }) {
                     if (m.place.view != "trash") {
+                        m.person?.takeIf { m.place.view == "person" }?.let { p -> Entry(notWords(p)) { m.notPerson(p, files) } }
                         if (files.all { it.complete }) Entry(offlineWords(files)) { m.keepOffline(files) }
                         if (m.place.view != "vault") {
                             Entry("Copy to…") { m.asking = Asking.Put(files, true) }
@@ -330,7 +338,13 @@ private fun Body(m: Model, touch: Touch) {
             val none = if (shown.start) m.overview.files == 0 && m.overview.folders.isEmpty() else m.listing.files.isEmpty() && m.listing.folders.isEmpty()
             when {
                 place.view == "places" && !shown.looking -> PlacesPage(m)
+                place.view == "people" && !shown.looking -> PeoplePage(m)
                 place.view == "vault" && m.vault != "open" -> VaultDoor(m)
+                none && shown.looking && m.inside?.any == true -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    InsideStrips(m.inside!!, m)
+                    Text("No names match", Modifier.padding(16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                none && place.view == "person" -> Message(painterResource(R.drawable.ic_people), "Nobody here", "This person isn't in your photos any more.")
                 none && shown.looking -> Message(rememberVectorPainter(Icons.Default.Search), "Nothing found", if (shown.picks.any || m.understood.isNotEmpty()) "No file here is like that." else "No file here is called “$words”.")
                 none && place.view in listOf("home", "folder") -> Message(painterResource(R.drawable.ic_folder), if (place.view == "home") "No files yet" else "This folder is empty", "Press New to add files.")
                 none && place.view == "vault" -> Message(rememberVectorPainter(Icons.Default.Lock), "Your vault is empty", "Files you add here are encrypted on this phone before they're uploaded.")
@@ -338,8 +352,8 @@ private fun Body(m: Model, touch: Touch) {
                 none && place.view == "trash" -> Message(rememberVectorPainter(Icons.Default.Delete), "The trash is empty", null)
                 none -> Message(painterResource(R.drawable.ic_file), "No ${place.title.lowercase()} yet", null)
                 shown.start -> Home(m, touch)
-                place.view == "photos" && !shown.looking -> Photos(m.listing.files, touch)
-                else -> Listed(m.listing, m.grid && !shown.looking, place.view != "vault" && (place.view != "folder" || shown.looking), touch)
+                place.view in listOf("photos", "person") && !shown.looking -> Photos(m.listing.files, touch)
+                else -> Listed(m.listing, m.grid && !shown.looking, place.view != "vault" && (place.view != "folder" || shown.looking), touch, m)
             }
         }
     }
@@ -372,7 +386,7 @@ private fun Home(m: Model, touch: Touch) = LazyVerticalGrid(
     val (day, years) = m.memories
     item("kinds", { GridItemSpan(maxLineSpan) }) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf("recent" to R.drawable.ic_recent, "places" to R.drawable.ic_place, "videos" to R.drawable.ic_video, "music" to R.drawable.ic_audio, "documents" to R.drawable.ic_document, "vault" to R.drawable.ic_lock, "offline" to R.drawable.ic_offline, "trash" to R.drawable.ic_restore)) { (view, icon) ->
+            items(listOf("recent" to R.drawable.ic_recent, "places" to R.drawable.ic_place, "people" to R.drawable.ic_people, "videos" to R.drawable.ic_video, "music" to R.drawable.ic_audio, "documents" to R.drawable.ic_document, "vault" to R.drawable.ic_lock, "offline" to R.drawable.ic_offline, "trash" to R.drawable.ic_restore)) { (view, icon) ->
                 val to = Place(view)
                 AssistChip({ touch.go(to) }, { Text(to.title) }, leadingIcon = { Icon(painterResource(icon), null, Modifier.size(AssistChipDefaults.IconSize)) })
             }
@@ -422,11 +436,12 @@ private fun Photos(files: List<Item>, touch: Touch) {
 }
 
 @Composable
-private fun Listed(l: Listing, grid: Boolean, places: Boolean, touch: Touch) = LazyVerticalGrid(
-    if (grid) GridCells.Adaptive(132.dp) else GridCells.Fixed(1), Modifier.fillMaxSize(), staysOnTop(l),
+private fun Listed(l: Listing, grid: Boolean, places: Boolean, touch: Touch, m: Model) = LazyVerticalGrid(
+    if (grid) GridCells.Adaptive(132.dp) else GridCells.Fixed(1), Modifier.fillMaxSize(), staysOnTop(remember(l, m.inside) { Any() }),
     contentPadding = if (grid) room else PaddingValues(top = 4.dp, bottom = 96.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(if (grid) 12.dp else 0.dp),
 ) {
+    m.inside?.takeIf { it.any }?.let { item("inside", { GridItemSpan(maxLineSpan) }) { InsideStrips(it, m) } }
     items(l.folders, { "folder ${it.path}" }, contentType = { "folder" }) { d ->
         if (grid) FolderCard(d, touch) else ListItem(
             { Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.press(d, touch),
@@ -556,6 +571,7 @@ private fun ItemSheet(f: Item, m: Model, close: () -> Unit, save: () -> Unit) = 
             Do(offlineWords(one), painterResource(R.drawable.ic_offline)) { m.keepOffline(one) }
         }
         Do(if (f.favorite) "Remove from favorites" else "Add to favorites", star(f.favorite)) { m.favorite(one) }
+        m.person?.takeIf { m.place.view == "person" }?.let { p -> Do(notWords(p), painterResource(R.drawable.ic_people)) { m.viewing = null; m.notPerson(p, one) } }
         Do("Rename", rememberVectorPainter(Icons.Default.Edit)) { m.asking = Asking.Rename(f) }
         if (!f.vault) Do("Move to…", painterResource(R.drawable.ic_move)) { m.asking = Asking.Put(one, false) }
         if (f.complete && !f.vault) Do("Copy to…", painterResource(R.drawable.ic_copy)) { m.asking = Asking.Put(one, true) }

@@ -39,6 +39,7 @@ public partial class FilesPage
         Row("Taken", Moment(d["taken"]));
         Row("Uploaded", Moment(d["uploaded"]));
         Row("In the trash since", Moment(d["trashed"]));
+        Row("People", (string?)d["who"] ?? "");
         Row("Tags", string.Join(" ", f.Tags.Select(t => "#" + t)));
         Row("Note", f.Note);
         if ((int?)d["parts"] is > 1 and var parts) Row("Stored as", (int?)d["missing"] is > 0 and var gone ? $"{parts} parts, {gone} missing" : $"{parts} parts");

@@ -72,7 +72,7 @@ Ticked: in all four.
 - [x] A copy on a second account; Google Photos import; settings backup
 
 **Finding**
-- [ ] Search by what's in a photo; people; text in photos and PDFs
+- [x] Search by what's in a photo; people; text in photos and PDFs. Not there yet: Bangla in photos (the current apps read it; here Bangla is only found in PDFs that carry their text)
 
 **With others**
 - [ ] Shared spaces, album links, upload links, sending to chats, saving from chats, downloader bot

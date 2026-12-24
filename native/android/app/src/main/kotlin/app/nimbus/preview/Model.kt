@@ -49,6 +49,7 @@ data class Said(val text: String, val undo: (() -> Unit)? = null)
 data class Place(val view: String, val folder: String = "/") {
     val title get() = when (view) {
         "home" -> "Nimbus"; "vault" -> "Private vault"; "offline" -> "Offline files"; "folder" -> if (folder == "/") "Files" else folder.substringAfterLast('/')
+        "person" -> "No name yet"
         else -> view.replaceFirstChar { it.uppercase() }
     }
 }
@@ -115,7 +116,11 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         // Photos that were just backed up appear in the lists.
         viewModelScope.launch {
             var (seen, times) = 0L to 0
-            while (true) { delay(3000); CameraBackup.tick(app, ++times % 20 == 0); val n = CameraBackup.now?.stored ?: 0; if (n != seen) { seen = n; if (step == Step.Files && loaded) show() } }
+            while (true) {
+                delay(3000)
+                if (step == Step.Files && loaded) metered(this@Model).let { if (it != costly) { costly = it; runCatching { Engine.ask("smartNetwork", "metered" to it) } } }
+                CameraBackup.tick(app, ++times % 20 == 0); val n = CameraBackup.now?.stored ?: 0; if (n != seen) { seen = n; if (step == Step.Files && loaded) show() }
+            }
         }
     }
     fun subtitles(app: Application, from: Uri) { viewModelScope.launch { guarded { films.use(withContext(Dispatchers.IO) { readable { copied(app, from) } }) } } }
@@ -124,6 +129,11 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     var editing by mutableStateOf<Item?>(null)
     /** Turns that Telegram hasn't heard of yet. They're already on screen. */
     var turning by mutableStateOf(0); private set
+    /** Whose photos are on screen. */
+    var person by mutableStateOf<Person?>(null); private set
+    var inside by mutableStateOf<Found?>(null); private set
+    /** What the engine last heard about the connection. */
+    private var costly: Boolean? = null
     /** This day in earlier years, and what to call it. */
     var memories by mutableStateOf<Pair<String, List<Memory>>>("" to emptyList()); private set
 
@@ -206,6 +216,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     private fun clearScreen() {
         Pictures.forget()
         films.close(); music.stop(); reader.close(); atlas.forget(); scanner.forget()
+        person = null; inside = null; costly = null
         before.clear()
         place = Place("home"); listing = Listing(); listed = null; overview = Overview(); query = null; picks = Picks(); understood = emptyList(); unfinished = emptyList(); details = null; viewing = null; editing = null; memories = "" to emptyList(); asking = null; chosen = emptyMap(); newer = null; pages.clear()
         vault = ""; vaultLeft = emptyList(); wrong = null; asking = null; pages.clear()
@@ -462,6 +473,9 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    fun open(p: Person) { person = p; go(Place("person", p.id)) }
+    /** They may be someone else now, who was there before. */
+    internal fun became(id: String) { if (place.view == "person") place = Place("person", id); show() }
     fun go(to: Place) {
         chosen = emptyMap()
         if (to == place) return
@@ -498,6 +512,9 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         showing = viewModelScope.launch {
             delay(wait)
             guarded {
+                if (words != inside?.words) inside = null
+                val view = when (at.view) { "home" -> "all"; "places", "people" -> "photos"; else -> at.view }
+                val request = arrayOf("view" to view, "folder" to at.folder, "query" to words, "filters" to picks.request())
                 if (next.start) {
                     understood = emptyList()
                     val a = Engine.ask("overview") as JSONObject
@@ -505,21 +522,25 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                     overview = Overview(a.getInt("files"), a.getLong("bytes"), a.getJSONArray("folders").map(::folder), a.getJSONArray("recent").map(::item), a.getJSONObject("counts").getInt("trash"), a.getJSONArray("tags").words(), a.getJSONArray("exts").words())
                     val old = Engine.ask("memories") as JSONObject
                     memories = old.getString("title") to old.getJSONArray("years").map { Memory(it.getString("title"), it.getLong("date"), it.getJSONArray("files").map(::item)) }.filter { it.files.isNotEmpty() }
-                } else if (at.view == "places" && !next.looking) {
-                    // The map asks for its own.
+                } else if (at.view in listOf("places", "people") && !next.looking) {
+                    // These ask for their own.
                     listing = Listing(); understood = emptyList()
                 } else if (at.view == "vault" && (Engine.ask("vault") as JSONObject).getString("state").also { vault = it } != "open") {
                     listing = Listing(); understood = emptyList()
                 } else {
-                    val view = when (at.view) { "home" -> "all"; "places" -> "photos"; else -> at.view }
                     // Photos are always in order of time, like in every gallery.
-                    val a = Engine.ask("list", "view" to view, "folder" to at.folder, "query" to words, "filters" to picks.request(), "sort" to if (view == "photos") "newest" else sort) as JSONObject
+                    val a = Engine.ask("list", *request, "sort" to if (view in listOf("photos", "person")) "newest" else sort) as JSONObject
                     listing = withContext(Dispatchers.Default) { Listing(a.getJSONArray("folders").map(::folder), a.getJSONArray("files").map(::item)) }
+                    if (at.view == "person") person = a.optJSONObject("person")?.let(::person)
                     understood = a.getJSONArray("understood").map { it.getString("label") to it.getString("rest") }
                 }
                 listed = next
                 if (chosen.isNotEmpty()) chosen = onScreen().filter { it.key in chosen }.associateBy { it.key }
                 follow()
+                if (words.isEmpty() || at.view in listOf("vault", "trash")) { inside = null; return@guarded }
+                // Not for every letter.
+                delay(250)
+                inside = inside(words, Engine.ask("smartFound", *request) as JSONObject)
             }
         }
     }
@@ -714,7 +735,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                 val a = Engine.ask("details", "key" to f.key) as JSONObject
                 fun n(k: String) = if (a.isNull(k)) null else a.getLong(k)
                 details = Details(item(a), n("uploaded"), n("taken"), n("trashed"), n("width")?.toInt() ?: 0, n("height")?.toInt() ?: 0, n("parts")?.toInt() ?: 1, n("missing")?.toInt() ?: 0,
-                    a.optJSONArray("versions")?.map { Version(it.getString("key"), it.getLong("size"), it.getLong("replaced")) }.orEmpty())
+                    a.optJSONArray("versions")?.map { Version(it.getString("key"), it.getLong("size"), it.getLong("replaced")) }.orEmpty(), if (a.isNull("who")) null else a.getString("who"))
             }
         }
     }

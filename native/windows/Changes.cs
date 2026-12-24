@@ -156,6 +156,7 @@ public partial class FilesPage
                 yield return ("Make a ZIP…", "\uF012", async () => await MakeZip(files));
             }
         }
+        if (place.View == "person" && files.Count > 0) yield return (PersonName == "" ? "This is someone else" : $"This isn't {PersonName}", "\uE711", async () => await NotPerson(files));
         if (all.Count == 1 || files.Count == all.Count) yield return ("Rename… (F2)", "\uE8AC", async () => await Rename(all));
         yield return (files is [{ Vault: true }, ..] ? "Delete for good… (Delete)" : "Move to trash (Delete)", "\uE74D", async () => await Trash(all));
     }

@@ -197,6 +197,8 @@ enum Shots {
         await shot("14-trash")
         await model.restore(model.pickedFiles)
         need(model.entries.isEmpty && model.trouble == nil, "they aren't restored")
+        // The demo knows who's in a photo by its name: they get their own ones back.
+        for p in photos { _ = try? await Engine.ask("rename", ["key": p.key, "name": p.name]) }
         await shot("15-trash-empty")
         // Playing. The time is the player's own: a picture alone wouldn't show that it runs.
         let (videos, songs) = (Place(view: "videos"), Place(view: "music"))
@@ -321,6 +323,42 @@ enum Shots {
         await model.keepOffline(Model.files(model.entries))
         need(model.entries.isEmpty && model.trouble == nil, "the offline copy is still there")
         await shot("49b-no-offline")
+        // People: turned on, one gets a name, and a photo that isn't them. Then photos by what they show, and words written in files.
+        let people = Place(view: "people")
+        model.go(people)
+        await at(people)
+        await shot("49c-people-off")
+        await model.guarded { for what in ["people", "photos", "text"] { try await Engine.ask("smartSet", ["what": what, "on": true]) } }
+        for _ in 0..<200 {
+            if let p = try? await Engine.object("smart")["people"] as? [String: Any], p["state"] as? String == "ready" { break }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        await shot("49d-people")
+        guard let most = try? await model.everyone().first else { return need(false, "there are no people") }
+        model.open(most)
+        await at(Place(view: "person", folder: most.id))
+        need(model.entries.count == 4, "the first person is in \(model.entries.count) photos")
+        model.asking = .person(most)
+        await shot("49e-name")
+        model.asking = nil
+        await model.name(most, "Maya")
+        if let p = model.person { await model.not(p, Model.files(model.entries).filter { $0.name == "Harbour.jpg" }) }
+        need(model.entries.count == 3 && model.person?.name == "Maya" && model.trouble == nil, "the person isn't changed")
+        await shot("49f-person")
+        if let p = model.person { await model.joining(p) }
+        await shot("49g-same")
+        model.asking = nil
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        model.go(all)
+        model.query = "mountains"
+        await ready("photos that show mountains") { model.inside?.photos.count == 4 }
+        await shot("49h-showing")
+        model.query = "compost"
+        await ready("files with the word in them") { model.inside?.written.isEmpty == false }
+        await shot("49i-written")
+        model.query = ""
+        await at(all)
         // The private vault: set up, looked at, something deleted for good, locked, and opened again.
         /// Types into the window with password fields, and presses its button.
         func typed(_ words: [String], _ name: String? = nil) async {
@@ -420,7 +458,7 @@ enum Shots {
         // Settings, and the windows about versions and problems.
         model.set("accent", "green")
         model.openSettings()
-        for tab in ["general", "uploads", "backup", "drive", "protection", "account"] {
+        for tab in ["general", "uploads", "backup", "drive", "search", "protection", "account"] {
             model.tab = tab
             await shot("16-settings-\(tab)", settings: true)
             if tab == "backup" {

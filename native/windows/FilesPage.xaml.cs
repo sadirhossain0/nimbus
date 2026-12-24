@@ -13,7 +13,7 @@ public partial class FilesPage : UserControl
 {
     /// <summary>Name for the engine ("home" is only here), icon, and its number in the overview.</summary>
     private static readonly (string View, string Icon)[] Views =
-        [("home", "\uE80F"), ("recent", "\uE81C"), ("favorites", "\uE734"), ("all", "\uE8FD"), ("photos", "\uE91B"), ("videos", "\uE714"), ("places", "\uE707"), ("music", "\uE8D6"), ("documents", "\uE8A5"), ("vault", "\uE72E"), ("offline", "\uE896"), ("trash", "\uE74D")];
+        [("home", "\uE80F"), ("recent", "\uE81C"), ("favorites", "\uE734"), ("all", "\uE8FD"), ("photos", "\uE91B"), ("videos", "\uE714"), ("places", "\uE707"), ("people", "\uE716"), ("music", "\uE8D6"), ("documents", "\uE8A5"), ("vault", "\uE72E"), ("offline", "\uE896"), ("trash", "\uE74D")];
     private static readonly (string Id, string Words)[] Orders = [("newest", "Newest first"), ("oldest", "Oldest first"), ("name", "Name"), ("largest", "Largest first")];
 
     public MainWindow Main { get; set; } = null!;
@@ -119,6 +119,9 @@ public partial class FilesPage : UserControl
         Scan.Forget();
         Music.Stop();
         Map.Forget();
+        LeavePeople();
+        ClearFound();
+        person = null;
         memories = null;
         SearchBox.Text = "";
         picks = new();
@@ -163,12 +166,13 @@ public partial class FilesPage : UserControl
 
     private void Update()
     {
-        PageTitle.Text = place.Title;
+        PageTitle.Text = place.View != "person" ? place.Title : PersonName == "" ? "No name yet" : PersonName;
+        PersonButton.Visibility = place.View == "person" && person != null ? Visibility.Visible : Visibility.Collapsed;
         Back.Visibility = before.Count > 0 || Words != "" || picks.Any ? Visibility.Visible : Visibility.Collapsed;
         UploadMore.IsEnabled = FilterButton.IsEnabled = Upload.IsEnabled = SearchBox.IsEnabled = loaded;
         Busy.Visibility = refreshing ? Visibility.Visible : Visibility.Hidden;
         SearchHint.Visibility = SearchBox.Text == "" ? Visibility.Visible : Visibility.Collapsed;
-        LookButton.Visibility = Sort.Visibility = AtStart || OnMap || InVault && !VaultOpen ? Visibility.Collapsed : Visibility.Visible;
+        LookButton.Visibility = Sort.Visibility = AtStart || OnMap || OnPeople || InVault && !VaultOpen ? Visibility.Collapsed : Visibility.Visible;
         FilterButton.SetResourceReference(ForegroundProperty, picks.Any ? "AccentTextFillColorPrimaryBrush" : "TextFillColorPrimaryBrush");
         FolderButton.Visibility = place.View is "home" or "folder" ? Visibility.Visible : Visibility.Collapsed;
         LockButton.Visibility = InVault && VaultOpen ? Visibility.Visible : Visibility.Collapsed;
@@ -252,11 +256,14 @@ public partial class FilesPage : UserControl
                 Pick([]);
                 TrashNote.Visibility = Note.Visibility = Visibility.Collapsed;
                 Map.Leave();
+                LeavePeople();
+                ClearFound();
                 Lay(true);
                 return;
             }
             var home = at.View == "home" && words == "" && !filters.Any;
-            if (at.View == "places" && words == "" && !filters.Any)
+            ClearFound();
+            if (at.View is "places" or "people" && words == "" && !filters.Any)
             {
                 if (mine != turn) return;
                 ShowSide(over);
@@ -265,11 +272,15 @@ public partial class FilesPage : UserControl
                 Pick([]);
                 TrashNote.Visibility = Note.Visibility = Visibility.Collapsed;
                 Lay(true);
+                if (at.View == "people") { Map.Leave(); await ShowPeople(); return; }
+                LeavePeople();
                 await Map.Show();
                 return;
             }
             Map.Leave();
-            var list = home ? over : (await Engine.Ask("list", new { view = at.View switch { "home" => "all", "places" => "photos", var v => v }, folder = at.Folder, query = words, filters = filters.Request(), sort = likes.Sort }))!;
+            LeavePeople();
+            var request = new { view = at.View switch { "home" => "all", "places" or "people" => "photos", var v => v }, folder = at.Folder, query = words, filters = filters.Request(), sort = likes.Sort };
+            var list = home ? over : (await Engine.Ask("list", request))!;
             var old = home ? await Engine.Ask("memories") : null;
             var entries = await Task.Run(() => list["folders"]!.AsArray().Select(f => (Entry)FolderEntry.From(f!)).Concat(list[home ? "recent" : "files"]!.AsArray().Select(f => FileEntry.From(f!))).ToList());
             if (mine != turn) return;
@@ -280,6 +291,7 @@ public partial class FilesPage : UserControl
                 remembered = (string)old["title"]!;
             }
             (Entries, Shown, filtered) = (entries, (at, words), filters.Any);
+            if (at.View == "person") { person = list["person"]; Update(); }
             ShowChips(list["understood"]);
             exts = [.. over["exts"]?.AsArray().Select(t => (string)t!) ?? []];
             known = [.. over["tags"]?.AsArray().Select(t => (string)t!) ?? []];
@@ -290,9 +302,11 @@ public partial class FilesPage : UserControl
             else if (at.View is "home" or "folder") Say("\uE8B7", home ? "No files yet" : "This folder is empty", "Drop files here, or press Upload.");
             else if (at.View == "vault") Say("\uE72E", "Your vault is empty", "Files you add here are encrypted on this computer before they're uploaded.");
             else if (at.View == "offline") Say("\uE896", "No offline files", "Right-click a file and choose “Keep offline” to use it without internet.");
+            else if (at.View == "person") Say("\uE716", "Nobody here", "This person isn't in your photos any more.");
             else if (at.View == "trash") Say("\uE74D", "The trash is empty", "");
             else Say(Views.First(v => v.View == at.View).Icon, $"No {at.Title.ToLower()} yet", "");
             Lay(top);
+            if (words != "") await LookInside(request, words, mine);
         });
     }
 
@@ -347,7 +361,7 @@ public partial class FilesPage : UserControl
             Side.ItemsSource = items;
             Total.Text = $"{Words_(over)}";
         }
-        Side.SelectedItem = Side.Items.Cast<SideItem>().FirstOrDefault(i => i.Place == place);
+        Side.SelectedItem = Side.Items.Cast<SideItem>().FirstOrDefault(i => i.Place == place || place.View == "person" && i.Place?.View == "people");
         listingSide = false;
     }
     private static string Words_(JsonNode over) => $"{Nimbus.Words.Size((long)over["bytes"]!)} · {Nimbus.Words.Count((int)over["files"]!)}";

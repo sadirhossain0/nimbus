@@ -463,6 +463,7 @@ impl Client {
         for (k, x) in [("uploaded", json!(f.date)), ("taken", json!(f.taken)), ("width", json!(w)), ("height", json!(h)), ("place", json!(f.geo)), ("parts", json!(f.part_count)), ("missing", json!(f.missing.len())), ("hash", json!(f.hash)), ("from", json!(f.from))] {
             v[k] = x;
         }
+        v["who"] = self.who(key);
         v["versions"] = json!(f.lineage.as_deref().filter(|l| !l.is_empty() && f.old.is_none()).map(|l| self.versions_of(l)).unwrap_or_default().iter().map(|o| json!({ "key": o.key, "size": o.size, "uploaded": o.date, "replaced": o.old })).collect::<Vec<_>>());
         Ok(v)
     }

@@ -6,7 +6,7 @@ use crate::about;
 use crate::search::Picked;
 use crate::retouch::{self, Drag, Edit};
 use crate::scan::{self, Look, Quad};
-use crate::client::{self, Page, Queue, Upload, Client, Naming, Ops, Sort, View};
+use crate::client::{self, Kind, Page, Queue, Upload, Client, Naming, Ops, Sort, View};
 use crate::telegram::{Api, Error};
 use crate::{config::App, meta, session};
 use serde::Deserialize;
@@ -172,6 +172,23 @@ enum Call {
     /// Reads where the waiting photos were taken. Many of them: ask the person first.
     FindPlaces { op: Option<String> },
 
+    /// Finding by what's in photos (`photos`), who's in them (`people`) and what's written in photos and PDFs (`text`). All on this device.
+    Smart,
+    SmartSet { what: Kind, on: bool },
+    SmartRemove { what: Kind },
+    /// `mobile`: read files on mobile data too. `metered`: an app says when that's the connection.
+    SmartNetwork { mobile: Option<bool>, metered: Option<bool> },
+    /// Next to `list`, with the same place, words and filters: photos that show them, and files they're written in.
+    SmartFound { #[serde(default)] view: View, #[serde(default)] folder: String, query: String, #[serde(default)] filters: Picked },
+    /// Everyone in the photos; with a `key`, those in that one. Their photos: `list` with the view `person` and their id as the folder.
+    People { key: Option<String> },
+    /// Answers with the `id` they have then: someone with the same name is the same person.
+    PersonName { id: String, name: String },
+    PersonHide { id: String, hidden: bool },
+    PersonJoin { id: String, into: String },
+    /// These photos don't show them.
+    PersonNot { id: String, keys: Vec<String> },
+
     // Playing. The address works while the app runs, also for jumping ahead, and only on this device.
     /// `url` for the system's player, `from` where it was stopped, and `subtitles` lying next to it.
     Stream { key: String },
@@ -319,7 +336,7 @@ fn start(app: App, device: String, saved: Option<String>, cache: PathBuf, api: O
 fn ready() -> Result<Value, Fail> {
     let c = client()?;
     let r = wait(c.ready())?;
-    wait(async { c.keep_backing_up(as_chosen); c.keep_library_copy(); c.keep_second_copy(); c.drive_start().await; Ok::<_, Error>(()) })?;
+    wait(async { c.keep_backing_up(as_chosen); c.keep_library_copy(); c.keep_second_copy(); c.keep_smart(); c.drive_start().await; Ok::<_, Error>(()) })?;
     Ok(r)
 }
 
@@ -410,6 +427,16 @@ fn run(c: Call) -> Result<Value, Fail> {
         }
         Call::TakeoutCancel => client()?.takeout_cancel(),
         Call::TakeoutStop => client()?.takeout_stop(),
+        Call::Smart => client()?.smart(),
+        Call::SmartSet { what, on } => { let c = client()?; wait(async { c.smart_set(what, on) })? }
+        Call::SmartRemove { what } => { let c = client()?; wait(async { c.smart_remove(what) })? }
+        Call::SmartNetwork { mobile, metered } => client()?.smart_network(mobile, metered)?,
+        Call::SmartFound { view, folder, query, filters } => wait(client()?.smart_found(view, &folder, &query, filters.filters()))?,
+        Call::People { key } => client()?.people(key.as_deref()),
+        Call::PersonName { id, name } => client()?.person_name(&id, &name)?,
+        Call::PersonHide { id, hidden } => client()?.person_hide(&id, hidden)?,
+        Call::PersonJoin { id, into } => client()?.person_join(&id, &into)?,
+        Call::PersonNot { id, keys } => client()?.person_not(&id, &keys)?,
         Call::Prefs => client()?.prefs(),
         Call::PrefsSave => wait(client()?.prefs_save())?,
         Call::PrefsFile => client()?.prefs_file()?,
