@@ -4,6 +4,8 @@ use super::*;
 use std::collections::HashSet;
 
 const INDEX: &str = "index.json";
+/// A copy that goes on later from where it is.
+const LATER: &str = ".later";
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Copied {
@@ -30,7 +32,7 @@ impl Offline {
         }
         let known: HashSet<PathBuf> = o.parts.iter().map(|(src, id)| o.path(src, *id)).collect();
         for e in std::fs::read_dir(&o.folder).into_iter().flatten().flatten() {
-            if e.file_name() != INDEX && !known.contains(&e.path()) {
+            if e.file_name() != INDEX && !e.file_name().to_string_lossy().ends_with(LATER) && !known.contains(&e.path()) {
                 let _ = std::fs::remove_file(e.path());
             }
         }
@@ -38,6 +40,9 @@ impl Offline {
     }
     fn path(&self, src: &str, id: i64) -> PathBuf {
         self.folder.join(format!("{}-{id}", plain(src)))
+    }
+    fn later(&self, src: &str, id: i64) -> PathBuf {
+        self.folder.join(format!("{}-{id}{LATER}", plain(src)))
     }
     fn add(&mut self, f: Copied) {
         self.parts.extend(f.parts.iter().map(|p| (p.0.clone(), p.1)));
@@ -84,7 +89,7 @@ impl Client {
             let _one = op.or_cancelled(async { Ok(one.lock().await) }).await?;
             let before = op.done.load(Relaxed);
             if !lock(&self.offline).has(&f.key) {
-                op.or_cancelled(self.copy_here(f, op)).await?;
+                op.or_cancelled(self.copy_here(f, op, false)).await?;
                 // So it has its picture then, too.
                 let _ = self.thumbnail(&f.key).await;
             }
@@ -92,15 +97,48 @@ impl Client {
         }
         Ok(lock(&self.offline).about())
     }
-    async fn copy_here(&self, f: &CloudFile, op: &Op) -> Res<()> {
+    /// A copy of one file. Stopped half-way, the next try goes on from there; what's there already counts as done at once.
+    pub async fn keep_on(&self, key: &str, op: &Op) -> Res<()> {
+        let f = self.whole(key)?;
+        op.total.store(f.size.max(0) as u64, Relaxed);
+        let one = self.one(Path::new(&format!("offline {}", f.key)));
+        let _one = op.or_cancelled(async { Ok(one.lock().await) }).await?;
+        if !self.here(key) {
+            op.or_cancelled(self.copy_here(&f, op, true)).await?;
+            let _ = self.thumbnail(key).await;
+        }
+        Ok(())
+    }
+    async fn copy_here(&self, f: &CloudFile, op: &Op, later: bool) -> Res<()> {
         let mut hash = Sha256::new();
-        let mut parts = vec![];
+        // Each part under its real name only once all of them are there.
+        let mut halves = vec![];
         for p in &f.parts {
-            let to = { let o = lock(&self.offline); private_folder(&o.folder).map_err(|e| disk(&e))?; o.path(&p.src, p.id) };
-            let half = Half(beside(&to));
-            let mut out = std::fs::File::create(&half.0).map_err(|e| disk(&e))?;
+            let (to, half) = {
+                let o = lock(&self.offline);
+                private_folder(&o.folder).map_err(|e| disk(&e))?;
+                let to = o.path(&p.src, p.id);
+                let half = if later { o.later(&p.src, p.id) } else { beside(&to) };
+                (to, half)
+            };
+            let half = Half { at: half, stays: later };
+            let mut out = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(!later).open(&half.at).map_err(|e| disk(&e))?;
             let size = p.size.max(0) as u64;
-            let mut todo = (0..size.div_ceil(CHUNK as u64)).map(|index| {
+            let there = out.metadata().map_err(|e| disk(&e))?.len();
+            // Whole pieces only: the last one may have been stopped half-way too.
+            let there = if there == size { size } else { there.min(size) / CHUNK as u64 * CHUNK as u64 };
+            out.set_len(there).map_err(|e| disk(&e))?;
+            let (mut left, mut some) = (there, vec![0; CHUNK]);
+            while left > 0 {
+                let n = left.min(CHUNK as u64) as usize;
+                out.read_exact(&mut some[..n]).map_err(|e| disk(&e))?;
+                hash.update(&some[..n]);
+                left -= n as u64;
+                op.done.fetch_add(n as u64, Relaxed);
+                // Reading back a long film: stopping it still works.
+                if left % (64 * CHUNK as u64) == 0 { tokio::task::yield_now().await; }
+            }
+            let mut todo = (there.div_ceil(CHUNK as u64)..size.div_ceil(CHUNK as u64)).map(|index| {
                 let stored = (size - index * CHUNK as u64).min(CHUNK as u64) as usize;
                 vault::Bit { src: p.src.clone(), id: p.id, index, stored, wanted: 0..stored, seal: None }
             });
@@ -116,16 +154,51 @@ impl Client {
                 op.done.fetch_add(bytes.len() as u64, Relaxed);
             }
             out.sync_all().map_err(|e| disk(&e))?;
-            drop(out);
-            std::fs::rename(&half.0, &to).map_err(|e| disk(&e))?;
-            parts.push((p.src.clone(), p.id, p.size.max(0)));
+            halves.push((half, to, (p.src.clone(), p.id, p.size.max(0))));
         }
         if !vault::sealed(f) && f.hash.as_ref().is_some_and(|h| !h.is_empty() && !h.eq_ignore_ascii_case(&hex(&hash.finalize()))) {
+            // Going on from it would never help.
+            halves.iter_mut().for_each(|h| h.0.stays = false);
             return Err(other("The downloaded file doesn't match the original. Try again."));
+        }
+        let mut parts = vec![];
+        for (half, to, part) in &halves {
+            std::fs::rename(&half.at, to).map_err(|e| disk(&e))?;
+            parts.push(part.clone());
         }
         let mut o = lock(&self.offline);
         o.add(Copied { key: f.key.clone(), size: f.size, parts });
         o.write().map_err(|e| disk(&e))
+    }
+    /// Whether a file is kept on this device.
+    pub fn here(&self, key: &str) -> bool {
+        lock(&self.offline).has(key)
+    }
+    /// Those kept here, and how long each is.
+    pub fn all_here(&self) -> HashMap<String, i64> {
+        lock(&self.offline).files.values().map(|f| (f.key.clone(), f.size)).collect()
+    }
+    /// How much of a stopped copy is here.
+    pub fn half_here(&self, key: &str) -> i64 {
+        let Ok(f) = self.file(key) else { return 0 };
+        let o = lock(&self.offline);
+        f.parts.iter().filter_map(|p| std::fs::metadata(o.later(&p.src, p.id)).ok()).map(|m| m.len() as i64).sum()
+    }
+    /// Throws away stopped copies, except of these.
+    pub fn drop_halves(&self, keep: &[String]) {
+        let files: Vec<CloudFile> = keep.iter().filter_map(|k| self.file(k).ok()).collect();
+        let o = lock(&self.offline);
+        let stay: HashSet<PathBuf> = files.iter().flat_map(|f| &f.parts).map(|p| o.later(&p.src, p.id)).collect();
+        for e in std::fs::read_dir(&o.folder).into_iter().flatten().flatten() {
+            if e.file_name().to_string_lossy().ends_with(LATER) && !stay.contains(&e.path()) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    /// What's free where they're kept. None: the system doesn't say.
+    pub fn free_room(&self) -> Option<u64> {
+        let at = lock(&self.offline).folder.clone();
+        at.ancestors().find(|a| a.exists()).and_then(|a| fs4::available_space(a).ok())
     }
 
     /// Without `keys`, all of them. The files themselves stay in Telegram.
@@ -137,9 +210,14 @@ impl Client {
 
     /// Once Telegram has said what there is: copies of what's gone, or was replaced, go too.
     pub(super) fn tidy_offline(&self) {
+        // This list is only of what's in the library: files of a chat or a shared space are read by themselves.
+        let elsewhere = |src: &str| ["chat:", "space:", "share:"].iter().any(|s| src.starts_with(s));
         let there: HashSet<(String, i64)> = lock(&self.items).iter().map(|i| (i.src.clone(), i.id)).collect();
         let old: HashSet<String> = lock(&self.library).versions.iter().map(|f| f.key.clone()).collect();
-        let _ = lock(&self.offline).drop_where(|f| old.contains(&f.key) || f.parts.iter().any(|p| !there.contains(&(p.0.clone(), p.1))));
+        let _ = lock(&self.offline).drop_where(|f| old.contains(&f.key) || f.parts.iter().any(|p| !elsewhere(&p.0) && !there.contains(&(p.0.clone(), p.1))));
+    }
+    pub(super) fn drop_unshared(&self, there: &HashSet<(String, i64)>) {
+        let _ = lock(&self.offline).drop_where(|f| f.parts.iter().any(|p| p.0.starts_with("share:") && !there.contains(&(p.0.clone(), p.1))));
     }
     pub(super) fn forget_offline(&self) {
         let mut o = lock(&self.offline);
@@ -158,10 +236,10 @@ impl Client {
     }
 }
 
-/// Removed again, unless it got its real name.
-struct Half(PathBuf);
+/// Removed again, unless it got its real name or `stays` to go on from.
+struct Half { at: PathBuf, stays: bool }
 impl Drop for Half {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        if !self.stays { let _ = std::fs::remove_file(&self.at); }
     }
 }

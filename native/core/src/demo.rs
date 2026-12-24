@@ -34,14 +34,19 @@ struct Stored {
     /// In a shared space, who sent it, and whether that's so long ago that Telegram doesn't let them change its words any more.
     by: i64,
     late: bool,
+    /// Written into a watch party just now: these come with the real time.
+    when: i32,
 }
 
-/// The group behind a shared space.
+/// The group behind a shared space, or a channel only its owner writes in.
 struct Group {
+    wide: bool,
     title: String,
     owner: i64,
     open: bool,
     members: Vec<i64>,
+    /// 0: long ago.
+    made: i32,
 }
 const GROUP: i64 = 3000;
 const PEOPLE: [(i64, &str); 4] = [(OTHER, "Second Account"), (105, "Alex Morgan"), (201, "Maya Chen"), (202, "Priya Nair")];
@@ -59,6 +64,8 @@ struct Server {
     docs: i64,
     /// How many there were at first: later ones are newer, and the dates of these don't move.
     first: i32,
+    /// When the last of those was stored; 0: always the same moment.
+    today: i32,
     parts: HashMap<(i64, i32), Vec<u8>>,
     /// Photos made ready to be sent, and the names of the album channels.
     photos: HashMap<i64, Stored>,
@@ -126,9 +133,13 @@ fn place(p: &enums::InputPeer) -> i64 {
     }
 }
 /// The chats: a number, a name, and what it is.
-const TALKS: [(i64, &str, &str); 7] = [
-    (102, "Night photos", "channel"), (103, "Film club", "group"), (104, "Street recordings", "forum"), (105, "Alex Morgan", "user"), (106, "Members only", "closed"), (107, "Work notes", "mine"), (108, "Print helper", "bot"),
+/// The last is there for Nimbus TV: what the other app stored.
+const TALKS: [(i64, &str, &str); 8] = [
+    (102, "Night photos", "channel"), (103, "Film club", "group"), (104, "Street recordings", "forum"), (105, "Alex Morgan", "user"), (106, "Members only", "closed"), (107, "Work notes", "mine"), (108, "Print helper", "bot"), (NIMBUS, "Nimbus Cloud", "mine"),
 ];
+pub const NIMBUS: i64 = 109;
+/// Somebody shares this with whoever has the link t.me/+samlibrary.
+pub const SHARED: i64 = GROUP + 5;
 const TOPICS: [(i32, &str); 3] = [(10, "Rain"), (20, "Trains"), (1, "General")];
 fn talk_user(id: i64, name: &str, bot: bool) -> enums::User {
     let (first, last) = name.split_once(' ').unwrap_or((name, ""));
@@ -139,6 +150,9 @@ fn talk_chat(id: i64, title: &str, what: &str) -> enums::Chat {
     let flags = 1 << 13 | match what { "group" => 1 << 8, "forum" => 1 << 8 | 1 << 30, "mine" => 1 << 5 | 1, _ => 1 << 5 };
     let photo: enums::ChatPhoto = enums::ChatPhoto::Empty;
     built(&[types::Channel::CONSTRUCTOR_ID.to_bytes(), i32::to_bytes(&flags), 0i32.to_bytes(), id.to_bytes(), 1i64.to_bytes(), text(title), photo.to_bytes(), 0i32.to_bytes()])
+}
+fn moment() -> i32 {
+    chrono::Utc::now().timestamp() as i32
 }
 fn quiet() -> enums::PeerNotifySettings {
     types::PeerNotifySettings {
@@ -162,13 +176,13 @@ impl Server {
             pin_messages: true, manage_topics: false, send_photos: not, send_videos: not, send_roundvideos: not, send_audios: not, send_voices: not, send_docs: not, send_plain: not, edit_rank: false,
             send_reactions: false, manage_linked_peers: false, until_date: 0,
         }.into();
-        let flags = 1 << 8 | 1 << 13 | 1 << 18 | i32::from(g.owner == who) | i32::from(!g.members.contains(&who)) << 2;
+        let flags = if g.wide { 1 << 5 } else { 1 << 8 } | 1 << 13 | 1 << 18 | i32::from(g.owner == who) | i32::from(!g.members.contains(&who)) << 2;
         let photo: enums::ChatPhoto = enums::ChatPhoto::Empty;
-        Some(built(&[types::Channel::CONSTRUCTOR_ID.to_bytes(), i32::to_bytes(&flags), 0i32.to_bytes(), id.to_bytes(), 1i64.to_bytes(), text(&g.title), photo.to_bytes(), 0i32.to_bytes(), rights.to_bytes()]))
+        Some(built(&[types::Channel::CONSTRUCTOR_ID.to_bytes(), i32::to_bytes(&flags), 0i32.to_bytes(), id.to_bytes(), 1i64.to_bytes(), text(&g.title), photo.to_bytes(), g.made.to_bytes(), rights.to_bytes()]))
     }
     /// A group's own number is in its invite link.
     fn invited(&self, hash: &str) -> Result<i64, Error> {
-        let id = if hash == "recipes" { Some(GROUP + 3) } else { hash.strip_prefix("space").and_then(|n| n.parse().ok()) };
+        let id = if hash == "recipes" { Some(GROUP + 3) } else if hash == "samlibrary" { Some(SHARED) } else { hash.strip_prefix("space").and_then(|n| n.parse().ok()) };
         id.filter(|i| self.groups.contains_key(i)).ok_or_else(|| no(400, "INVITE_HASH_EXPIRED"))
     }
     /// Telegram's own rules for a group: who may be in it, post in it, and change or delete what's there.
@@ -216,9 +230,9 @@ impl Server {
         let media = (!s.name.is_empty()).then(|| -> enums::MessageMedia {
             let mut attributes = vec![types::DocumentAttributeFilename { file_name: s.name.clone() }.into()];
             if let Some(duration) = s.seconds {
-                attributes.push(types::DocumentAttributeVideo { round_message: false, supports_streaming: true, nosound: false, duration, w: 640, h: 480, preload_prefix_size: None, video_start_ts: None, video_codec: None }.into());
+                attributes.push(types::DocumentAttributeVideo { round_message: false, supports_streaming: true, nosound: false, duration, w: s.size.map_or(640, |z| z.0), h: s.size.map_or(480, |z| z.1), preload_prefix_size: None, video_start_ts: None, video_codec: None }.into());
             }
-            if let Some((w, h)) = s.size {
+            if let (Some((w, h)), None) = (s.size, s.seconds) {
                 attributes.push(types::DocumentAttributeImageSize { w, h }.into());
             }
             let small = s.picture.as_ref().map(|p| vec![types::PhotoSize { r#type: "m".into(), w: 320, h: 240, size: p.len() as i32 }.into()]);
@@ -237,13 +251,18 @@ impl Server {
             }.into()
         });
         let from: Option<enums::Peer> = (s.by != 0).then(|| types::PeerUser { user_id: s.by }.into());
-        let date = if self.group(at).is_some() { if id > 12 { 1_798_000_000 + id * 60 } else { 1_797_600_000 + id * 30_000 } } else if self.talks.contains_key(&at) { 1_797_000_000 + id * 4_000 } else if id > self.first { 1_798_000_000 + (id - self.first) * 60 } else { 1_798_000_000 - (self.first - id) * 40_000 };
+        let date = if s.when > 0 { s.when } else if self.group(at).is_some() { if id > 12 { 1_798_000_000 + id * 60 } else { 1_797_600_000 + id * 30_000 } } else if self.talks.contains_key(&at) { 1_797_000_000 + id * 4_000 } else if id > self.first { self.newest() + (id - self.first) * 60 } else { self.newest() - (self.first - id) * 40_000 };
         built(&[
             types::Message::CONSTRUCTOR_ID.to_bytes(), (i32::from(media.is_some()) << 9 | i32::from(answers.is_some()) << 3 | i32::from(s.by != 0) << 8 | i32::from(s.by == ME) << 1).to_bytes(), 0i32.to_bytes(), id.to_bytes(),
             from.map(|p| p.to_bytes()).unwrap_or_default(), peer.to_bytes(),
             answers.map(|a| a.to_bytes()).unwrap_or_default(), date.to_bytes(), text(&s.caption),
             media.map(|m| m.to_bytes()).unwrap_or_default(),
         ])
+    }
+
+    /// When the newest file there from the start was stored.
+    fn newest(&self) -> i32 {
+        if self.today == 0 { 1_798_000_000 } else { self.today }
     }
 
     /// A page of what fits, newest first.
@@ -389,7 +408,8 @@ impl Server {
                 answer::<f::messages::SendMultiMedia>(updates(vec![], vec![]))
             }
             f::messages::UpdatePinnedMessage::CONSTRUCTOR_ID => {
-                self.pin = read::<f::messages::UpdatePinnedMessage>(b)?.id;
+                let r = read::<f::messages::UpdatePinnedMessage>(b)?;
+                if place(&r.peer) == CHANNEL { self.pin = r.id }
                 answer::<f::messages::UpdatePinnedMessage>(updates(vec![], vec![]))
             }
             f::contacts::ResolveUsername::CONSTRUCTOR_ID => {
@@ -408,7 +428,12 @@ impl Server {
             f::channels::UpdateUsername::CONSTRUCTOR_ID => answer::<f::channels::UpdateUsername>(true),
             f::messages::SendMessage::CONSTRUCTOR_ID => {
                 let r: f::messages::SendMessage = read(b)?;
-                answer::<f::messages::SendMessage>(self.just_stored(place(&r.peer), Stored { caption: r.message, ..Default::default() })?)
+                let at = place(&r.peer);
+                self.in_group(who, at)?;
+                let party = self.group(at).is_some_and(|g| g.title.ends_with(" party"));
+                let sent = self.just_stored(at, Stored { caption: r.message, ..Default::default() })?;
+                if let Some(s) = self.list_mut(at)?.last_mut().filter(|_| party) { (s.by, s.when) = (who, moment()) }
+                answer::<f::messages::SendMessage>(sent)
             }
             f::messages::ForwardMessages::CONSTRUCTOR_ID => {
                 let r: f::messages::ForwardMessages = read(b)?;
@@ -482,7 +507,7 @@ impl Server {
                 chats.extend(self.copy.iter().map(|c| channel(COPY, &c.0, who == OTHER)));
                 chats.extend(self.groups.iter().filter(|g| g.1.members.contains(&who)).filter_map(|g| self.group_chat(who, *g.0)));
                 let (mut dialogs, mut users): (Vec<enums::Dialog>, _) = (vec![], vec![]);
-                for (id, name, what) in TALKS.iter().filter(|_| who == ME) {
+                for (id, name, what) in TALKS.iter().filter(|t| who == ME && self.talks.contains_key(&t.0)) {
                     let person = matches!(*what, "user" | "bot");
                     let peer: enums::Peer = if person { types::PeerUser { user_id: *id }.into() } else { types::PeerChannel { channel_id: *id }.into() };
                     if person { users.push(talk_user(*id, name, *what == "bot")) } else { chats.push(talk_chat(*id, name, what)) }
@@ -495,9 +520,9 @@ impl Server {
             }
             f::channels::CreateChannel::CONSTRUCTOR_ID => {
                 let r: f::channels::CreateChannel = read(b)?;
-                if r.megagroup {
+                if r.megagroup || r.title.ends_with(&format!(" · {}", App::Tv.name())) && !r.title.contains(" copy · ") {
                     let id = self.groups.keys().max().copied().unwrap_or(GROUP) + 1;
-                    self.groups.insert(id, Group { title: r.title, owner: who, open: true, members: vec![who] });
+                    self.groups.insert(id, Group { wide: r.broadcast, title: r.title, owner: who, open: !r.broadcast, members: vec![who], made: moment() });
                     self.talks.insert(id, vec![]);
                     return answer::<f::channels::CreateChannel>(updates(vec![], self.group_chat(who, id).into_iter().collect()));
                 }
@@ -566,7 +591,7 @@ impl Server {
                     return answer::<f::messages::CheckChatInvite>(types::ChatInviteAlready { chat }.into());
                 }
                 answer::<f::messages::CheckChatInvite>(types::ChatInvite {
-                    channel: true, broadcast: false, public: false, megagroup: true, request_needed: false, verified: false, scam: false, fake: false, can_refulfill_subscription: false,
+                    channel: true, broadcast: g.is_some_and(|g| g.wide), public: false, megagroup: !g.is_some_and(|g| g.wide), request_needed: false, verified: false, scam: false, fake: false, can_refulfill_subscription: false,
                     title: g.map_or("Film club", |g| &g.title).into(), about: None, photo: types::PhotoEmpty { id: 0 }.into(), participants_count: g.map_or(1, |g| g.members.len() as i32), participants: None, color: 0,
                     subscription_pricing: None, subscription_form_id: None, bot_verification: None,
                 }.into())
@@ -737,6 +762,43 @@ fn recording() -> Vec<u8> {
     wav
 }
 
+/// A file of another app's made-up account.
+#[derive(Default)]
+pub struct Made {
+    pub name: String,
+    pub bytes: Vec<u8>,
+    pub meta: crate::meta::Meta,
+    /// A small JPEG.
+    pub picture: Option<Vec<u8>>,
+    /// Width, height and seconds of a video.
+    pub video: Option<(i32, i32, f64)>,
+}
+/// An account with these files, the oldest first. One without a name is a list the apps keep: only its details.
+pub fn made(app: App, signed_in: bool, cache: &std::path::Path, files: Vec<Made>, chats: Vec<(i64, Option<i32>, Made)>) -> Client {
+    let docs = files.len() as i64;
+    let messages: Vec<Stored> = files.into_iter().enumerate().map(|(i, m)| Stored {
+        caption: crate::meta::build_caption(app, &m.name, &m.meta), mime: if m.name.is_empty() { String::new() } else { crate::meta::guess_mime(&m.name, "") }, name: m.name, bytes: m.bytes,
+        picture: m.picture.map(Into::into), seconds: m.video.map(|v| v.2), size: m.video.map(|v| (v.0, v.1)), doc: i as i64 + 1, ..Default::default()
+    }).collect();
+    let mut talks: HashMap<i64, Vec<Stored>> = [ME, 102, 103, 104, 105, 106, 107, 108].map(|t| (t, vec![])).into();
+    for (i, (chat, topic, m)) in chats.into_iter().enumerate() {
+        // Only the other app's storage has details in the words.
+        let caption = if chat == NIMBUS { crate::meta::build_caption(App::Nimbus, &m.name, &m.meta) } else if chat == SHARED { crate::meta::build_caption(app, &m.name, &m.meta) } else { String::new() };
+        talks.entry(chat).or_default().push(Stored { by: if chat == SHARED { 105 } else { 0 }, caption, topic, mime: crate::meta::guess_mime(&m.name, ""), name: m.name, bytes: m.bytes, picture: m.picture.map(Into::into), seconds: m.video.map(|v| v.2), size: m.video.map(|v| (v.0, v.1)), doc: 10_000 + i as i64, ..Default::default() });
+    }
+    let groups = talks.contains_key(&SHARED).then(|| (SHARED, Group { wide: true, title: format!("Sam's library · {}", app.name()), owner: 105, open: false, members: vec![105], made: 0 })).into_iter().collect();
+    opened(app, signed_in, cache, Server { talks, groups, first: messages.len() as i32, docs, messages, today: chrono::Utc::now().timestamp() as i32 - 3600, ..Default::default() })
+}
+fn opened(app: App, signed_in: bool, cache: &std::path::Path, server: Server) -> Client {
+    let server = Arc::new(Mutex::new(server));
+    let bots = Arc::new(bots::Bots::new(server.clone()));
+    let wire = Arc::new(Demo(server, ME));
+    let tg = Telegram::over(app, Api { id: 1, hash: String::new(), device: "Demo".into() }, wire);
+    let c = Client::demo(app, tg, Channel { id: CHANNEL.to_string(), hash: "1".into(), title: if app == App::Tv { "Nimbus TV" } else { "Nimbus Cloud" }.into() }, signed_in, cache);
+    c.bots_at(bots);
+    c
+}
+
 /// NIMBUS_DEMO_FILES=5000 adds that many photos, to see how the apps do with a large library.
 pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
     let file = |folder: &str, name: &str, bytes: Vec<u8>, fav: bool| {
@@ -824,9 +886,9 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
     let shared = |by: i64, s: Stored| Stored { by, ..s };
     let title = |t: &str| format!("{t} · {} space", app.name());
     let groups = [
-        (GROUP + 1, Group { title: title("Summer trip"), owner: ME, open: true, members: vec![ME, 105, 201] }),
-        (GROUP + 2, Group { title: title("Film night"), owner: 105, open: true, members: vec![105, ME, 202] }),
-        (GROUP + 3, Group { title: title("Recipes"), owner: 202, open: false, members: vec![202, 105] }),
+        (GROUP + 1, Group { wide: false, title: title("Summer trip"), owner: ME, open: true, members: vec![ME, 105, 201], made: 0 }),
+        (GROUP + 2, Group { wide: false, title: title("Film night"), owner: 105, open: true, members: vec![105, ME, 202], made: 0 }),
+        (GROUP + 3, Group { wide: false, title: title("Recipes"), owner: 202, open: false, members: vec![202, 105], made: 0 }),
     ].into_iter().collect();
     talks.extend([
         (GROUP + 1, vec![
@@ -843,14 +905,7 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
     for (i, m) in talks.values_mut().flatten().enumerate() {
         m.doc = 10_000 + i as i64;
     }
-    let server = Server { talks, groups, first: messages.len() as i32, docs: messages.len() as i64, messages, ..Default::default() };
-    let server = Arc::new(Mutex::new(server));
-    let bots = Arc::new(bots::Bots::new(server.clone()));
-    let wire = Arc::new(Demo(server, ME));
-    let tg = Telegram::over(app, Api { id: 1, hash: String::new(), device: "Demo".into() }, wire);
-    let c = Client::demo(app, tg, Channel { id: CHANNEL.to_string(), hash: "1".into(), title: "Nimbus Cloud".into() }, signed_in, cache);
-    c.bots_at(bots);
-    c
+    opened(app, signed_in, cache, Server { talks, groups, first: messages.len() as i32, docs: messages.len() as i64, messages, ..Default::default() })
 }
 
 /// The made-up account's vault has something to look at, stored like anything else in it.

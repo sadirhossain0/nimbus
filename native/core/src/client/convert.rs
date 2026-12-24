@@ -15,7 +15,7 @@ use tokio::net::TcpStream;
 use tokio::process::Command;
 use tokio::sync::watch;
 
-const FORMATS: &str = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,flv,asf,mpeg,ogg,rm,m4v,mpegvideo,h264,hevc,wav,mp3,aac,flac";
+pub(super) const FORMATS: &str = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,flv,asf,mpeg,ogg,rm,m4v,mpegvideo,h264,hevc,wav,mp3,aac,flac";
 /// How long a piece is, in seconds.
 const PIECE: f64 = 4.0;
 /// How many pieces are made before they're asked for, and how many stay.
@@ -139,7 +139,15 @@ fn program() -> Option<PathBuf> {
     let dir = here.parent()?;
     [dir.join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" }), dir.join("../Resources/ffmpeg")].into_iter().find(|p| p.is_file())
 }
-fn command(program: &Path) -> Command {
+/// The one for looking into films, which Linux needs too though it plays them all itself: beside the app, or the computer's own.
+pub(super) fn looker() -> Option<PathBuf> {
+    program().or_else(|| {
+        if !cfg!(target_os = "linux") { return None }
+        let beside = std::env::current_exe().ok()?.with_file_name("ffmpeg");
+        std::iter::once(beside).chain(std::env::split_paths(&std::env::var_os("PATH")?).filter(|p| p.is_absolute()).map(|p| p.join("ffmpeg"))).find(|p| p.is_file())
+    })
+}
+pub(super) fn command(program: &Path) -> Command {
     let mut c = Command::new(program);
     c.args(["-hide_banner", "-nostdin"]).stdin(Stdio::null()).kill_on_drop(true);
     // No black window.
@@ -147,7 +155,7 @@ fn command(program: &Path) -> Command {
     c.creation_flags(0x0800_0000);
     c
 }
-fn input(url: &str) -> [String; 6] {
+pub(super) fn input(url: &str) -> [String; 6] {
     ["-protocol_whitelist", "http,tcp", "-format_whitelist", FORMATS, "-i", url].map(Into::into)
 }
 /// This computer's own video hardware first, else x264 at a quick setting. `soft`: the hardware was tried, and made nothing.
@@ -346,6 +354,10 @@ pub struct Converted {
     program: PathBuf,
     encoders: String,
     sound: AtomicU64,
+    /// What's done to its sound: "night", "voices" or nothing.
+    mode: String,
+    /// It was tried with less and didn't play.
+    raised: Option<Needs>,
     made: Mutex<Made>,
     /// Goes up whenever `made` changes.
     news: watch::Sender<u64>,
@@ -353,6 +365,14 @@ pub struct Converted {
 impl Drop for Converted {
     fn drop(&mut self) {
         if let Some(t) = lock(&self.made).task.take() { t.abort() }
+    }
+}
+/// Loud scenes quieter and quiet voices louder, or voices lifted over music and effects: nothing in it can reach full scale.
+fn louder(mode: &str) -> &'static str {
+    match mode {
+        "night" => ",lowshelf=f=180:g=-3,equalizer=f=2500:t=q:w=0.9:g=3,acompressor=threshold=-31dB:ratio=8:attack=3:release=250:knee=4:makeup=13dB,alimiter=limit=0.8:level=0",
+        "voices" => ",lowshelf=f=180:g=-6,equalizer=f=2500:t=q:w=0.9:g=7,acompressor=threshold=-27dB:ratio=3:attack=5:release=250:knee=4:makeup=8dB,alimiter=limit=0.8:level=0",
+        _ => "",
     }
 }
 impl Converted {
@@ -388,7 +408,8 @@ impl Converted {
             a.extend(["-pix_fmt", "yuv420p", "-g", "600", "-vf", "yadif=deint=interlaced,scale='trunc(iw*sar/2)*2':ih,setsar=1,scale='trunc(min(1920,iw)/2)*2':-2", "-bf", "0", "-force_key_frames"].map(Into::into));
             a.push(format!("expr:gte(t,n_forced*{PIECE})"));
         }
-        a.extend(["-c:a", "aac", "-b:a", "192k", "-ac", "2", "-af", "aresample=async=1:first_pts=0"].map(Into::into));
+        a.extend(["-c:a", "aac", "-b:a", "192k", "-ac", "2", "-af"].map(Into::into));
+        a.push(format!("aresample=async=1:first_pts=0{}", louder(&self.mode)));
         a.extend(["-output_ts_offset".into(), format!("{:.3}", SHIFT + at), "-avoid_negative_ts".into(), "disabled".into()]);
         a.extend(["-muxdelay", "0", "-muxpreload", "0", "-max_interleave_delta", "0", "-mpegts_flags", "+pat_pmt_at_frames", "-flush_packets", "1", "-f", "mpegts", "pipe:1"].map(Into::into));
         a
@@ -530,7 +551,8 @@ fn stopped(me: &std::sync::Weak<Converted>, turn: u64, badly: bool) {
 impl Client {
     /// Looks into a film and, if this system's player can't do it all, gives an address that has it converted. `again`: it was
     /// tried as it is, or with only its sound converted, and didn't play. Nothing: play it as it is, or it can't be helped.
-    pub async fn convert(self: &Arc<Self>, key: &str, again: bool) -> Res<Value> {
+    /// `mode`: what's done to its sound ("night", "voices"), which also needs converting.
+    pub async fn convert(self: &Arc<Self>, key: &str, again: bool, mode: &str) -> Res<Value> {
         let f = self.whole(key)?;
         let Some(program) = program().filter(|_| f.category == Category::Video) else { return Ok(Value::Null) };
         let url = self.stream(key).await?["url"].as_str().unwrap_or_default().to_string();
@@ -550,6 +572,9 @@ impl Client {
         if again {
             needs = match &was { Some(c) if !c.copy => return Ok(Value::Null), Some(_) => Needs::All, None => needs.max(Needs::Sound) };
         }
+        let raised = if again { Some(needs) } else { was.as_ref().and_then(|c| c.raised) };
+        if let Some(r) = raised { needs = needs.max(r) }
+        if !louder(mode).is_empty() { needs = needs.max(Needs::Sound) }
         if needs == Needs::Nothing {
             return Ok(Value::Null);
         }
@@ -558,7 +583,7 @@ impl Client {
         let own = if needs == Needs::Sound && plain && inside.container == "matroska" { self.film_cuts(&f, inside.long).await } else { None };
         let encoders = command(&program).arg("-encoders").stderr(Stdio::null()).output().await.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
         let made = Arc::new(Converted {
-            key: key.into(), url: url.clone(), copy: own.is_some(), starts: own.unwrap_or_else(|| even(inside.long)), program, encoders,
+            key: key.into(), url: url.clone(), copy: own.is_some(), starts: own.unwrap_or_else(|| even(inside.long)), program, encoders, mode: mode.into(), raised,
             sound: AtomicU64::new(was.map_or(0, |w| w.sound.load(Relaxed))), made: Mutex::default(), news: watch::channel(0).0, inside,
         });
         let i = &made.inside;
@@ -582,6 +607,34 @@ impl Client {
     /// Nobody watches it any more.
     pub fn convert_stop(&self) {
         lock(&self.streams).converted = None;
+    }
+
+    /// How long a film is, if this app comes with something that can look into it.
+    pub async fn film_long(self: &Arc<Self>, key: &str) -> Option<f64> {
+        let program = looker()?;
+        let url = self.stream(key).await.ok()?["url"].as_str()?.to_string();
+        let look = command(&program).args(input(&url)).stdout(Stdio::null()).stderr(Stdio::piped()).output();
+        let said = tokio::time::timeout(Duration::from_secs(40), look).await.ok()?.ok()?;
+        inside(&String::from_utf8_lossy(&said.stderr)).filter(|i| i.picture.is_some() && i.long > 0.0).map(|i| i.long)
+    }
+    /// `n` small RGB pictures of a film, a second apart, from `from` on; until `each` says no. False when they didn't all come.
+    pub async fn glances(self: &Arc<Self>, key: &str, from: f64, n: usize, (wide, high): (usize, usize), mut each: impl FnMut(&[u8]) -> bool) -> bool {
+        let Some(program) = looker() else { return false };
+        let Ok(s) = self.stream(key).await else { return false };
+        let how = format!("fps=1,scale={wide}:{high}:flags=bilinear,format=rgb24");
+        let made = command(&program).args(["-loglevel", "error", "-ss", &from.to_string()]).args(input(s["url"].as_str().unwrap_or_default()))
+            .args(["-map", "0:v:0", "-an", "-sn", "-dn", "-frames:v", &n.to_string(), "-vf", &how, "-f", "rawvideo", "-"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+        let Some((mut child, mut out)) = made.ok().and_then(|mut c| { let o = c.stdout.take()?; Some((c, o)) }) else { return false };
+        let (mut px, mut got) = (vec![0; wide * high * 3], 0);
+        while got < n {
+            match tokio::time::timeout(Duration::from_secs(60), out.read_exact(&mut px)).await {
+                Ok(Ok(_)) if each(&px) => got += 1,
+                _ => break,
+            }
+        }
+        let _ = child.kill().await;
+        // The last second or two may have no picture of their own.
+        got + 3 >= n
     }
 
     async fn film_cuts(&self, f: &CloudFile, long: f64) -> Option<Vec<f64>> {

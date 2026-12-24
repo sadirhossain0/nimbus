@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -162,6 +163,9 @@ private fun SignIn(m: Model) {
         }
     }
     BackHandler(m.step != Step.Phone) { m.otherNumber() }
+    // Signed in: some keyboards stay over the files otherwise.
+    val keyboard = LocalSoftwareKeyboardController.current
+    DisposableEffect(keyboard) { onDispose { keyboard?.hide() } }
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
         Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,

@@ -2,6 +2,7 @@
 mod about;
 mod backup;
 mod carry;
+mod deck;
 mod desk;
 mod engine;
 mod files;

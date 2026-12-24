@@ -23,7 +23,8 @@ mod albums;
 mod backup;
 mod camera;
 mod chats;
-pub use chats::Turn;
+pub use frames::{Film, Look, Looks};
+pub use chats::{Copied, Placer, Turn};
 mod drive;
 mod edit;
 mod home;
@@ -31,15 +32,18 @@ pub use edit::{norm_tag, patched, Naming};
 use edit::Change;
 mod library_copy;
 mod links;
+mod media;
 #[cfg(feature = "demo")]
 pub(crate) use links::{BotApi, Refused};
 mod offline;
 mod photo;
 mod place;
 mod convert;
+mod frames;
 mod play;
 pub use play::{turn_to, Queue};
 mod prefs;
+pub use prefs::device;
 mod read;
 mod scan;
 pub use scan::Page;
@@ -190,6 +194,8 @@ pub struct Client {
     editing: tokio::sync::Mutex<()>,
     links: Mutex<links::Links>,
     spaces: Mutex<spaces::Spaces>,
+    /// Nimbus TV's: files in the libraries other people share with this account. They open and play, but aren't the person's own.
+    shared: Mutex<Vec<CloudFile>>,
     library: Mutex<Library>,
     /// This app's own folder for the last file list, small pictures and opened files.
     cache: PathBuf,
@@ -285,7 +291,7 @@ impl Client {
         let mirror = Mutex::new(library_copy::Mirror::at(home.join("library-copy.json")));
         let second = Mutex::new(second::Second::at(home.join("second-copy.json")));
         let chats = Mutex::new(chats::Chats::at(home.join("chat-copies.json")));
-        Client { news: Default::default(), spaces: Mutex::new(spaces::Spaces::at(home.join("spaces.json"))), links: Mutex::new(links::Links::new(Arc::new(links::Web))), chats, smart: Mutex::new(smart::Smart::at(home.join("smart"))), grouping: Mutex::default(), takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), checked: AtomicU64::new(0), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        Client { news: Default::default(), shared: Default::default(), spaces: Mutex::new(spaces::Spaces::at(home.join("spaces.json"))), links: Mutex::new(links::Links::new(Arc::new(links::Web))), chats, smart: Mutex::new(smart::Smart::at(home.join("smart"))), grouping: Mutex::default(), takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), checked: AtomicU64::new(0), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -403,6 +409,7 @@ impl Client {
         self.forget_chats();
         self.forget_links();
         self.forget_spaces();
+        lock(&self.shared).clear();
         self.forget_takeout();
         self.forget_smart();
         *lock(&self.whose) = None;
@@ -572,7 +579,7 @@ impl Client {
     }
 
     fn file(&self, key: &str) -> Res<CloudFile> {
-        { let lib = lock(&self.library); lib.files.iter().chain(&lib.versions).find(|f| f.key == key).cloned() }.or_else(|| self.vault_file(key)).or_else(|| self.chat_file(key)).or_else(|| self.space_file(key)).ok_or_else(|| other("This file no longer exists in Telegram."))
+        { let lib = lock(&self.library); lib.files.iter().chain(&lib.versions).find(|f| f.key == key).cloned() }.or_else(|| self.vault_file(key)).or_else(|| self.chat_file(key)).or_else(|| self.space_file(key)).or_else(|| lock(&self.shared).iter().find(|f| f.key == key).cloned()).ok_or_else(|| other("This file no longer exists in Telegram."))
     }
 
     /// Where a file's small picture is on this device, fetched the first time. Null: it has none.

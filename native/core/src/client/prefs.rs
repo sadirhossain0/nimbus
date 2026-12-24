@@ -11,7 +11,8 @@ const KEEP: usize = 10;
 const MAX_TEXT: usize = 3900;
 const FILE_MARK: &str = "nimbusSettingsBackup";
 
-fn device() -> &'static str {
+/// What a backup calls this device.
+pub fn device() -> &'static str {
     match std::env::consts::OS {
         "android" => "Android app",
         "macos" => "Mac app",
@@ -93,6 +94,10 @@ impl Client {
         all.sort_by_key(|x| std::cmp::Reverse(x.1["at"].as_i64()));
         all
     }
+    /// Those in Telegram with what they hold, newest first: an `id` each.
+    pub fn prefs_kept(&self) -> Vec<(String, Value)> {
+        self.prefs_items().into_iter().map(|(i, pf)| (format!("{}:{}", i.src, i.id), pf)).collect()
+    }
     /// Those in Telegram, newest first: `id`, `at`, `device`, `version`.
     pub fn prefs(&self) -> Value {
         json!(self.prefs_items().iter().map(|(i, pf)| {
@@ -102,7 +107,14 @@ impl Client {
         }).collect::<Vec<_>>())
     }
     pub async fn prefs_save(&self) -> Res<Value> {
-        let m: Meta = [("v", json!(1)), ("k", json!("prefs")), ("p", json!("/")), ("pf", collect(self.app)?)].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        self.prefs_keep(|_| collect(self.app)).await?;
+        Ok(self.prefs())
+    }
+    /// Keeps what `pf` makes. It's told how much room there is, with everything around it counted already.
+    pub async fn prefs_keep(&self, pf: impl FnOnce(usize) -> Res<Value>) -> Res<()> {
+        let mut m: Meta = [("v", json!(1)), ("k", json!("prefs")), ("p", json!("/")), ("pf", Value::Null)].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        let around = js::len(&json!(m).to_string()) - "null".len();
+        m.insert("pf".into(), pf(MAX_TEXT - around)?);
         if js::len(&json!(m).to_string()) > MAX_TEXT {
             return Err(other("These settings are too long to back up to Telegram. Save them to a file instead."));
         }
@@ -113,7 +125,7 @@ impl Client {
         if !old.is_empty() && self.erase(&old, &Op::default()).await.is_ok() {
             self.put(vec![], old);
         }
-        Ok(self.prefs())
+        Ok(())
     }
     /// A file to keep anywhere: its `name` and `text`.
     pub fn prefs_file(&self) -> Res<Value> {

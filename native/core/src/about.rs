@@ -8,9 +8,22 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(crate) const REPO: &str = "sadirhossain0/nimbus";
-const APP: &str = "Nimbus";
-const NOTES: &str = include_str!("../../../RELEASE_NOTES.md");
+/// Which app this is, where its releases are, its version (a package.json) and the notes for each version.
+pub struct Made {
+    pub app: &'static str,
+    pub repo: &'static str,
+    pub package: &'static str,
+    pub notes: &'static str,
+}
+const NIMBUS: Made = Made { app: "Nimbus", repo: "sadirhossain0/nimbus", package: include_str!("../../../package.json"), notes: include_str!("../../../RELEASE_NOTES.md") };
+static MADE: std::sync::OnceLock<Made> = std::sync::OnceLock::new();
+/// Nimbus TV says so before anything else.
+pub fn made(m: Made) {
+    let _ = MADE.set(m);
+}
+fn this() -> &'static Made {
+    MADE.get().unwrap_or(&NIMBUS)
+}
 const HALF_A_DAY: i64 = 12 * 60 * 60 * 1000;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -78,7 +91,7 @@ pub fn settings() -> Settings {
 }
 
 /// The app's own folder, which stays.
-pub(crate) fn home() -> Option<PathBuf> {
+pub fn home() -> Option<PathBuf> {
     lock(&KEPT).as_ref().and_then(|k| Some(k.0.parent()?.to_path_buf()))
 }
 
@@ -199,7 +212,7 @@ pub fn pin_forget() {
 
 /// The version this app was made from.
 pub fn version() -> String {
-    let p: Value = serde_json::from_str(include_str!("../../../package.json")).unwrap_or_default();
+    let p: Value = serde_json::from_str(this().package).unwrap_or_default();
     p["version"].as_str().unwrap_or("0").into()
 }
 
@@ -215,7 +228,7 @@ fn numbers(v: &str) -> Vec<u32> {
 fn section(md: &str, version: &str) -> Option<String> {
     let mut found: Option<String> = None;
     for line in md.lines() {
-        let title = line.strip_prefix("**").and_then(|l| l.split_once("**")).and_then(|(t, _)| t.strip_prefix(APP)?.strip_prefix(' '));
+        let title = line.strip_prefix("**").and_then(|l| l.split_once("**")).and_then(|(t, _)| t.strip_prefix(this().app)?.strip_prefix(' '));
         let number = title.map(|t| t.trim().trim_start_matches('v')).filter(|t| t.starts_with('(') || t.contains('.') && t.chars().all(|c| c.is_ascii_digit() || c == '.'));
         match (&mut found, number) {
             (Some(_), Some(_)) => break,
@@ -301,14 +314,14 @@ pub fn about(opened: bool) -> Value {
         let _ = set(None, Map::from_iter([("seen".to_string(), json!(v))]));
     }
     json!({
-        "version": v, "updated": updated, "notes": blocks(&section(NOTES, &v).unwrap_or_default()),
+        "version": v, "updated": updated, "notes": blocks(&section(this().notes, &v).unwrap_or_default()),
         "checked": s.checked, "due": s.auto_update && now() - s.checked > HALF_A_DAY,
-        "ask": ask_url(), "page": format!("https://github.com/{REPO}/releases"),
+        "ask": ask_url(), "page": format!("https://github.com/{}/releases", this().repo),
     })
 }
 
 pub(crate) fn ask_url() -> String {
-    format!("https://api.github.com/repos/{REPO}/releases?per_page=30")
+    format!("https://api.github.com/repos/{}/releases?per_page=30", this().repo)
 }
 pub(crate) fn version_of(release: &Value) -> String {
     release["tag_name"].as_str().unwrap_or_default().trim_start_matches('v').into()
@@ -320,16 +333,16 @@ pub(crate) fn newer(all: &[Value]) -> Vec<&Value> {
     all.sort_by_key(|r| std::cmp::Reverse(numbers(&version_of(r))));
     all
 }
-/// Older releases carried Nimbus TV's files too.
-pub(crate) fn for_tv(name: &str) -> bool {
-    name.split(['-', '_', ' ', '.']).any(|w| w == "tv")
+/// Older releases of Nimbus carried Nimbus TV's files too.
+pub(crate) fn not_ours(name: &str) -> bool {
+    this().app == NIMBUS.app && name.split(['-', '_', ' ', '.']).any(|w| w == "tv")
 }
 
 /// Reads GitHub's answer to `ask`: whether there's a newer version, what's new in all since this one, and the file for this computer.
 pub fn releases(answer: &str) -> Result<Value, String> {
     #[cfg(feature = "demo")]
     if answer == "demo" {
-        let r = |v: &str, body: &str| json!({ "tag_name": v, "body": body, "published_at": "2026-12-20T10:00:00Z", "html_url": format!("https://github.com/{REPO}/releases/tag/{v}"), "assets": [] });
+        let r = |v: &str, body: &str| json!({ "tag_name": v, "body": body, "published_at": "2026-12-20T10:00:00Z", "html_url": format!("https://github.com/{}/releases/tag/{v}", this().repo), "assets": [] });
         return releases(&json!([r("v99.1.0", "- **Fixed:** a made-up problem."), r("v99.0.0", "- **Something new:** press *New* to see it.\n- And something smaller.")]).to_string());
     }
     let odd = || "GitHub's answer couldn't be read. Try again later.".to_string();
@@ -343,7 +356,7 @@ pub fn releases(answer: &str) -> Result<Value, String> {
 }
 /// Only this project's own addresses are ever opened.
 fn link(v: &Value) -> Option<&str> {
-    v.as_str().filter(|u| u.starts_with(&format!("https://github.com/{REPO}/")))
+    v.as_str().filter(|u| u.starts_with(&format!("https://github.com/{}/", this().repo)))
 }
 fn file(assets: &Value) -> Option<&str> {
     let ends: &[&str] = match (std::env::consts::OS, std::env::consts::ARCH) {
@@ -356,7 +369,7 @@ fn file(assets: &Value) -> Option<&str> {
     };
     let name = |a: &Value| a["name"].as_str().unwrap_or_default().to_lowercase();
     let all = assets.as_array()?;
-    ends.iter().find_map(|end| all.iter().find(|a| name(a).ends_with(end) && !for_tv(&name(a))).and_then(|a| link(&a["browser_download_url"])))
+    ends.iter().find_map(|end| all.iter().find(|a| name(a).ends_with(end) && !not_ours(&name(a))).and_then(|a| link(&a["browser_download_url"])))
 }
 
 // ---- report a problem --------------------------------------------------------------------------
@@ -440,11 +453,17 @@ fn encoded(s: &str) -> String {
 /// A GitHub issue for the person to read, change and send themselves. `trimmed`: it didn't all fit in the link,
 /// so `text` has to be pasted there.
 pub fn report(note: &str, system: &str, language: &str) -> Value {
+    // Windows opens at most 2081 characters, GitHub about 8000.
+    report_in(note, system, language, if cfg!(windows) { 2000 } else { 7500 })
+}
+/// `most`: how long the link may be.
+pub fn report_in(note: &str, system: &str, language: &str, most: usize) -> Value {
+    let Made { app, repo, .. } = this();
     let v = version();
     let all = lock(&TROUBLES).1.clone();
     let note = note.trim();
     let first = all.front().map(|t| t.text.as_str()).or(note.lines().next()).filter(|l| !l.is_empty()).unwrap_or("Problem report");
-    let title = format!("{APP} Preview {v}: {}", first.chars().take(90).collect::<String>());
+    let title = format!("{app} Preview {v}: {}", first.chars().take(90).collect::<String>());
     let when = |t: &Trouble| chrono::DateTime::from_timestamp_millis(t.at).map(|d| d.format("%Y-%m-%d %H:%M UTC").to_string()).unwrap_or_default();
     let one = |t: &Trouble| format!("**{}**\n{} · {} · {}", t.text, t.code, t.during, when(t));
     let mut body = format!("### What happened\n{}\n\n### Error\n", if note.is_empty() { "_(Describe what you were doing and what went wrong.)_" } else { note });
@@ -453,10 +472,8 @@ pub fn report(note: &str, system: &str, language: &str) -> Value {
         body += &format!("\n\nEarlier:\n\n{}", all.iter().skip(1).map(one).collect::<Vec<_>>().join("\n\n"));
     }
     let os = match std::env::consts::OS { "android" => "Android", "windows" => "Windows", "macos" => "Mac", _ => "Linux" };
-    body += &format!("\n\n### Device\n- App: {APP} Preview {v}, {os} ({})\n- System: {}\n- Language: {language}\n\n_The app takes names, numbers and addresses out of errors before this is written._", std::env::consts::ARCH, system);
-    let url = |b: &str| format!("https://github.com/{REPO}/issues/new?labels=bug&title={}&body={}", encoded(&title), encoded(b));
-    // Windows opens at most 2081 characters, GitHub about 8000.
-    let most = if cfg!(windows) { 2000 } else { 7500 };
+    body += &format!("\n\n### Device\n- App: {app} Preview {v}, {os} ({})\n- System: {}\n- Language: {language}\n\n_The app takes names, numbers and addresses out of errors before this is written._", std::env::consts::ARCH, system);
+    let url = |b: &str| format!("https://github.com/{repo}/issues/new?labels=bug&title={}&body={}", encoded(&title), encoded(b));
     let mut link = url(&body);
     let trimmed = link.len() > most;
     if trimmed {
@@ -474,6 +491,7 @@ pub fn report(note: &str, system: &str, language: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
+    const REPO: &str = super::NIMBUS.repo;
     use super::*;
 
     #[test]
@@ -485,7 +503,7 @@ mod tests {
             { "item": false, "parts": [{ "text": "See " }, { "text": "this", "link": "https://example.com/a" }, { "text": "." }] },
         ]));
         assert_eq!(release_text("- New\n\n## What's Changed\n* a commit", "1.0.0"), "- New\n");
-        assert!(!blocks(&section(NOTES, &version()).expect("this version has notes")).is_empty());
+        assert!(!blocks(&section(NIMBUS.notes, &version()).expect("this version has notes")).is_empty());
         assert_eq!(parts("2 * 3 * 4"), [json!({ "text": "2 * 3 * 4" })]);
     }
 

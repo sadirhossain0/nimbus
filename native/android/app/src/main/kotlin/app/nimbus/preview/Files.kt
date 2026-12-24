@@ -102,7 +102,7 @@ fun Files(m: Model, tiny: Boolean = false) {
         Scaffold(
             Modifier.weight(1f),
             topBar = { if (m.chosen.isNotEmpty()) ChosenBar(m) else Bar(m) { filtering = true } },
-            snackbarHost = { if (m.viewing == null && m.reader.levels.isEmpty()) SnackbarHost(snack) },
+            snackbarHost = { if (m.viewing == null && m.reader.levels.isEmpty()) SnackbarHost(snack, Modifier.imePadding()) },
             floatingActionButton = {
                 if (m.loaded && m.query == null && m.chosen.isEmpty() && (m.place.view in listOf("home", "folder") || m.place.view == "space" && m.spaces.now?.add == true || m.place.view == "vault" && m.vault == "open"))
                     ExtendedFloatingActionButton({ Text("New") }, { Icon(Icons.Default.Add, "New") }, { adding = true })

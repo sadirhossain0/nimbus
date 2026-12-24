@@ -37,17 +37,9 @@ pub trait BotApi: Send + Sync {
 }
 pub(super) struct Web;
 impl BotApi for Web {
-    #[allow(deprecated)] // like in smart.rs
     fn ask(&self, key: &str, method: &str, form: &[(&str, String)]) -> Result<Value, Refused> {
-        use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
-        static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
-        let web = AGENT.get_or_init(|| {
-            let tls = TlsConfig::builder().provider(TlsProvider::Rustls).root_certs(RootCerts::WebPki).unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider())).build();
-            // An answer to "anything new?" may take 25 seconds.
-            ureq::Agent::config_builder().tls_config(tls).http_status_as_error(false).timeout_connect(Some(Duration::from_secs(20))).timeout_global(Some(Duration::from_secs(60))).user_agent("Nimbus").build().new_agent()
-        });
         let away = || Refused { code: 0, text: "Can't reach Telegram's bot server. Check your internet connection.".into(), after: None };
-        let mut got = web.post(format!("https://api.telegram.org/bot{key}/{method}")).send_form(form.iter().map(|(k, v)| (*k, v.as_str()))).map_err(|_| away())?;
+        let mut got = crate::web::agent().post(format!("https://api.telegram.org/bot{key}/{method}")).send_form(form.iter().map(|(k, v)| (*k, v.as_str()))).map_err(|_| away())?;
         let status = i64::from(got.status().as_u16());
         let text = got.body_mut().with_config().limit(20_000_000).read_to_string().map_err(|_| away())?;
         let Ok(mut a) = serde_json::from_str::<Value>(&text) else { return Err(Refused { code: status, text: format!("Telegram's bot server answered with error {status}."), after: None }) };

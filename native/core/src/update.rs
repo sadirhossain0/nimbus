@@ -69,7 +69,7 @@ struct Asset {
 fn asset(releases: &[Value], kind: Kind, arm: bool) -> Result<Asset, Wrong> {
     let Some(newest) = about::newer(releases).first().copied() else { return said("This is already the newest version.") };
     let name = |a: &Value| a["name"].as_str().unwrap_or_default().to_lowercase();
-    let all: Vec<&Value> = newest["assets"].as_array().into_iter().flatten().filter(|a| !about::for_tv(&name(a))).collect();
+    let all: Vec<&Value> = newest["assets"].as_array().into_iter().flatten().filter(|a| !about::not_ours(&name(a))).collect();
     let found = match kind {
         Kind::Setup => all.iter().find(|a| name(a).contains("setup") && name(a).ends_with(".exe")),
         Kind::AppImage => all.iter().find(|a| name(a).ends_with(".appimage") && ["arm64", "aarch64"].iter().any(|w| name(a).contains(w)) == arm),
@@ -108,6 +108,16 @@ fn open(from: &Source, url: &str) -> Result<ureq::http::Response<ureq::Body>, Wr
         }
     }
     said("The download couldn't be found.")
+}
+
+/// What's new on GitHub (see `about::releases`), for an app that leaves asking to the engine.
+pub fn look() -> Result<Value, String> {
+    if cfg!(feature = "demo") {
+        return about::releases("demo");
+    }
+    let from = github();
+    let mut got = open(&from, &from.list).map_err(|e| match e { Wrong::Said(t) => t, Wrong::Cancelled => "Stopped.".into() })?;
+    about::releases(&got.body_mut().read_to_string().map_err(|_| "Can't reach GitHub. Check your internet connection.".to_string())?)
 }
 
 /// Fetches the newest version and checks it. Answers with its `version` and the `file`, which is ready to install:

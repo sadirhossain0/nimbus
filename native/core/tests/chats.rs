@@ -122,7 +122,7 @@ async fn a_whole_group_is_copied_by_topic() {
     let l = c.chat_files(&street, Kind::All, "", Some(1), false).await.unwrap();
     assert!(names(l["files"].as_array().unwrap()).iter().all(|n| n.starts_with("Street")));
 
-    let id = c.chat_take_all(&street, Kind::All, "", None, "/Street", true).await.unwrap()["id"].as_str().unwrap().to_string();
+    let id = c.chat_take_all(&street, Kind::All, "", None, "/Street", true, serde_json::Value::Null).await.unwrap()["id"].as_str().unwrap().to_string();
     until(&c, "started", |j| j["about"] != "0 copied").await;
     let held = c.chat_copy_set(&id, Turn::Pause);
     assert_eq!(held["list"][0]["state"], "paused");
@@ -141,7 +141,7 @@ async fn a_whole_group_is_copied_by_topic() {
 
     // One that can't be copied from ends with the reason.
     let closed = chat(&c, "Members only").await;
-    c.chat_take_all(&closed, Kind::Photo, "", None, "/Members", false).await.unwrap();
+    c.chat_take_all(&closed, Kind::Photo, "", None, "/Members", false, serde_json::Value::Null).await.unwrap();
     let e = until(&c, "refused", |j| j["state"] == "error").await;
     assert!(e["about"].as_str().unwrap().contains("doesn't allow forwarding"));
     assert!(c.backups()["news"]["words"].as_str().unwrap().starts_with("Copying from Members only stopped: "));
@@ -155,7 +155,7 @@ async fn a_batch_that_was_cut_short_is_not_copied_twice() {
     let _ = std::fs::remove_dir_all(&dir);
     let c = started(&dir).await;
     let club = chat(&c, "Film club").await;
-    c.chat_take_all(&club, Kind::File, "", None, "/Found again", false).await.unwrap();
+    c.chat_take_all(&club, Kind::File, "", None, "/Found again", false, serde_json::Value::Null).await.unwrap();
     let mut at = vec![dir.clone()];
     let mut kept = None;
     while let Some(d) = at.pop() {
