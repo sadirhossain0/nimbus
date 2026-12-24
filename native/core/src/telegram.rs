@@ -20,9 +20,11 @@ use zeroize::Zeroizing;
 
 mod chats;
 mod links;
+mod party;
 pub use chats::{Chat, Found, Sort as Kind, Wanted};
 mod second;
 mod spaces;
+pub use party::{Line, Party};
 pub use spaces::{Shared, Space};
 pub(crate) use second::copy_title;
 pub use second::There;
@@ -474,6 +476,9 @@ impl Telegram {
         }
         if src.starts_with("space:") {
             return lock(&self.talks).get(src).cloned().ok_or_else(|| Error::Other("This space isn't available any more.".into()));
+        }
+        if src.starts_with("party:") {
+            return lock(&self.talks).get(src).cloned().ok_or_else(|| Error::Other("The watch party ended.".into()));
         }
         Ok(match self.channel_of(src)? {
             Some((channel_id, access_hash)) => types::InputPeerChannel { channel_id, access_hash }.into(),

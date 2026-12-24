@@ -43,7 +43,7 @@ fn full_name(u: &types::User) -> String {
     if name.is_empty() { u.username.clone().unwrap_or_else(someone) } else { name }
 }
 /// The part of an invite link that counts.
-fn invite_hash(link: &str) -> Option<String> {
+pub(super) fn invite_hash(link: &str) -> Option<String> {
     let l = link.trim();
     let l = l.strip_prefix("https://").or_else(|| l.strip_prefix("http://")).unwrap_or(l);
     let hash = ["t.me/+", "t.me/joinchat/", "telegram.me/+", "telegram.me/joinchat/", "tg://join?invite="].iter().find_map(|p| l.strip_prefix(p))?;
@@ -107,17 +107,34 @@ impl Telegram {
 
     /// A new link that lets anyone who has it in. Older ones go on working.
     pub async fn space_link(&self, id: &str) -> Res<String> {
-        let r = functions::messages::ExportChatInvite { legacy_revoke_permanent: false, request_needed: false, peer: self.peer(&format!("space:{id}"))?, expire_date: None, usage_limit: None, title: Some(self.app.name().into()), subscription_pricing: None };
+        self.group_link(&format!("space:{id}")).await
+    }
+    pub(super) async fn group_link(&self, src: &str) -> Res<String> {
+        let r = functions::messages::ExportChatInvite { legacy_revoke_permanent: false, request_needed: false, peer: self.peer(src)?, expire_date: None, usage_limit: None, title: Some(self.app.name().into()), subscription_pricing: None };
         match self.ask(&r).await? {
             enums::ExportedChatInvite::ChatInviteExported(i) => Ok(i.link),
             _ => Err(Error::Other("Telegram didn't make an invite link. Try again.".into())),
         }
     }
 
-    /// The invite is looked at first, so a link to some other chat isn't joined by mistake.
+    /// Joins it with its link.
     pub async fn join_space(&self, link: &str) -> Res<Space> {
+        let wrong = format!("That link isn't for a {} shared space.", self.app.name());
+        let chats = self.join_group(link, &suffix(self.app), &wrong).await?;
+        let s = chats.iter().find_map(|c| if let enums::Chat::Channel(c) = c { self.space(c) } else { None }).ok_or(Error::Other(wrong))?;
+        // The invite's copy of the group may not say who can add files: read it again.
+        let again = self.ask(&functions::channels::GetChannels { id: vec![self.space_channel(&s.id)?] }).await;
+        let chats = match again {
+            Ok(enums::messages::Chats::Chats(c)) => c.chats,
+            Ok(enums::messages::Chats::Slice(c)) => c.chats,
+            _ => vec![],
+        };
+        Ok(chats.iter().find_map(|c| if let enums::Chat::Channel(c) = c { self.space(c) } else { None }).unwrap_or(s))
+    }
+
+    /// Joins a group whose name ends like this. The invite is looked at first, so a link to some other chat isn't joined by mistake.
+    pub(super) async fn join_group(&self, link: &str, suffix: &str, wrong: &str) -> Res<Vec<enums::Chat>> {
         let hash = invite_hash(link).ok_or_else(|| Error::Other("That isn't an invite link. It looks like t.me/+AbCdEf…".into()))?;
-        let not_ours = || Error::Other(format!("That link isn't for a {} shared space.", self.app.name()));
         let plain = |e: Error| match &e {
             Error::Telegram { name, .. } if name.starts_with("INVITE_HASH_") => Error::Other("This invite link doesn't work any more. Ask for a new one.".into()),
             Error::Telegram { name, .. } if name == "INVITE_REQUEST_SENT" => Error::Other("Your request to join was sent. Try again once it's accepted.".into()),
@@ -125,14 +142,14 @@ impl Telegram {
             _ => e,
         };
         let look = functions::messages::CheckChatInvite { hash: hash.clone() };
-        let ours = |c: &enums::Chat| matches!(c, enums::Chat::Channel(c) if c.megagroup && c.title.ends_with(&suffix(self.app)));
+        let ours = |c: &enums::Chat| matches!(c, enums::Chat::Channel(c) if c.megagroup && c.title.ends_with(suffix));
         let there = match self.ask(&look).await.map_err(plain)? {
             enums::ChatInvite::Already(i) if ours(&i.chat) => Some(i.chat),
             enums::ChatInvite::Peek(i) if ours(&i.chat) => None,
-            enums::ChatInvite::Invite(i) if i.megagroup && i.title.ends_with(&suffix(self.app)) => None,
-            _ => return Err(not_ours()),
+            enums::ChatInvite::Invite(i) if i.megagroup && i.title.ends_with(suffix) => None,
+            _ => return Err(Error::Other(wrong.into())),
         };
-        let chats = match there {
+        Ok(match there {
             Some(c) => vec![c],
             None => match self.ask(&functions::messages::ImportChatInvite { hash }).await {
                 Ok(enums::messages::ChatInviteJoinResult::Ok(j)) => chats_in(j.updates),
@@ -143,16 +160,7 @@ impl Telegram {
                 },
                 Err(e) => return Err(plain(e)),
             },
-        };
-        let s = chats.iter().find_map(|c| if let enums::Chat::Channel(c) = c { self.space(c) } else { None }).ok_or_else(not_ours)?;
-        // The invite's copy of the group may not say who can add files: read it again.
-        let again = self.ask(&functions::channels::GetChannels { id: vec![self.space_channel(&s.id)?] }).await;
-        let chats = match again {
-            Ok(enums::messages::Chats::Chats(c)) => c.chats,
-            Ok(enums::messages::Chats::Slice(c)) => c.chats,
-            _ => vec![],
-        };
-        Ok(chats.iter().find_map(|c| if let enums::Chat::Channel(c) = c { self.space(c) } else { None }).unwrap_or(s))
+        })
     }
 
     /// Every file in it, newest first, with who added it. `me` is this account's number.

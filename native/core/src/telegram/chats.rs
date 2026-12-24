@@ -264,7 +264,7 @@ fn talk(p: &enums::Peer, chats: &[enums::Chat], users: &[enums::User]) -> Option
             _ => None,
         }),
         enums::Peer::Channel(p) => chats.iter().find_map(|c| match c {
-            enums::Chat::Channel(c) if c.id == p.channel_id && !c.left && !super::spaces::is_space(c) => {
+            enums::Chat::Channel(c) if c.id == p.channel_id && !c.left && !super::spaces::is_space(c) && !super::party::is_party(c) => {
                 let may = c.creator || c.admin_rights.as_ref().is_some_and(|enums::ChatAdminRights::Rights(r)| r.post_messages);
                 let chat = Chat { id: format!("-100{}", c.id), title: named(&c.title), kind: if c.megagroup { "group" } else { "channel" }, forum: c.forum, post: c.megagroup || may, mine: c.creator && c.broadcast };
                 Some((chat, types::InputPeerChannel { channel_id: c.id, access_hash: c.access_hash? }.into()))

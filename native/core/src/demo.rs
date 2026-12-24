@@ -34,6 +34,8 @@ struct Stored {
     /// In a shared space, who sent it, and whether that's so long ago that Telegram doesn't let them change its words any more.
     by: i64,
     late: bool,
+    /// Written into a watch party just now: these come with the real time.
+    when: i32,
 }
 
 /// The group behind a shared space.
@@ -42,6 +44,8 @@ struct Group {
     owner: i64,
     open: bool,
     members: Vec<i64>,
+    /// 0: long ago.
+    made: i32,
 }
 const GROUP: i64 = 3000;
 const PEOPLE: [(i64, &str); 4] = [(OTHER, "Second Account"), (105, "Alex Morgan"), (201, "Maya Chen"), (202, "Priya Nair")];
@@ -144,6 +148,9 @@ fn talk_chat(id: i64, title: &str, what: &str) -> enums::Chat {
     let photo: enums::ChatPhoto = enums::ChatPhoto::Empty;
     built(&[types::Channel::CONSTRUCTOR_ID.to_bytes(), i32::to_bytes(&flags), 0i32.to_bytes(), id.to_bytes(), 1i64.to_bytes(), text(title), photo.to_bytes(), 0i32.to_bytes()])
 }
+fn moment() -> i32 {
+    chrono::Utc::now().timestamp() as i32
+}
 fn quiet() -> enums::PeerNotifySettings {
     types::PeerNotifySettings {
         show_previews: None, silent: None, mute_until: None, ios_sound: None, android_sound: None, other_sound: None, stories_muted: None, stories_hide_sender: None, stories_ios_sound: None,
@@ -168,7 +175,7 @@ impl Server {
         }.into();
         let flags = 1 << 8 | 1 << 13 | 1 << 18 | i32::from(g.owner == who) | i32::from(!g.members.contains(&who)) << 2;
         let photo: enums::ChatPhoto = enums::ChatPhoto::Empty;
-        Some(built(&[types::Channel::CONSTRUCTOR_ID.to_bytes(), i32::to_bytes(&flags), 0i32.to_bytes(), id.to_bytes(), 1i64.to_bytes(), text(&g.title), photo.to_bytes(), 0i32.to_bytes(), rights.to_bytes()]))
+        Some(built(&[types::Channel::CONSTRUCTOR_ID.to_bytes(), i32::to_bytes(&flags), 0i32.to_bytes(), id.to_bytes(), 1i64.to_bytes(), text(&g.title), photo.to_bytes(), g.made.to_bytes(), rights.to_bytes()]))
     }
     /// A group's own number is in its invite link.
     fn invited(&self, hash: &str) -> Result<i64, Error> {
@@ -241,7 +248,7 @@ impl Server {
             }.into()
         });
         let from: Option<enums::Peer> = (s.by != 0).then(|| types::PeerUser { user_id: s.by }.into());
-        let date = if self.group(at).is_some() { if id > 12 { 1_798_000_000 + id * 60 } else { 1_797_600_000 + id * 30_000 } } else if self.talks.contains_key(&at) { 1_797_000_000 + id * 4_000 } else if id > self.first { self.newest() + (id - self.first) * 60 } else { self.newest() - (self.first - id) * 40_000 };
+        let date = if s.when > 0 { s.when } else if self.group(at).is_some() { if id > 12 { 1_798_000_000 + id * 60 } else { 1_797_600_000 + id * 30_000 } } else if self.talks.contains_key(&at) { 1_797_000_000 + id * 4_000 } else if id > self.first { self.newest() + (id - self.first) * 60 } else { self.newest() - (self.first - id) * 40_000 };
         built(&[
             types::Message::CONSTRUCTOR_ID.to_bytes(), (i32::from(media.is_some()) << 9 | i32::from(answers.is_some()) << 3 | i32::from(s.by != 0) << 8 | i32::from(s.by == ME) << 1).to_bytes(), 0i32.to_bytes(), id.to_bytes(),
             from.map(|p| p.to_bytes()).unwrap_or_default(), peer.to_bytes(),
@@ -417,7 +424,12 @@ impl Server {
             f::channels::UpdateUsername::CONSTRUCTOR_ID => answer::<f::channels::UpdateUsername>(true),
             f::messages::SendMessage::CONSTRUCTOR_ID => {
                 let r: f::messages::SendMessage = read(b)?;
-                answer::<f::messages::SendMessage>(self.just_stored(place(&r.peer), Stored { caption: r.message, ..Default::default() })?)
+                let at = place(&r.peer);
+                self.in_group(who, at)?;
+                let party = self.group(at).is_some_and(|g| g.title.ends_with(" party"));
+                let sent = self.just_stored(at, Stored { caption: r.message, ..Default::default() })?;
+                if let Some(s) = self.list_mut(at)?.last_mut().filter(|_| party) { (s.by, s.when) = (who, moment()) }
+                answer::<f::messages::SendMessage>(sent)
             }
             f::messages::ForwardMessages::CONSTRUCTOR_ID => {
                 let r: f::messages::ForwardMessages = read(b)?;
@@ -506,7 +518,7 @@ impl Server {
                 let r: f::channels::CreateChannel = read(b)?;
                 if r.megagroup {
                     let id = self.groups.keys().max().copied().unwrap_or(GROUP) + 1;
-                    self.groups.insert(id, Group { title: r.title, owner: who, open: true, members: vec![who] });
+                    self.groups.insert(id, Group { title: r.title, owner: who, open: true, members: vec![who], made: moment() });
                     self.talks.insert(id, vec![]);
                     return answer::<f::channels::CreateChannel>(updates(vec![], self.group_chat(who, id).into_iter().collect()));
                 }
@@ -869,9 +881,9 @@ pub fn client(app: App, signed_in: bool, cache: &std::path::Path) -> Client {
     let shared = |by: i64, s: Stored| Stored { by, ..s };
     let title = |t: &str| format!("{t} · {} space", app.name());
     let groups = [
-        (GROUP + 1, Group { title: title("Summer trip"), owner: ME, open: true, members: vec![ME, 105, 201] }),
-        (GROUP + 2, Group { title: title("Film night"), owner: 105, open: true, members: vec![105, ME, 202] }),
-        (GROUP + 3, Group { title: title("Recipes"), owner: 202, open: false, members: vec![202, 105] }),
+        (GROUP + 1, Group { title: title("Summer trip"), owner: ME, open: true, members: vec![ME, 105, 201], made: 0 }),
+        (GROUP + 2, Group { title: title("Film night"), owner: 105, open: true, members: vec![105, ME, 202], made: 0 }),
+        (GROUP + 3, Group { title: title("Recipes"), owner: 202, open: false, members: vec![202, 105], made: 0 }),
     ].into_iter().collect();
     talks.extend([
         (GROUP + 1, vec![
