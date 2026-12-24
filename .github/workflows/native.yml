@@ -83,12 +83,25 @@ jobs:
         timeout-minutes: 10
         run: |
           ROOT="$PWD"
-          for n in Nimbus Electron; do security add-generic-password -A -a "$n Key" -s "$n Safe Storage" -w made-up-password; done
+          # macOS asks the person before a program opens what another one keeps. Nobody's there to answer: a keychain made for this
+          # already lets both in, by what each is signed with.
+          K="$RUNNER_TEMP/try.keychain-db"; security create-keychain -p try "$K"; security unlock-keychain -p try "$K"; security set-keychain-settings "$K"
+          security list-keychains -d user -s "$K"; security default-keychain -d user -s "$K"
           mkdir -p "$RUNNER_TEMP/electron" && cd "$RUNNER_TEMP/electron"
           npm install --no-audit --no-fund "electron@$(node -p "require('$ROOT/desktop/package.json').devDependencies.electron")"
           node node_modules/electron/install.js
-          node_modules/electron/dist/Electron.app/Contents/MacOS/Electron "$ROOT/native/smoke/earlier" --out="$HOME/Library/Application Support/Nimbus"
-          "$ROOT/native/smoke-swift" earlier
+          E=node_modules/electron/dist/Electron.app
+          codesign -s - -f "$ROOT/native/smoke-swift"
+          mark() { codesign -dvvv "$1" 2>&1 | sed -n 's/^CDHash=/cdhash:/p'; }
+          IN="apple-tool:,apple:,unsigned:,$(mark $E),$(mark "$ROOT/native/smoke-swift")"; echo "$IN"
+          for n in Nimbus Electron; do
+            security add-generic-password -A -a "$n Key" -s "$n Safe Storage" -w made-up-password "$K"
+            security set-generic-password-partition-list -s "$n Safe Storage" -S "$IN" -k try "$K" > /dev/null
+          done
+          # Anything that asks after all would wait forever.
+          soon() { perl -e 'alarm shift; exec @ARGV' 90 "$@"; }
+          soon $E/Contents/MacOS/Electron "$ROOT/native/smoke/earlier" --out="$HOME/Library/Application Support/Nimbus"
+          soon "$ROOT/native/smoke-swift" earlier
       - name: Build it for Apple-chip Macs
         if: runner.os == 'macOS'
         working-directory: native
