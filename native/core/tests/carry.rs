@@ -30,8 +30,11 @@ async fn brought_in_and_kept() {
     assert_eq!(t["title"], "6 photos and videos found");
     assert_eq!(t["lines"], json!(["6 with a date, 2 with a place", "1 album: Algarve", "1 file already in Nimbus, left as it is", "1 file in Google's trash, left out"]));
     assert!(t["start"].as_str().unwrap().starts_with("Import 5 ("));
+    // A second one is ready beforehand: making it can take longer than the import.
+    let other = dir.join("other.zip");
+    std::fs::copy(nimbus_core::demo::export().path, &other).unwrap();
     assert_eq!(c.takeout_start(|_| {}).unwrap()["state"], "running");
-    assert!(c.takeout_read(vec![nimbus_core::demo::export()], &op).await.is_err());
+    assert!(c.takeout_read(vec![Export { path: other, fd: None, name: String::new() }], &op).await.is_err());
     for _ in 0..200 {
         if c.takeout()["state"] != "running" { break }
         tokio::time::sleep(Duration::from_millis(50)).await;
