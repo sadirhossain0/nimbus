@@ -263,7 +263,8 @@ enum Call {
     Stream { key: String },
     /// For a film this system's player may not do: `url` of it converted, `why` in words, `long` in seconds, and its `sounds` by
     /// name. Null: play it as it is. `again`: that was tried, and didn't work.
-    Convert { key: String, #[serde(default)] again: bool },
+    /// `mode`: "night" or "voices", for what's done to its sound.
+    Convert { key: String, #[serde(default)] again: bool, #[serde(default)] mode: String },
     /// Another of its `sounds`: open the address again after this.
     ConvertSound { track: usize },
     ConvertStop,
@@ -604,7 +605,7 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Places { zoom } => client()?.places(zoom),
         Call::FindPlaces { op } => wait(client()?.find_places(&OPS.begin(op).op))?,
         Call::Stream { key } => wait(client()?.stream(&key))?,
-        Call::Convert { key, again } => wait(client()?.convert(&key, again))?,
+        Call::Convert { key, again, mode } => wait(client()?.convert(&key, again, &mode))?,
         Call::ConvertSound { track } => { client()?.convert_sound(track); Value::Null }
         #[cfg(feature = "demo")]
         Call::ConvertSaid => json!(client()?.convert_said()),

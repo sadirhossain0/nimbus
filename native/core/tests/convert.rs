@@ -130,6 +130,25 @@ fn odd_films_are_converted() {
     // One that plays by itself is left alone.
     let film = ok(json!({ "call": "list", "view": "videos" }))["files"].as_array().unwrap().iter().find(|f| f["name"] == "Morning walk.mp4").unwrap()["key"].clone();
     assert_eq!(ok(json!({ "call": "convert", "key": film })), Value::Null);
+    // Unless its sound is to be changed: a quiet part comes out louder.
+    let loud = |of: &[&str]| {
+        let said = ffmpeg(&[of, &["-map", "0:a:0", "-af", "aformat=channel_layouts=stereo,volumedetect", "-f", "null", "-"]].concat());
+        said.split("max_volume: ").nth(1).unwrap().split(' ').next().unwrap().parse::<f64>().unwrap()
+    };
+    let url = ok(json!({ "call": "stream", "key": film }))["url"].as_str().unwrap().to_string();
+    // The same seconds as the second piece, in stereo too: each side of a mono sound is 3 dB quieter.
+    let was = loud(&["-ss", "4", "-t", "4", "-i", &url]);
+    for (mode, more) in [("night", 13.0), ("voices", 8.0)] {
+        let a = ok(json!({ "call": "convert", "key": film, "mode": mode }));
+        let (_, piece) = get(&a["url"].as_str().expect("it isn't converted").replace("play.m3u8", "1.ts"));
+        let at = std::env::temp_dir().join(format!("nimbus-tone-{}.ts", std::process::id()));
+        std::fs::write(&at, piece).unwrap();
+        let now = loud(&["-i", at.to_str().unwrap()]);
+        std::fs::remove_file(&at).unwrap();
+        println!("{mode}: {was} dB became {now} dB");
+        assert!(was < -40.0 && (now - was - more).abs() < 2.5, "{mode}: {was} dB became {now} dB");
+    }
+    assert_eq!(ok(json!({ "call": "convert", "key": film })), Value::Null);
     ok(json!({ "call": "convertStop" }));
     assert!(!Path::new("/proc").exists() || !running(), "ffmpeg still runs");
     std::fs::remove_dir_all(cache).unwrap();

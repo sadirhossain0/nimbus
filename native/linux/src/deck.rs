@@ -21,6 +21,9 @@ fn language(code: &str) -> Option<&'static str> {
     })
 }
 
+/// What a film's sound goes through on its way out, if the app has something for that.
+pub static THROUGH: std::sync::OnceLock<fn(gst::Element) -> gst::Element> = std::sync::OnceLock::new();
+
 pub enum Word {
     /// It can be shown now; or it does something else than a moment ago.
     News,
@@ -63,7 +66,7 @@ impl Deck {
         }
         // Voices keep their pitch at other speeds.
         if let Ok(f) = gst::ElementFactory::make("scaletempo").build() {
-            bin.set_property("audio-filter", &f);
+            bin.set_property("audio-filter", THROUGH.get().map_or(f.clone(), |t| t(f)));
         }
         let deck = Rc::new_cyclic(|me: &std::rc::Weak<Deck>| {
             let me = me.clone();
