@@ -13,6 +13,20 @@ fn at(p: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))).unwrap()
 }
 
+/// A program with the earlier app's name. For a moment after it starts, the system doesn't know yet what it was started with.
+#[cfg(unix)]
+fn stand_in() -> std::process::Child {
+    let p = std::process::Command::new("/bin/sh").args(["-c", "sleep 60; : nimbus"]).spawn().unwrap();
+    for _ in 0..200 {
+        let said = std::process::Command::new("/bin/ps").args(["-p", &p.id().to_string(), "-o", "args="]).output().unwrap().stdout;
+        if String::from_utf8_lossy(&said).contains("nimbus") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    p
+}
+
 #[test]
 fn takes_over() {
     let dir = std::env::temp_dir().join(format!("nimbus-earlier-{}", std::process::id()));
@@ -128,7 +142,7 @@ fn on_a_computer(dir: &Path, sign_in: &str, note: &str) {
     assert_eq!(take(App::Nimbus, from("other"), &cache, None).unwrap(), Value::Null);
     assert_eq!(take(App::Tv, from("word"), &cache, None).unwrap(), Value::Null);
     let link = old.join("SingletonLock");
-    let mut open = std::process::Command::new("/bin/sh").args(["-c", "sleep 60; : nimbus"]).spawn().unwrap();
+    let mut open = stand_in();
     std::os::unix::fs::symlink(format!("here-{}", open.id()), &link).unwrap();
     let e = take(App::Nimbus, from("word"), &cache, None).unwrap_err().to_string();
     assert!(e.contains("still open"), "{e}");
