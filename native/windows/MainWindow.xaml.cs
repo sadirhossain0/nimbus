@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private int scan;
     /// <summary>During the walk through the screens, problems are read here instead of shown.</summary>
     private Problem? last;
+    public Problem? LastTrouble => last;
     public bool Walking { get; private set; }
 
     public MainWindow()
@@ -674,6 +675,132 @@ public partial class MainWindow : Window
             await FilesPage.ShowSettings();
             Need(last == null, "looking inside files failed");
             FilesPage.Answer = null;
+            // Storage: one file is stored twice, another is in the trash.
+            var twice = (string)(await Engine.Ask("list", new { view = "all", query = "tickets" }))!["files"]![0]!["key"]!;
+            await Engine.Ask("copy", new { keys = new[] { twice }, folder = "/Work" });
+            FilesPage.Go(new("storage"));
+            await Ready(() => FilesPage.StoragePlace.Content != null, "the storage page");
+            await Task.Delay(600);
+            await Shot("49k-storage");
+            var room = (ScrollViewer)FilesPage.StoragePlace.Content;
+            room.ScrollToVerticalOffset(620);
+            await Shot("49l-folders");
+            room.ScrollToEnd();
+            await Shot("49m-largest");
+            FilesPage.Go(new("duplicates"));
+            await At(new("duplicates"));
+            Need(FilesPage.Entries.Count == 2 && ((FileEntry)FilesPage.Entries[1]).Copy && last == null, "the extra copy isn't there");
+            FilesPage.Pick([FilesPage.Entries[1].Id]);
+            await Shot("49n-twice");
+            var extra = new { keys = new[] { FilesPage.Entries[1].Id } };
+            await Engine.Ask("trash", extra);
+            await Engine.Ask("deleteForever", extra);
+            // Telegram chats: the list, a group with topics copied as a whole, two files from another, and one sent.
+            var had = (int)(await Engine.Ask("overview"))!["files"]!;
+            FilesPage.Go(new("chats"));
+            await At(new("chats"));
+            await Shot("49o-chats");
+            string Chat(string name) => (string)FilesPage.Chat(name)!["id"]!;
+            FilesPage.OpenChat(Chat("Street recordings"));
+            await At(new("chat", Chat("Street recordings")));
+            await Shot("49p-topics");
+            await FilesPage.ShowKind(0, 20);
+            Need(FilesPage.Entries.Count == 35 && last == null, $"the topic has {FilesPage.Entries.Count} files");
+            await FilesPage.ShowKind(0, null);
+            FilesPage.Answer = async w => { await Task.Delay(300); await Shot("49q-copy-all", w); return true; };
+            await FilesPage.TakeAll();
+            for (var i = 0; i < 300 && (string)(await Engine.Ask("chatCopies"))!["list"]![0]!["state"]! != "done"; i++) await Task.Delay(100);
+            await Task.Delay(1200);
+            await Shot("49r-copied-all");
+            Need((int)(await Engine.Ask("overview"))!["files"]! == had + 130 && last == null, "the group isn't copied");
+            FilesPage.OpenChat(Chat("Film club"));
+            await At(new("chat", Chat("Film club")));
+            FilesPage.Pick(FilesPage.Entries.Take(2).Select(e => e.Id));
+            await Shot("49s-chosen");
+            await FilesPage.Open(One("Movie night poster.jpg"));
+            await Ready(() => viewer.IsVisible && viewer.IsReady, "the photo in the chat");
+            await Shot("49t-photo");
+            viewer.Close();
+            FilesPage.Answer = async w => { await Task.Delay(300); Under<ListBox>(w).First().SelectedIndex = 0; return true; };
+            await FilesPage.Take([(FileEntry)One("Watch list.txt")]);
+            Need((int)(await Engine.Ask("overview"))!["files"]! == had + 131 && last == null, "the file isn't copied");
+            FilesPage.Go(all);
+            await At(all);
+            FilesPage.Answer = async w => { await Task.Delay(300); Under<TextBox>(w).First().Text = "alex"; await Shot("49u-send", w); return w.Yes.IsEnabled; };
+            await FilesPage.Send([(FileEntry)One("Welcome.txt")]);
+            await Shot("49v-sent");
+            Need((int)(await Engine.Ask("chatFiles", new { chat = Chat("Alex Morgan") }))!["files"]!.AsArray().Count == 1 && last == null, "nothing arrived");
+            // Links: no bot yet, a link for a folder and what someone sends with it, then an album of the photos.
+            FilesPage.Answer = async w => { await Task.Delay(300); await Shot("49w-sharing", w); return true; };
+            await FilesPage.ShowSharing();
+            await Engine.Ask("uploadBotConnect", new { token = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw8" });
+            var asked = 0;
+            FilesPage.Answer = async w => { await Task.Delay(300); await Shot($"49x-upload-link-{++asked}", w); return true; };
+            await FilesPage.UploadLink("/Trips", "Trips");
+            // (The chat that was copied is news too.)
+            for (var i = 0; i < 200 && (string)(await Engine.Ask("backups"))!["news"]!["words"]! != "2 files from Sam Lee arrived in Trips"; i++) await Task.Delay(100);
+            Need(last == null && (string)(await Engine.Ask("backups"))!["news"]!["words"]! == "2 files from Sam Lee arrived in Trips", "nothing was sent with the link");
+            asked = 0;
+            FilesPage.Answer = async w =>
+            {
+                await Task.Delay(300);
+                if (++asked == 1) Under<RadioButton>(w).Last().IsChecked = true;
+                await Task.Delay(300);
+                await Shot($"49y-album-{asked}", w);
+                return true;
+            };
+            await FilesPage.AlbumLink("/Camera", "Camera");
+            Need(last == null && (bool)(await Engine.Ask("albumOf", new { folder = "/Camera" }))!["album"]!["public"]!, "no album was made");
+            FilesPage.Answer = async w => { await Task.Delay(500); await Shot("49z-links", w); return true; };
+            await FilesPage.ShowSharing();
+            // Shared spaces: the list, one of them and its files, who's in it, a new one, joining by link, and adding a file.
+            FilesPage.Go(new("spaces"));
+            await At(new("spaces"));
+            await Task.Delay(500);
+            await Shot("49za-spaces");
+            Place ours = new("space", "/space:3001"), folderThere = new("space", "/space:3001/Plans");
+            FilesPage.Go(ours);
+            await At(ours);
+            Need(FilesPage.Entries.Count == 3 && last == null, $"the space has {FilesPage.Entries.Count} things");
+            FilesPage.Pick([One("Packing list.txt").Id]);
+            await Shot("49zb-space");
+            FilesPage.Answer = async w => { await Task.Delay(300); await Shot("49zc-people", w); return true; };
+            await FilesPage.SpacePeople();
+            FilesPage.Answer = async w => { await Task.Delay(300); await Shot("49zd-invite", w); return false; };
+            await FilesPage.Invite();
+            FilesPage.Go(folderThere);
+            await At(folderThere);
+            FilesPage.Look(false);
+            await Shot("49ze-folder");
+            FilesPage.Look(true);
+            var theirs = FilesPage.Entries.OfType<FileEntry>().First(f => !f.Mine);
+            FilesPage.Answer = async w => { await Task.Delay(300); await Shot("49zf-delete", w); return true; };
+            await FilesPage.RemoveShared([theirs]);
+            Need(FilesPage.Entries.Count == 1 && last == null, "the shared file isn't deleted");
+            FilesPage.Answer = async w => { await Task.Delay(300); Under<ListBox>(w).First().SelectedIndex = 0; await Shot("49zg-move", w); return true; };
+            FilesPage.Go(new("space", "/space:3001/Photos"));
+            await At(new("space", "/space:3001/Photos"));
+            var own = FilesPage.Entries.OfType<FileEntry>().First(f => f.Mine);
+            await FilesPage.Put([own], false);
+            FilesPage.Go(ours);
+            await At(ours);
+            Need(One(own.Name) is FileEntry && last == null, "the shared file isn't moved");
+            FilesPage.Answer = async w => { await Task.Delay(300); Under<TextBox>(w).First().Text = "Allotment"; return true; };
+            await FilesPage.NewSpace();
+            await Task.Delay(800);
+            await Shot("49zh-made");
+            await FilesPage.JoinSpace("https://t.me/+recipes");
+            await Task.Delay(800);
+            Need(FilesPage.PageTitle.Text == "Recipes" && last == null, "the space isn't joined");
+            await Shot("49zi-joined");
+            FilesPage.Go(all);
+            await At(all);
+            FilesPage.Answer = async w => { await Task.Delay(300); await Shot("49zj-add", w); return true; };
+            await FilesPage.AddToSpace([(FileEntry)One("Welcome.txt")]);
+            Need(last == null, "the file isn't added");
+            FilesPage.Answer = null;
+            await Engine.Ask("deleteFolder", new { path = "/Street recordings" });
+            await Engine.Ask("deleteForever");
             // A folder that's kept up to date, and a copy of the library on another drive.
             var (papers, drive) = (Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "nimbus-walk", "Papers")).FullName, Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "nimbus-walk", "Drive")).FullName);
             await File.WriteAllTextAsync(Path.Combine(papers, "Shopping.txt"), "1 kg apples");
@@ -721,7 +848,7 @@ public partial class MainWindow : Window
             FilesPage.Go(vault);
             await At(vault);
             await Shot("50-vault-new");
-            var asked = 0;
+            asked = 0;
             FilesPage.Answer = async w =>
             {
                 await Task.Delay(300);

@@ -47,7 +47,7 @@ object Notices {
 /** Keeps uploads, downloads and camera backup going while another app is in front, or the screen is off. Android wants a notification for that. */
 class Going : Service() {
     /** What's on its way, and how far; null when that's not known. */
-    class Work(val title: String, val part: Float?)
+    class Work(val title: String, val part: Float?, val about: String = "")
 
     private val scope = MainScope()
     private var awake: PowerManager.WakeLock? = null
@@ -71,14 +71,14 @@ class Going : Service() {
                 if (w == null) { none++; continue }
                 none = 0
                 // Stuck for ten minutes: then the phone may sleep.
-                if (w.title != seen.title || w.part != seen.part) { stayAwake(); getSystemService(NotificationManager::class.java).notify(WORKING, notice(w)) }
+                if (w.title != seen.title || w.part != seen.part || w.about != seen.about) { stayAwake(); getSystemService(NotificationManager::class.java).notify(WORKING, notice(w)) }
                 seen = w
             }
             stopSelf()
         }
         return START_NOT_STICKY
     }
-    private fun notice(w: Work) = Notification.Builder(this, "working").setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle(w.title)
+    private fun notice(w: Work) = Notification.Builder(this, "working").setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle(w.title).setContentText(w.about.ifEmpty { null })
         .setProgress(100, ((w.part ?: 0f) * 100).toInt(), w.part == null).setContentIntent(Notices.open(this, WORKING, null)).setOngoing(true).setOnlyAlertOnce(true).build()
 
     @Suppress("DEPRECATION")

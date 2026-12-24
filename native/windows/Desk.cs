@@ -86,7 +86,21 @@ public sealed class Desk
     public void Keep(bool on)
     {
         Keeps = on;
-        if (on && ear == null)
+        if (on) Show(); else Hide();
+    }
+    /// <summary>A notice from Windows. It comes from an icon by the clock, so there is one for a moment if there wasn't.</summary>
+    public async void Say(string words)
+    {
+        Show();
+        Tell(1, words);
+        var mine = ++saying;
+        await Task.Delay(TimeSpan.FromSeconds(30));
+        if (mine == saying && !Keeps) Hide();
+    }
+    private int saying;
+    private void Show()
+    {
+        if (ear == null)
         {
             // A window that's never shown, only to hear what's pressed.
             ear = new(new HwndSourceParameters("Nimbus icon") { WindowStyle = 0, Width = 0, Height = 0 });
@@ -98,7 +112,10 @@ public sealed class Desk
             look.Tick += async (_, _) => await Look();
             look.Start();
         }
-        else if (!on && ear != null)
+    }
+    private void Hide()
+    {
+        if (ear != null)
         {
             Tell(2);
             look?.Stop();
@@ -119,10 +136,11 @@ public sealed class Desk
         }
         catch (Problem) { }
     }
-    private void Tell(int what)
+    private void Tell(int what, string? notice = null)
     {
         var tip = line == "" ? "Nimbus" : $"Nimbus · {line}";
         var d = new Data { Size = Marshal.SizeOf<Data>(), Window = ear!.Handle, Id = 1, Flags = 7, Message = Pressed, Icon = picture, Tip = tip.Length > 127 ? tip[..127] : tip };
+        if (notice != null) (d.Flags, d.InfoTitle, d.Info) = (7 | 0x10, "Nimbus", notice.Length > 255 ? notice[..255] : notice);
         Shell_NotifyIcon(what, ref d);
     }
     private IntPtr Hear(IntPtr window, int message, IntPtr w, IntPtr l, ref bool handled)
@@ -131,7 +149,8 @@ public sealed class Desk
         if (message == again) Tell(0);
         if (message != Pressed) return IntPtr.Zero;
         handled = true;
-        if ((int)l is 0x202 or 0x203) Open();
+        // Also when the notice was clicked.
+        if ((int)l is 0x202 or 0x203 or 0x405) Open();
         else if ((int)l == 0x205) Menu();
         return IntPtr.Zero;
     }

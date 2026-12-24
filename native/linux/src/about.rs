@@ -182,6 +182,10 @@ impl Ui {
     // ---- settings ------------------------------------------------------------------------------
 
     fn settings(self: &Rc<Self>) {
+        self.settings_at("");
+    }
+    /// The settings, with one of the pages on top.
+    pub fn settings_at(self: &Rc<Self>, at: &str) {
         let s = match now(json!({ "call": "settings" })) {
             Ok(s) => s,
             Err(p) => return self.trouble(p),
@@ -331,7 +335,11 @@ impl Ui {
         g.add(&press("Report a problem", "You see everything before it's sent", Box::new(|ui, _| ui.report())));
         d.add(&page);
         self.backup_page(&d);
+        self.sharing_page(&d);
         self.drive_page(&d);
+        if !at.is_empty() {
+            d.set_visible_page_name(at);
+        }
         d.present(Some(&self.window));
     }
 

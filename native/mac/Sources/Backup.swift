@@ -42,7 +42,7 @@ extension Model {
     func followBackups() {
         guard following == nil else { return }
         following = Task { [weak self] in
-            var stored = 0, told = false
+            var stored = 0, news = 0, told = false
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 guard let self else { return }
@@ -50,6 +50,10 @@ extension Model {
                 let n = a["stored"] as? Int ?? 0
                 if n != stored, n > 0 { await self.show() }
                 stored = n
+                // Files people sent through an upload link.
+                let came = a["news"] as? [String: Any], total = came?["n"] as? Int ?? 0
+                if total != news, total > 0, let words = came?["words"] as? String { self.say(Said(words: words)); Notices.say(words) }
+                news = total
                 let bad = a["attention"] as? Bool ?? false
                 if bad, !told, let b = (a["list"] as? [[String: Any]] ?? []).map({ Kept($0) }).first(where: \.bad) {
                     self.say(Said(words: "Backup of \(b.name): \(b.title.lowercased()). See Settings, Backup."))

@@ -21,8 +21,14 @@ struct Item: Identifiable, Hashable {
     let opens: String
     /// In the private vault.
     let vault: Bool
+    /// In a Telegram chat, not stored.
+    let chat: Bool
+    /// In a shared space: who added it, and whether this account may change it and delete it.
+    let by: String, mine: Bool, canRemove: Bool
     /// There's a copy on this Mac.
     let offline: Bool
+    /// Stored twice, and this isn't the one to keep.
+    let copy: Bool
     /// How far the photo was turned here: 0, 90, 180 or 270.
     var turn: Int
     /// An earlier version of a file.
@@ -43,10 +49,16 @@ struct Item: Identifiable, Hashable {
         hasThumb = a["hasThumb"] as? Bool ?? false
         complete = a["complete"] as? Bool ?? true
         tags = a["tags"] as? [String] ?? []
-        note = a["note"] as? String ?? ""
+        note = a["note"] as? String ?? a["text"] as? String ?? ""
         opens = a["opens"] as? String ?? ""
+        chat = a["chat"] as? Bool ?? false
+        let space = a["space"] as? [String: Any]
+        by = space?["by"] as? String ?? ""
+        mine = space?["mine"] as? Bool ?? false
+        canRemove = space?["remove"] as? Bool ?? false
         vault = a["vault"] as? Bool ?? false
         offline = a["offline"] as? Bool ?? false
+        copy = a["copy"] as? Bool ?? false
     }
     /// An earlier version of this file, to open or save.
     func version(_ key: String) -> Item {
@@ -77,13 +89,19 @@ enum Entry: Identifiable, Hashable {
 struct Place: Hashable {
     var view: String
     var folder = "/"
-    static let views = ["home", "recent", "favorites", "all", "photos", "videos", "places", "people", "music", "documents", "vault", "offline", "trash"].map { Place(view: $0) }
+    static let views = ["home", "recent", "favorites", "all", "photos", "videos", "places", "people", "music", "documents", "vault", "offline", "trash", "storage", "chats", "spaces"].map { Place(view: $0) }
     var title: String {
         switch view {
         case "folder": return folder == "/" ? "My Files" : (folder as NSString).lastPathComponent
         case "all": return "All Files"
         case "vault": return "Private Vault"
         case "offline": return "Offline Files"
+        case "duplicates": return "Stored Twice"
+        case "missing": return "Missing Parts"
+        case "chats": return "Telegram Chats"
+        case "chat": return "Telegram Chat"
+        case "spaces": return "Shared Spaces"
+        case "space": return "Shared Space"
         default: return view.capitalized
         }
     }
@@ -102,6 +120,10 @@ struct Place: Hashable {
         case "vault": return "lock"
         case "offline": return "arrow.down.circle"
         case "trash": return "trash"
+        case "storage": return "internaldrive"
+        case "chats", "chat": return "bubble.left.and.bubble.right"
+        case "spaces", "space": return "person.2.circle"
+        case "duplicates", "missing": return "checkmark.circle"
         default: return "folder"
         }
     }
@@ -113,6 +135,9 @@ struct Shown: Hashable {
     /// The first page, with nothing being looked for.
     var start: Bool { place.view == "home" && words.isEmpty && !picks.any }
     var map: Bool { place.view == "places" && words.isEmpty && !picks.any }
+    var chats: Bool { place.view == "chats" }
+    var spaces: Bool { place.view == "spaces" }
+    var storage: Bool { place.view == "storage" && words.isEmpty && !picks.any }
     var people: Bool { place.view == "people" && words.isEmpty && !picks.any }
 }
 
@@ -132,6 +157,10 @@ struct Job: Identifiable {
     let id: String
     var title: String
     var part: Double?
+    /// How far it is and how long it still takes, in words.
+    var about = ""
+    /// Of several files, the bytes of those before this one, and of all of them.
+    var batch: (before: Int64, whole: Int64)?
     /// Not at once: files that are already on the Mac open without anything flashing up.
     var visible = false
 }
@@ -159,7 +188,7 @@ final class Model: ObservableObject {
     @Published private(set) var shown: Shown?
     @Published private(set) var overview = Overview()
     @Published private(set) var entries: [Entry] = []
-    @Published var query = "" { didSet { if query != oldValue { showSoon(after: 0.12) } } }
+    @Published var query = "" { didSet { if query != oldValue { showSoon(after: inChat ? 0.5 : 0.12) } } }
     @Published var picks = Picks() { didSet { if picks != oldValue { showSoon() } } }
     @Published private(set) var understood: [Understood] = []
     /// Whether the filter window is open.
@@ -167,6 +196,11 @@ final class Model: ObservableObject {
     @Published var unfinished: [Unfinished] = []
     /// How many uploads run now.
     var sending = 0
+    @Published var room: Room?
+    /// How much the extra copies on screen take.
+    @Published var freed: Int64 = 0
+    /// For the pictures: which end of the storage page to go to.
+    @Published var storageEnd: String?
     @Published var chosen: Set<Entry.ID> = []
     /// Where choosing a row of files with Shift starts.
     var anchor: Entry.ID?
@@ -188,6 +222,8 @@ final class Model: ObservableObject {
     @Published var reading = false
     private(set) lazy var reader = Reader(self)
     private(set) lazy var atlas = Atlas(self)
+    private(set) lazy var chats = Chats(self)
+    private(set) lazy var spaces = Spaces(self)
     /// Whether the scanner is open. The rest about it is in `scanner`.
     @Published var scanning = false
     private(set) lazy var scanner = Scanner(self)
@@ -357,6 +393,8 @@ final class Model: ObservableObject {
         films.close()
         music.stop()
         atlas.forget()
+        chats.forget()
+        spaces.forget()
         (person, inside) = (nil, nil)
         scanner.forget()
         (asking, sure, said, newer) = (nil, nil, nil, nil)
@@ -387,6 +425,8 @@ final class Model: ObservableObject {
         guard !refreshing else { return }
         refreshing = true
         defer { refreshing = false }
+        if loaded, inChat || place.view == "chats" { chats.leave(); await show() }
+        if loaded, inSpace { await spaces.read() } else if loaded, place.view == "spaces" { await show() }
         do {
             let a = try await Engine.object("ready")
             save(a["saved"])
@@ -422,15 +462,21 @@ final class Model: ObservableObject {
         if let p = before.popLast() { move(p) }
     }
     func up() {
-        guard place.view == "folder" else { return }
-        let up = (place.folder as NSString).deletingLastPathComponent
-        go(up == "/" || up.isEmpty ? Place(view: "home") : Place(view: "folder", folder: up))
+        guard place.view == "folder" || inSpace else { return }
+        go(above(place.folder))
     }
+    /// The place a folder is in.
+    private func above(_ path: String) -> Place {
+        let up = (path as NSString).deletingLastPathComponent
+        return up == "/" || up.isEmpty ? Place(view: path.hasPrefix("/space:") ? "spaces" : "home") : .at(up)
+    }
+    func showNow() { showSoon() }
     private func move(_ to: Place) {
         if film { films.close() }
         if reading { reader.close() }
         viewing = []
         atlas.leave()
+        if to.view == "chat" || inChat { place = to; chats.leave() }
         place = to
         chosen = []
         query = ""
@@ -458,8 +504,7 @@ final class Model: ObservableObject {
         func renamed(_ p: Place) -> Place { inside(p) ? Place(view: p.view, folder: (to ?? "") + p.folder.dropFirst(from.count)) : p }
         before = to == nil ? before.filter { !inside($0) } : before.map(renamed)
         guard inside(place) else { return }
-        let up = (from as NSString).deletingLastPathComponent
-        place = to != nil ? renamed(place) : up == "/" || up.isEmpty ? Place(view: "home") : Place(view: "folder", folder: up)
+        place = to != nil ? renamed(place) : above(from)
     }
 
     func show() async {
@@ -471,15 +516,24 @@ final class Model: ObservableObject {
             var list: [Entry] = []
             var understood: [Understood] = []
             var person: Person?
-            let request: [String: Any] = ["view": at.view == "home" ? "all" : ["places", "people"].contains(at.view) ? "photos" : at.view, "folder": at.folder, "query": words, "filters": picks.request, "sort": self.sort]
+            var space: Space?
+            var freed: Int64 = 0
+            let room = next.storage ? Room(try await Engine.object("storage")) : nil
+            let request: [String: Any] = ["view": ["home", "storage"].contains(at.view) ? "all" : ["places", "people"].contains(at.view) ? "photos" : at.view, "folder": at.folder, "query": words, "filters": picks.request, "sort": self.sort]
             let vault = o["vault"] as? String ?? ""
             // The map asks for its own, and a locked vault has nothing to show.
-            if !next.start && !next.map && !next.people && (at.view != "vault" || vault == "open") {
+            if !next.start && !next.map && !next.people && !next.storage && !next.chats && !next.spaces && at.view != "chat" && (at.view != "vault" || vault == "open") {
+                if at.view == "space" { try await self.spaces.ready(at) }
                 let a = try await Engine.object("list", request)
+                space = (a["space"] as? [String: Any]).map { Space($0) }
                 person = (a["person"] as? [String: Any]).flatMap { Person($0) }
+                freed = (a["freed"] as? NSNumber)?.int64Value ?? 0
                 understood = (a["understood"] as? [[String: Any]] ?? []).map { Understood(label: $0["label"] as? String ?? "", left: $0["rest"] as? String ?? "") }
                 list = (a["folders"] as? [[String: Any]] ?? []).map { .folder(Folder($0)) } + (a["files"] as? [[String: Any]] ?? []).map { .file(Item($0)) }
             }
+            if next.chats { try await self.chats.load() }
+            if next.spaces { try await self.spaces.load() }
+            if at.view == "chat" { list = try await self.chats.list(at.folder, words).map { .file($0) } }
             let old = next.start ? try await Engine.object("memories") : [:]
             // A slow earlier answer must not replace a later one.
             guard at == self.place, words == self.query.trimmingCharacters(in: .whitespaces), picks == self.picks else { return }
@@ -493,11 +547,13 @@ final class Model: ObservableObject {
             }
             self.understood = understood
             self.entries = list
+            (self.room, self.freed) = (room, freed)
             if !self.chosen.isEmpty { self.chosen.formIntersection(list.map(\.id)) }
             if at.view == "person" { self.person = person }
+            if at.view == "space" { self.spaces.show(space) }
             if words != self.inside?.words { self.inside = nil }
             self.shown = next
-            if words.isEmpty || at.view == "vault" || at.view == "trash" { self.inside = nil; return }
+            if words.isEmpty || next.chats || next.spaces || ["chat", "space"].contains(at.view) || at.view == "vault" || at.view == "trash" { self.inside = nil; return }
             // Not for every letter.
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled, self.shown == next else { return }
@@ -513,23 +569,35 @@ final class Model: ObservableObject {
         ops += 1
         let op = "job\(ops)"
         jobs.append(Job(id: op, title: title))
+        let began = Date()
         let watch = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 250_000_000)
-                let p = try? await Engine.object("progress", ["op": op])
+                var fields: [String: Any] = ["op": op]
+                if let b = jobs.first(where: { $0.id == op })?.batch { (fields["before"], fields["whole"]) = (b.before, b.whole) }
+                let p = try? await Engine.object("progress", fields)
                 guard !Task.isCancelled, let i = jobs.firstIndex(where: { $0.id == op }) else { continue }
                 jobs[i].visible = true
+                if let words = p?["words"] as? String { jobs[i].about = words }
+                // macOS asks once whether Nimbus may say when something is done.
+                if Date().timeIntervalSince(began) > 10 { Notices.ask(demo) }
                 if let total = (p?["total"] as? NSNumber)?.doubleValue, total > 0 { jobs[i].part = min(1, ((p?["done"] as? NSNumber)?.doubleValue ?? 0) / total) }
             }
         }
-        await guarded { try await work(op) }
+        let fine = await guarded { try await work(op) }
         watch.cancel()
+        // It took a while, and nobody is looking.
+        if Date().timeIntervalSince(began) > 10, !demo { Notices.say(fine ? said?.words ?? "Finished: \(title)" : trouble?.text ?? "It didn't finish: \(title)") }
         jobs.removeAll { $0.id == op }
     }
 
+    func batch(_ op: String, _ before: Int64, _ whole: Int64) {
+        if let i = jobs.firstIndex(where: { $0.id == op }) { jobs[i].batch = (before, whole) }
+    }
     func retitle(_ op: String, _ title: String) {
         guard let i = jobs.firstIndex(where: { $0.id == op }) else { return }
-        (jobs[i].title, jobs[i].part) = (title, nil)
+        jobs[i].title = title
+        if jobs[i].batch == nil { jobs[i].part = nil }
     }
 
     func cancel(_ op: String) { Task { _ = try? await Engine.ask("cancel", ["op": op]) } }
@@ -541,7 +609,7 @@ final class Model: ObservableObject {
 
     func open(_ entry: Entry) async {
         switch entry {
-        case .folder(let f): go(Place(view: "folder", folder: f.path))
+        case .folder(let f): go(.at(f.path))
         case .file(let f):
             // In the trash nothing opens.
             if inTrash { return }

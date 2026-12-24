@@ -41,9 +41,13 @@ extension Model {
             say(Said(words: "Unlock the vault first"))
             return false
         }
+        if inSpace, closed {
+            say(Said(words: "Only the owner adds files to this space"))
+            return false
+        }
         var plan: [[String: Any]] = []
         // Outside a folder they go to the top one.
-        let folder = place.folder
+        let folder = here
         guard await guarded({ plan = try await Engine.ask("plan", ["paths": urls.map(\.path), "folder": folder, "vault": hidden]) as? [[String: Any]] ?? [] }) else { return false }
         if plan.isEmpty {
             say(Said(words: "There are no files in it"))
@@ -69,8 +73,10 @@ extension Model {
         sending += 1
         (unfinished, vaultLeft) = ([], [])
         var sent = 0
+        let sizes = plan.compactMap { ($0["size"] as? NSNumber)?.int64Value }
         await job("Uploading") { op in
-            for p in plan {
+            for (i, p) in plan.enumerated() {
+                if sizes.count == plan.count { self.batch(op, sizes[..<i].reduce(0, +), sizes.reduce(0, +)) }
                 let (path, name) = (p["path"] as? String ?? "", p["name"] as? String ?? "")
                 // The vault can be locked while it's still going: then its names aren't for everyone.
                 let hidden = p["vault"] as? Bool ?? false

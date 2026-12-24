@@ -8,11 +8,13 @@ enum Shots {
     static func takeIfAsked(_ model: Model) async {
         guard model.demo, let path = ProcessInfo.processInfo.environment["NIMBUS_SHOTS"] else { return }
         let folder = URL(fileURLWithPath: path, isDirectory: true)
+        // Goes on after a problem, so that one run shows them all.
+        var missed = 0
         func need(_ ok: Bool, _ what: String) {
-            if !ok {
-                FileHandle.standardError.write(Data("FAILED: \(what). \(model.trouble?.text ?? "")\n".utf8))
-                exit(1)
-            }
+            if ok { return }
+            FileHandle.standardError.write(Data("FAILED: \(what). \(model.trouble?.text ?? "")\n".utf8))
+            missed += 1
+            if missed == 8 { exit(1) }
         }
         func isSettings(_ w: NSWindow) -> Bool { w.isVisible && w.identifier?.rawValue.contains("Settings") == true }
         func shot(_ name: String, settings: Bool = false) async {
@@ -359,6 +361,156 @@ enum Shots {
         await shot("49i-written")
         model.query = ""
         await at(all)
+        // Storage: one file is stored twice.
+        if let key = Model.files(model.entries).first(where: { $0.name == "Tickets.pdf" })?.key { _ = try? await Engine.ask("copy", ["keys": [key], "folder": "/Work"]) }
+        model.go(Place(view: "storage"))
+        await ready("the storage page") { model.room?.tips.isEmpty == false }
+        await shot("49k-storage")
+        model.storageEnd = "end"
+        await shot("49l-largest")
+        let twice = Place(view: "duplicates")
+        model.go(twice)
+        await at(twice)
+        let extra = Model.files(model.entries).filter(\.copy).map(\.key)
+        need(model.entries.count == 2 && extra.count == 1, "the extra copy isn't there")
+        model.chosen = Set(extra)
+        await shot("49m-twice")
+        for call in ["trash", "deleteForever"] { _ = try? await Engine.ask(call, ["keys": extra]) }
+        model.go(all)
+        await at(all)
+        // Telegram chats: the list, a group with topics copied as a whole, one file from another, and one sent.
+        let had = model.overview.files
+        let talks = Place(view: "chats")
+        model.go(talks)
+        await at(talks)
+        await shot("49o-chats")
+        func chat(_ name: String) -> Place { Place(view: "chat", folder: model.chats.all.first { $0.title == name }?.id ?? "") }
+        let street = chat("Street recordings")
+        model.go(street)
+        await at(street)
+        await shot("49p-topics")
+        model.chats.topic = 20
+        await ready("the topic") { model.entries.count == 35 }
+        model.chats.topic = nil
+        await ready("the whole group") { model.entries.count > 35 }
+        model.asking = .takeAll(model.chats.whole)
+        await shot("49q-copy-all")
+        model.asking = nil
+        await model.takeAll(model.chats.whole, "Street recordings", perTopic: true)
+        for _ in 0..<300 where model.chats.copies.first?.state != "done" {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            await model.chats.followCopies()
+        }
+        await model.show()
+        await shot("49r-copied-all")
+        need(model.overview.files == had + 130 && model.trouble == nil, "the group isn't copied: \(model.overview.files)")
+        let film = chat("Film club")
+        model.go(film)
+        await at(film)
+        model.chosen = Set(model.entries.prefix(2).map(\.id))
+        await shot("49s-chosen")
+        if let poster = Model.files(model.entries).first(where: { $0.kind == "photo" }) { await model.open(.file(poster)) }
+        await shot("49t-photo")
+        model.back()
+        await model.takeFromChat(Model.files(model.entries).filter { $0.name == "Watch list.txt" }, "/")
+        need(model.overview.files == had + 131 && model.trouble == nil, "the file isn't copied")
+        model.go(all)
+        await at(all)
+        await model.sending(Model.files(model.entries).filter { $0.name == "Welcome.txt" })
+        await shot("49u-send")
+        model.asking = nil
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        if let alex = model.chats.all.first(where: { $0.title == "Alex Morgan" }) { await model.send(Model.files(model.entries).filter { $0.name == "Welcome.txt" }, to: alex) }
+        await shot("49v-sent")
+        need(model.trouble == nil, "sending failed")
+        _ = try? await Engine.ask("deleteFolder", ["path": "/Street recordings"])
+        _ = try? await Engine.ask("deleteForever")
+        await model.show()
+        // Links: a folder's link and what someone sends with it, then an album of the photos.
+        let trips = Folder(["path": "/Trips", "name": "Trips"])
+        model.asking = .uploadLink(trips)
+        await shot("49w-no-bot")
+        model.asking = nil
+        _ = try? await Engine.ask("uploadBotConnect", ["token": "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw8"])
+        _ = try? await Engine.ask("uploadLinkMake", ["folder": "/Trips", "name": "Lisbon photos", "days": 7])
+        var news: [String: Any]?
+        for _ in 0..<200 where news?["words"] as? String != "2 files from Sam Lee arrived in Lisbon photos" {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            news = (try? await Engine.object("backups"))?["news"] as? [String: Any]
+        }
+        need(news?["words"] as? String == "2 files from Sam Lee arrived in Lisbon photos", "nothing was sent with the link")
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        model.asking = .uploadLink(trips)
+        await shot("49x-upload-link")
+        model.asking = nil
+        _ = try? await Engine.ask("albumMake", ["folder": "/Camera", "title": "Summer", "public": true, "op": "walk"])
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        model.asking = .album("/Camera", "Camera")
+        await shot("49y-album")
+        model.asking = nil
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        await model.show()
+        need(model.trouble == nil, "the links failed")
+        // Shared spaces: the list, one of them and its files, who's in it, a new one, joining by link, and adding a file.
+        let shared = Place(view: "spaces")
+        model.go(shared)
+        await at(shared)
+        await shot("49z-spaces")
+        let trip = Place.at("/space:3001")
+        model.go(trip)
+        await at(trip)
+        need(model.entries.count == 3, "the space has \(model.entries.count) things")
+        model.chosen = Set(model.entries.suffix(1).map(\.id))
+        await shot("49za-space")
+        model.chosen = []
+        guard let summer = model.spaces.now else { return need(false, "nothing is known about the space") }
+        await model.sharers(summer)
+        await shot("49zb-people")
+        model.asking = nil
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        await model.invite(summer)
+        await shot("49zc-invite")
+        model.asking = nil
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        let pictures = Place.at("/space:3001/Photos")
+        model.go(pictures)
+        await at(pictures)
+        model.look = .list
+        await shot("49zd-list")
+        model.look = .grid
+        let own = Model.files(model.entries).filter(\.mine)
+        let others = Model.files(model.entries).filter { !$0.mine }
+        need(!own.isEmpty && others.count > 1, "the space's files are wrong")
+        model.asking = .put(own, copy: false)
+        await shot("49ze-move")
+        model.asking = nil
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        await model.put(own, in: "/space:3001", copy: false)
+        await model.trash([.file(others[0])])
+        guard case .unshare? = model.sure else { return need(false, "deleting from a space doesn't ask") }
+        let sure = model.sure
+        model.sure = nil
+        if let sure { await model.go(ahead: sure) }
+        need(model.entries.count == others.count - 1, "the space's files didn't change: \(model.entries.count)")
+        await model.makeSpace("Allotment")
+        await at(model.place)
+        await shot("49zf-made")
+        model.spaces.link = "https://t.me/+recipes"
+        await model.joinSpace()
+        await at(model.place)
+        need(model.spaces.now?.title == "Recipes" && model.closed, "the space isn't joined")
+        await shot("49zg-joined")
+        model.go(all)
+        await at(all)
+        let welcome = Model.files(model.entries).filter { $0.name == "Welcome.txt" }
+        await model.sharing(welcome)
+        await shot("49zh-add")
+        model.asking = nil
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        await model.share(welcome, in: summer)
+        model.go(trip)
+        await at(trip)
+        need(model.entries.contains { $0.name == "Welcome.txt" }, "the file isn't in the space")
         // The private vault: set up, looked at, something deleted for good, locked, and opened again.
         /// Types into the window with password fields, and presses its button.
         func typed(_ words: [String], _ name: String? = nil) async {
@@ -447,18 +599,18 @@ enum Shots {
         need(got.map { String(decoding: $0, as: UTF8.self).contains("demo account") } == true, "the drive doesn't answer")
         // The icon in the menu bar: closing the window only hides it.
         Desk.shared.keep(true)
-        let own = NSApp.windows.first { !isSettings($0) && $0.isVisible && $0.styleMask.contains(.titled) }
-        own?.performClose(nil)
+        let window = NSApp.windows.first { !isSettings($0) && $0.isVisible && $0.styleMask.contains(.titled) }
+        window?.performClose(nil)
         try? await Task.sleep(nanoseconds: 500_000_000)
-        need(own?.isVisible == false, "the window didn't hide")
+        need(window?.isVisible == false, "the window didn't hide")
         Desk.shared.open()
         try? await Task.sleep(nanoseconds: 500_000_000)
-        need(own?.isVisible == true && model.ready && model.trouble == nil, "the window didn't come back")
+        need(window?.isVisible == true && model.ready && model.trouble == nil, "the window didn't come back")
         Desk.shared.keep(false)
         // Settings, and the windows about versions and problems.
         model.set("accent", "green")
         model.openSettings()
-        for tab in ["general", "uploads", "backup", "drive", "search", "protection", "account"] {
+        for tab in ["general", "uploads", "backup", "sharing", "drive", "search", "protection", "account"] {
             model.tab = tab
             await shot("16-settings-\(tab)", settings: true)
             if tab == "backup" {
@@ -487,6 +639,6 @@ enum Shots {
         await model.signOut()
         need(model.step == .phone, "still signed in")
         print("All screens done")
-        exit(0)
+        exit(missed == 0 ? 0 : 1)
     }
 }

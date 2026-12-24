@@ -275,12 +275,19 @@ impl Ui {
     /// Files the backup stored show up in the list, and a backup that needs someone says so once.
     pub fn follow_backups(self: &Rc<Self>) {
         let (ui, stored, told) = (Rc::downgrade(self), Cell::new(0), Cell::new(false));
+        let news = Cell::new(0);
         glib::timeout_add_seconds_local(3, move || {
             let Some(ui) = ui.upgrade() else { return glib::ControlFlow::Break };
             let Ok(b) = now(json!({ "call": "backups" })) else { return glib::ControlFlow::Continue };
             let n = b["stored"].as_u64().unwrap_or(0);
             if stored.replace(n) != n && n > 0 && ui.showing_files() {
                 ui.show(false);
+            }
+            // Files people sent through an upload link.
+            let n = b["news"]["n"].as_u64().unwrap_or(0);
+            if news.replace(n) != n && n > 0 {
+                ui.files.toast(&text(&b["news"], "words"));
+                ui.files.notice(&text(&b["news"], "words"));
             }
             let bad = b["attention"] == true;
             if bad && !told.get() {

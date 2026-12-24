@@ -4,8 +4,8 @@
 # Needs xvfb, xdotool, imagemagick and dbus. The window's title says where it is.
 set -euo pipefail; ALL=()
 if [ -z "${WALKING:-}" ]; then
-  # Twelve parts, each with a computer of its own, so it's done sooner. Eight at once: with more, a small machine can't keep up with the typing.
-  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8 9 10 11 12; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; while [ $(jobs -rp | wc -l) -ge 8 ]; do sleep 0.5; done; done; done
+  # Fourteen parts, each with a computer of its own, so it's done sooner. Eight at once: with more, a small machine can't keep up with the typing.
+  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; while [ $(jobs -rp | wc -l) -ge 8 ]; do sleep 0.5; done; done; done
   for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
   exit ${BAD:-0}
 fi
@@ -107,7 +107,7 @@ fi
 if [ $HALF = 9 ]; then :
 elif [ $HALF = 10 ]; then
 # Settings, Backup: a folder that's kept up to date, and a copy of the library on another drive.
-key ctrl+comma; xdotool mousemove 546 63 click 1; shot 120-backup
+key ctrl+comma; xdotool mousemove 484 63 click 1; shot 120-backup
 xdotool mousemove 748 131 click 1; sleep 7; shot 121-backed-up
 xdotool mousemove 736 296 click 1; sleep 1.5; shot 122-copy-sure; key Return; sleep 6; shot 123-copied
 [ "$(cat "$HOME_DIR/Drive/Nimbus library/Backups/Papers/Letters/Sam.txt")" = "Dear Sam" ] || { shot failed; echo "The backup or the copy isn't there"; exit 1; }
@@ -128,9 +128,45 @@ xdotool mousemove 940 27 click 1; sleep 0.6; shot 144-person-acts; key Return; s
 key ctrl+comma; xdotool mousemove 540 500 click --repeat 14 5; shot 146-settings
 xdotool mousemove 765 469 click 1; sleep 0.5; xdotool mousemove 765 256 click 1; sleep 3; shot 147-all-on; key Escape
 xdotool mousemove 80 80 click 1; at "Home"; xdotool type "mountains"; sleep 1.5; shot 148-found; key ctrl+a; xdotool type "compost"; sleep 1.5; shot 149-written
+elif [ $HALF = 14 ]; then
+# Telegram chats: the list, a group with topics, copying all of it, a photo where it is, copying two files, and sending one.
+xdotool mousemove 80 655 click 1; at "Telegram chats"; sleep 1; shot 160-chats; xdotool type "street"; sleep 1; shot 161-find-chat
+key Return; at "Street recordings"; sleep 1.5; shot 162-topics
+xdotool mousemove 990 70 click 1; sleep 0.8; shot 163-copy-all; key Return; sleep 4; shot 164-copying
+key alt+Left; at "Telegram chats"; sleep 1; xdotool mousemove 640 238 click 1; at "Film club"; sleep 1.5
+xdotool mousemove 530 230 click 1; sleep 0.5; xdotool keydown ctrl; xdotool mousemove 730 230 click 1; xdotool keyup ctrl; shot 165-two-chosen
+xdotool mousemove 530 230 click --repeat 2 --delay 80 1; sleep 1.5; shot 166-photo; key F10; shot 167-menu; key Escape Escape; sleep 0.6
+key ctrl+a; xdotool mousemove 530 230 click 3; sleep 0.8; key Down Return; sleep 1; shot 168-copy-to; key Down Return; sleep 2; shot 169-copied
+key Escape; xdotool mousemove 80 75 click 1; at "Home"; xdotool type "welcome"; sleep 1.2; xdotool mousemove 330 180 click 1; sleep 0.4; xdotool click 3; sleep 0.8; shot 170-menu; key Up Up Up Up Return; sleep 1.5; shot 171-send
+xdotool type "alex"; sleep 0.8; key Return; sleep 0.8; shot 172-sure; key Return; sleep 1.2; shot 173-sent
+elif [ $HALF = 15 ]; then
+# Links: a bot from settings, a link for a folder and what someone sends with it, then an album of the photos.
+xdotool mousemove 360 130 click 3; sleep 0.8; shot 180-menu; key Down Down Return; sleep 1; shot 181-no-bot; key Return; sleep 1.5; shot 182-sharing
+xdotool mousemove 470 283 click 1; sleep 0.4; xdotool type "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw8"; key Return; sleep 2.5; shot 183-bot; key Escape Escape
+xdotool mousemove 360 130 click 3; sleep 0.8; key Down Down Return; sleep 1; shot 184-upload-link; xdotool mousemove 540 480 click 1; sleep 1.5; shot 185-made; key Escape
+sleep 4; shot 186-arrived
+key ctrl+comma; xdotool mousemove 598 68 click 1; sleep 1; shot 187-links; key Escape
+xdotool mousemove 360 130 click 3; sleep 0.8; key Down Down Down Return; sleep 1; shot 188-album; key Escape
+elif [ $HALF = 16 ]; then
+# Shared spaces: the list, one of them and its files, then a new one, joining by link, and adding a file.
+xdotool mousemove 80 600 click --repeat 30 5; sleep 0.6; xdotool mousemove 80 440 click 1; at "Shared spaces"; sleep 1; shot 190-spaces
+xdotool mousemove 640 272 click 1; at "Summer trip"; sleep 1.5; shot 191-space
+key ctrl+a; sleep 0.4; shot 192-chosen; key Escape
+xdotool mousemove 778 24 click 1; sleep 0.8; shot 192b-what; key Return; sleep 1; shot 192c-invite; key Escape; xdotool mousemove 778 24 click 1; sleep 0.8; key Down Return; sleep 1; shot 192d-people; key Escape
+xdotool mousemove 360 180 click --repeat 2 --delay 80 1; sleep 1.5; shot 193-folder; xdotool mousemove 520 180 click 1; sleep 0.4; xdotool click 3; sleep 0.8; shot 194-menu; key Up Return; sleep 0.8; shot 195-delete; key Escape Escape
+key alt+Left; sleep 1; key alt+Left; at "Shared spaces"
+xdotool mousemove 640 143 click 1; sleep 0.8; xdotool type "Allotment"; shot 196-new; key Return; at "Allotment"; sleep 1; shot 197-made
+key alt+Left; at "Shared spaces"; sleep 0.8; xdotool mousemove 560 200 click 1; sleep 0.4; xdotool type "t.me/+recipes"; key Return; at "Recipes"; sleep 1; shot 198-joined
+xdotool mousemove 80 300 click --repeat 60 4; sleep 0.6; xdotool mousemove 80 80 click 1; at "Home"; xdotool type "welcome"; sleep 1.2; xdotool mousemove 330 180 click 1; sleep 0.4; xdotool click 3; sleep 0.8; key Up Up Up Return; sleep 1; shot 199-add; key Return; sleep 1.5; shot 199b-added
+elif [ $HALF = 13 ]; then
+# Storage: what takes the room. One file is stored twice and goes from there, another is in the trash.
+xdotool type "tickets"; sleep 1; xdotool mousemove 330 180 click 1; sleep 0.8; xdotool mousemove 748 696 click 1; sleep 1; key Down Down; shot 150-copy; key Return; sleep 1.5
+key ctrl+f; key ctrl+a; xdotool type "budget"; sleep 1; xdotool mousemove 330 180 click 1; sleep 0.5; key Delete; shot 150b-delete; xdotool mousemove 613 418 click 1; sleep 1; key Escape; key Escape
+xdotool mousemove 80 594 click 1; at "Storage"; sleep 0.8; shot 151-storage; xdotool mousemove 640 500 click --repeat 10 5; shot 152-kinds; xdotool click --repeat 40 5; shot 153-largest
+xdotool click --repeat 60 4; sleep 0.6; xdotool mousemove 640 346 click 1; at "Stored twice"; sleep 0.8; shot 154-twice; xdotool mousemove 1000 64 click 1; shot 155-copies
 elif [ $HALF = 11 ]; then
 # Settings, Drive: what a file manager gets there. It goes on with the window closed, and a second start brings that back.
-key ctrl+comma; xdotool mousemove 640 63 click 1; shot 130-drive
+key ctrl+comma; xdotool mousemove 730 63 click 1; shot 130-drive
 xdotool mousemove 736 120 click 1; sleep 1.5; shot 131-drive-on
 DRIVE=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("http://127.0.0.1:%s/%s/" % (d["port"], d["token"]))' "$XDG_CACHE_HOME/app.nimbus.cloud.Preview/drive.json")
 reads() { curl -s --noproxy '*' -m 10 "${DRIVE}Welcome.txt" | grep -q "demo account" || { shot failed; echo "The drive doesn't answer ($1)"; exit 1; }; }
@@ -159,7 +195,7 @@ echo "sent from the window" > "$HOME_DIR/Upload test.txt"
 # GTK completes the name while it's typed, and can leave a piece behind it: then the window is asked again.
 SENT="$XDG_CACHE_HOME/app.nimbus.cloud.Preview/open"
 for N in 1 2 3; do
-  key Escape; key alt+Left; at "Home"; key ctrl+o; at "Upload files"; xdotool type --delay 60 "$HOME_DIR/Upload test.txt"; sleep 1
+  key Escape; key Escape; key Escape; key alt+Left; at "Home"; key ctrl+o; at "Upload files"; xdotool type "/"; sleep 1; key ctrl+a; xdotool type --delay 60 "$HOME_DIR/Upload test.txt"; sleep 1
   key shift+End; key Delete; key Return; at "Home"; sleep 1; shot 7-uploaded
   xdotool type "upload test"; key Return; sleep 1.5
   grep -qs "sent from" "$SENT"/*/"Upload test.txt" && break
@@ -177,7 +213,7 @@ xdotool mousemove 80 557 click 1; at "Trash"; shot 15-trash
 key ctrl+a; shot 16-trash-chosen
 # The left button of the bar puts them back.
 xdotool mousemove 972 696 click 1; sleep 1.5; shot 17-restored
-xdotool mousemove 80 628 click 1; at "Camera"; xdotool mousemove 530 180 click 1; sleep 0.5; xdotool click 3; sleep 0.8; key Down Down Down Down Return; xdotool type "sea "; shot 18-tags; key Escape
+xdotool mousemove 80 90 click 1; at "Home"; sleep 0.6; xdotool mousemove 360 130 click 1; at "Camera"; xdotool mousemove 530 180 click 1; sleep 0.5; xdotool click 3; sleep 0.8; key Down Down Down Down Return; xdotool type "sea "; shot 18-tags; key Escape
 xdotool click 3; sleep 0.8; key Down Down Down Down Down Return; shot 19-move; key Escape
 else
 # Filters: the chips say what's looked for, typed or picked. Then the details of a file.
@@ -194,6 +230,9 @@ for N in 1 2; do
 done
 shot 25-folder-sent
 xdotool type "first.txt"; sleep 1; key Return; sleep 1; key Escape; shot 26-first
+# Two large files: how far all of it is, and how long it still takes.
+mkdir -p "$HOME_DIR/Raw"; truncate -s 200M "$HOME_DIR/Raw/Ferry crossing.raw" "$HOME_DIR/Raw/Harbour lights.raw"
+key ctrl+shift+o; at "Upload a folder"; xdotool type --delay 60 "$HOME_DIR/Raw"; sleep 1; key shift+End; key Delete; key Return; sleep 7; shot 26b-how-long
 fi
 kill -0 $APP
 if grep -E "CRITICAL|panicked" "$OUT/log-$LOOK-$HALF.txt"; then exit 1; fi

@@ -18,9 +18,10 @@ public partial class FilesPage
     {
         if (paths.Length == 0 || !loaded) return;
         if (InVault && !VaultOpen) { Toast("Unlock the vault first"); return; }
+        if (InSpace && !Takes) { Toast("Only the owner adds files to this space"); return; }
         JsonArray? plan = null;
         // Outside a folder they go to the top one.
-        if (!await Main.Guarded(async () => plan = (await Engine.Ask("plan", new { paths, folder = place.Folder, vault = InVault }))!.AsArray())) return;
+        if (!await Main.Guarded(async () => plan = (await Engine.Ask("plan", new { paths, folder = Here, vault = InVault }))!.AsArray())) return;
         if (plan!.Count == 0) { Toast("There are no files in it"); return; }
         var taken = plan.Where(p => p!["existing"] != null).ToList();
         if (taken.Count > 0)
@@ -42,6 +43,9 @@ public partial class FilesPage
         sending++;
         Left.Visibility = Visibility.Collapsed;
         var sent = 0;
+        long? Bytes(JsonNode p) => (long?)p["size"];
+        long? whole = plan.All(p => Bytes(p) != null) ? plan.Sum(p => Bytes(p)!.Value) : null;
+        var before = 0L;
         await Run("Uploading", async job =>
         {
             foreach (var p in plan)
@@ -51,7 +55,8 @@ public partial class FilesPage
                 var hidden = (bool?)p["vault"] ?? false;
                 var said = hidden ? "a private file" : name;
                 job.Title = plan.Count > 1 ? $"Uploading {said} ({sent + 1} of {plan.Count})" : $"Uploading {said}";
-                job.Part = 0;
+                if (whole != null) job.Batch = (before, whole); else job.Part = 0;
+                before += Bytes(p) ?? 0;
                 var film = await Film.Look(path);
                 try { await Engine.Ask("upload", new { path, name, folder = (string)p["folder"]!, replace = (string?)p["existing"], vault = hidden, thumb = film?.Picture, video = film?.Video, op = job.Op }); }
                 catch (Problem x) when (x.Code == "CANCELLED") { Toast("Upload stopped"); return; }
@@ -76,6 +81,7 @@ public partial class FilesPage
     {
         if (!loaded || InTrash) return;
         if (InVault && !VaultOpen) { Toast("Unlock the vault first"); return; }
+        if (InSpace && !Takes) { Toast("Only the owner adds files to this space"); return; }
         try
         {
             if (Clipboard.ContainsFileDropList()) { await Send([.. Clipboard.GetFileDropList().Cast<string>()]); return; }
@@ -88,7 +94,7 @@ public partial class FilesPage
             if (png != null) await File.WriteAllBytesAsync(at, png.ToArray());
             else Film.Write(new FormatConvertedBitmap(picture, System.Windows.Media.PixelFormats.Bgr32, null, 0), at);
             JsonArray? plan = null;
-            if (await Main.Guarded(async () => plan = (await Engine.Ask("plan", new { paths = new[] { at }, folder = place.Folder, vault = InVault }))!.AsArray()) && await Upload_([.. plan!.Select(p => p!)])) TryDelete(at);
+            if (await Main.Guarded(async () => plan = (await Engine.Ask("plan", new { paths = new[] { at }, folder = Here, vault = InVault }))!.AsArray()) && await Upload_([.. plan!.Select(p => p!)])) TryDelete(at);
         }
         catch (Exception e) when (e is ExternalException or IOException or UnauthorizedAccessException) { Main.Tell(new("What was copied couldn't be read.", "PASTE")); }
     }
@@ -170,7 +176,7 @@ public partial class FilesPage
         var d = new Microsoft.Win32.OpenFolderDialog { Multiselect = true, Title = "Upload a folder" };
         if (d.ShowDialog(Main) == true) await Send(d.FolderNames);
     }
-    private void OnScan(object sender, RoutedEventArgs e) { if (!loaded || InTrash) return; if (InVault) Toast("Scans can't go straight into the vault. Save it somewhere else first."); else Scan.Open(place.Folder); }
+    private void OnScan(object sender, RoutedEventArgs e) { if (!loaded || InTrash) return; if (InVault) Toast("Scans can't go straight into the vault. Save it somewhere else first."); else if (InSpace && !Takes) Toast("Only the owner adds files to this space"); else Scan.Open(Here); }
     /// <summary>The scan is stored.</summary>
     public async Task Scanned()
     {

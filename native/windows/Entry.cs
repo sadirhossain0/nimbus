@@ -20,8 +20,18 @@ public sealed record Place(string View, string Folder = "/")
         "all" => "All files",
         "vault" => "Private vault",
         "offline" => "Offline files",
+        "duplicates" => "Stored twice",
+        "missing" => "Missing parts",
+        "chats" => "Telegram chats",
+        "chat" => "Telegram chat",
+        "spaces" => "Shared spaces",
+        "space" => "Shared space",
         _ => char.ToUpperInvariant(View[0]) + View[1..],
     };
+    /// <summary>A folder. A shared space's have its number in their path.</summary>
+    public static Place In(string path) => path == "" ? new("home") : new(path.StartsWith("/space:") ? "space" : "folder", path);
+    /// <summary>The number of the shared space it's in.</summary>
+    public string? Space => Folder.StartsWith("/space:") ? Folder["/space:".Length..].Split('/')[0] : null;
 }
 
 public abstract record Entry(string Id, string Name, string About);
@@ -41,10 +51,18 @@ public sealed record FileEntry(string Id, string Name, string About, string Fold
 {
     /// <summary>In the private vault.</summary>
     public bool Vault { get; init; }
+    /// <summary>In a Telegram chat, not stored.</summary>
+    public bool Chat { get; init; }
+    /// <summary>In a shared space: who added it, and whether this account may change it and delete it.</summary>
+    public string By { get; init; } = "";
+    public bool Mine { get; init; }
+    public bool CanRemove { get; init; }
     /// <summary>There's a copy on this computer.</summary>
     public bool Offline { get; init; }
     /// <summary>An earlier version of a file.</summary>
     public bool Older { get; init; }
+    /// <summary>Stored twice, and this isn't the one to keep.</summary>
+    public bool Copy { get; init; }
     /// <summary>What it opens with in this app; nothing: another app.</summary>
     public string Opens { get; init; } = "";
     /// <summary>Turned, it's another small picture.</summary>
@@ -52,15 +70,16 @@ public sealed record FileEntry(string Id, string Name, string About, string Fold
     public string Star => Favorite ? "\uE735" : "";
     public Thickness StarRoom => new(0, 0, Favorite ? 5 : 0, 0);
     /// <summary>The folder it's in, for lists of files from everywhere.</summary>
-    public string Place => Folder.TrimStart('/');
+    public string Place => By != "" ? By : Folder.TrimStart('/');
     public static FileEntry From(JsonNode a)
     {
         var date = DateTimeOffset.FromUnixTimeMilliseconds((long)a["date"]!).LocalDateTime.ToString("d");
         var complete = (bool)a["complete"]!;
         var size = complete ? Words.Size((long)a["size"]!) : "Parts missing";
         var here = (bool?)a["offline"] ?? false;
-        return new((string)a["key"]!, (string)a["name"]!, $"{size} · {(here ? "Offline" : date)}", (string)a["folder"]!, (string)a["category"]!, here ? $"{size} · Offline" : size, date, (int?)a["seconds"] ?? 0, (bool)a["favorite"]!, (bool)a["hasThumb"]!, complete,
-            [.. a["tags"]?.AsArray().Select(t => (string)t!) ?? []], (string?)a["note"] ?? "", (int?)a["turn"] ?? 0) { Opens = (string?)a["opens"] ?? "", Vault = (bool?)a["vault"] ?? false, Offline = here };
+        var by = (string?)a["space"]?["by"] ?? "";
+        return new((string)a["key"]!, (string)a["name"]!, by != "" ? $"{by} · {size} · {date}" : $"{size} · {((bool?)a["copy"] == true ? "Extra copy" : here ? "Offline" : date)}", (string)a["folder"]!, (string)a["category"]!, (bool?)a["copy"] == true ? $"{size} · Extra copy" : here ? $"{size} · Offline" : size, date, (int?)a["seconds"] ?? 0, (bool)a["favorite"]!, (bool)a["hasThumb"]!, complete,
+            [.. a["tags"]?.AsArray().Select(t => (string)t!) ?? []], (string?)a["note"] ?? (string?)a["text"] ?? "", (int?)a["turn"] ?? 0) { Opens = (string?)a["opens"] ?? "", Vault = (bool?)a["vault"] ?? false, Chat = (bool?)a["chat"] ?? false, By = by, Mine = (bool?)a["space"]?["mine"] ?? false, CanRemove = (bool?)a["space"]?["remove"] ?? false, Offline = here, Copy = (bool?)a["copy"] ?? false };
     }
 }
 
@@ -112,6 +131,11 @@ public sealed class Job(string op, string title) : INotifyPropertyChanged
     public string Title { get => title; set { title = value; Changed(nameof(Title)); } }
     private double part;
     public double Part { get => part; set { part = value; Changed(nameof(Part)); } }
+    private string about = "";
+    /// <summary>How far it is and how long it still takes, in words.</summary>
+    public string About { get => about; set { about = value; Changed(nameof(About)); } }
+    /// <summary>Of several files, the bytes of those before this one, and of all of them.</summary>
+    public (long Before, long? Whole) Batch { get; set; }
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Changed(string what) => PropertyChanged?.Invoke(this, new(what));
 }

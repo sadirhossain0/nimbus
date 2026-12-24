@@ -193,10 +193,11 @@ pub struct Viewer {
     pub desk: Desk,
 }
 /// Files in the vault stay there, and have no trash.
-fn photo_menu(vault: bool) -> gio::Menu {
-    let last: &[(&str, &str)] = if vault { &[("Tags and note…", "tags"), ("Delete for good…", "trash")] } else { &[("Tags and note…", "tags"), ("Move to…", "move"), ("Move to trash", "trash")] };
+fn photo_menu(e: Option<&Entry>) -> gio::Menu {
+    let (vault, chat) = (e.is_some_and(|e| e.vault), e.is_some_and(|e| e.chat));
+    let last: &[(&str, &str)] = if chat { &[("Copy to Nimbus…", "take")] } else if vault { &[("Tags and note…", "tags"), ("Delete for good…", "trash")] } else { &[("Tags and note…", "tags"), ("Move to…", "move"), ("Send to a chat…", "send"), ("Move to trash", "trash")] };
     let menu = gio::Menu::new();
-    for part in [&[("Slideshow", "slideshow"), ("Fullscreen", "fullscreen")][..], &[("Save a copy…", "save"), ("Open in another app", "outside"), ("Details", "details")], last] {
+    for part in [&[("Slideshow", "slideshow"), ("Fullscreen", "fullscreen")][..], &[("Save a copy…", "save"), ("Open in another app", "outside"), ("Details", "details")][..if chat { 2 } else { 3 }], last] {
         let m = gio::Menu::new();
         for (words, name) in part {
             m.append(Some(words), Some(&format!("photo.{name}")));
@@ -213,7 +214,7 @@ impl Viewer {
         let act = |icon: &str, tip: &str, name: &str| gtk::Button::builder().icon_name(icon).tooltip_text(tip).action_name(format!("photo.{name}")).build();
         let bar = adw::HeaderBar::builder().title_widget(&title).build();
         bar.pack_start(&act("go-previous-symbolic", "Back (Escape)", "close"));
-        let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text("More (F10)").menu_model(&photo_menu(false)).build();
+        let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text("More (F10)").menu_model(&photo_menu(None)).build();
         bar.pack_end(&more);
         let star = act("non-starred-symbolic", "Add to favorites", "favorite");
         bar.pack_end(&act("document-edit-symbolic", "Edit (E)", "edit"));
@@ -280,6 +281,8 @@ impl Ui {
         add("details", |ui, e| ui.show_details(&e.id));
         add("tags", |ui, e| ui.ask_tags(vec![e]));
         add("move", |ui, e| ui.ask_place(vec![e], false));
+        add("send", |ui, e| ui.ask_send(vec![e]));
+        add("take", |ui, e| ui.ask_take(vec![e]));
         add("trash", |ui, e| ui.trash(vec![e]));
         add("slideshow", |ui, _| ui.slideshow());
         add("fullscreen", |ui, _| ui.window.set_fullscreened(!ui.window.is_fullscreen()));
@@ -432,9 +435,12 @@ impl Ui {
         self.window.set_title(Some(&e.name));
         v.star.set_icon_name(if e.favorite { "starred-symbolic" } else { "non-starred-symbolic" });
         v.star.set_tooltip_text(Some(if e.favorite { "Remove from favorites (S)" } else { "Add to favorites (S)" }));
-        v.more.set_menu_model(Some(&photo_menu(e.vault)));
+        v.more.set_menu_model(Some(&photo_menu(Some(&e))));
+        for name in ["favorite", "turn", "tags", "details", "trash"] {
+            if let Some(a) = v.acts.lookup_action(name).and_downcast::<gio::SimpleAction>() { a.set_enabled(!e.chat) }
+        }
         for name in ["edit", "move"] {
-            if let Some(a) = v.acts.lookup_action(name).and_downcast::<gio::SimpleAction>() { a.set_enabled(!e.vault) }
+            if let Some(a) = v.acts.lookup_action(name).and_downcast::<gio::SimpleAction>() { a.set_enabled(!e.vault && !e.chat) }
         }
         let quiet = v.showing.get();
         v.before.set_visible(n > 1 && !quiet);

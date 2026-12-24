@@ -74,6 +74,12 @@ impl Ui {
         });
     }
 
+    /// In Videos, with the filter for them.
+    pub(super) fn show_big_videos(self: &Rc<Self>) {
+        self.go(Place::view("videos"));
+        self.files.search.set_active(true);
+        self.pick_filters(Picks { size: SIZES.len() - 1, ..Default::default() });
+    }
     fn pick_filters(self: &Rc<Self>, p: Picks) {
         if *self.files.picks.borrow() != p {
             *self.files.picks.borrow_mut() = p;

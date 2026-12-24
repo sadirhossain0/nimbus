@@ -94,7 +94,7 @@ fun Viewer(m: Model, photos: List<Item>, first: Int, snack: SnackbarHostState, m
                 { Text(now.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
                 navigationIcon = { IconButton({ m.viewing = null }) { Icon(Icons.AutoMirrored.Default.ArrowBack, "Back") } },
                 actions = {
-                    IconButton({ m.favorite(listOf(now)) }) { if (now.favorite) Icon(Icons.Default.Star, "Remove from favorites") else Icon(painterResource(R.drawable.ic_star_border), "Add to favorites") }
+                    if (!now.chat) IconButton({ m.favorite(listOf(now)) }) { if (now.favorite) Icon(Icons.Default.Star, "Remove from favorites") else Icon(painterResource(R.drawable.ic_star_border), "Add to favorites") }
                     if (photos.size > 1) IconButton({ slides = true }) { Icon(Icons.Default.PlayArrow, "Slideshow") }
                     IconButton({ more(now) }, enabled = m.turning == 0) { Icon(Icons.Default.MoreVert, "More") }
                 },
@@ -112,9 +112,10 @@ fun Viewer(m: Model, photos: List<Item>, first: Int, snack: SnackbarHostState, m
                         Text(words, color = Color.White, style = MaterialTheme.typography.labelMedium)
                     }
                     if (!now.vault) Act("Share", rememberVectorPainter(Icons.Default.Share)) { m.hand(now, After.Share) }
-                    if (!now.vault) Act("Edit", rememberVectorPainter(Icons.Default.Edit)) { m.editing = now }
-                    Act("Turn", painterResource(R.drawable.ic_turn)) { m.turn(now) }
-                    Act("Delete", rememberVectorPainter(Icons.Default.Delete)) { m.trash(listOf(now)) }
+                    if (!now.vault && !now.chat) Act("Edit", rememberVectorPainter(Icons.Default.Edit)) { m.editing = now }
+                    if (now.chat) Act("Copy to Nimbus", painterResource(R.drawable.ic_copy)) { m.asking = Asking.Take(listOf(now)) }
+                    else Act("Turn", painterResource(R.drawable.ic_turn)) { m.turn(now) }
+                    if (!now.chat) Act("Delete", rememberVectorPainter(Icons.Default.Delete)) { m.trash(listOf(now)) }
                 }
             }
         }

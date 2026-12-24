@@ -7,7 +7,7 @@ use crate::search::Picked;
 use crate::retouch::{self, Drag, Edit};
 use crate::scan::{self, Look, Quad};
 use crate::client::{self, Kind, Page, Queue, Upload, Client, Naming, Ops, Sort, View};
-use crate::telegram::{Api, Error};
+use crate::telegram::{Api, Error, Kind as Talk};
 use crate::{config::App, meta, session};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -47,14 +47,21 @@ enum Call {
     SignOut,
     Refresh { op: Option<String> },
     /// `understood` in the answer: what of the query was taken as a filter, each with the text that's left without it.
-    /// view: folder, all, recent, favorites, photos, videos, music, documents, trash. sort: newest, oldest, name, largest.
+    /// view: folder, all, recent, favorites, photos, videos, music, documents, trash, missing, duplicates (the one to keep, then its copies, which have `copy`). sort: newest, oldest, name, largest.
     List { #[serde(default)] view: View, #[serde(default)] folder: String, #[serde(default)] query: String, #[serde(default)] filters: Picked, #[serde(default)] sort: Sort },
     Overview,
+    /// What takes the room, what could go, and how the library is doing. Where a title has "{}", `bytes` goes.
+    Storage,
+    /// Every earlier version of every file goes.
+    DeleteVersions { op: Option<String> },
     /// How much room pictures and opened files take on this device.
     Kept { #[serde(default)] clear: bool },
-    Folders,
+    /// With the path of a shared space, that one's.
+    Folders { space: Option<String> },
     Thumb { key: String },
     Download { key: String, to: PathBuf, op: Option<String> },
+    /// Several files, into a folder on this device. No file there is replaced.
+    DownloadAll { keys: Vec<String>, folder: PathBuf, op: Option<String> },
     /// For opening: goes into the app's folder under its own name, and is there at once the next time.
     Open { key: String, op: Option<String> },
     Upload { #[serde(flatten)] file: Upload, op: Option<String> },
@@ -111,6 +118,53 @@ enum Call {
     SecondStop,
     /// The library becomes the copy with this `id`, or without one this account's own again. Answers like `ready`; `refresh` comes next.
     OpenCopy { id: Option<String> },
+    /// Shared spaces: `id`, `title`, the `path` they're listed with (view "space"), `mine`, `open` (everyone may add), `add` (this account may) and
+    /// that in `words`. A path in a space works for `list`, `newFolder`, `plan`, `upload` and `copy` like any other. Its files say `space`: who
+    /// added it (`by`), and whether this account may `rename` and `move` it (`mine`) and delete it (`remove`, with `deleteForever`). `copy` and
+    /// `chatTake` bring them into the person's own files.
+    Spaces,
+    /// Reads one from Telegram, before `list` and now and then. Answers like one of `spaces`, with `changed`.
+    SpaceRefresh { path: String },
+    SpaceMake { name: String },
+    SpaceJoin { link: String },
+    /// The `link` that lets people in, and `words` to show with it. `fresh`: another one.
+    SpaceLink { id: String, #[serde(default)] fresh: bool },
+    SpacePeople { id: String },
+    SpaceOpen { id: String, open: bool },
+    /// With `delete` the person's own is deleted, for everyone in it.
+    SpaceLeave { id: String, #[serde(default)] delete: bool },
+    /// The person's Telegram chats: `id`, `title`, `kind`, that in `words`, and whether files can be sent there (`post`). Saved Messages is only for sending.
+    Chats,
+    /// Answers like `list`, for a chat: `kind` is all, video, photo, file or music, and `topic` one of the `topics` in the answer. With `more` the next page is added.
+    /// These files say `chat`: they can be opened, played and downloaded, and copied with `chatTake`, but not changed.
+    ChatFiles { chat: String, #[serde(default)] kind: Talk, #[serde(default)] query: String, topic: Option<i64>, #[serde(default)] more: bool },
+    /// Copies them into a folder.
+    ChatTake { keys: Vec<String>, folder: String, op: Option<String> },
+    /// Copies everything that fits, by itself, also after a restart. `chatCopies` says how it's going, and `stored` in `backups` goes up.
+    ChatTakeAll { chat: String, #[serde(default)] kind: Talk, #[serde(default)] query: String, topic: Option<i64>, folder: String, #[serde(default)] per_topic: bool },
+    ChatCopies,
+    /// `to`: pause, go or stop.
+    ChatCopySet { id: String, to: client::Turn },
+    /// Sends stored files to a chat. Without one, only says `what` that would be, its `bytes`, and a `note` to show with the question.
+    /// Links that let anyone send files into a folder: the `bot` that takes them, and the `links`.
+    UploadLinks,
+    /// Every one of these answers like `uploadLinks`, but for the check's steps and the new link itself.
+    UploadBotConnect { token: String },
+    UploadBotCheck,
+    UploadBotDisconnect,
+    UploadLinkMake { folder: String, #[serde(default)] name: String, #[serde(default)] days: i64 },
+    /// Without `on` it's deleted.
+    UploadLinkSet { code: String, on: Option<bool> },
+    /// What a bot that downloads needs to be told; with its `username`, it may post into the channel.
+    DownloaderBot { username: Option<String> },
+    /// Links that show a folder's photos and videos to anyone.
+    AlbumLinks,
+    AlbumOf { folder: String },
+    AlbumMake { folder: String, #[serde(default)] title: String, #[serde(default)] public: bool, op: Option<String> },
+    AlbumAdd { id: String, op: Option<String> },
+    AlbumPublic { id: String, on: bool },
+    AlbumStop { id: String },
+    ChatSend { keys: Vec<String>, chat: Option<String>, op: Option<String> },
     /// Import from Google Photos, with the ZIPs of a Google Takeout export: where it is, in words. While it runs, `stored` in `backups` goes up too.
     Takeout,
     /// Finds out what's in them; `takeoutStart` then starts it, `takeoutCancel` lets them go.
@@ -252,7 +306,13 @@ enum Call {
     VaultDropUnfinished,
 
     /// Null when nothing with this name is running.
-    Progress { op: String },
+    /// How far it is. For files that go one after the other: the bytes of those `before`, and of all of them.
+    Progress {
+        op: String,
+        #[serde(default)]
+        before: u64,
+        whole: Option<u64>,
+    },
     Cancel { op: String },
 }
 
@@ -336,7 +396,7 @@ fn start(app: App, device: String, saved: Option<String>, cache: PathBuf, api: O
 fn ready() -> Result<Value, Fail> {
     let c = client()?;
     let r = wait(c.ready())?;
-    wait(async { c.keep_backing_up(as_chosen); c.keep_library_copy(); c.keep_second_copy(); c.keep_smart(); c.drive_start().await; Ok::<_, Error>(()) })?;
+    wait(async { c.keep_backing_up(as_chosen); c.keep_library_copy(); c.keep_second_copy(); c.keep_chat_copies(); c.keep_links(); c.keep_smart(); c.drive_start().await; Ok::<_, Error>(()) })?;
     Ok(r)
 }
 
@@ -368,10 +428,13 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Refresh { op } => wait(client()?.refresh(&OPS.begin(op).op))?,
         Call::List { view, folder, query, filters, sort } => client()?.list(view, &folder, &query, filters.filters(), sort),
         Call::Overview => client()?.overview(),
+        Call::Storage => client()?.storage(),
+        Call::DeleteVersions { op } => wait(client()?.delete_versions(&OPS.begin(op).op))?,
         Call::Kept { clear } => client()?.kept(clear),
-        Call::Folders => client()?.folders(),
+        Call::Folders { space } => client()?.folders(space.as_deref()),
         Call::Thumb { key } => wait(client()?.thumbnail(&key))?,
         Call::Download { key, to, op } => wait(client()?.download(&key, &to, &OPS.begin(op).op))?,
+        Call::DownloadAll { keys, folder, op } => wait(client()?.download_all(&keys, &folder, &OPS.begin(op).op))?,
         Call::Open { key, op } => wait(client()?.open(&key, &OPS.begin(op).op))?,
         Call::Upload { mut file, op } => {
             as_chosen(&mut file);
@@ -414,6 +477,34 @@ fn run(c: Call) -> Result<Value, Fail> {
             wait(client()?.open_copy(id.as_deref()))?;
             ready()?
         }
+        Call::Spaces => wait(client()?.spaces())?,
+        Call::SpaceRefresh { path } => wait(client()?.space_refresh(&path))?,
+        Call::SpaceMake { name } => wait(client()?.space_make(&name))?,
+        Call::SpaceJoin { link } => wait(client()?.space_join(&link))?,
+        Call::SpaceLink { id, fresh } => wait(client()?.space_link(&id, fresh))?,
+        Call::SpacePeople { id } => wait(client()?.space_people(&id))?,
+        Call::SpaceOpen { id, open } => wait(client()?.space_open(&id, open))?,
+        Call::SpaceLeave { id, delete } => wait(client()?.space_leave(&id, delete))?,
+        Call::Chats => wait(client()?.chats())?,
+        Call::ChatFiles { chat, kind, query, topic, more } => wait(client()?.chat_files(&chat, kind, &query, topic, more))?,
+        Call::ChatTake { keys, folder, op } => wait(client()?.chat_take(&keys, &folder, &OPS.begin(op).op))?,
+        Call::ChatTakeAll { chat, kind, query, topic, folder, per_topic } => wait(client()?.chat_take_all(&chat, kind, &query, topic, &folder, per_topic))?,
+        Call::ChatCopies => client()?.chat_copies(),
+        Call::ChatCopySet { id, to } => client()?.chat_copy_set(&id, to),
+        Call::UploadLinks => wait(client()?.upload_links())?,
+        Call::UploadBotConnect { token } => wait(client()?.bot_connect(&token))?,
+        Call::UploadBotCheck => wait(client()?.bot_check())?,
+        Call::UploadBotDisconnect => wait(client()?.bot_disconnect())?,
+        Call::UploadLinkMake { folder, name, days } => wait(client()?.upload_link_make(&folder, &name, days))?,
+        Call::UploadLinkSet { code, on } => wait(client()?.upload_link_set(&code, on))?,
+        Call::DownloaderBot { username } => wait(client()?.downloader_bot(username.as_deref()))?,
+        Call::AlbumLinks => wait(client()?.album_links())?,
+        Call::AlbumOf { folder } => wait(client()?.album_of(&folder))?,
+        Call::AlbumMake { folder, title, public, op } => wait(client()?.album_make(&folder, &title, public, &OPS.begin(op).op))?,
+        Call::AlbumAdd { id, op } => wait(client()?.album_add(&id, &OPS.begin(op).op))?,
+        Call::AlbumPublic { id, on } => wait(client()?.album_public(&id, on))?,
+        Call::AlbumStop { id } => wait(client()?.album_stop(&id))?,
+        Call::ChatSend { keys, chat, op } => wait(client()?.chat_send(&keys, chat.as_deref(), &OPS.begin(op).op))?,
         Call::Takeout => client()?.takeout(),
         Call::TakeoutRead { files, op } => {
             // The made-up account has a made-up export, for the walk through the app.
@@ -499,7 +590,7 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::VaultPassword { password } => wait(client()?.vault_password(&password))?,
         Call::VaultDelete { keys, op } => wait(client()?.vault_delete(&keys, &OPS.begin(op).op))?,
         Call::VaultDropUnfinished => wait(client()?.vault_drop_unfinished())?,
-        Call::Progress { op } => OPS.get(&op).map_or(Value::Null, |o| json!({ "done": o.done.load(Relaxed), "total": o.total.load(Relaxed) })),
+        Call::Progress { op, before, whole } => OPS.progress(&op, before, whole),
         Call::Cancel { op } => json!(OPS.get(&op).map(|o| o.cancelled.store(true, Relaxed)).is_some()),
     })
 }

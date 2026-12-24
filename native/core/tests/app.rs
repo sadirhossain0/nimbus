@@ -352,7 +352,15 @@ fn from_sign_in_to_upload() {
     let mut seen = 0;
     for _ in 0..200 {
         std::thread::sleep(std::time::Duration::from_millis(5));
-        seen = ok(json!({ "call": "progress", "op": "d" }))["done"].as_u64().unwrap_or(0);
+        let p = ok(json!({ "call": "progress", "op": "d" }));
+        seen = p["done"].as_u64().unwrap_or(0);
+        if seen > 0 {
+            assert!(p["words"].as_str().unwrap().contains('%'));
+            // As the second file of two: how far all of it is.
+            let whole = p["total"].as_u64().unwrap() * 2;
+            let both = ok(json!({ "call": "progress", "op": "d", "before": whole / 2, "whole": whole }));
+            assert!(both["done"].as_u64().unwrap() >= whole / 2 + seen && both["total"] == whole);
+        }
         if seen > 0 {
             break;
         }
@@ -498,12 +506,13 @@ fn changes_dont_undo_what_others_did() {
         c.download(copy, &to, &op).await.unwrap();
         assert_eq!(std::fs::read(&to).unwrap(), [[0u8; 10], [1; 10], [2; 10]].concat());
 
-        // A folder with an upload link is left to the app that can move the link too.
+        // An upload link made on another device goes along with its folder, and goes when the folder does.
         c.telegram().add_marker(&meta(json!({ "v": 1, "k": "links", "p": "/", "at": 5, "lk": [{ "c": "x", "p": "/Trips/Lisbon", "t": 1 }] }))).await.unwrap();
         c.refresh(&op).await.unwrap();
-        for r in [c.rename_folder("/Trips", "Travel", &op).await, c.delete_folder("/Trips/Lisbon", &op).await] {
-            assert!(r.unwrap_err().to_string().contains("upload link"));
-        }
+        c.rename_folder("/Trips", "Travel", &op).await.unwrap();
+        assert_eq!(c.upload_links().await.unwrap()["links"][0]["folder"], "/Travel/Lisbon");
+        c.delete_folder("/Travel/Lisbon", &op).await.unwrap();
+        assert_eq!(c.upload_links().await.unwrap()["links"], json!([]));
         c.rename_folder("/Music", "Songs", &op).await.unwrap();
 
         // A change made while the list is being read isn't lost when that list arrives.

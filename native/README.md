@@ -75,8 +75,11 @@ Ticked: in all four.
 - [x] Search by what's in a photo; people; text in photos and PDFs. Not there yet: Bangla in photos (the current apps read it; here Bangla is only found in PDFs that carry their text)
 
 **With others**
-- [ ] Shared spaces, album links, upload links, sending to chats, saving from chats, downloader bot
-- [ ] Activity, storage insights and freeing space; missing parts and files stored twice
+- [x] Telegram chats: opening, saving and copying what's in them into Nimbus, whole groups too (by topic), and sending files to a chat
+- [x] Upload links through your own bot, album links (private or public), downloader bot
+- [x] Shared spaces
+- [x] Storage: what takes the room and how to free it, missing parts, files stored twice, and whether everything is backed up
+- [x] Activity: how long is left, and a notice when something long is finished
 
 Linux needs GStreamer with its "good" plugins and libav for playing, and libshumate for the map. On Android, Mac and Windows it's what the system or the app itself brings.
 

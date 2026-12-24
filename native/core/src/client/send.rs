@@ -243,6 +243,13 @@ impl Client {
             }
         }
 
+        let space = spaces::split(&u.folder);
+        if let Some((id, _)) = &space {
+            if u.vault || u.replace.is_some() {
+                return Err(other("Files in a shared space can't be replaced."));
+            }
+            op.or_cancelled(self.space_takes(id)).await?;
+        }
         let part = u.part_mb.unwrap_or(PART_MB).clamp(1, PART_MB_MOST) * 1024 * 1024;
         let mut fresh = Unfinished { path: u.path.clone(), name: name.clone(), folder: meta::norm_path(&u.folder), size, changed: changed_at(&info), part, group: None, stored: vec![], pieces: None, replace: None, sealed: None };
         if let Some(v) = &sealer {
@@ -302,7 +309,7 @@ impl Client {
                 return Err(changed_while());
             }
 
-            let mut m: Meta = [("v", json!(1)), ("p", json!(rec.folder))].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+            let mut m: Meta = [("v", json!(1)), ("p", json!(space.as_ref().map_or(&rec.folder, |s| &s.1)))].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
             let mut add = |k: &str, v: Value| drop(m.insert(k.into(), v));
             if parts > 1 {
                 for (n, v) in [("n", json!(name)), ("g", json!(rec.group)), ("i", json!(k)), ("c", json!(parts)), ("t", json!(size))] {
@@ -312,7 +319,8 @@ impl Client {
             if k == parts - 1 && u.checksum != Some(false) {
                 add("h", json!(hex(&hash.clone().finalize())));
             }
-            if k == 0 {
+            // Others see a space's files: they get no more than the file itself says.
+            if k == 0 && space.is_none() {
                 if let Some(t) = first.taken.at {
                     add("ct", json!(t));
                 }
@@ -345,9 +353,13 @@ impl Client {
                 video: first.video.filter(|_| single),
             } };
             // Not cancelled from here: Telegram would have it without this app knowing.
-            let item = self.finish(&going, &s, &mut file, (at, len), sealer).await?;
+            let to = space.as_ref().map_or("main".to_string(), |s| format!("space:{}", s.0));
+            let item = self.finish(&going, &s, &to, &mut file, (at, len), sealer).await?;
             key = Some(if single { format!("m:{}:{}", item.src, item.id) } else { format!("g:{}:{}", item.src, rec.group.as_deref().unwrap_or_default()) });
-            self.put(vec![item], vec![]);
+            match &space {
+                Some((id, _)) => self.space_put(id, vec![item], &[]),
+                None => self.put(vec![item], vec![]),
+            }
             rec.stored.push(k);
             rec.pieces = None;
             if !single {
@@ -424,7 +436,7 @@ impl Client {
     }
 
     /// Makes the pieces a message. Pieces Telegram lost meanwhile are sent again.
-    async fn finish(&self, up: &crate::telegram::Upload, s: &Stored, file: &mut std::fs::File, (at, len): (u64, u64), sealer: Option<&Sealer>) -> Res<RawItem> {
+    async fn finish(&self, up: &crate::telegram::Upload, s: &Stored, to: &str, file: &mut std::fs::File, (at, len): (u64, u64), sealer: Option<&Sealer>) -> Res<RawItem> {
         let step = step(sealer);
         let size = file.metadata().map_err(|e| disk(&e))?.len();
         let mut again = |i: i32| {
@@ -433,7 +445,7 @@ impl Client {
         };
         let mut tries = 0;
         loop {
-            match self.tg.finish_upload(up, s).await {
+            match self.tg.finish_upload_in(up, s, to).await {
                 Err(Error::MissingPart(i)) if tries < 8 && (i as i32) < up.parts => {
                     tries += 1;
                     // More than a few are gone: then all of them are.
@@ -452,6 +464,10 @@ impl Client {
     pub(super) fn read_unfinished(&self) {
         let all: Vec<Unfinished> = std::fs::read(self.cache.join(UNFINISHED)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         *lock(&self.unfinished) = all;
+    }
+    /// The split files that are on their way.
+    pub(super) fn going_groups(&self) -> std::collections::HashSet<String> {
+        lock(&self.unfinished).iter().filter_map(|r| r.group.clone()).collect()
     }
     fn write_unfinished(&self, all: &[Unfinished]) {
         let to = self.cache.join(UNFINISHED);
@@ -477,7 +493,10 @@ impl Client {
             self.write_unfinished(&all);
         }
         if rec.group.is_some() {
-            self.sort();
+            match spaces::split(&rec.folder) {
+                Some((id, _)) => self.sort_space(&id),
+                None => self.sort(),
+            }
         }
     }
 
@@ -513,7 +532,9 @@ impl Client {
     async fn drop_all(&self, which: impl Fn(&Unfinished) -> bool) -> Res<Value> {
         let recs: Vec<Unfinished> = lock(&self.unfinished).iter().filter(|r| which(r)).cloned().collect();
         for r in recs {
-            if let Some(g) = &r.group {
+            if let (Some(g), Some((id, _))) = (&r.group, spaces::split(&r.folder)) {
+                self.space_drop_parts(&id, g).await?;
+            } else if let Some(g) = &r.group {
                 let parts: Vec<_> = lock(&self.items).iter().filter(|i| i.src == "main" && i.meta.as_ref().and_then(|m| m.get("g")).and_then(Value::as_str) == Some(g)).map(edit::key_of).collect();
                 self.erase(&parts, &Op::default()).await?;
                 self.put(vec![], parts);
@@ -539,7 +560,8 @@ impl Client {
         if vault {
             return Ok(json!(found.iter().map(|(path, name, _, size)| json!({ "path": path, "name": name, "folder": "/", "size": size, "existing": null, "vault": true })).collect::<Vec<_>>()));
         }
-        let lib = lock(&self.library);
+        // Nothing in a space is replaced: two people may well have a file with the same name.
+        let lib = if spaces::split(folder).is_some() { Default::default() } else { lock(&self.library).clone() };
         let there: HashMap<(&str, String), &str> = lib.files.iter().filter(|f| f.trashed.is_none()).map(|f| ((f.folder.as_str(), f.name.to_lowercase()), f.key.as_str())).collect();
         Ok(json!(found.iter().map(|(path, name, to, size)| json!({ "path": path, "name": name, "folder": to, "size": size, "existing": there.get(&(to.as_str(), name.to_lowercase())) })).collect::<Vec<_>>()))
     }

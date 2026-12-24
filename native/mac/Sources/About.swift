@@ -342,6 +342,7 @@ struct SettingsView: View {
             general.tabItem { Label("General", systemImage: "gearshape") }.tag("general")
             uploads.tabItem { Label("Uploads", systemImage: "arrow.up.doc") }.tag("uploads")
             BackupSettings(model: model).tabItem { Label("Backup", systemImage: "externaldrive.badge.timemachine") }.tag("backup")
+            SharingSettings(model: model).tabItem { Label("Sharing", systemImage: "link") }.tag("sharing")
             DriveSettings(model: model).tabItem { Label("Drive", systemImage: "externaldrive.connected.to.line.below") }.tag("drive")
             SmartSettings(model: model).tabItem { Label("Search", systemImage: "magnifyingglass") }.tag("search")
             Protection(model: model).tabItem { Label("Protection", systemImage: "lock") }.tag("protection")

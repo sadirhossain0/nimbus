@@ -3,6 +3,7 @@
 //! Calls wait for their answer, so apps make them away from the thread that draws. Long ones take an
 //! `op` name; `progress` and `cancel` with the same name work from any other thread meanwhile.
 use crate::config::{App, CHUNK};
+use crate::pace::Pace;
 use crate::meta::{self, Category, CloudFile, Library, Meta, RawItem};
 use crate::telegram::{Account, Api, Channel, Error, Qr, SignIn, Stored, Telegram};
 use crate::search::{self, Filters};
@@ -18,13 +19,19 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+mod albums;
 mod backup;
 mod camera;
+mod chats;
+pub use chats::Turn;
 mod drive;
 mod edit;
 pub use edit::{norm_tag, patched, Naming};
 use edit::Change;
 mod library_copy;
+mod links;
+#[cfg(feature = "demo")]
+pub(crate) use links::{BotApi, Refused};
 mod offline;
 mod photo;
 mod place;
@@ -37,6 +44,8 @@ pub use scan::Page;
 mod second;
 mod send;
 mod smart;
+mod spaces;
+mod storage;
 pub use smart::Kind;
 mod takeout;
 pub use takeout::Export;
@@ -112,8 +121,14 @@ pub enum View {
     Offline,
     /// The private vault's, while it's open.
     Vault,
+    /// Parts of them are gone from Telegram.
+    Missing,
+    /// Stored more than once: each file to keep, and then its copies. In no other order.
+    Duplicates,
     /// Photos someone's in: the folder is that person's id.
     Person,
+    /// A folder of a shared space, by the path that has.
+    Space,
 }
 impl View {
     fn shows(self, f: &CloudFile) -> bool {
@@ -125,7 +140,9 @@ impl View {
         }
         match self {
             View::Trash => true,
-            View::Folder | View::All | View::Recent | View::Offline | View::Vault => true,
+            View::Folder | View::Space | View::All | View::Recent | View::Offline | View::Vault => true,
+            View::Missing => !f.missing.is_empty(),
+            View::Duplicates => true,
             View::Favorites => f.fav,
             View::Photos | View::Person => f.category == Category::Photo,
             View::Videos => f.category == Category::Video,
@@ -169,6 +186,8 @@ pub struct Client {
     since: Mutex<Vec<Change>>,
     /// One change at a time: two to the same file at once would undo each other.
     editing: tokio::sync::Mutex<()>,
+    links: Mutex<links::Links>,
+    spaces: Mutex<spaces::Spaces>,
     library: Mutex<Library>,
     /// This app's own folder for the last file list, small pictures and opened files.
     cache: PathBuf,
@@ -191,7 +210,10 @@ pub struct Client {
     drive: Mutex<drive::Drive>,
     mirror: Mutex<library_copy::Mirror>,
     second: Mutex<second::Second>,
+    chats: Mutex<chats::Chats>,
     takeout: Mutex<takeout::Takeout>,
+    /// How many things happened that the person should hear of, and the last one in words.
+    news: Mutex<(u64, String)>,
     smart: Mutex<smart::Smart>,
     /// Faces are put together by one at a time.
     grouping: Mutex<()>,
@@ -201,6 +223,8 @@ pub struct Client {
     changes: AtomicU64,
     /// The list has come from Telegram since the app started.
     fresh: AtomicBool,
+    /// When that was.
+    checked: AtomicU64,
 }
 
 impl Client {
@@ -235,7 +259,9 @@ impl Client {
         *lock(&c.drive) = drive::Drive::at(cache.join("drive.json"));
         *lock(&c.mirror) = library_copy::Mirror::at(cache.join("library-copy.json"));
         *lock(&c.second) = second::Second::at(cache.join("second-copy.json"));
+        *lock(&c.chats) = chats::Chats::at(cache.join("chat-copies.json"));
         *lock(&c.smart) = smart::Smart::at(cache.join("smart"));
+        *lock(&c.spaces) = spaces::Spaces::at(cache.join("spaces.json"));
         lock(&c.smart).made_up = true;
         *lock(&c.channel) = Some(channel);
         c.signed_in.store(signed_in, Relaxed);
@@ -256,7 +282,8 @@ impl Client {
         let (offline, backups) = (Mutex::new(offline::Offline::at(home.join("offline"))), Mutex::new(backup::Backups::at(home.join("backup"))));
         let mirror = Mutex::new(library_copy::Mirror::at(home.join("library-copy.json")));
         let second = Mutex::new(second::Second::at(home.join("second-copy.json")));
-        Client { smart: Mutex::new(smart::Smart::at(home.join("smart"))), grouping: Mutex::default(), takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        let chats = Mutex::new(chats::Chats::at(home.join("chat-copies.json")));
+        Client { news: Default::default(), spaces: Mutex::new(spaces::Spaces::at(home.join("spaces.json"))), links: Mutex::new(links::Links::new(Arc::new(links::Web))), chats, smart: Mutex::new(smart::Smart::at(home.join("smart"))), grouping: Mutex::default(), takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), checked: AtomicU64::new(0), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -352,6 +379,11 @@ impl Client {
         let _ = private_folder(&self.cache).and_then(|()| std::fs::write(beside(&to), bytes)).and_then(|()| std::fs::rename(beside(&to), &to));
     }
 
+    /// Something long is finished, or files arrived: the app says so, also outside its window.
+    fn tell(&self, words: String) {
+        let mut n = lock(&self.news);
+        *n = (n.0 + 1, words);
+    }
     fn forget(&self) {
         let _ = std::fs::remove_file(self.cache.join(LIST));
         send::remove_unfinished(&self.cache);
@@ -365,6 +397,9 @@ impl Client {
         self.forget_backups();
         self.library_copy_stop();
         self.forget_second();
+        self.forget_chats();
+        self.forget_links();
+        self.forget_spaces();
         self.forget_takeout();
         self.forget_smart();
         *lock(&self.whose) = None;
@@ -414,6 +449,7 @@ impl Client {
         }
         self.tidy_offline();
         self.fresh.store(true, Relaxed);
+        self.checked.store(edit::now().max(0) as u64, Relaxed);
         Ok(json!({ "files": lock(&self.library).files.iter().filter(|f| f.trashed.is_none()).count(), "changed": changed }))
     }
 
@@ -437,13 +473,15 @@ impl Client {
         let looking = !words.is_empty() || filters.any();
         let has = |name: &str| { let n = name.to_lowercase(); words.iter().all(|w| n.contains(w.as_str())) };
         let private = if view == View::Vault { self.vault_files() } else { vec![] };
-        let lib = lock(&self.library);
-        let in_folder = view == View::Folder;
+        let (space, about) = if view == View::Space { self.space_library(&folder) } else { Default::default() };
+        let mine = lock(&self.library);
+        let lib: &Library = if view == View::Space { &space } else { &mine };
+        let in_folder = view == View::Folder || view == View::Space;
 
         let folders: Vec<Value> = if !filters.any() && (in_folder || (view == View::All && looking)) {
             let base = if in_folder { folder.as_str() } else { "/" };
             let pick = |p: &&String| p.as_str() != "/" && if words.is_empty() { meta::parent_path(p) == base } else { under(p, base) && p.as_str() != base && has(last(p)) };
-            described(&lib, lib.folders.iter().filter(pick))
+            described(lib, lib.folders.iter().filter(pick))
         } else {
             vec![]
         };
@@ -467,7 +505,22 @@ impl Client {
         if view == View::Recent {
             files.truncate(200);
         }
-        json!({ "path": folder, "parent": (in_folder && folder != "/").then(|| meta::parent_path(&folder)), "folders": folders, "files": files.into_iter().map(|f| self.shown(f)).collect::<Vec<_>>(), "understood": typed.parts, "person": person.0 })
+        let (mut copies, mut freed) = (std::collections::HashSet::new(), 0);
+        if view == View::Duplicates {
+            let fit: std::collections::HashSet<&str> = files.iter().map(|f| f.key.as_str()).collect();
+            let groups: Vec<Vec<&CloudFile>> = storage::twice(&lib.files).into_iter().filter(|g| g.iter().any(|f| fit.contains(f.key.as_str()))).collect();
+            copies = groups.iter().flat_map(|g| &g[1..]).map(|f| f.key.as_str()).collect();
+            freed = groups.iter().flat_map(|g| &g[1..]).map(|f| f.size).sum();
+            files = groups.concat();
+        }
+        let line = |f: &CloudFile| {
+            let mut v = self.shown(f);
+            if copies.contains(f.key.as_str()) {
+                v["copy"] = json!(true);
+            }
+            v
+        };
+        json!({ "path": folder, "parent": (in_folder && !matches!(meta::parent_path(&folder).as_str(), p if p == folder || (p == "/" && view == View::Space))).then(|| meta::parent_path(&folder)), "space": about, "folders": folders, "files": files.into_iter().map(line).collect::<Vec<_>>(), "copies": copies.len(), "freed": freed, "understood": typed.parts, "person": person.0 })
     }
 
     /// For the first screen and the side list: how much there is of everything, the top folders, and what's new.
@@ -503,17 +556,20 @@ impl Client {
         json!({
             "key": f.key, "name": f.name, "size": f.size, "mime": f.mime, "category": f.category, "date": when(f), "folder": f.folder, "favorite": f.fav, "tags": f.tags, "note": f.note, "trashed": f.trashed,
             "hasThumb": f.parts.first().is_some_and(|p| p.has_thumb), "seconds": f.media.as_ref().and_then(|m| m["dur"].as_i64()), "complete": f.missing.is_empty(), "turn": f.rot.unwrap_or(0),
-            "opens": read::opens(&f.name, f.category, f.size), "vault": vault::sealed(f), "offline": lock(&self.offline).has(&f.key),
+            "opens": read::opens(&f.name, f.category, f.size), "vault": vault::sealed(f), "chat": chats::of_chat(f) || spaces::of_space(f), "space": self.space_of(f), "offline": lock(&self.offline).has(&f.key),
         })
     }
 
     /// Every folder's path, each after the one it's in: for choosing where to put something.
-    pub fn folders(&self) -> Value {
+    pub fn folders(&self, space: Option<&str>) -> Value {
+        if let Some(s) = space {
+            return self.space_folders(s);
+        }
         json!(lock(&self.library).folders)
     }
 
     fn file(&self, key: &str) -> Res<CloudFile> {
-        { let lib = lock(&self.library); lib.files.iter().chain(&lib.versions).find(|f| f.key == key).cloned() }.or_else(|| self.vault_file(key)).ok_or_else(|| other("This file no longer exists in Telegram."))
+        { let lib = lock(&self.library); lib.files.iter().chain(&lib.versions).find(|f| f.key == key).cloned() }.or_else(|| self.vault_file(key)).or_else(|| self.chat_file(key)).or_else(|| self.space_file(key)).ok_or_else(|| other("This file no longer exists in Telegram."))
     }
 
     /// Where a file's small picture is on this device, fetched the first time. Null: it has none.
@@ -565,6 +621,34 @@ impl Client {
             let _ = std::fs::remove_file(&part);
         }
         done.map(|()| json!({ "path": to }))
+    }
+
+    /// Saves several files in a folder on this device, one after the other. A name that's taken gets a number. Answers with how many are `saved`.
+    pub async fn download_all(&self, keys: &[String], folder: &Path, op: &Op) -> Res<Value> {
+        let files: Vec<CloudFile> = keys.iter().map(|k| self.file(k)).collect::<Res<_>>()?;
+        if files.iter().any(|f| !f.missing.is_empty()) {
+            return Err(other("Parts of one of these files are missing in Telegram, so it can't be saved."));
+        }
+        let all: u64 = files.iter().map(|f| f.size.max(0) as u64).sum();
+        let mut before = 0;
+        for f in &files {
+            let name = safe_name(&f.name);
+            let (stem, ext) = match name.rsplit_once('.').filter(|n| !n.0.is_empty()) {
+                Some((n, e)) => (n.to_string(), format!(".{e}")),
+                None => (name.clone(), String::new()),
+            };
+            let to = (1..).map(|n| folder.join(if n == 1 { name.clone() } else { format!("{stem} ({n}){ext}") })).find(|p| !p.exists()).unwrap_or_else(|| folder.join(&name));
+            let part = beside(&to);
+            op.total.store(all, Relaxed);
+            let done = op.or_cancelled(self.fetch(f, &part, op)).await.and_then(|()| std::fs::rename(&part, &to).map_err(|e| disk(&e)));
+            if done.is_err() {
+                let _ = std::fs::remove_file(&part);
+            }
+            done?;
+            before += f.size.max(0) as u64;
+            op.done.store(before, Relaxed);
+        }
+        Ok(json!({ "saved": files.len() }))
     }
 
     /// Fetches a file into this app's folder under its own name, to open it with. Kept for the next time.
@@ -719,8 +803,22 @@ fn disk(e: &std::io::Error) -> Error {
 
 /// Running operations by the name the app gave them.
 #[derive(Default)]
-pub struct Ops(Mutex<HashMap<String, Arc<Op>>>);
+pub struct Ops(Mutex<HashMap<String, Arc<Op>>>, Mutex<HashMap<String, Pace>>);
 impl Ops {
+    /// Null when nothing by that name runs. Between two of several files, what was known goes on.
+    pub fn progress(&self, name: &str, before: u64, whole: Option<u64>) -> Value {
+        let Some(o) = self.get(name) else { return Value::Null };
+        let total = whole.unwrap_or_else(|| o.total.load(Relaxed));
+        let done = before + o.done.load(Relaxed);
+        let done = if total > 0 { done.min(total) } else { done };
+        let now = std::time::Instant::now();
+        let mut all = lock(&self.1);
+        all.retain(|_, p| !p.old(now));
+        let p = all.entry(name.into()).or_default();
+        p.add(now, done);
+        let left = p.left(now, done, total);
+        json!({ "done": done, "total": total, "words": crate::pace::words(done, total, left) })
+    }
     pub fn get(&self, name: &str) -> Option<Arc<Op>> {
         lock(&self.0).get(name).cloned()
     }

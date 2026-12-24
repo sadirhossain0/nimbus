@@ -1,6 +1,7 @@
 import AppKit
 import ServiceManagement
 import SwiftUI
+import UserNotifications
 
 /// What Nimbus does besides its window: an icon in the menu bar that keeps it running with the window closed, and starting when someone logs in.
 @MainActor
@@ -176,5 +177,24 @@ struct DriveSettings: View {
     }
     private func set(_ fields: [String: Any]) {
         Task { await model.guarded { show(try await Engine.object("driveSet", fields)) } }
+    }
+}
+
+/// What Nimbus says outside its own window.
+enum Notices {
+    @MainActor private static var asked = false
+
+    /// macOS remembers the answer and doesn't ask again.
+    @MainActor static func ask(_ demo: Bool) {
+        guard !asked, !demo else { return }
+        asked = true
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+    /// Only when another app is in front.
+    @MainActor static func say(_ words: String) {
+        guard !NSApp.isActive else { return }
+        let c = UNMutableNotificationContent()
+        (c.title, c.body) = ("Nimbus", words)
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "finished", content: c, trigger: nil), withCompletionHandler: nil)
     }
 }

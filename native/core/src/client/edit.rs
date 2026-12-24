@@ -179,10 +179,11 @@ impl Client {
     }
 
     /// Asks again after the wait Telegram wants between many changes, unless that's long.
-    async fn patient<T, F: Future<Output = Res<T>>>(&self, op: &Op, ask: impl Fn() -> F) -> Res<T> {
+    pub(super) async fn patient<T, F: Future<Output = Res<T>>>(&self, op: &Op, ask: impl Fn() -> F) -> Res<T> {
         for _ in 0..20 {
             match ask().await {
                 Err(Error::Telegram { name, value: Some(s), .. }) if name.starts_with("FLOOD") && s <= 60 => {
+                    crate::pace::asked_to_wait(u64::from(s) + 1);
                     op.or_cancelled(async { tokio::time::sleep(std::time::Duration::from_secs(u64::from(s) + 1)).await; Ok(()) }).await?;
                 }
                 x => return x,
@@ -251,6 +252,10 @@ impl Client {
 
     pub async fn move_files(&self, keys: &[String], folder: &str, op: &Op) -> Res<Value> {
         let to = meta::norm_path(folder);
+        let shared = self.in_spaces(keys);
+        if shared.is_some() || spaces::split(&to).is_some() {
+            return self.space_move(shared.unwrap_or_default(), &to, op).await;
+        }
         let files: Vec<_> = self.files(keys)?.into_iter().filter(|f| f.folder != to).collect();
         self.each(&files, op, |_| vec![("p", Some(json!(to)))]).await.map(|()| Value::Null)
     }
@@ -259,6 +264,11 @@ impl Client {
         let name = js::trim(name);
         if name.is_empty() {
             return Err(other("Type a name for the file."));
+        }
+        if let Some(f) = self.space_file(key) {
+            self.space_rename(&f, name).await?;
+            self.renamed(&f, name);
+            return Ok(Value::Null);
         }
         let files = self.any_files(&[key.to_string()])?;
         self.each(&files, &Op::default(), |_| vec![("n", Some(json!(name)))]).await?;
@@ -352,6 +362,9 @@ impl Client {
 
     /// Deletes files that are in the trash from Telegram, for good, with their earlier versions.
     pub async fn delete_forever(&self, keys: Option<&[String]>, op: &Op) -> Res<Value> {
+        if let Some(files) = keys.and_then(|k| self.in_spaces(k)) {
+            return self.space_remove(&files, op).await;
+        }
         let mut files = match keys {
             Some(k) => self.files(k)?,
             None => lock(&self.library).files.iter().filter(|f| f.trashed.is_some()).cloned().collect(),
@@ -489,6 +502,13 @@ impl Client {
     }
 
     pub async fn copy_files(&self, keys: &[String], folder: &str, op: &Op) -> Res<Value> {
+        if let Some(files) = self.in_spaces(keys) {
+            return self.space_take(files, folder, op).await;
+        }
+        if spaces::split(folder).is_some() {
+            let files = keys.iter().map(|k| self.file(k)).collect::<Res<_>>()?;
+            return self.space_add(files, folder, op).await;
+        }
         let files = self.files(keys)?;
         if files.iter().any(|f| !f.missing.is_empty()) {
             return Err(other("Parts of this file are missing in Telegram, so it can't be copied."));
@@ -564,6 +584,9 @@ impl Client {
     }
 
     pub async fn new_folder(&self, folder: &str, name: &str) -> Res<Value> {
+        if spaces::split(folder).is_some() {
+            return self.space_folder(folder, name);
+        }
         let path = join(folder, &folder_name(name)?);
         let _one = self.editing.lock().await;
         self.not_there_yet(&path)?;
@@ -577,23 +600,6 @@ impl Client {
         (files, marks)
     }
 
-    /// Links that people outside send files to, or look at, name the folder they're for. This app can't change
-    /// those yet, so it leaves such folders alone.
-    async fn no_links(&self, path: &str, albums: bool, what: &str) -> Res<()> {
-        let of = |v: &Value, k: &str| v.as_array().is_some_and(|l| l.iter().filter_map(|x| x[k].as_str()).any(|p| under(&meta::norm_path(p), path)));
-        let newest = lock(&self.items).iter().filter(|i| i.folder_marker && i.src == "main").filter_map(|i| i.meta.as_ref().filter(|m| m.get("k").and_then(Value::as_str) == Some("links")).map(|m| (m.get("at").and_then(Value::as_i64).unwrap_or(0), i.id, m.get("lk").cloned().unwrap_or_default()))).max_by_key(|x| (x.0, x.1));
-        if newest.is_some_and(|x| of(&x.2, "p")) {
-            return Err(other(&format!("This folder has an upload link. {what} it in the current Nimbus app, so the link is taken care of too.")));
-        }
-        if albums {
-            let note = self.tg.note(ALBUM_LINKS).await?;
-            if note.and_then(|n| serde_json::from_str::<Value>(&n).ok()).is_some_and(|l| of(&l, "f")) {
-                return Err(other(&format!("This folder has an album link. {what} it in the current Nimbus app, so the link is taken care of too.")));
-            }
-        }
-        Ok(())
-    }
-
     pub async fn rename_folder(&self, path: &str, name: &str, op: &Op) -> Res<Value> {
         let from = meta::norm_path(path);
         if from == "/" {
@@ -604,7 +610,8 @@ impl Client {
             return Ok(json!({ "path": to }));
         }
         self.not_there_yet(&to)?;
-        self.no_links(&from, true, "Rename").await?;
+        // Asked first: with the list out of reach, nothing is moved.
+        let albums = self.has_albums(&from).await?;
         let moved = |p: &str| format!("{to}{}", &p[from.len()..]);
         let (files, marks) = self.inside(&from);
         self.each(&files, op, |f| vec![("p", Some(json!(moved(&f.folder))))]).await?;
@@ -629,6 +636,10 @@ impl Client {
             None if !marked => self.mark(&to).await?,
             None => {}
         }
+        self.links_follow(&from, &to).await?;
+        if albums {
+            self.albums_follow(&from, &to).await?;
+        }
         Ok(json!({ "path": to }))
     }
 
@@ -638,7 +649,8 @@ impl Client {
         if path == "/" {
             return Err(other("This folder can't be deleted."));
         }
-        self.no_links(&path, false, "Delete").await?;
+        // First, so nobody sends more into it. An album stays: it has copies.
+        self.links_drop(&path).await?;
         let (mut files, marks) = self.inside(&path);
         files.retain(|f| f.trashed.is_none());
         let at = now();
@@ -650,9 +662,6 @@ impl Client {
         Ok(json!({ "keys": files.iter().map(|f| &f.key).collect::<Vec<_>>(), "folders": folders }))
     }
 }
-
-/// The current app's list of album links, in Saved Messages (NOTE_TAG in src/core/albumLinks.ts).
-const ALBUM_LINKS: &str = "#nimbusalbumlinks";
 
 /// Something that changed while a refresh may have been reading.
 pub(super) enum Change {

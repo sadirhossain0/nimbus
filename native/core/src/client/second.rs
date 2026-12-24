@@ -239,7 +239,7 @@ impl Client {
         });
         json!({ "open": self.is_copy_open(), "copy": copy })
     }
-    fn is_copy_open(&self) -> bool {
+    pub(super) fn is_copy_open(&self) -> bool {
         lock(&self.channel).as_ref().is_some_and(|c| c.title.starts_with(&crate::telegram::copy_title(self.app)))
     }
 
@@ -519,6 +519,10 @@ impl Client {
         }
         if gone {
             return Err(End::Again);
+        }
+        // Not for the few new files that follow along every day.
+        if failed == 0 && add.len() >= 100 {
+            self.tell("The copy on your second account is up to date".into());
         }
         Ok((failed > 0).then(|| format!("{failed} couldn't be copied and will be tried again{}", why.map_or(".".into(), |w| format!(": {w}")))))
     }

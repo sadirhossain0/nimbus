@@ -262,6 +262,8 @@ public partial class FilesPage
 
         Row("Nimbus as a drive", "Your folders in File Explorer and other apps", Leave("Open", ShowDrive));
 
+        Row("Links and bots", "Upload links, album links, and your downloader bot", Leave("Open", ShowSharing));
+
         Heading("Running in the background");
         Running(Row);
 

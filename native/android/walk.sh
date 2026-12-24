@@ -56,7 +56,11 @@ tap "Keep offline"; see "“Welcome.txt” opens without"; tap "More for Welcome
 tap "Open"; see "This is a demo"; shot 8b-text; adb shell input keyevent BACK; sleep 1
 # Reading: a PDF, what's in a ZIP, and a new ZIP with a password.
 # One of the round buttons at the top of Home, which has to be pulled into view.
-chip() { for C in "$1" "Places" "Private vault" "Documents"; do P=$(where "$C"); [ -n "$P" ] && break; done; [ -n "$P" ] || see "Places"; ROW=${P#* }; for _ in 1 2 3 4 5; do [ -n "$(where "$1")" ] && break; adb shell input swipe 290 $ROW 90 $ROW 500; sleep 1; done; tap "$1"; }
+# The row stays where it was left, so it's looked through one way and then the other. "Documents" is also a folder below it, so it's last.
+chip() {
+  for C in "$1" "Places" "Private vault" "Offline files" "Trash" "Storage" "Shared spaces" "Documents"; do P=$(where "$C"); [ -n "$P" ] && break; done; [ -n "$P" ] || see "Places"; ROW=${P#* }
+  for X in "290 90" "290 90" "290 90" "290 90" "290 90" "90 290" "90 290" "90 290" "90 290" "90 290" "90 290" "90 290"; do [ -n "$(where "$1")" ] && break; adb shell input swipe ${X% *} $ROW ${X#* } $ROW 500; sleep 1; done; tap "$1"
+}
 find_file() { tap "Close search"; tap "Search"; adb shell input text "$1"; }
 find_file Garden; tap "Garden plan.pdf"; see "Page 1"; sleep 2; shot 8c-pdf; adb shell input keyevent BACK; sleep 1
 find_file Project; tap "Project files.zip"; see "5 files"; shot 8d-archive; tap "Drawings"; see "2 files"; tap "Sizes.csv"; sleep 2; shot 8e-inside
@@ -119,6 +123,29 @@ tap "Menu"; tap "Same person as"; see "No name yet"; shot 49f-same; tap "Cancel"
 tap "Menu"; tap "Settings"; see "Appearance"; adb shell input swipe 150 500 150 200 400; sleep 1; tap "Search inside files"; tap "Search photos by what"; sleep 1; shot 49g-inside
 adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 3
 tap "Search"; adb shell input text mountains; see "Photos showing"; sleep 1; shot 49h-showing; tap "Close search"; tap "Home"
+# Storage: what takes the room. One file is stored twice.
+tap "Search"; adb shell input text Tickets; tap "More for Tickets.pdf"; see "Rename"; adb shell input swipe 160 560 160 160 400; tap "Copy to"; see "Copy here"; tap "Trips"; shot 49i-copy; tap "Copy here"; sleep 2; tap "Close search"; tap "Home"
+chip "Storage"; see "Connected to Telegram"; see "1 extra copy"; shot 49j-storage; adb shell input swipe 150 500 150 100 400; shot 49k-kinds; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; shot 49l-largest
+for _ in 1 2 3 4 5; do adb shell input swipe 150 150 150 550 200; done; sleep 1; tap "1 extra copy"; tap "Choose extra copies"; shot 49m-twice; tap "Move to trash"; sleep 2; [ -z "$(where "Move to trash")" ] || tap "Move to trash"; see "Nothing is stored twice"; shot 49n-none; tap "Home"
+# Telegram chats: a group with topics copied as a whole, two files from another, and one sent.
+chip "Telegram chats"; see "Film club"; shot 49o-chats; tap "Street recordings"; see "Street 055"; sleep 1; shot 49p-topics
+tap "All topics"; tap "Trains"; see "Train 35"; shot 49q-one-topic; tap "Trains"; tap "All topics"; see "Street 055"
+tap "Copy all to Nimbus"; see "Each topic in its own folder"; shot 49r-copy-all; tap 'Copy"'; sleep 2; shot 49s-copying; see "Close"; sleep 1; shot 49t-copied; tap "Close"
+adb shell input keyevent BACK; tap "Film club"; see "Watch list.txt"; hold "Watch list.txt"; shot 49u-chosen; tap "Copy to Nimbus"; see "My files"; tap "My files"; tap "Copy here"; see "“Watch list.txt” copied"; shot 49v-taken
+tap "Movie night poster.jpg"; see "Share"; sleep 1; shot 49w-photo; adb shell input keyevent BACK; tap "Back"; tap "Back"
+see "Search"; tap "Search"; adb shell input text Welcome; tap "More for Welcome.txt"; see "Rename"; adb shell input swipe 160 560 160 160 400; tap "Send to a chat"; see "Find a chat"; tap "Alex Morgan"; shot 49x-send; tap 'Send"'; see "Sent"; shot 49y-sent; tap "Close search"; tap "Home"
+# Links other people can use: a bot is connected, an upload link made, someone sends files; then an album link.
+hold "Camera"; see "Upload link"; shot 49za-folder-menu; tap "Upload link"; see "People send files to your own"; tap "Set up"; see "Bot token"; tap "Bot token"; adb shell input text "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw8"; adb shell input keyevent ENTER; see "Check setup"; tap "Check setup"; sleep 1; shot 49zb-bot
+tap "Back"; see "Name people see"; shot 49zc-upload-link; adb shell input swipe 150 500 150 150 400; tap 'Make link"'; see "Copy"; shot 49zd-link; sleep 6; shot 49ze-arrived; tap "Back"
+hold "Camera"; tap "Album link"; see "Album name"; adb shell input swipe 150 500 150 100 400; tap "Public link"; sleep 1; adb shell input swipe 150 500 150 100 400; shot 49zf-album; tap 'Make link"'; see "Stop sharing"; shot 49zg-album-link; tap "Back"
+tap "Menu"; tap "Settings"; see "Appearance"; adb shell input swipe 150 500 150 150 400; sleep 1; tap "Links and bots"; see "Check setup"; adb shell input swipe 150 500 150 100 400; sleep 1; shot 49zh-links; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; sleep 1; shot 49zi-downloader; tap "Back"; tap "Back"
+# Shared spaces: the list, one of them, who's in it, its link, a folder of it, a new one, joining by link, and adding a file.
+chip "Shared spaces"; see "Film night"; shot 49zj-spaces; tap "Summer trip"; see "Packing list.txt"; sleep 1; shot 49zk-space
+tap "Menu"; tap "People in this space"; see "Maya Chen"; shot 49zl-people; tap "Close"; tap "Menu"; tap "Invite people"; see "Make another link"; shot 49zm-invite; tap "Close"
+tap "Plans"; see "Costs.csv"; tap "More for Costs.csv"; see "Copy to my files"; shot 49zn-file-menu; tap "Delete"; see "It's removed from the space"; shot 49zo-delete; tap 'Delete"'; sleep 2; [ -z "$(where "Costs.csv")" ] || fail "Costs.csv is still in the space"
+tap "Back"; tap "Back"; tap "New shared space"; see "Create"; adb shell input text Allotment; tap "Create"; see "Nothing here yet"; shot 49zp-made; tap "Back"
+tap "Invite link"; adb shell input text "t.me/+recipes"; adb shell input keyevent ENTER; see "Kitchen.jpg"; sleep 1; shot 49zq-joined; tap "Back"; tap "Back"
+see "Search"; tap "Search"; adb shell input text Welcome; tap "More for Welcome.txt"; see "Rename"; adb shell input swipe 160 560 160 160 400; tap "Add to a space"; see "Everyone in the space"; shot 49zr-add; tap 'Add"'; sleep 2; shot 49zs-added; tap "Close search"; tap "Home"
 chip "Private vault"; see "Your private vault"; shot 50-vault-new; tap "Set up vault"
 see "Choose a vault password"; adb shell input text gardengate; adb shell input keyevent ENTER; sleep 1; adb shell input text gardengate; sleep 1; shot 51-vault-password; tap 'Set up vault'
 see "Save your recovery key"; shot 52-recovery-key; tap "I saved my recovery key"; tap "Done"; see "Bank letter.pdf"; sleep 1; shot 53-vault

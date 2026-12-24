@@ -76,7 +76,11 @@ public partial class FilesPage
     private static List<FileEntry> FilesOf(IEnumerable<Entry> all) => [.. all.OfType<FileEntry>()];
     private static string Of(IReadOnlyList<FileEntry> files) => files.Count == 1 ? $"“{files[0].Name}”" : Nimbus.Words.Count(files.Count);
     private static string[] Keys(IEnumerable<FileEntry> files) => [.. files.Select(f => f.Id)];
-    private static string FolderName(string path) => new Place("folder", path).Title;
+    private string FolderName(string path)
+    {
+        var p = Place.In(path);
+        return p.Space == null || path.Count(c => c == '/') > 1 ? path == "/" ? "My files" : path[(path.LastIndexOf('/') + 1)..] : (string?)spaces?.FirstOrDefault(s => (string)s!["id"]! == p.Space)?["title"] ?? (string?)space?["title"] ?? "Shared space";
+    }
 
     // ---- choosing --------------------------------------------------------------------------------
 
@@ -139,6 +143,18 @@ public partial class FilesPage
             yield return ("Delete for good…", "\uE74D", async () => await DeleteForever(files));
             yield break;
         }
+        if (InSpace)
+        {
+            foreach (var a in SpaceActs(all, files)) yield return a;
+            yield break;
+        }
+        if (InChat)
+        {
+            if (files.Count > 1) yield return ("Save copies…", "\uE792", async () => await SaveCopies(files));
+            yield return ("Copy to Nimbus…", "\uE8C8", async () => await Take(files));
+            yield break;
+        }
+        if (files.Count > 1) yield return ("Save copies…", "\uE792", async () => await SaveCopies(files));
         if (files.Count > 0)
         {
             var on = files.All(f => f.Favorite);
@@ -154,10 +170,17 @@ public partial class FilesPage
                 yield return ("Move to…", "\uE8DE", async () => await Put(files, false));
                 yield return ("Copy to…", "\uE8C8", async () => await Put(files, true));
                 yield return ("Make a ZIP…", "\uF012", async () => await MakeZip(files));
+                yield return ("Send to a chat…", "\uE724", async () => await Send(files));
+                yield return ("Add to a space…", "\uE902", async () => await AddToSpace(files));
             }
         }
         if (place.View == "person" && files.Count > 0) yield return (PersonName == "" ? "This is someone else" : $"This isn't {PersonName}", "\uE711", async () => await NotPerson(files));
         if (all.Count == 1 || files.Count == all.Count) yield return ("Rename… (F2)", "\uE8AC", async () => await Rename(all));
+        if (all is [FolderEntry folder])
+        {
+            yield return ("Upload link…", "\uE898", async () => await UploadLink(folder.Id, folder.Name));
+            yield return ("Album link…", "\uE8B9", async () => await AlbumLink(folder.Id, folder.Name));
+        }
         yield return (files is [{ Vault: true }, ..] ? "Delete for good… (Delete)" : "Move to trash (Delete)", "\uE74D", async () => await Trash(all));
     }
 
@@ -227,7 +250,7 @@ public partial class FilesPage
         if (In(place))
         {
             var up = from[..Math.Max(0, from.LastIndexOf('/'))];
-            place = to != null ? place with { Folder = to + place.Folder[from.Length..] } : up == "" ? new("home") : new("folder", up);
+            place = to != null ? place with { Folder = to + place.Folder[from.Length..] } : Place.In(up);
         }
         Update();
     }
@@ -356,7 +379,9 @@ public partial class FilesPage
     public async Task Put(IReadOnlyList<FileEntry> files, bool copy)
     {
         var from = files.Select(f => f.Folder).Distinct().Count() == 1 ? files[0].Folder : null;
-        if (await PickFolder($"{(copy ? "Copy" : "Move")} {Of(files)} to…", copy ? "Copy" : "Move", from, copy) is not string to) return;
+        // From different folders of a shared space: that space's are shown all the same.
+        var (here, also) = from == null && files[0].Folder.StartsWith("/space:") ? (string.Join("/", files[0].Folder.Split('/').Take(2)), true) : (from, copy);
+        if (await PickFolder($"{(copy ? "Copy" : "Move")} {Of(files)} to…", copy ? "Copy" : "Move", here, also) is not string to) return;
         await Change(copy ? "Copying" : "Moving", copy ? "copy" : "move", new { keys = Keys(files), folder = to }, _ => Toast($"{Of(files)} {(copy ? "copied" : "moved")} to {FolderName(to)}"));
     }
 
@@ -364,13 +389,16 @@ public partial class FilesPage
     public async Task<string?> PickFolder(string title, string yes, string? from, bool also)
     {
         string[]? all = null;
-        if (!await Main.Guarded(async () => all = [.. (await Engine.Ask("folders"))!.AsArray().Select(p => (string)p!)])) return null;
+        // In a shared space, that one's.
+        var shared = from?.StartsWith("/space:") == true ? from : null;
+        bool Top(string p) => shared == null ? p == "/" : p.Count(c => c == '/') == 1;
+        if (!await Main.Guarded(async () => all = [.. (await Engine.Ask("folders", new { space = shared }))!.AsArray().Select(p => (string)p!)])) return null;
         var list = new ListBox { Height = 300, Background = System.Windows.Media.Brushes.Transparent };
         System.Windows.Automation.AutomationProperties.SetName(list, "Folders");
         foreach (var p in all!)
         {
-            var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(p == "/" ? 0 : p.Count(c => c == '/') * 18, 0, 0, 0) };
-            line.Children.Add(new TextBlock { Text = p == "/" ? "\uE80F" : "\uE8B7", FontFamily = (System.Windows.Media.FontFamily)Resources["Icons"], FontSize = 16, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center });
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(Top(p) ? 0 : (p.Count(c => c == '/') - (shared == null ? 0 : 1)) * 18, 0, 0, 0) };
+            line.Children.Add(new TextBlock { Text = Top(p) ? "\uE80F" : "\uE8B7", FontFamily = (System.Windows.Media.FontFamily)Resources["Icons"], FontSize = 16, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center });
             line.Children.Add(new TextBlock { Text = FolderName(p) });
             var item = new ListBoxItem { Content = line, Tag = p, IsEnabled = also || p != from };
             System.Windows.Automation.AutomationProperties.SetName(item, FolderName(p));

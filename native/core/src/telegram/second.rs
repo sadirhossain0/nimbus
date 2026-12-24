@@ -15,7 +15,7 @@ pub struct There {
     pub folder_marker: bool,
 }
 
-fn doc_of(p: &Place) -> Option<i64> {
+pub(super) fn doc_of(p: &Place) -> Option<i64> {
     match &p.file {
         enums::InputFileLocation::InputDocumentFileLocation(d) => Some(d.id),
         enums::InputFileLocation::InputPhotoFileLocation(p) => Some(p.id),
@@ -25,15 +25,15 @@ fn doc_of(p: &Place) -> Option<i64> {
 fn ids(c: &Channel) -> Res<(i64, i64)> {
     c.id.parse().ok().zip(c.hash.parse().ok()).ok_or_else(|| Error::Other("The saved channel isn't readable.".into()))
 }
-fn peer(c: &Channel) -> Res<enums::InputPeer> {
+pub(super) fn peer(c: &Channel) -> Res<enums::InputPeer> {
     let (channel_id, access_hash) = ids(c)?;
     Ok(types::InputPeerChannel { channel_id, access_hash }.into())
 }
-fn channel(c: &Channel) -> Res<enums::InputChannel> {
+pub(super) fn channel(c: &Channel) -> Res<enums::InputChannel> {
     let (channel_id, access_hash) = ids(c)?;
     Ok(types::InputChannel { channel_id, access_hash }.into())
 }
-fn known(c: &types::Channel) -> Option<Channel> {
+pub(super) fn known(c: &types::Channel) -> Option<Channel> {
     Some(Channel { id: c.id.to_string(), hash: c.access_hash?.to_string(), title: c.title.clone() })
 }
 
@@ -104,7 +104,7 @@ impl Telegram {
     /// Up to 100 stored messages of one place, copied by Telegram itself. Answers with each one's number there; None: it couldn't be.
     pub async fn copy_into(&self, to: &Channel, src: &str, wanted: &[i64]) -> Res<Vec<Option<i64>>> {
         let marks: Vec<i64> = wanted.iter().map(|_| i64::from_le_bytes(random())).collect();
-        let made = match self.forward(self.peer(src)?, wanted.iter().map(|i| *i as i32).collect(), marks.clone(), peer(to)?).await {
+        let made = match self.forward(self.peer(src)?, wanted.iter().map(|i| *i as i32).collect(), marks.clone(), peer(to)?, How { silent: true, words: true }).await {
             // All of them are gone here.
             Err(e) if e.is("MESSAGE_ID_INVALID") => return Ok(vec![None; wanted.len()]),
             x => x?,

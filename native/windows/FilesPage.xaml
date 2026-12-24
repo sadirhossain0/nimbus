@@ -204,6 +204,7 @@
                     </Button>
                     <Button x:Name="FolderButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8F4;" ToolTip="New folder (Ctrl+Shift+N)" AutomationProperties.Name="New folder" Click="OnNewFolder" />
                     <Button x:Name="PersonButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE712;" ToolTip="This person" AutomationProperties.Name="This person" Visibility="Collapsed" Click="OnPerson" />
+                    <Button x:Name="SpaceButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE902;" ToolTip="This shared space" AutomationProperties.Name="This shared space" Visibility="Collapsed" Click="OnSpace" />
                     <Button x:Name="LockButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE72E;" ToolTip="Lock the vault" AutomationProperties.Name="Lock the vault" Visibility="Collapsed" Click="OnLock" />
                     <Button x:Name="Sort" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8CB;" ToolTip="Sort" AutomationProperties.Name="Sort" Click="OnMore">
                         <Button.ContextMenu><ContextMenu x:Name="Sorts" /></Button.ContextMenu>
@@ -215,8 +216,13 @@
                         <TextBlock Text="&#xE721;" FontFamily="{StaticResource Icons}" FontSize="14" Opacity="0.7" Margin="11,0" VerticalAlignment="Center" IsHitTestVisible="False" />
                         <TextBlock x:Name="SearchHint" Text="Search names and tags" Opacity="0.6" Margin="34,0" VerticalAlignment="Center" IsHitTestVisible="False" />
                     </Grid>
-                    <TextBlock x:Name="PageTitle" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="4,0,0,2" />
+                    <StackPanel VerticalAlignment="Center" Margin="4,0,0,2">
+                        <TextBlock x:Name="PageTitle" FontSize="24" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="SpaceLine" FontSize="12" Opacity="0.7" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
+                    </StackPanel>
                 </DockPanel>
+                <DockPanel x:Name="ChatBar" x:FieldModifier="public" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,8" />
+                <StackPanel x:Name="ChatCopies" x:FieldModifier="public" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,4" />
                 <WrapPanel x:Name="Chips" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,4" />
                 <StackPanel x:Name="FoundPlace" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,4,24,0" />
                 <Border x:Name="Left" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,8" Padding="14,8" CornerRadius="6" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
@@ -243,6 +249,12 @@
                         <TextBlock Text="Files stay here until you empty the trash." VerticalAlignment="Center" TextWrapping="Wrap" />
                     </DockPanel>
                 </Border>
+                <Border x:Name="CopiesNote" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,0,24,8" Padding="14,8" CornerRadius="6" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Choose extra copies" Click="OnChooseCopies" />
+                        <TextBlock x:Name="CopiesText" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </DockPanel>
+                </Border>
                 <ProgressBar x:Name="Busy" DockPanel.Dock="Top" IsIndeterminate="True" Visibility="Hidden" Height="3" MinHeight="3" />
                 <Border x:Name="MusicPlace" DockPanel.Dock="Bottom" />
                 <ItemsControl x:Name="Jobs" DockPanel.Dock="Bottom" Focusable="False">
@@ -252,7 +264,10 @@
                                 <DockPanel>
                                     <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="Cancel" AutomationProperties.Name="Cancel" Margin="12,0,0,0" Click="OnCancel" />
                                     <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Margin="0,0,0,6" />
+                                        <DockPanel Margin="0,0,0,6">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding About}" Margin="12,0,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
                                         <ProgressBar Maximum="1" Value="{Binding Part, Mode=OneWay}" AutomationProperties.Name="{Binding Title}" />
                                     </StackPanel>
                                 </DockPanel>
@@ -285,6 +300,8 @@
                     <ContentControl x:Name="DoorPlace" Focusable="False" />
                     <ContentControl x:Name="MapPlace" Focusable="False" />
                     <ContentControl x:Name="PeoplePlace" Focusable="False" />
+                    <ContentControl x:Name="StoragePlace" Focusable="False" />
+                    <ContentControl x:Name="ChatsPlace" x:FieldModifier="public" Focusable="False" />
                     <Border x:Name="DropHere" Visibility="Collapsed" IsHitTestVisible="False" BorderThickness="3" CornerRadius="8" Margin="4" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" />
                 </Grid>
             </DockPanel>

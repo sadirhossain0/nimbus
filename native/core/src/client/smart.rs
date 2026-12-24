@@ -644,7 +644,7 @@ impl Client {
     }
 
     /// The whole photo or PDF, in memory only.
-    async fn smart_bytes(&self, f: &CloudFile) -> Res<Vec<u8>> {
+    pub(super) async fn smart_bytes(&self, f: &CloudFile) -> Res<Vec<u8>> {
         let mut coming = futures_util::stream::iter(self.bits(f, 0, u64::MAX)?).map(|b| async move { self.bit(&b).await }).buffered(2);
         let mut all = Vec::with_capacity(f.size.max(0) as usize);
         while let Some(b) = coming.next().await {
