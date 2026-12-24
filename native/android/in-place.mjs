@@ -30,20 +30,38 @@ adb("shell", "svc", "data", "disable");
 maybe("shell", "pm", "disable-user", "--user", "0", "com.google.android.gms");
 adb("install", "-r", "-g", old);
 const before = opens();
-start();
-const pid = await until(() => maybe("shell", "pidof", PKG), 30_000);
-if (!pid) giveUp("The current app didn't start");
-const page = await until(async () => {
-  maybe("forward", "tcp:9226", `localabstract:webview_devtools_remote_${pid}`);
-  try { return (await (await fetch("http://127.0.0.1:9226/json")).json()).find((p) => p.type === "page" && p.webSocketDebuggerUrl); } catch { /* not up yet */ }
-}, 60_000);
-if (!page) giveUp("Couldn't reach the current app's page");
-const ws = new WebSocket(page.webSocketDebuggerUrl);
-await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
-const js = (expression) => new Promise((r) => {
-  ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id === 1) r(d.result?.result?.value); };
+/** The current app's page. The connection to it can end (Android ends an app now and then): then it's made again, and the log says why. */
+let ws = null;
+const connect = async () => {
+  start();
+  const pid = await until(() => maybe("shell", "pidof", PKG), 30_000);
+  if (!pid) giveUp("The current app didn't start");
+  const page = await until(async () => {
+    maybe("forward", "tcp:9226", `localabstract:webview_devtools_remote_${pid}`);
+    try { return (await (await fetch("http://127.0.0.1:9226/json")).json()).find((p) => p.type === "page" && p.webSocketDebuggerUrl); } catch { /* not up yet */ }
+  }, 60_000);
+  if (!page) giveUp("Couldn't reach the current app's page");
+  const w = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((r, j) => { w.onopen = r; w.onerror = j; });
+  ws = w;
+};
+const once = (expression) => new Promise((r, j) => {
+  const late = setTimeout(() => j(new Error("no answer in 20 seconds")), 20_000);
+  ws.onclose = () => { clearTimeout(late); j(new Error("the connection ended")); };
+  ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id === 1) { clearTimeout(late); r(d.result?.result?.value); } };
   ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, returnByValue: true } }));
 });
+const js = async (expression) => {
+  for (let tries = 1; ; tries++) {
+    try { if (ws?.readyState !== WebSocket.OPEN) await connect(); return await once(expression); }
+    catch (e) {
+      console.log(`     (${e.message ?? "the page can't be reached"}: ${maybe("logcat", "-d", "-b", "events,system,crash", "-t", "400").split("\n").filter((l) => l.includes(PKG) && /kill|died|crash|force/i.test(l)).slice(-4).join(" | ") || "the app's log says nothing"})`);
+      if (tries === 3) giveUp("The current app's page can't be used");
+      ws?.close();
+      ws = null;
+    }
+  }
+};
 if (!await until(() => js("!!window.NimbusAndroid && NimbusAndroid.secureAvailable()"), 30_000)) giveUp("The current app's store isn't there");
 
 // A sign-in that opens nothing (native/smoke/earlier), and what the current app really writes down beside it.
@@ -54,6 +72,7 @@ const note = JSON.parse(readFileSync(noteFile, "utf8"));
 note.names = { ...note.names, made: "x".repeat(600_000) };
 const set = (name, value) => js(`NimbusAndroid.secureSet(${JSON.stringify(name)}, ${JSON.stringify(JSON.stringify(value))})`);
 check(await set(`${NS}-telegram`, { apiId: 12345, apiHash: "made-up", session }) && await set(`${NS}-carry-telegram`, note), "the current app keeps a sign-in and a large note");
+ws.onclose = null;
 stop();
 ws.close();
 
