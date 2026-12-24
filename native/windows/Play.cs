@@ -338,7 +338,9 @@ public sealed class FilmPage : Grid
         words.Visibility = said.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         small?.Draw(d, picture.Source, said.Text);
         words.Margin = new(32, 0, 32, tools.IsVisible ? 116 : 40);
-        if (d.On && !waiting && DateTime.UtcNow - used > TimeSpan.FromSeconds(3) && Mouse.Captured == null) Bars(false);
+        // Closing a menu isn't leaving: the buttons stay a moment longer.
+        if (Mouse.Captured != null) used = DateTime.UtcNow;
+        if (d.On && !waiting && DateTime.UtcNow - used > TimeSpan.FromSeconds(3)) Bars(false);
     }
     private void Used()
     {
