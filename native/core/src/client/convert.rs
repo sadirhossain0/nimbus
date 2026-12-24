@@ -15,7 +15,7 @@ use tokio::net::TcpStream;
 use tokio::process::Command;
 use tokio::sync::watch;
 
-const FORMATS: &str = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,flv,asf,mpeg,ogg,rm,m4v,mpegvideo,h264,hevc,wav,mp3,aac,flac";
+pub(super) const FORMATS: &str = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,flv,asf,mpeg,ogg,rm,m4v,mpegvideo,h264,hevc,wav,mp3,aac,flac";
 /// How long a piece is, in seconds.
 const PIECE: f64 = 4.0;
 /// How many pieces are made before they're asked for, and how many stay.
@@ -139,7 +139,15 @@ fn program() -> Option<PathBuf> {
     let dir = here.parent()?;
     [dir.join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" }), dir.join("../Resources/ffmpeg")].into_iter().find(|p| p.is_file())
 }
-fn command(program: &Path) -> Command {
+/// The one for looking into films, which Linux needs too though it plays them all itself: beside the app, or the computer's own.
+pub(super) fn looker() -> Option<PathBuf> {
+    program().or_else(|| {
+        if !cfg!(target_os = "linux") { return None }
+        let beside = std::env::current_exe().ok()?.with_file_name("ffmpeg");
+        std::iter::once(beside).chain(std::env::split_paths(&std::env::var_os("PATH")?).filter(|p| p.is_absolute()).map(|p| p.join("ffmpeg"))).find(|p| p.is_file())
+    })
+}
+pub(super) fn command(program: &Path) -> Command {
     let mut c = Command::new(program);
     c.args(["-hide_banner", "-nostdin"]).stdin(Stdio::null()).kill_on_drop(true);
     // No black window.
@@ -147,7 +155,7 @@ fn command(program: &Path) -> Command {
     c.creation_flags(0x0800_0000);
     c
 }
-fn input(url: &str) -> [String; 6] {
+pub(super) fn input(url: &str) -> [String; 6] {
     ["-protocol_whitelist", "http,tcp", "-format_whitelist", FORMATS, "-i", url].map(Into::into)
 }
 /// This computer's own video hardware first, else x264 at a quick setting. `soft`: the hardware was tried, and made nothing.
@@ -602,7 +610,7 @@ impl Client {
 
     /// How long a film is, if this app comes with something that can look into it.
     pub async fn film_long(self: &Arc<Self>, key: &str) -> Option<f64> {
-        let program = program()?;
+        let program = looker()?;
         let url = self.stream(key).await.ok()?["url"].as_str()?.to_string();
         let look = command(&program).args(input(&url)).stdout(Stdio::null()).stderr(Stdio::piped()).output();
         let said = tokio::time::timeout(Duration::from_secs(40), look).await.ok()?.ok()?;
@@ -610,7 +618,7 @@ impl Client {
     }
     /// `n` small RGB pictures of a film, a second apart, from `from` on; until `each` says no. False when they didn't all come.
     pub async fn glances(self: &Arc<Self>, key: &str, from: f64, n: usize, (wide, high): (usize, usize), mut each: impl FnMut(&[u8]) -> bool) -> bool {
-        let Some(program) = program() else { return false };
+        let Some(program) = looker() else { return false };
         let Ok(s) = self.stream(key).await else { return false };
         let how = format!("fps=1,scale={wide}:{high}:flags=bilinear,format=rgb24");
         let made = command(&program).args(["-loglevel", "error", "-ss", &from.to_string()]).args(input(s["url"].as_str().unwrap_or_default()))
