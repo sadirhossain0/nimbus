@@ -29,8 +29,9 @@ PROGRAM="$1"; ulimit -c unlimited 2>/dev/null || true
 "$1" --demo > "$OUT/log-$LOOK-$HALF.txt" 2>&1 & APP=$!
 crashed() { local C; C=$(ls /tmp/core.nimbus-linux.$APP 2>/dev/null) && command -v gdb >/dev/null && gdb -q -batch -ex "set debuginfod enabled off" -ex bt -ex "thread apply all bt 30" "$PROGRAM" "$C" 2>&1 | head -400; }
 trap 'crashed || true; kill $APP 2>/dev/null || true; rm -rf "$HOME_DIR"' EXIT
+gone() { local C=0; wait $APP || C=$?; echo "FAILED: the app ended by itself ($C) before \"$1\" ($LOOK, half $HALF)"; tail -20 "$OUT/log-$LOOK-$HALF.txt"; exit 1; }
 shot() { sleep 1.3; import -window root "$OUT/$LOOK-$1.png"; }
-at() { for _ in $(seq 40); do xdotool search --onlyvisible --name "^$1" >/dev/null 2>&1 && return; kill -0 $APP; sleep 0.25; done; shot failed-$HALF; echo "FAILED: never got to \"$1\""; exit 1; }
+at() { for _ in $(seq 40); do xdotool search --onlyvisible --name "^$1" >/dev/null 2>&1 && return; kill -0 $APP 2>/dev/null || gone "$1"; sleep 0.25; done; shot failed-$HALF; echo "FAILED: never got to \"$1\""; exit 1; }
 key() { xdotool key "$@"; sleep 0.8; }
 at "Nimbus Preview"; W=$(xdotool search --onlyvisible --name "^Nimbus Preview" | head -1)
 xdotool windowmove "$W" 0 0 windowsize "$W" 1080 720; sleep 1; xdotool windowfocus "$W"
