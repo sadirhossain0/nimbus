@@ -7,7 +7,7 @@ pub mod demo;
 pub mod ffi;
 #[cfg(feature = "jni")]
 mod jni_bridge;
-mod js;
+pub mod js;
 pub mod meta;
 mod pace;
 mod picture;

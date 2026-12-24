@@ -28,6 +28,14 @@ impl Client {
     pub fn changes(&self) -> u64 {
         self.changes.load(Relaxed)
     }
+    /// When the library was last read from Telegram, in ms; 0 for not since it started.
+    pub fn last_read(&self) -> i64 {
+        self.checked.load(Relaxed) as i64
+    }
+    /// Files that arrived by themselves, like through upload links: how many times, and the words for the last.
+    pub fn arrived(&self) -> (u64, String) {
+        lock(&self.news).clone()
+    }
     /// The list has come from Telegram since the app started.
     pub fn fresh(&self) -> bool {
         self.fresh.load(Relaxed)

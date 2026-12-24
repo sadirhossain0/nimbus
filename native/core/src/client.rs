@@ -43,6 +43,7 @@ mod frames;
 mod play;
 pub use play::{turn_to, Queue};
 mod prefs;
+pub use prefs::device;
 mod read;
 mod scan;
 pub use scan::Page;

@@ -119,7 +119,7 @@ impl Carry {
         if let Some(w) = self.window.upgrade() { w.close(); }
     }
     fn toast(&self, words: &str) {
-        if let Some(w) = self.window.upgrade() { w.add_toast(adw::Toast::new(words)); }
+        if let Some(w) = self.window.upgrade() { w.add_toast(adw::Toast::new(&gtk::glib::markup_escape_text(words))); }
     }
     fn send(self: &Rc<Self>, request: Value) {
         let me = self.clone();
