@@ -364,12 +364,16 @@ async fn reply(me: &std::sync::Weak<Client>, s: &mut TcpStream, head: &str) -> O
     let Some(f) = f.filter(|_| method == "GET" || method == "HEAD") else {
         return s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").await.ok();
     };
+    send_file(me, s, &f, asked, method == "GET", "").await
+}
+/// A file, or the part of it that's asked for.
+pub(super) async fn send_file(me: &std::sync::Weak<Client>, s: &mut TcpStream, f: &CloudFile, asked: Option<&str>, whole: bool, extra: &str) -> Option<()> {
     let size = f.size.max(0) as u64;
     let Some(part) = range(asked, size) else {
         return s.write_all(format!("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{size}\r\nContent-Length: 0\r\n\r\n").as_bytes()).await.ok();
     };
     let (from, to) = part.unwrap_or((0, size));
-    let Ok(bits) = me.upgrade()?.bits(&f, from, to) else {
+    let Ok(bits) = me.upgrade()?.bits(f, from, to) else {
         return s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").await.ok();
     };
     let mut left = bits.into_iter();
@@ -378,9 +382,9 @@ async fn reply(me: &std::sync::Weak<Client>, s: &mut TcpStream, head: &str) -> O
         say += &format!("Content-Range: bytes {from}-{}/{size}\r\n", to - 1);
     }
     let kind: String = f.mime.chars().filter(|c| c.is_ascii_graphic()).collect();
-    say += &format!("Accept-Ranges: bytes\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\r\n", to - from);
-    s.write_all(say.as_bytes()).await.ok()?;
-    if method == "HEAD" {
+    say += &format!("Accept-Ranges: bytes\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{extra}\r\n", to - from);
+    if !whole {
+        s.write_all(say.as_bytes()).await.ok()?;
         return Some(());
     }
     let get = |b: vault::Bit| async move { me.upgrade()?.piece(&b).await.ok().map(|p| (p, b.wanted)) };
@@ -392,10 +396,17 @@ async fn reply(me: &std::sync::Weak<Client>, s: &mut TcpStream, head: &str) -> O
             n = coming.next() => n,
             Ok(0) | Err(_) = s.peek(&mut gone) => return None,
         };
-        let Some(next) = next else { return Some(()) };
+        let Some(next) = next else { return if say.is_empty() { Some(()) } else { s.write_all(say.as_bytes()).await.ok() } };
+        if next.is_none() && !say.is_empty() {
+            return s.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n").await.ok();
+        }
         // Only after the first piece: players look at the start and the end before they play.
         coming.extend(left.by_ref().take((AHEAD + 1).saturating_sub(coming.len()).min(2)).map(get));
         let (bytes, wanted) = next?;
+        // Not before there's something to send: then a file that can't be read is an error, not a short one.
+        if !say.is_empty() {
+            s.write_all(std::mem::take(&mut say).as_bytes()).await.ok()?;
+        }
         s.write_all(&bytes[wanted]).await.ok()?;
     }
 }

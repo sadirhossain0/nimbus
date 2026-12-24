@@ -112,8 +112,13 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         takeShared(intent); openPage(intent)
     }
-    /** From a notification. */
-    private fun openPage(i: Intent) { if (i.getStringExtra("open") == "camera" && Page.Camera !in model.pages) model.pages.add(Page.Camera) }
+    /** From a notification or the widget. */
+    private fun openPage(i: Intent) {
+        when (val to = i.getStringExtra("open")) {
+            "camera" -> if (Page.Camera !in model.pages) model.pages.add(Page.Camera)
+            "upload", "search", "photos" -> model.wants = to
+        }
+    }
 
     private fun takeShared(i: Intent) {
         val uris = when (i.action) {

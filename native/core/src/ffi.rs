@@ -71,6 +71,11 @@ enum Call {
     BackupRemove { id: String },
     /// Without `id`, all of them.
     BackupNow { id: Option<String> },
+    /// One line on how the backups are doing: `words`, and `at` if a moment comes after them.
+    Line,
+    /// Nimbus as a drive on this computer: whether it's `on`, its `url` while it runs, and an `error`. With `renew` it gets another address.
+    Drive,
+    DriveSet { on: bool, #[serde(default)] renew: bool },
     /// Camera backup on a phone: what's chosen, and how it's going, like one of `backups`.
     Camera,
     CameraSet { #[serde(flatten)] set: crate::client::CameraSet },
@@ -178,6 +183,8 @@ enum Call {
     // A PIN for the app itself. `settings` says whether there is one (`pin`), and what it's for: `lockOnOpen`, `protect`, `biometric`.
     /// The error's text says what's wrong, also when there's a wait after too many tries.
     PinCheck { pin: String },
+    /// The system knew who it is (a finger or a face), so the PIN wasn't asked for.
+    Unlocked,
     /// `pin` is the one there is, if any. Without a `new` one it's taken away.
     PinSet { pin: Option<String>, new: Option<String> },
 
@@ -297,7 +304,7 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Qr => wait(client()?.qr())?,
         Call::Ready => {
             let (c, r) = (client()?, wait(client()?.ready())?);
-            wait(async { c.keep_backing_up(as_chosen); c.keep_library_copy(); Ok::<_, Error>(()) })?;
+            wait(async { c.keep_backing_up(as_chosen); c.keep_library_copy(); c.drive_start().await; Ok::<_, Error>(()) })?;
             r
         }
         Call::SignOut => {
@@ -327,6 +334,9 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::BackupSet { id, folder, paused } => client()?.backup_set(&id, folder.as_deref(), paused)?,
         Call::BackupRemove { id } => client()?.backup_remove(&id)?,
         Call::BackupNow { id } => client()?.backup_now(id.as_deref()),
+        Call::Line => client()?.line(),
+        Call::Drive => client()?.drive(),
+        Call::DriveSet { on, renew } => wait(client()?.drive_set(on, renew))?,
         Call::Camera => client()?.camera(),
         Call::CameraSet { set } => client()?.camera_set(set)?,
         Call::CameraCount { items } => client()?.camera_count(&items),
@@ -384,6 +394,7 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::ScanSave { pages, name, folder, op } => wait(client()?.scan_save(pages, &name, &folder, as_chosen, &OPS.begin(op).op))?,
         Call::ScanClose => { client()?.scan_close(); Value::Null }
         Call::PinCheck { pin } => { about::pin_check(&pin)?; Value::Null }
+        Call::Unlocked => { about::unlocked(); Value::Null }
         Call::PinSet { pin, new } => { about::pin_set(pin.as_deref(), new.as_deref())?; Value::Null }
         Call::Vault => client()?.vault(),
         Call::VaultCreate { password } => {

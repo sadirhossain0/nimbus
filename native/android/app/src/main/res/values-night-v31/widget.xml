@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The phone's own colours, and the corners its launcher gives widgets. -->
+<resources>
+    <color name="widget_bg">@android:color/system_neutral1_900</color>
+    <color name="widget_button">@android:color/system_accent2_800</color>
+    <color name="widget_text">@android:color/system_neutral1_50</color>
+    <color name="widget_dim">@android:color/system_neutral2_200</color>
+    <color name="widget_accent">@android:color/system_accent1_200</color>
+</resources>

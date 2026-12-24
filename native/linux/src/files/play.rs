@@ -874,6 +874,11 @@ impl Ui {
             None => m.draw(),
         }
     }
+    /// Nothing plays on with the window gone.
+    pub fn hush(self: &Rc<Self>) {
+        if self.filming() { self.close_film() }
+        self.stop_music();
+    }
     fn stop_music(&self) {
         self.files.music.keep();
         self.files.music.forget();

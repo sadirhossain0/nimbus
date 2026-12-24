@@ -195,6 +195,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         CameraBackup.stop()
         CameraBackup.watch(app, false)
         if (!demo) { CameraJob.none(app); Notices.remember(app, false, 0) }
+        Widget.say(app, "")
         if (!demo) keep.signIn = null
         Pictures.forget()
         films.close(); music.stop(); reader.close(); atlas.forget(); scanner.forget()
@@ -434,6 +435,16 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     }
 
     // ---- going around ----------------------------------------------------------------------
+
+    /** What was pressed on the widget: upload, search or photos. */
+    var wants by mutableStateOf<String?>(null)
+    /** Whatever is in front of the files makes room, but not a scan or a picture someone is still working on. */
+    fun toFiles(view: String): Boolean {
+        if (scanner.open || editing != null) return false
+        viewing = null; films.close(); reader.close(); pages.clear()
+        tab(Place(view))
+        return true
+    }
 
     fun go(to: Place) {
         chosen = emptyMap()

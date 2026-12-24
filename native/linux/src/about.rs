@@ -258,6 +258,8 @@ impl Ui {
             g.add(&r);
         }
 
+        self.running_group(&group("Running in the background"));
+
         let g = group("This computer");
         let kept = adw::ActionRow::builder().title("Pictures and opened files").subtitle("Kept here so they show at once").build();
         let clear = gtk::Button::builder().label("Clear").valign(gtk::Align::Center).build();
@@ -327,6 +329,7 @@ impl Ui {
         g.add(&press("Report a problem", "You see everything before it's sent", Box::new(|ui, _| ui.report())));
         d.add(&page);
         self.backup_page(&d);
+        self.drive_page(&d);
         d.present(Some(&self.window));
     }
 

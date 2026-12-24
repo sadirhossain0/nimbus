@@ -144,4 +144,7 @@ photo 5-photos Garden; sleep 8; see "3 files backed up"; shot 65-camera-by-itsel
 adb shell input swipe 150 500 150 100 300; sleep 1; shot 66-camera-options; tap "Free up space"; see "Free up space on this phone?"; shot 67-camera-free; tap "Free all"; sleep 2; shot 68-camera-android-asks; tap 'Allow"'; sleep 3; shot 69-camera-freed
 [ -z "$(adb shell ls /sdcard/DCIM/Camera | grep png)" ] || fail "the photos are still on the phone"
 adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; see "Camera backup"; shot 70-home-camera
+# What the widget's buttons do.
+open_at() { adb shell am start -n "$ID/app.nimbus.preview.MainActivity" --es open "$1" >/dev/null; }
+open_at search; see "Close search"; open_at photos; sleep 1; [ -z "$(where "Close search")" ] || fail "still searching"; see "Photos"; shot 71-widget-photos
 echo "All screens done"

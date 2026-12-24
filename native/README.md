@@ -68,7 +68,7 @@ Ticked: in all four.
 - [x] Files kept offline
 - [x] Folder backup and its health; a copy of the library on another drive (Mac, Windows and Linux)
 - [x] Camera backup and freeing space on the phone (Android)
-- [ ] Nimbus as a drive; tray; widget
+- [x] Nimbus as a drive; running with the window closed (Mac, Windows and Linux); a widget (Android)
 - [ ] A copy on a second account; Google Photos import; settings backup
 
 **Finding**

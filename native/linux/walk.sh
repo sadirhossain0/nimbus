@@ -4,8 +4,8 @@
 # Needs xvfb, xdotool, imagemagick and dbus. The window's title says where it is.
 set -euo pipefail; ALL=()
 if [ -z "${WALKING:-}" ]; then
-  # Ten parts, each with a computer of its own, so it's done sooner. Eight at once: with more, a small machine can't keep up with the typing.
-  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8 9 10; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; while [ $(jobs -rp | wc -l) -ge 8 ]; do sleep 0.5; done; done; done
+  # Eleven parts, each with a computer of its own, so it's done sooner. Eight at once: with more, a small machine can't keep up with the typing.
+  for LOOK in light dark; do for HALF in 1 2 3 4 5 6 7 8 9 10 11; do LOOK=$LOOK HALF=$HALF WALKING=1 xvfb-run -a -s "-screen 0 1080x720x24" dbus-run-session bash "$0" "$@" & ALL+=($!); sleep 1.5; while [ $(jobs -rp | wc -l) -ge 8 ]; do sleep 0.5; done; done; done
   for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
   exit ${BAD:-0}
 fi
@@ -16,6 +16,8 @@ mkdir -p "$HOME_DIR/config/app.nimbus.cloud.Preview"
 [ $HALF = 3 ] && LIKES='{"seen":"0.9.0"}' || LIKES='{"autoUpdate":false}'
 # The ninth part is someone with a PIN: 2580.
 [ $HALF = 9 ] && LIKES=$(python3 -c 'import hashlib,json; print(json.dumps({"autoUpdate": False, "lockOnOpen": True, "protect": True, "pin": {"salt": "ab", "hash": hashlib.pbkdf2_hmac("sha256", b"2580", b"ab", 150000).hex()}}))')
+# The eleventh part is someone whose app keeps running with its window closed.
+[ $HALF = 11 ] && LIKES='{"autoUpdate":false,"keepRunning":true}'
 echo "$LIKES" > "$HOME_DIR/config/app.nimbus.cloud.Preview/settings.json"
 # The tenth part has a folder to back up, and a drive.
 export NIMBUS_PICK="$HOME_DIR/Papers:$HOME_DIR/Drive"; mkdir -p "$HOME_DIR/Papers/Letters" "$HOME_DIR/Drive"
@@ -83,7 +85,7 @@ pages() { at "Choose photos"; xdotool type --delay 60 "$HOME_DIR/page.jpg"; slee
 xdotool mousemove 943 28 click 1; sleep 0.6; key Down Down Return; at "Scan a document"; shot 100-scan; key Tab; xdotool mousemove 540 525 click 1; pages; shot 101-edges
 key Tab; key Left Left Left; shot 102-corner; key Return; at "Scan a document"; sleep 0.6; shot 103-page
 xdotool mousemove 540 690 click 1; pages; xdotool mousemove 555 690 click 1; sleep 0.4; xdotool mousemove 926 28 click 1; at "Scan a document"; sleep 0.6; shot 104-two
-xdotool mousemove 926 28 click 1; at "Home"; sleep 1; shot 105-saved; xdotool type "scan 20"; sleep 1; key Return; sleep 1.5; shot 106-pdf
+xdotool mousemove 926 28 click 1; at "Home"; sleep 1; shot 105-saved; xdotool type "s"; sleep 1; xdotool type --delay 60 "can 20"; sleep 1; key Return; sleep 1.5; shot 106-pdf
 [ "$(cat "$XDG_CACHE_HOME"/app.nimbus.cloud.Preview/open/*/Scan*.pdf | grep -ac "/Type /Page ")" = 2 ] || { shot failed; echo "The scan isn't a PDF of two pages"; exit 1; }
 elif [ $HALF = 9 ]; then
 # The private vault: set up, looked through, something deleted with the PIN, locked, and opened again.
@@ -97,12 +99,24 @@ fi
 if [ $HALF = 9 ]; then :
 elif [ $HALF = 10 ]; then
 # Settings, Backup: a folder that's kept up to date, and a copy of the library on another drive.
-key ctrl+comma; xdotool mousemove 590 63 click 1; shot 120-backup
+key ctrl+comma; xdotool mousemove 546 63 click 1; shot 120-backup
 xdotool mousemove 748 131 click 1; sleep 7; shot 121-backed-up
 xdotool mousemove 736 296 click 1; sleep 1.5; shot 122-copy-sure; key Return; sleep 6; shot 123-copied
 [ "$(cat "$HOME_DIR/Drive/Nimbus library/Backups/Papers/Letters/Sam.txt")" = "Dear Sam" ] || { shot failed; echo "The backup or the copy isn't there"; exit 1; }
 xdotool mousemove 400 230 click 1; shot 124-more
 key Escape
+elif [ $HALF = 11 ]; then
+# Settings, Drive: what a file manager gets there. It goes on with the window closed, and a second start brings that back.
+key ctrl+comma; xdotool mousemove 640 63 click 1; shot 130-drive
+xdotool mousemove 736 120 click 1; sleep 1.5; shot 131-drive-on
+DRIVE=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("http://127.0.0.1:%s/%s/" % (d["port"], d["token"]))' "$XDG_CACHE_HOME/app.nimbus.cloud.Preview/drive.json")
+reads() { curl -s --noproxy '*' -m 10 "${DRIVE}Welcome.txt" | grep -q "demo account" || { shot failed; echo "The drive doesn't answer ($1)"; exit 1; }; }
+reads "window open"; key Escape; key ctrl+w; sleep 1
+xdotool search --onlyvisible --name "^Home" >/dev/null 2>&1 && { shot failed; echo "The window is still there"; exit 1; }
+reads "window closed"; "$1" --demo; at "Home"; shot 132-back
+key ctrl+q; sleep 1.5; kill -0 $APP 2>/dev/null && { shot failed; echo "It didn't quit"; exit 1; }
+if grep -E "CRITICAL|panicked" "$OUT/log-$LOOK-$HALF.txt"; then exit 1; fi
+echo "All screens done ($LOOK, half $HALF)"; exit 0
 elif [ $HALF = 3 ]; then
 shot 28-updated; key Escape; shot 29-newer-banner
 key ctrl+comma; shot 30-settings; xdotool mousemove 655 349 click 1; sleep 0.5; shot 31-green; key Escape

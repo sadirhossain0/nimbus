@@ -192,6 +192,27 @@ impl Client {
         json!({ "attention": list.iter().any(|v| v["level"] == "stopped" || v["level"] == "problem"), "busy": list.iter().any(|v| v["busy"] == true), "list": list, "stored": b.stored })
     }
 
+    /// One line on how the files are doing, for the icon by the clock and the widget. With an `at` that moment comes after the words.
+    pub fn line(&self) -> Value {
+        let (mut all, camera) = (self.backups()["list"].take(), self.camera());
+        let all = all.as_array_mut().unwrap();
+        if camera["on"] == true {
+            all.insert(0, camera);
+        }
+        let said = [&["problem", "stopped"][..], &["busy"], &["behind"]].iter().find_map(|l| all.iter().find(|b| l.iter().any(|l| b["level"] == *l)));
+        if let Some(b) = said {
+            return json!({ "words": format!("{}: {}", b["name"].as_str().unwrap_or("Camera backup"), b["title"].as_str().unwrap_or_default()) });
+        }
+        if let Some(at) = all.iter().filter_map(|b| b["finished"].as_i64()).max() {
+            return json!({ "words": "Backed up", "at": at });
+        }
+        if !all.is_empty() {
+            return json!({ "words": "Backup hasn't finished yet" });
+        }
+        let n = lock(&self.library).files.iter().filter(|f| f.trashed.is_none() && f.old.is_none()).count();
+        json!({ "words": if n == 0 { String::new() } else { format!("{} on Telegram", many(n, "file")) } })
+    }
+
     pub fn backup_add(&self, dir: &Path, folder: Option<&str>) -> Res<Value> {
         let dir = std::fs::canonicalize(dir).map(unmarked).map_err(|e| disk(&e))?;
         if !dir.is_dir() {

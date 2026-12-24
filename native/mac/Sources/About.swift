@@ -336,10 +336,11 @@ struct SettingsView: View {
             general.tabItem { Label("General", systemImage: "gearshape") }.tag("general")
             uploads.tabItem { Label("Uploads", systemImage: "arrow.up.doc") }.tag("uploads")
             BackupSettings(model: model).tabItem { Label("Backup", systemImage: "externaldrive.badge.timemachine") }.tag("backup")
+            DriveSettings(model: model).tabItem { Label("Drive", systemImage: "externaldrive.connected.to.line.below") }.tag("drive")
             Protection(model: model).tabItem { Label("Protection", systemImage: "lock") }.tag("protection")
             account.tabItem { Label("Account", systemImage: "person.crop.circle") }.tag("account")
         }
-        .frame(width: 520, height: 400)
+        .frame(width: 540, height: 400)
         .tint(model.wear.colour)
         .task { await count() }
     }
@@ -359,6 +360,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            RunningSettings()
             Section {
                 Toggle("Look for new versions when Nimbus starts", isOn: bind(\.autoUpdate, "autoUpdate"))
             }
