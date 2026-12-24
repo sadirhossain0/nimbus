@@ -54,6 +54,36 @@ async fn copies_open_without_a_connection() {
     let o = c.overview();
     assert_eq!((&o["counts"]["offline"], &o["offline"]["files"]), (&json!(2), &json!(3)));
 
+    // One that goes on later: a stop, and even a piece that was cut, cost nothing but that piece. It isn't here until it's whole.
+    let later = |c: &Client| std::fs::read_dir(&here).unwrap().flatten().find(|e| e.file_name().to_string_lossy().ends_with(".later")).map(|e| (e.path(), c.half_here(&long)));
+    c.drop_offline(Some(std::slice::from_ref(&long))).unwrap();
+    c.keep_on(&long, &op).await.unwrap();
+    let whole = std::fs::read_dir(&here).unwrap().flatten().find(|e| e.metadata().unwrap().len() == 1024 * 1024).unwrap();
+    let half = here.join(format!("{}.later", whole.file_name().to_string_lossy()));
+    std::fs::copy(whole.path(), &half).unwrap();
+    c.drop_offline(Some(std::slice::from_ref(&long))).unwrap();
+    std::fs::OpenOptions::new().write(true).open(&half).unwrap().set_len(600_000).unwrap();
+    drop(nimbus_core::demo::client(App::Nimbus, true, &cache));
+    assert_eq!(later(&c), Some((half.clone(), 600_000)), "a start throws it away");
+    c.drop_halves(std::slice::from_ref(&long));
+    assert!(half.exists() && !c.here(&long));
+    AWAY.store(true, Relaxed);
+    let far = Op::default();
+    assert_eq!(c.keep_on(&long, &far).await.unwrap_err().code(), "OFFLINE");
+    assert_eq!((later(&c).unwrap().1, far.done.load(Relaxed)), (524_288, 524_288), "not on from the last whole piece");
+    AWAY.store(false, Relaxed);
+    c.keep_on(&long, &op).await.unwrap();
+    assert!(c.here(&long) && later(&c).is_none());
+    // One that was changed on the way isn't used, nor gone on from.
+    c.drop_offline(Some(std::slice::from_ref(&long))).unwrap();
+    std::fs::write(&half, vec![b'?'; 524_288]).unwrap();
+    assert!(c.keep_on(&long, &op).await.unwrap_err().to_string().contains("doesn't match"));
+    assert!(later(&c).is_none());
+    c.keep_on(&long, &op).await.unwrap();
+    std::fs::write(&half, b"x").unwrap();
+    c.drop_halves(&[]);
+    assert!(!half.exists() && c.free_room().unwrap() > 0);
+
     // Without a connection, also nothing in the cache: a film plays, a file opens, and the vault does too.
     AWAY.store(true, Relaxed);
     c.kept(true);
