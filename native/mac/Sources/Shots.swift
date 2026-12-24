@@ -647,6 +647,7 @@ enum Shots {
         need(model.trouble == nil, "a window failed")
         // Films a Mac can't play by itself, made by the test: converted while they play, also after a jump and with the other sound.
         if let odd = ProcessInfo.processInfo.environment["NIMBUS_ODD"] {
+            model.go(videos)
             for (name, why, sounds) in [("Night train.mkv", "H.264 video with Dolby Digital sound in MKV form", 2), ("Old holiday.avi", "MPEG-4 (DivX/Xvid) video with MP3 sound in AVI form", 1)] {
                 await model.guarded { try await Engine.ask("upload", ["path": odd + "/" + name, "name": name, "folder": "/Films"]) }
                 await at(videos)

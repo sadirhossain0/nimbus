@@ -68,8 +68,10 @@ internal fun Home(m: Model, touch: Touch) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { m.upload(it) }
     val (o, page) = m.overview to m.front
     val (day, years) = m.memories
+    // Another look starts at its top.
+    val at = key(page.look) { rememberLazyGridState() }
     LazyVerticalGrid(
-        GridCells.Adaptive(132.dp), Modifier.fillMaxSize(), contentPadding = room, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+        GridCells.Adaptive(132.dp), Modifier.fillMaxSize(), at, contentPadding = room, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         fun wide(key: String, look: @Composable LazyGridItemScope.() -> Unit) = item(key, { GridItemSpan(maxLineSpan) }, content = look)
         wide("kinds") {
