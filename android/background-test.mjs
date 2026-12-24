@@ -37,6 +37,16 @@ launch();
 let pid = "";
 await until(() => { try { pid = adb("shell", "pidof", PKG); } catch { /* not yet */ } return pid; }, 30_000);
 if (!pid) throw new Error("The app didn't start");
+// Just after it starts, a phone may still swap its own theme's files. Android then makes the windows of all open apps
+// anew, which no app can turn down, and the page connected to below would be gone. So first it has to stay as it is.
+const made = () => adb("logcat", "-d", "-b", "events").split("\n").filter((l) => /wm_on_create_called/.test(l) && l.includes(`${PKG}.MainActivity`)).length;
+let [windows, since] = [made(), Date.now()];
+await until(() => {
+  const n = made();
+  if (n !== windows) [windows, since] = [n, Date.now()];
+  return Date.now() - since > 10_000;
+}, 90_000);
+console.log(`The phone has settled; the window was made ${windows} time(s)`);
 let page;
 await until(async () => {
   try {

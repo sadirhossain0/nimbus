@@ -26,7 +26,7 @@ env:
 jobs:
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-4-dev libadwaita-1-dev libshumate-dev adwaita-icon-theme xvfb xdotool imagemagick gdb dbus-x11 libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
@@ -46,12 +46,25 @@ jobs:
           cargo build --release --locked
           mkdir "nimbus-preview" && cp target/release/nimbus-linux nimbus-preview/
           tar czf ../../Nimbus-Preview-linux-x64.tar.gz nimbus-preview
+          ./deb.sh target/release/nimbus-linux nimbus-preview app.nimbus.cloud.Preview "Nimbus Preview" "$(node -p "require('../../package.json').version")" \
+            "Your Telegram as a personal cloud drive" "Utility;FileTools;GTK;" ../../public ../../Nimbus-Preview-linux-x64.deb
+          ./try-deb.sh ../../Nimbus-Preview-linux-x64.deb nimbus-preview app.nimbus.cloud.Preview
+      - uses: actions/cache@v4
+        with: { path: native/linux/target/libav, key: "libav-${{ hashFiles('native/linux/libav.sh') }}" }
+      - name: One file for every Linux
+        working-directory: native/linux
+        run: |
+          sudo apt-get install -y -qq patchelf squashfs-tools nasm glib-networking librsvg2-common
+          ./libav.sh target/libav
+          ./appimage.sh target/release/nimbus-linux nimbus-preview app.nimbus.cloud.Preview "Nimbus Preview" \
+            "Your Telegram as a personal cloud drive" "Utility;FileTools;GTK;" ../../public target/libav ../../Nimbus-Preview-linux-x64.AppImage
+          ./try-appimage.sh ../../Nimbus-Preview-linux-x64.AppImage
       - uses: actions/upload-artifact@v4
-        with: { name: Nimbus-Preview-Linux, path: Nimbus-Preview-linux-x64.tar.gz }
+        with: { name: Nimbus-Preview-Linux, path: Nimbus-Preview-linux-x64.* }
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -81,8 +94,18 @@ jobs:
           cp ../../desktop/engine/win-x64/ffmpeg.exe out/
           cp ../../desktop/engine/win-x64/NOTICE.txt out/ffmpeg-NOTICE.txt
           ls -l out
+          V=$(node -p "require('../../package.json').version")
+          [ -e "/c/Program Files (x86)/NSIS/makensis.exe" ] || choco install nsis -y --no-progress
+          ./setup.sh "Nimbus Preview" "$V" out nimbus-light.ico ../../Nimbus-Preview-Setup.exe
+      - name: Install it, update it and remove it
+        working-directory: native/windows
+        run: |
+          # Only its number is newer.
+          ./setup.sh "Nimbus Preview" 99.0.0 out nimbus-light.ico ../../newer.exe
+          pwsh -File try-setup.ps1 "Nimbus Preview" ../../Nimbus-Preview-Setup.exe ../../newer.exe 99.0.0
+          pwsh -File try-setup.ps1 "Nimbus Preview" ../../Nimbus-Preview-Setup.exe ../../newer.exe 99.0.0 'C:\Picked folder\Nimbus'
       - uses: actions/upload-artifact@v4
-        with: { name: Nimbus-Preview-Windows, path: native/windows/out }
+        with: { name: Nimbus-Preview-Windows, path: Nimbus-Preview-Setup.exe }
 
   mac:
     # Apple-chip ones are often not free. The test version is for both kinds.
@@ -113,9 +136,9 @@ jobs:
         working-directory: native/mac
         run: |
           ./build.sh
-          ditto -c -k --keepParent "build/Nimbus Preview.app" ../../Nimbus-Preview-mac.zip
+          ./dmg.sh "build/Nimbus Preview.app" ../../Nimbus-Preview.dmg
       - uses: actions/upload-artifact@v4
-        with: { name: Nimbus-Preview-Mac, path: Nimbus-Preview-mac.zip }
+        with: { name: Nimbus-Preview-Mac, path: Nimbus-Preview.dmg }
 
   android:
     runs-on: ubuntu-24.04
