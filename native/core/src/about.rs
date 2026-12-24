@@ -257,7 +257,12 @@ fn section(md: &str, version: &str) -> Option<String> {
 }
 /// What a GitHub release says about its own version, without GitHub's list of commits.
 fn release_text(body: &str, version: &str) -> String {
-    let body = body.replace('\r', "");
+    let mut body = body.replace('\r', "");
+    // Notes to the current app, not to people (src/core/updates.ts).
+    while let Some(from) = body.find("<!--") {
+        let to = body[from..].find("-->").map_or(body.len(), |n| from + n + 3);
+        body.replace_range(from..to, "");
+    }
     section(&body, version).unwrap_or_else(|| {
         let end = body.match_indices('\n').map(|(i, _)| i).find(|&i| {
             let l = &body[i + 1..];
@@ -519,6 +524,7 @@ mod tests {
             { "item": false, "parts": [{ "text": "See " }, { "text": "this", "link": "https://example.com/a" }, { "text": "." }] },
         ]));
         assert_eq!(release_text("- New\n\n## What's Changed\n* a commit", "1.0.0"), "- New\n");
+        assert_eq!(release_text("- New\n<!-- needs: glibc 2.39 -->", "1.0.0"), "- New\n");
         assert!(!blocks(&section(NIMBUS.notes, &version()).expect("this version has notes")).is_empty());
         assert_eq!(parts("2 * 3 * 4"), [json!({ "text": "2 * 3 * 4" })]);
     }
