@@ -204,7 +204,9 @@ key ctrl+comma; shot 30-settings; xdotool mousemove 655 349 click 1; sleep 0.5; 
 key ctrl+comma; for _ in 1 2 3 4 5 6 7 8 9 10; do xdotool click --repeat 8 5; done; xdotool mousemove 540 400 click --repeat 30 5; shot 32-settings-below; key Escape
 key F10; shot 33-menu; key Down Down Down Return; xdotool type "It was slow"; shot 34-report; key Escape
 sleep 0.8; xdotool mousemove 1000 64 click 1; sleep 2.5; kill -0 $APP 2>/dev/null && { shot failed; echo "It didn't restart"; exit 1; }
-APP=$(pgrep -n -u "$(id -u)" -f -- "^$1 --demo|/$(basename "$1") --demo") || { echo "It didn't come back"; exit 1; }
+# This part's own: the others run the same program.
+APP=""; for P in $(pgrep -u "$(id -u)" -f -- "^$1 --demo|/$(basename "$1") --demo"); do tr '\0' '\n' 2>/dev/null < "/proc/$P/environ" | grep -qxF "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" && APP=$P; done
+[ -n "$APP" ] || { echo "It didn't come back"; exit 1; }
 at "(Nimbus Preview|Home)"; shot 35-restarted
 elif [ $HALF = 1 ]; then
 shot 3-home

@@ -34,6 +34,7 @@ VIAddVersionKey "LegalCopyright" "Nimbus"
 
 !ifdef OLD
 Var Old
+Var All
 !endif
 Var Updated
 Var Again
@@ -58,6 +59,13 @@ Function .onInit
   ${If} $Old != ""
   ${AndIf} $INSTDIR == "$LOCALAPPDATA\Programs\${NAME}"
     StrCpy $INSTDIR $Old
+  ${EndIf}
+  ; Or installed for everyone on this computer.
+  SetRegView 64
+  ReadRegStr $All HKLM "Software\${OLD}" "InstallLocation"
+  SetRegView lastused
+  ${IfNot} ${FileExists} "$All\Uninstall ${NAME}.exe"
+    StrCpy $All ""
   ${EndIf}
 !endif
   ClearErrors
@@ -107,6 +115,26 @@ Section
     ${EndIf}
     Delete "$Old\Uninstall ${NAME}.exe"
     RMDir "$Old"
+    ClearErrors
+  ${EndIf}
+  ${If} $All != ""
+    ; Windows asks for an administrator, as it did for that one's updates. Someone who says no keeps what they have. Its shortcuts go with it.
+    ClearErrors
+    ExecShellWait "runas" "$All\Uninstall ${NAME}.exe" "/S /KEEP_APP_DATA /allusers" SW_HIDE
+    ${IfNot} ${Errors}
+      ; It goes on from another place, and has 60 seconds for it.
+      ${For} $R4 1 120
+        ${IfNot} ${FileExists} "$All\resources\app.asar"
+          ${ExitFor}
+        ${EndIf}
+        Sleep 500
+      ${Next}
+    ${EndIf}
+    ${If} ${FileExists} "$All\resources\app.asar"
+      SetErrorLevel 2
+      Abort "The earlier ${NAME} couldn't be removed."
+    ${EndIf}
+    StrCpy $Updated ""
     ClearErrors
   ${EndIf}
 !endif

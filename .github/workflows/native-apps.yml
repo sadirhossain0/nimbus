@@ -132,6 +132,7 @@ jobs:
           ./setup.sh "Nimbus" 99.0.0 in-place nimbus-light.ico "$(cygpath -u "$RUNNER_TEMP")/in-place.exe"
           pwsh -File try-in-place.ps1 "Nimbus" "$(cygpath -w "$RUNNER_TEMP")\\in-place.exe" 99.0.0 ${{ github.repository }}
           pwsh -File try-in-place.ps1 "Nimbus" "$(cygpath -w "$RUNNER_TEMP")\\in-place.exe" 99.0.0 ${{ github.repository }} 'C:\PickedFolder\Nimbus'
+          pwsh -File try-in-place.ps1 "Nimbus" "$(cygpath -w "$RUNNER_TEMP")\\in-place.exe" 99.0.0 ${{ github.repository }} -Everyone
 
   mac:
     # Apple-chip ones are often not free. The test version is for both kinds.

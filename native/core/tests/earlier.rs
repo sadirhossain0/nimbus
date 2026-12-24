@@ -178,11 +178,19 @@ fn on_a_computer(dir: &Path, sign_in: &str, note: &str) {
     tidy(now + 15 * day);
     assert!(film.exists(), "not while someone uses it");
     let _ = (open.kill(), open.wait());
+    // Opened again a while after moving over: the two weeks begin then.
+    let state = std::fs::File::create(old.join("Local State")).unwrap();
+    let later = std::time::UNIX_EPOCH + std::time::Duration::from_millis((now + 10 * day) as u64);
+    state.set_modified(later).unwrap();
     tidy(now + 15 * day);
+    assert!(film.exists(), "not when someone went back to it");
+    tidy(now + 23 * day);
+    assert!(film.exists(), "nor two weeks after moving over");
+    tidy(now + 25 * day);
     assert!(!old.join("File System").exists() && !old.join("IndexedDB").exists());
     assert!(["secure.json", "backups.json", "library-copy.json", "tray.json"].iter().all(|n| old.join(n).exists()), "its own lists stay");
     // Once: what it downloads after someone went back to it is theirs.
     std::fs::create_dir_all(old.join("IndexedDB")).unwrap();
-    tidy(now + 30 * day);
+    tidy(now + 90 * day);
     assert!(old.join("IndexedDB").exists());
 }

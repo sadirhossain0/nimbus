@@ -68,6 +68,11 @@ keep="\${XDG_CACHE_HOME:-\$HOME/.cache}/$command"
 mkdir -p "\$keep" 2>/dev/null
 # Where the pictures' reader is has to be a whole address, and that's another one at every start.
 sed "s|LOADERS|\$here/usr/lib/loaders|" "\$here/usr/lib/loaders/loaders.cache" > "\$keep/loaders.cache" 2>/dev/null
+# When the app from before this one starts it, after replacing itself, that one's libraries come first here, and they're about to be gone.
+if [ -n "\$LD_LIBRARY_PATH" ]; then
+  LD_LIBRARY_PATH="\$(echo "\$LD_LIBRARY_PATH" | tr ':' '\\n' | grep -v '/\.mount_' | grep . | paste -sd: -)"
+  [ -n "\$LD_LIBRARY_PATH" ] && export LD_LIBRARY_PATH || unset LD_LIBRARY_PATH
+fi
 export GDK_PIXBUF_MODULE_FILE="\$keep/loaders.cache"
 export GST_PLUGIN_SYSTEM_PATH_1_0="\$here/usr/lib/gstreamer-1.0" GST_PLUGIN_PATH_1_0= GST_PLUGIN_SCANNER_1_0="\$here/usr/bin/gst-plugin-scanner" GST_REGISTRY_1_0="\$keep/players.bin"
 export GSETTINGS_SCHEMA_DIR="\$here/usr/share/glib-2.0/schemas" GIO_MODULE_DIR="\$here/usr/lib/gio"

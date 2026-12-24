@@ -115,7 +115,7 @@ pub fn wanted() -> bool {
 }
 
 /// What a web app in Electron downloads and remembers: films and files kept on the device are in the first two.
-const HEAVY: [&str; 9] = ["File System", "IndexedDB", "Service Worker", "Cache", "Code Cache", "GPUCache", "blob_storage", "WebStorage", "screens-update"];
+const HEAVY: [&str; 9] = ["File System", "IndexedDB", "Service Worker", "Cache", "Code Cache", "GPUCache", "blob_storage", "WebStorage", "Shared Dictionary"];
 const TWO_WEEKS: i64 = 14 * 24 * 60 * 60 * 1000;
 
 /// Frees what the earlier app downloaded, two weeks after this one took over from it. By then it's clear this one works here.
@@ -123,8 +123,15 @@ pub fn tidy(now: i64) {
     let Some(home) = about::home() else { return };
     let m = marks(&home);
     let (Some(folder), Some(at)) = (m["from"]["folder"].as_str().map(PathBuf::from), m["from"]["at"].as_i64()) else { return };
-    // Only a folder that's still what it was, and not while the earlier app is in use there.
-    if m["signIn"] != true || now - at < TWO_WEEKS || !folder.join("secure.json").is_file() || is_open(&folder) {
+    // Only a folder that's still what it was, with nothing of this app in it, and not while the earlier app is in use there.
+    if m["signIn"] != true || now - at < TWO_WEEKS || !folder.join("secure.json").is_file() || home.starts_with(&folder) || is_open(&folder) {
+        return;
+    }
+    // It writes this file whenever it runs. Someone who opened it again after moving over still uses it: two weeks more, from then.
+    let used = std::fs::metadata(folder.join("Local State")).and_then(|f| f.modified()).ok()
+        .and_then(|t| i64::try_from(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis()).ok()).unwrap_or(0);
+    if used > at + 60 * 60 * 1000 {
+        let _ = mark(&home, "from", json!({ "folder": folder, "at": used }));
         return;
     }
     for name in HEAVY {

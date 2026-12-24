@@ -209,7 +209,12 @@ enum Shots {
         func film() -> Item? { Model.files(model.entries).first }
         func playing(_ d: @autoclosure () -> Deck?, past: Double, _ what: String) async {
             for _ in 0..<400 where d()?.broken == true || (d()?.at ?? 0) <= past { if d()?.broken == true { break }; try? await Task.sleep(nanoseconds: 50_000_000) }
-            need(d()?.broken == false && (d()?.at ?? 0) > past && model.trouble == nil, "\(what) doesn't play: \(d()?.player.currentItem?.error.map { "\($0)" } ?? "at \(d()?.at ?? -1)")")
+            let good = d()?.broken == false && (d()?.at ?? 0) > past && model.trouble == nil
+            if good { return }
+            guard let deck = d() else { return need(false, "\(what) isn't there") }
+            let p = deck.player, state = ["paused", "waiting", "playing"][p.timeControlStatus.rawValue]
+            let wrong = p.currentItem?.error.map { "\($0)" } ?? "\(state) at \(deck.at), the player says \(p.currentTime().seconds)"
+            need(false, "\(what) doesn't play: \(wrong) \(p.reasonForWaitingToPlay?.rawValue ?? "")")
         }
         if let f = film() { Task { await model.open(.file(f)) } }
         await playing(model.films.deck, past: 1.5, "the video")
