@@ -62,23 +62,6 @@ pub mod keep {
     }
 }
 
-/// What the app this one replaces kept on this computer, for the engine to open. Null when there's nothing.
-pub fn earlier(name: &str) -> Value {
-    let folder = glib::user_config_dir().join(name);
-    if !folder.join("secure.json").exists() {
-        return Value::Null;
-    }
-    let secret = || -> Option<String> {
-        let all = dbus_secret_service::SecretService::connect(dbus_secret_service::EncryptionType::Dh).ok()?;
-        let found = all.search_items([("xdg:schema", "chrome_libsecret_os_crypt_password_v2"), ("application", name)].into()).ok()?;
-        if found.unlocked.is_empty() {
-            all.unlock_all(&found.locked.iter().collect::<Vec<_>>()).ok()?;
-        }
-        String::from_utf8(found.unlocked.first().or(found.locked.first())?.get_secret().ok()?).ok()
-    };
-    json!({ "folder": folder, "secret": secret() })
-}
-
 /// How the person likes the window. Nothing private.
 pub struct Likes(glib::KeyFile, PathBuf);
 impl Likes {
@@ -106,7 +89,7 @@ mod tests {
     fn takes_over() {
         let at = std::env::temp_dir().join(format!("nimbus-smoke-{}", std::process::id()));
         now(json!({ "call": "settings", "at": at.join("settings.json") })).ok().expect("settings");
-        let saved = now(json!({ "call": "carryOver", "app": "nimbus", "earlier": earlier("Nimbus"), "cache": at.join("cache") })).ok().expect("an answer");
+        let saved = now(json!({ "call": "carryOver", "app": "nimbus", "earlier": crate::earlier::find("Nimbus"), "cache": at.join("cache") })).ok().expect("an answer");
         assert!(saved.as_str().is_some_and(|s| s.contains("Nimbus Cloud")), "the earlier app's sign-in couldn't be opened");
         assert_eq!(now(json!({ "call": "settings" })).ok().expect("settings")["theme"], "light");
     }

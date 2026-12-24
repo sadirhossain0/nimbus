@@ -82,10 +82,12 @@ fn is_open(folder: &Path) -> bool {
     // A link that says "computer-number".
     let Ok(to) = std::fs::read_link(folder.join("SingletonLock")) else { return false };
     let Some(n) = to.to_str().and_then(|t| t.rsplit_once('-')).and_then(|t| t.1.parse::<u32>().ok()) else { return false };
-    match std::env::consts::OS {
-        "linux" => Path::new(&format!("/proc/{n}")).exists(),
-        _ => std::process::Command::new("/bin/kill").args(["-0", &n.to_string()]).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success()),
-    }
+    // It's left behind when the computer is switched off, and by then another program can have the number.
+    let what = match std::env::consts::OS {
+        "linux" => std::fs::read(format!("/proc/{n}/cmdline")).ok(),
+        _ => std::process::Command::new("/bin/ps").args(["-p", &n.to_string(), "-o", "args="]).output().ok().map(|o| o.stdout),
+    };
+    n != std::process::id() && what.is_some_and(|w| String::from_utf8_lossy(&w).to_lowercase().contains("nimbus"))
 }
 
 fn json_at(at: &Path) -> Option<Value> {

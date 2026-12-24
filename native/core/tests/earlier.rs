@@ -116,12 +116,17 @@ fn on_a_computer(dir: &Path, sign_in: &str, note: &str) {
     assert_eq!(take(App::Nimbus, from("other"), &cache, None).unwrap(), Value::Null);
     assert_eq!(take(App::Tv, from("word"), &cache, None).unwrap(), Value::Null);
     let link = old.join("SingletonLock");
-    std::os::unix::fs::symlink(format!("here-{}", std::process::id()), &link).unwrap();
+    let mut open = std::process::Command::new("/bin/sh").args(["-c", "sleep 60; : nimbus"]).spawn().unwrap();
+    std::os::unix::fs::symlink(format!("here-{}", open.id()), &link).unwrap();
     let e = take(App::Nimbus, from("word"), &cache, None).unwrap_err().to_string();
     assert!(e.contains("still open"), "{e}");
+    let _ = (open.kill(), open.wait());
     std::fs::remove_file(&link).unwrap();
-    std::os::unix::fs::symlink("here-999999999", &link).unwrap();
+    // Left behind, with a number that something else has now.
+    let mut other = std::process::Command::new("/bin/sleep").arg("60").spawn().unwrap();
+    std::os::unix::fs::symlink(format!("here-{}", other.id()), &link).unwrap();
     assert!(take(App::Nimbus, from("word"), &cache, None).unwrap().is_string());
+    let _ = (other.kill(), other.wait());
     let list = at(&home.join("backup/files.json"));
     assert_eq!((&list[0]["dir"], &list[0]["folder"], &list[0]["paused"], &list[0]["added"]), (&json!("/tmp/Papers"), &json!("/Backups/Papers"), &json!(false), &json!(4)));
     assert_eq!(list[1]["paused"], true, "what was stored isn't known, so it waits");

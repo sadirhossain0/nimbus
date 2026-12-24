@@ -197,7 +197,7 @@ impl Ui {
         if ask(json!({ "call": "carryOver", "app": "nimbus" })).await? != true {
             return Ok(None);
         }
-        let earlier = gio::spawn_blocking(|| crate::engine::earlier("Nimbus")).await.unwrap_or_default();
+        let earlier = gio::spawn_blocking(|| crate::earlier::find("Nimbus")).await.unwrap_or_default();
         if earlier.is_null() {
             return Ok(None);
         }
