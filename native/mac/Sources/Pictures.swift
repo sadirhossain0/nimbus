@@ -14,11 +14,19 @@ enum Pictures {
     static func known(_ f: Item) -> NSImage? { seen.object(forKey: f.picture as NSString) }
     static func forget() { seen.removeAllObjects() }
 
-    static func small(_ f: Item) async -> NSImage? {
+    /// - again: the internet may have been away for a moment: it's asked for again after 5, 20 and 80 seconds, while it's in view.
+    static func small(_ f: Item, again: Bool = false) async -> NSImage? {
         if let i = known(f) { return i }
         // Only for what stays in view: flicking past a thousand photos shouldn't fetch them all.
         try? await Task.sleep(nanoseconds: 60_000_000)
-        guard !Task.isCancelled, let path = try? await Engine.ask("thumb", ["key": f.key]) as? String, let image = NSImage(contentsOfFile: path) else { return nil }
+        var path: String?
+        for wait in again ? [5.0, 20, 80, 0] : [0] {
+            guard !Task.isCancelled else { return nil }
+            do { path = try await Engine.ask("thumb", ["key": f.key]) as? String; break } catch {
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+            }
+        }
+        guard !Task.isCancelled, let path, let image = NSImage(contentsOfFile: path) else { return nil }
         seen.setObject(image, forKey: f.picture as NSString)
         return image
     }
@@ -49,7 +57,7 @@ struct Preview: View {
         .task(id: file.picture) {
             image = Pictures.known(file)
             guard image == nil, file.hasThumb else { return }
-            let found = await Pictures.small(file)
+            let found = await Pictures.small(file, again: true)
             if !Task.isCancelled { withAnimation(.easeOut(duration: 0.15)) { image = found } }
         }
         .accessibilityHidden(true)

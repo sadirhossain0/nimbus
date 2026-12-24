@@ -235,7 +235,15 @@ public sealed class Thumb : Grid
         if (!IsVisible && IsLoaded) { skipped = true; return; }
         try
         {
-            if ((string?)await Engine.Ask("thumb", new { key = f.Id }) is not string path) return;
+            // The internet may have been away for a moment: it's asked for again after 5, 20 and 80 seconds, while it's in view.
+            string? path = null;
+            for (var wait = 5; path == null; wait *= 4)
+            {
+                try { if ((path = (string?)await Engine.Ask("thumb", new { key = f.Id })) == null) return; }
+                catch (Problem) when (wait <= 80) { await Task.Delay(TimeSpan.FromSeconds(wait)); }
+                if (path == null && File != f) return;
+                if (path == null && !IsVisible && IsLoaded) { skipped = true; return; }
+            }
             var image = await Task.Run(() =>
             {
                 var b = new BitmapImage();

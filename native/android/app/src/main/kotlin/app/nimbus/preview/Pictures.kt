@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import app.nimbus.core.Engine
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -28,11 +29,16 @@ object Pictures {
     private fun name(f: Item) = "${f.key} ${f.turn}"
     fun known(f: Item): ImageBitmap? = seen.get(name(f))?.asImageBitmap()
 
-    suspend fun small(f: Item): ImageBitmap? {
+    /** [again]: the internet may have been away for a moment: it's asked for again after 5, 20 and 80 seconds, while it's in view. */
+    suspend fun small(f: Item, again: Boolean = false): ImageBitmap? {
         known(f)?.let { return it }
         // Only for what stays in view: flicking past a thousand photos shouldn't fetch them all.
         delay(60)
-        val path = runCatching { Engine.ask("thumb", "key" to f.key) }.getOrNull() as? String ?: return null
+        var path: String? = null
+        for (wait in if (again) listOf(5, 20, 80, 0) else listOf(0)) {
+            try { path = Engine.ask("thumb", "key" to f.key) as? String; break } catch (e: CancellationException) { throw e } catch (e: Exception) { if (wait > 0) delay(wait * 1000L) }
+        }
+        if (path == null) return null
         val b = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) } ?: return null
         seen.put(name(f), b)
         return b.asImageBitmap()
@@ -68,5 +74,5 @@ object Pictures {
 
 @Composable
 fun smallPicture(f: Item): State<ImageBitmap?> = produceState(if (f.thumb) Pictures.known(f) else null, f.key, f.turn) {
-    value = if (f.thumb) Pictures.small(f) else null
+    value = if (f.thumb) Pictures.small(f, again = true) else null
 }

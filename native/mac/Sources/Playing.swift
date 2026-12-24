@@ -473,7 +473,7 @@ private struct Art: View {
             if let i = image ?? Pictures.known(file) { Image(nsImage: i).resizable().aspectRatio(contentMode: .fill) } else { Image(systemName: "music.note").font(.system(size: side * 0.42)).foregroundStyle(.pink) }
         }
         .frame(width: side, height: side).clipShape(RoundedRectangle(cornerRadius: side > 60 ? 10 : 6)).accessibilityHidden(true)
-        .task(id: file.key) { image = file.hasThumb ? await Pictures.small(file) : nil }
+        .task(id: file.key) { image = file.hasThumb ? await Pictures.small(file, again: true) : nil }
     }
 }
 
