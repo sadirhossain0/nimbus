@@ -24,10 +24,11 @@ echo "$LIKES" > "$HOME_DIR/config/app.nimbus.cloud.Preview/settings.json"
 # The tenth part has a folder to back up, and a drive.
 export NIMBUS_PICK="$HOME_DIR/Papers:$HOME_DIR/Drive"; mkdir -p "$HOME_DIR/Papers/Letters" "$HOME_DIR/Drive"
 echo "Dear Sam" > "$HOME_DIR/Papers/Letters/Sam.txt"; echo "1 kg apples" > "$HOME_DIR/Papers/Shopping.txt"
-# Parts of it crashed once and never again: where there's a debugger, it says where it was. Not in the parts where the app starts itself again.
-RUN=(); [ $HALF != 3 ] && [ $HALF != 11 ] && command -v gdb >/dev/null && RUN=(gdb -q -batch -ex "set debuginfod enabled off" -ex "handle SIGPIPE nostop noprint" -ex run -ex "thread apply all bt 30" --args)
-"${RUN[@]}" "$1" --demo > "$OUT/log-$LOOK-$HALF.txt" 2>&1 & APP=$!
-trap 'grep -A400 SIGSEGV "$OUT/log-$LOOK-$HALF.txt" || true; kill $APP 2>/dev/null || true; rm -rf "$HOME_DIR"' EXIT
+# Parts of it crashed once and never again: where Linux may leave a core file and there's a debugger, it says where it was.
+PROGRAM="$1"; ulimit -c unlimited 2>/dev/null || true
+"$1" --demo > "$OUT/log-$LOOK-$HALF.txt" 2>&1 & APP=$!
+crashed() { local C; C=$(ls /tmp/core.nimbus-linux.$APP 2>/dev/null) && command -v gdb >/dev/null && gdb -q -batch -ex "set debuginfod enabled off" -ex bt -ex "thread apply all bt 30" "$PROGRAM" "$C" 2>&1 | head -400; }
+trap 'crashed || true; kill $APP 2>/dev/null || true; rm -rf "$HOME_DIR"' EXIT
 shot() { sleep 1.3; import -window root "$OUT/$LOOK-$1.png"; }
 at() { for _ in $(seq 40); do xdotool search --onlyvisible --name "^$1" >/dev/null 2>&1 && return; kill -0 $APP; sleep 0.25; done; shot failed-$HALF; echo "FAILED: never got to \"$1\""; exit 1; }
 key() { xdotool key "$@"; sleep 0.8; }
