@@ -73,7 +73,7 @@ check(!!maybe("shell", "pidof", PKG), "it's still running");
 
 // Someone changes a setting: the next start doesn't bring the earlier one back.
 stop();
-inside("sed", "-i", `s/"theme": *"${note.prefs.s.theme}"/"theme":"dark"/`, "files/settings.json");
+inside("sed", "-i", `'s/"theme": *"${note.prefs.s.theme}"/"theme":"dark"/'`, "files/settings.json");
 check(kept("settings.json")?.theme === "dark", "(another theme is chosen)");
 start();
 await sleep(8000);
