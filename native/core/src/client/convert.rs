@@ -583,6 +583,34 @@ impl Client {
         lock(&self.streams).converted = None;
     }
 
+    /// How long a film is, if this app comes with something that can look into it.
+    pub async fn film_long(self: &Arc<Self>, key: &str) -> Option<f64> {
+        let program = program()?;
+        let url = self.stream(key).await.ok()?["url"].as_str()?.to_string();
+        let look = command(&program).args(input(&url)).stdout(Stdio::null()).stderr(Stdio::piped()).output();
+        let said = tokio::time::timeout(Duration::from_secs(40), look).await.ok()?.ok()?;
+        inside(&String::from_utf8_lossy(&said.stderr)).filter(|i| i.picture.is_some() && i.long > 0.0).map(|i| i.long)
+    }
+    /// `n` small RGB pictures of a film, a second apart, from `from` on; until `each` says no. False when they didn't all come.
+    pub async fn glances(self: &Arc<Self>, key: &str, from: f64, n: usize, (wide, high): (usize, usize), mut each: impl FnMut(&[u8]) -> bool) -> bool {
+        let Some(program) = program() else { return false };
+        let Ok(s) = self.stream(key).await else { return false };
+        let how = format!("fps=1,scale={wide}:{high}:flags=bilinear,format=rgb24");
+        let made = command(&program).args(["-loglevel", "error", "-ss", &from.to_string()]).args(input(s["url"].as_str().unwrap_or_default()))
+            .args(["-map", "0:v:0", "-an", "-sn", "-dn", "-frames:v", &n.to_string(), "-vf", &how, "-f", "rawvideo", "-"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+        let Some((mut child, mut out)) = made.ok().and_then(|mut c| { let o = c.stdout.take()?; Some((c, o)) }) else { return false };
+        let (mut px, mut got) = (vec![0; wide * high * 3], 0);
+        while got < n {
+            match tokio::time::timeout(Duration::from_secs(60), out.read_exact(&mut px)).await {
+                Ok(Ok(_)) if each(&px) => got += 1,
+                _ => break,
+            }
+        }
+        let _ = child.kill().await;
+        // The last second or two may have no picture of their own.
+        got + 3 >= n
+    }
+
     async fn film_cuts(&self, f: &CloudFile, long: f64) -> Option<Vec<f64>> {
         let size = f.size.max(0) as u64;
         let (at, tick) = table_at(&self.film_part(f, 0, size.min(256 << 10)).await?)?;
