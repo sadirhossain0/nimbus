@@ -179,11 +179,14 @@ photo() {
 adb shell mkdir -p /sdcard/DCIM/Camera; photo 3-home Beach; photo 4-folder Harbour
 # Backing up waits for Wi-Fi, which an emulator now and then loses.
 wifi() { adb shell dumpsys connectivity | grep "Active default network" >/dev/null && adb shell cmd wifi status | grep "Wifi is connected" >/dev/null; }
-adb shell svc wifi enable; for _ in $(seq 30); do wifi && break; adb shell cmd wifi connect-network AndroidWifi open >/dev/null 2>&1 || true; sleep 2; done
+online() { adb shell svc wifi enable; for _ in $(seq 30); do wifi && break; adb shell cmd wifi connect-network AndroidWifi open >/dev/null 2>&1 || true; sleep 2; done; }
+# What only shows once it's backed up. Lost Wi-Fi is brought back: that the app waits for it is right.
+backed() { for _ in 1 2 3; do for _ in $(seq 15); do [ -n "$(where "$1")" ] && return; sleep 1; done; wifi || online; done; see "$1"; }
+online
 tap "Menu"; tap "Settings"; see "Appearance"; down "Camera backup"; see "Back up this phone"; shot 61-camera-off
 tap "Back up this phone"; sleep 2; shot 62-camera-access; tap "Allow all"; see "Back up which photos"; shot 63-camera-which; tap "All of them"; sleep 2; [ -z "$(where 'Allow"')" ] || tap 'Allow"'
-see "Up to date"; shot 64-camera-on
-photo 5-photos Garden; sleep 8; see "3 files backed up"; shot 65-camera-by-itself
+backed "Up to date"; shot 64-camera-on
+photo 5-photos Garden; sleep 8; backed "3 files backed up"; shot 65-camera-by-itself
 adb shell input swipe 150 500 150 100 300; sleep 1; shot 66-camera-options; tap "Free up space"; see "Free up space on this phone?"; shot 67-camera-free; tap "Free all"; sleep 2; shot 68-camera-android-asks; tap 'Allow"'; sleep 3; shot 69-camera-freed
 [ -z "$(adb shell ls /sdcard/DCIM/Camera | grep png)" ] || fail "the photos are still on the phone"
 adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; see "Camera backup"; shot 70-home-camera
