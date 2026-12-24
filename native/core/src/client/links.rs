@@ -234,15 +234,19 @@ impl Client {
     }
 
     /// Writes the list, pins it where the bot reads it, and removes the one before, so the bot never reads an old one.
-    async fn links_write(&self, links: Vec<Link>) -> Res<()> {
+    /// `change` gets the list as it is by then, so two changes one after the other both count. False: nothing to write.
+    async fn links_write(&self, change: impl FnOnce(&mut Vec<Link>) -> Res<bool>) -> Res<()> {
         self.own_storage()?;
         let owner = self.tg.account().await.map(|a| a.name.split_whitespace().next().unwrap_or_default().chars().take(40).collect::<String>())?;
+        let _one = self.editing.lock().await;
+        let (mut links, _, old) = self.link_list();
+        if !change(&mut links)? {
+            return Ok(());
+        }
         let m: Meta = [("v", json!(1)), ("k", json!("links")), ("p", json!("/")), ("lk", json!(links)), ("o", json!(owner)), ("at", json!(edit::now()))].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
         if crate::config::META_TAG.len() + js::len(&Value::Object(m.clone()).to_string()) > MOST {
             return Err(other("That's more upload links than Nimbus can keep. Delete a few you don't use any more."));
         }
-        let _one = self.editing.lock().await;
-        let old = self.link_list().2;
         let item = self.tg.add_marker(&m).await?;
         let id = item.id;
         self.put(vec![item], vec![]);
@@ -305,40 +309,40 @@ impl Client {
         if !name.is_empty() && name != l.label() {
             l.n = Some(name);
         }
-        let mut all = self.link_list().0;
-        all.push(l.clone());
-        self.links_write(all).await?;
+        let new = l.clone();
+        self.links_write(|all| { all.push(new); Ok(true) }).await?;
         Ok(self.link_shown(&l, Some(&bot.username)))
     }
 
     /// Turns one on or off, or without `on` deletes it. What was sent already stays.
     pub async fn upload_link_set(&self, code: &str, on: Option<bool>) -> Res<Value> {
-        let mut all = self.link_list().0;
-        let Some(i) = all.iter().position(|l| l.c == code) else { return Err(other("That upload link is gone. It may have been deleted on another device.")) };
-        match on {
-            Some(on) => all[i].off = (!on).then_some(1),
-            None => drop(all.remove(i)),
-        }
-        self.links_write(all).await?;
+        self.links_write(|all| {
+            let i = all.iter().position(|l| l.c == code).ok_or_else(|| other("That upload link is gone. It may have been deleted on another device."))?;
+            match on {
+                Some(on) => all[i].off = (!on).then_some(1),
+                None => drop(all.remove(i)),
+            }
+            Ok(true)
+        }).await?;
         self.upload_links().await
     }
 
     /// Links into a folder that was renamed follow it.
     pub(super) async fn links_follow(&self, from: &str, to: &str) -> Res<()> {
-        let mut all = self.link_list().0;
-        let mut any = false;
-        for l in all.iter_mut().filter(|l| under(&l.p, from)) {
-            l.p = format!("{to}{}", &l.p[from.len()..]);
-            any = true;
+        if !self.link_list().0.iter().any(|l| under(&l.p, from)) {
+            return Ok(());
         }
-        if any { self.links_write(all).await } else { Ok(()) }
+        self.links_write(|all| {
+            all.iter_mut().filter(|l| under(&l.p, from)).for_each(|l| l.p = format!("{to}{}", &l.p[from.len()..]));
+            Ok(true)
+        }).await
     }
     /// Links into a folder that was deleted go too, so nobody fills it again.
     pub(super) async fn links_drop(&self, folder: &str) -> Res<()> {
-        let (all, ..) = self.link_list();
-        let n = all.len();
-        let left: Vec<Link> = all.into_iter().filter(|l| !under(&l.p, folder)).collect();
-        if left.len() < n { self.links_write(left).await } else { Ok(()) }
+        if !self.link_list().0.iter().any(|l| under(&l.p, folder)) {
+            return Ok(());
+        }
+        self.links_write(|all| { all.retain(|l| !under(&l.p, folder)); Ok(true) }).await
     }
 
     // ---- the bot ----------------------------------------------------------------------------------------
@@ -421,7 +425,7 @@ impl Client {
             return Ok(out.into());
         }
         if self.link_list().2.is_empty() {
-            self.links_write(vec![]).await?;
+            self.links_write(|_| Ok(true)).await?;
         }
         let want = self.link_list().1;
         match self.links_read(&bot.key, &channel, true).await {
