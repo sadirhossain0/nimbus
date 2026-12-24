@@ -113,6 +113,7 @@ Before the switch:
 - An Android release needs engines for x86_64 too (and x86 for Nimbus TV): the current app runs on those.
 - On a computer the earlier app's downloads stay on the disk. Something has to clear them.
 - KWallet isn't tried yet. If the password can't be read there, the person signs in once more.
+- The first release with the native apps needs the line `<!-- needs: glibc 2.39, macos 13 -->` in its text. The current app reads it (`src/core/updates.ts`) and doesn't offer that version to an older Linux or Mac, where it couldn't start. The app that reads the line also has to be out for a while first.
 - An AppImage of the current app that's left on the disk can still be opened beside the new one, with the same sign-in.
 
 Builds made with `NIMBUS_RELEASE=1` have the current app's name and place. On Windows the installer finds the current app, also in a folder someone chose, has its own uninstaller remove it as an update does, and puts the new one there (`windows/try-in-place.ps1`). The package for Ubuntu has the current one's name, `nimbus-desktop` or `nimbus-tv-desktop`, so it replaces it (`linux/try-in-place.sh`). The Mac app gets the current one's name and identifier (`VERSION=1.13.0 mac/build.sh`). Their own folders are never the ones the current app uses. The checks try Windows and Ubuntu over the newest release.

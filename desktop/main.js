@@ -641,6 +641,9 @@ async function latestAsset(kind) {
   const r = await res.json();
   const version = String(r.tag_name || "").replace(/^v/, "");
   if (!newer(version, app.getVersion())) throw new Error("This is already the newest version.");
+  // "<!-- needs: glibc 2.39 -->" in its text (src/core/updates.ts): one that can't start mustn't take this one's place.
+  const least = kind === "appimage" && /<!--\s*needs:[^>]*?glibc\s+([\d.]+)/i.exec(r.body || "")?.[1];
+  if (least && newer(least, systemVersion() || "0")) throw new Error("This version needs a newer Linux.");
   // One release can carry both apps (Nimbus-… and Nimbus-TV-… files): take this app's own.
   const tvFile = (n) => /(^|[-_ .])tv([-_ .]|$)/i.test(n);
   const assets = (r.assets || []).filter((a) => tvFile(a.name) === TV);
@@ -729,7 +732,19 @@ function restartApp() {
   app.quit();
 }
 
+/** The Mac's version, or the C library's on Linux. */
+function systemVersion() {
+  if (process.platform !== "linux") return process.getSystemVersion();
+  try {
+    process.report.excludeNetwork = true;
+    return process.report.getReport().header.glibcVersionRuntime || "";
+  } catch {
+    return "";
+  }
+}
+
 function updateIpc() {
+  ipcMain.handle("system", () => systemVersion());
   ipcMain.handle("update:can", () => !!updateKind());
   // Downloads and checks the full update in the background. Nothing interrupts: the page shows it's
   // ready, and it's installed when the app closes (Windows) or used from the next start (AppImage).
