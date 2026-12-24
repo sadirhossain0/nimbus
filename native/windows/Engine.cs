@@ -13,13 +13,20 @@ public sealed class Problem(string text, string code, bool signedOut = false) : 
     public bool SignedOut { get; } = signedOut;
 }
 
-/// <summary>The shared engine (native/core): JSON text in, JSON text out.</summary>
+/// <summary>The shared engine (native/core): JSON text in, JSON text out. Nimbus TV has its own around it, and this same file.</summary>
 public static class Engine
 {
+#if TV
+    [DllImport("nimbus_tv_core", EntryPoint = "nimbustv_call", CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr nimbus_call([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+    [DllImport("nimbus_tv_core", EntryPoint = "nimbustv_free", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void nimbus_free(IntPtr result);
+#else
     [DllImport("nimbus_core", CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr nimbus_call([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
     [DllImport("nimbus_core", CallingConvention = CallingConvention.Cdecl)]
     private static extern void nimbus_free(IntPtr result);
+#endif
 
     /// <summary>Asks away from the thread that draws. Answers what's under "ok".</summary>
     public static async Task<JsonNode?> Ask(string call, object? fields = null)
@@ -59,7 +66,12 @@ public static class Engine
 public static class Keep
 {
     /// <summary>Not the current app's folder: this one runs beside it.</summary>
-    public static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nimbus Preview");
+    public static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+#if TV
+        "Nimbus TV Preview");
+#else
+        "Nimbus Preview");
+#endif
     /// <summary>The engine's: the file list, pictures and opened files. It empties this on signing out.</summary>
     public static readonly string Cache = Path.Combine(Folder, "cache");
     private static readonly string File_ = Path.Combine(Folder, "sign-in.bin");
