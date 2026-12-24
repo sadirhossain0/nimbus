@@ -24,8 +24,8 @@ echo "$LIKES" > "$HOME_DIR/config/app.nimbus.cloud.Preview/settings.json"
 # The tenth part has a folder to back up, and a drive.
 export NIMBUS_PICK="$HOME_DIR/Papers:$HOME_DIR/Drive"; mkdir -p "$HOME_DIR/Papers/Letters" "$HOME_DIR/Drive"
 echo "Dear Sam" > "$HOME_DIR/Papers/Letters/Sam.txt"; echo "1 kg apples" > "$HOME_DIR/Papers/Shopping.txt"
-# The fifth part, with films and music, crashed once and never again: where there's a debugger, it says where it was.
-RUN=(); [ $HALF = 5 ] && command -v gdb >/dev/null && RUN=(gdb -q -batch -ex "set debuginfod enabled off" -ex "handle SIGPIPE nostop noprint" -ex run -ex "thread apply all bt 30" --args)
+# Parts of it crashed once and never again: where there's a debugger, it says where it was. Not in the parts where the app starts itself again.
+RUN=(); [ $HALF != 3 ] && [ $HALF != 11 ] && command -v gdb >/dev/null && RUN=(gdb -q -batch -ex "set debuginfod enabled off" -ex "handle SIGPIPE nostop noprint" -ex run -ex "thread apply all bt 30" --args)
 "${RUN[@]}" "$1" --demo > "$OUT/log-$LOOK-$HALF.txt" 2>&1 & APP=$!
 trap 'grep -A400 SIGSEGV "$OUT/log-$LOOK-$HALF.txt" || true; kill $APP 2>/dev/null || true; rm -rf "$HOME_DIR"' EXIT
 shot() { sleep 1.3; import -window root "$OUT/$LOOK-$1.png"; }
@@ -96,8 +96,13 @@ convert -size 900x1200 xc:'#4b3a2e' -fill '#dedacf' -draw 'polygon 180,144 738,2
 pages() {
   for N in 1 2 3; do
     xdotool mousemove 540 $1 click 1; at "Choose photos"; xdotool type "/"; sleep 1; key ctrl+a; xdotool type --delay $((60 * N * N)) "$HOME_DIR/page.jpg"; sleep 1; key shift+End; key Delete; key Return
-    for _ in $(seq 20); do xdotool search --onlyvisible --name "^Check the edges" >/dev/null 2>&1 && { sleep 1; return; }; sleep 0.25; done
-    key Escape
+    for T in $(seq 24); do
+      xdotool search --onlyvisible --name "^Check the edges" >/dev/null 2>&1 && { sleep 1; return; }
+      # The first Enter can go to the name it was completing.
+      [ $T = 10 ] && xdotool search --onlyvisible --name "^Choose photos" >/dev/null 2>&1 && key Return
+      sleep 0.25
+    done
+    key Escape Escape
   done
   at "Check the edges"
 }
