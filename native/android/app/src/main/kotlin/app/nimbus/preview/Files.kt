@@ -109,7 +109,7 @@ fun Files(m: Model, tiny: Boolean = false) {
                 {
                     val source = remember { MutableInteractionSource() }
                     val on = source.met()
-                    ExtendedFloatingActionButton({ Roll("New", on) }, { Icon(Icons.Default.Add, null, Modifier.turns(on, adding)) }, { adding = true }, interactionSource = source)
+                    ExtendedFloatingActionButton({ Roll("New", on) }, { Icon(Icons.Default.Add, "New", Modifier.turns(on, adding)) }, { adding = true }, interactionSource = source)
                 }
             },
             bottomBar = {
