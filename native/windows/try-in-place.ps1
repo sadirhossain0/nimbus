@@ -31,6 +31,9 @@ $kept = "$env:APPDATA\$Name\someone's.txt"
 New-Item -ItemType Directory -Force (Split-Path $kept) | Out-Null
 "kept" | Set-Content $kept
 
+# It starts at login, as the current app writes that down (desktop/tray.js).
+$logs = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+if ($Name -eq "Nimbus") { Set-ItemProperty $logs "electron.app.Nimbus" "`"$ran`" --hidden" }
 Start-Process $ran
 Wait "the current app didn't start" { Running $ran }
 Start-Sleep 8
@@ -59,6 +62,10 @@ if (!(Running $exe)) { throw "it closed by itself" }
 # Someone who pinned the earlier one has this one under the same icon.
 foreach ($l in $desk, "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\$Name.lnk") {
   Wait "$l isn't known as $id" { (New-Object -ComObject Shell.Application).Namespace((Split-Path $l)).ParseName((Split-Path $l -Leaf)).ExtendedProperty("System.AppUserModel.ID") -eq $id }
+}
+if ($Name -eq "Nimbus") {
+  $k = Get-Item $logs
+  if ($k.GetValue("electron.app.Nimbus") -or $k.GetValue($Name) -ne "`"$exe`" --hidden") { throw "it doesn't start at login as before: $($k.GetValueNames() -join ', ')" }
 }
 # It reads what the earlier one kept, and changes nothing there.
 $changed = Compare-Object $theirs (Theirs)

@@ -87,6 +87,16 @@ fn start_at_login(on: bool) -> std::io::Result<()> {
     std::fs::write(to, format!("[Desktop Entry]\nType=Application\nName={NAME}\nExec=\"{me}\" {HIDDEN}\nX-GNOME-Autostart-enabled=true\n"))
 }
 
+/// The app before this one has its own file for that, and where it points can be gone: it becomes this one's.
+fn from_earlier() {
+    let old = glib::user_config_dir().join("autostart/nimbus.desktop");
+    let Ok(said) = std::fs::read_to_string(&old) else { return };
+    // Turned off in the system's own list, it stays off.
+    if said.contains("X-GNOME-Autostart-enabled=false") || said.contains("Hidden=true") || start_at_login(true).is_ok() {
+        let _ = std::fs::remove_file(old);
+    }
+}
+
 /// One line about the backups, for the icon.
 fn line() -> String {
     let v = now(json!({ "call": "line" })).unwrap_or_default();
@@ -101,6 +111,9 @@ impl Ui {
         self.desk.keeps.get()
     }
     pub fn connect_running(self: &Rc<Self>) {
+        if crate::engine::IN_PLACE {
+            from_earlier();
+        }
         self.keep_running(crate::lock::setting("keepRunning"));
         let ui = Rc::downgrade(self);
         self.window.connect_close_request(move |w| {

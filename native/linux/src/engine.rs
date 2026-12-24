@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 
 /// Made to take the current app's place, or a Preview that runs beside it.
-const IN_PLACE: bool = match option_env!("NIMBUS_RELEASE") {
+pub const IN_PLACE: bool = match option_env!("NIMBUS_RELEASE") {
     Some(r) => !r.is_empty(),
     None => false,
 };
