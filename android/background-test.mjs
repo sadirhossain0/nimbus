@@ -29,6 +29,9 @@ const notes = () => {
 };
 const launch = () => adb("shell", "am", "start", "-W", "-n", `${PKG}/.MainActivity`);
 
+// On a new phone Google Play services soon restarts itself, and Android ends every app that's using its fonts at that
+// moment, as the web view does. That isn't what's tested here, and Nimbus doesn't need it.
+try { adb("shell", "pm", "disable-user", "--user", "0", "com.google.android.gms"); } catch (e) { console.log(`Play services stays on: ${e.message}`); }
 adb("install", "-r", "-g", apk);
 launch();
 let pid = "";
