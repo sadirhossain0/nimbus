@@ -55,7 +55,7 @@ extension Model {
         }
         let taken = plan.filter { $0["existing"] is String }
         if !taken.isEmpty, let window = Self.window {
-            let ask = NSAlert()
+            let ask = Logo.alert()
             ask.messageText = taken.count == 1 ? "“\(taken[0]["name"] as? String ?? "")” is already here" : "\(count(taken.count)) are already here"
             ask.informativeText = "Replacing keeps the ones that are here as earlier versions."
             for words in ["Replace", "Keep Both", "Cancel"] { ask.addButton(withTitle: words) }

@@ -37,6 +37,7 @@ struct NimbusApp: App {
             Main(model: model)
                 .frame(minWidth: 640, minHeight: 420)
                 .tint(model.wear.colour)
+                .modifier(LogoInDialogs())
                 .background(Grip())
                 .task {
                     // A photo, a film and what's asked have their own ways out.
@@ -81,7 +82,7 @@ struct NimbusApp: App {
                 ForEach(Place.views, id: \.view) { p in Button(p.title) { model.go(p) }.disabled(!model.ready) }
             }
         }
-        Settings { SettingsView(model: model) }
+        Settings { SettingsView(model: model).modifier(LogoInDialogs()) }
     }
 }
 

@@ -9,15 +9,31 @@ enum Logo {
     static func follow() {
         watching = NSApp.observe(\.effectiveAppearance, options: [.initial]) { _, _ in DispatchQueue.main.async { wear() } }
     }
+    /// For what's asked: the Mac puts the icon there that Nimbus was built with, whatever's in the Dock. Nothing: the Mac's own choice.
+    static func forDialogs(dark: Bool) -> NSImage? {
+        if #available(macOS 26, *), NSApp.appearance == nil { return nil }
+        return picture(dark: dark)
+    }
+    static func alert() -> NSAlert {
+        let a = NSAlert()
+        a.icon = forDialogs(dark: dark)
+        return a
+    }
+    private static var dark: Bool { NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
     private static func wear() {
         if #available(macOS 26, *), NSApp.appearance == nil {
             NSApp.applicationIconImage = nil
         } else {
-            NSApp.applicationIconImage = picture(dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+            NSApp.applicationIconImage = picture(dark: dark)
         }
     }
 }
 struct LogoView: View {
     @Environment(\.colorScheme) private var look
     var body: some View { Image(nsImage: Logo.picture(dark: look == .dark) ?? NSApp.applicationIconImage).resizable().accessibilityHidden(true) }
+}
+/// The same for what SwiftUI asks inside a view.
+struct LogoInDialogs: ViewModifier {
+    @Environment(\.colorScheme) private var look
+    func body(content: Content) -> some View { content.dialogIcon(Logo.forDialogs(dark: look == .dark).map { Image(nsImage: $0) }) }
 }

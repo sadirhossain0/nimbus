@@ -151,7 +151,7 @@ struct BackupSettings: View {
         }
     }
     private func move(_ b: Kept) async {
-        let a = NSAlert()
+        let a = Logo.alert()
         a.messageText = "Back up into"
         a.informativeText = "Where the files go in Nimbus. Folders inside are kept."
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
@@ -183,7 +183,7 @@ struct BackupSettings: View {
         return panel.runModal() == .OK ? panel.url?.path : nil
     }
     static func sure(_ title: String, _ words: String, _ yes: String) -> Bool {
-        let a = NSAlert()
+        let a = Logo.alert()
         (a.messageText, a.informativeText) = (title, words)
         a.addButton(withTitle: yes)
         a.addButton(withTitle: "Cancel")

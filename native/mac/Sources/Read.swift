@@ -128,7 +128,7 @@ final class Reader: ObservableObject {
 
     private func password(for title: String, wrong: Bool) -> String? {
         if let answer { return answer }
-        let ask = NSAlert(), field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 230, height: 24))
+        let ask = Logo.alert(), field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 230, height: 24))
         ask.messageText = title
         ask.informativeText = wrong ? "That password isn't right. Try again." : ""
         ask.accessoryView = field
