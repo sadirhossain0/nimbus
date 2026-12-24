@@ -11,7 +11,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Nimbus</RootNamespace>
-    <AssemblyName>Nimbus Preview</AssemblyName>
+    <!-- Set where it's built, for the engine too: this one takes the current app's place. -->
+    <AssemblyName Condition="'$(NIMBUS_RELEASE)' == ''">Nimbus Preview</AssemblyName>
+    <AssemblyName Condition="'$(NIMBUS_RELEASE)' != ''">Nimbus</AssemblyName>
+    <DefineConstants Condition="'$(NIMBUS_RELEASE)' != ''">$(DefineConstants);IN_PLACE</DefineConstants>
     <ApplicationIcon>nimbus-light.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Version>0.1.0</Version>

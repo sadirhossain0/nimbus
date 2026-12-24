@@ -23,7 +23,7 @@ public partial class App : Application
     {
         base.OnStartup(e);
         // The demo account runs beside the real one.
-        var name = e.Args.Contains("--demo") ? "Nimbus Preview demo" : "Nimbus Preview";
+        var name = e.Args.Contains("--demo") ? Me.Name + " demo" : Me.Name;
         only = new(true, name, out var first);
         var show = new EventWaitHandle(false, EventResetMode.AutoReset, name + " show");
         if (!first)
@@ -63,7 +63,7 @@ public partial class App : Application
 /// <summary>What Nimbus does besides its window: an icon by the clock that keeps it running with the window closed, and starting when someone logs in.</summary>
 public sealed class Desk
 {
-    private const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run", Name = "Nimbus Preview";
+    private const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run", Name = Me.Name;
     private const int Pressed = 0x8001;
     private readonly MainWindow main;
     private readonly int again = RegisterWindowMessage("TaskbarCreated");

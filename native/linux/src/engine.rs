@@ -3,8 +3,13 @@ use gtk::{gio, glib};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-/// Not the current app's: this one runs beside it.
-pub const ID: &str = "app.nimbus.cloud.Preview";
+/// Made to take the current app's place, or a Preview that runs beside it.
+const IN_PLACE: bool = match option_env!("NIMBUS_RELEASE") {
+    Some(r) => !r.is_empty(),
+    None => false,
+};
+pub const ID: &str = if IN_PLACE { "app.nimbus.cloud" } else { "app.nimbus.cloud.Preview" };
+pub const NAME: &str = if IN_PLACE { "Nimbus" } else { "Nimbus Preview" };
 
 pub struct Problem {
     pub text: String,

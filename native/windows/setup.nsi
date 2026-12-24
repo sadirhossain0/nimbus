@@ -32,6 +32,9 @@ VIAddVersionKey "LegalCopyright" "Nimbus"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+!ifdef OLD
+Var Old
+!endif
 Var Updated
 Var Again
 Function .onInit
@@ -46,6 +49,17 @@ Function .onInit
   ${IfNot} ${Errors}
     StrCpy $Again 1
   ${EndIf}
+!ifdef OLD
+  ; The app this one replaces: in its folder, unless someone chose another one.
+  ReadRegStr $Old HKCU "Software\${OLD}" "InstallLocation"
+  ${IfNot} ${FileExists} "$Old\Uninstall ${NAME}.exe"
+    StrCpy $Old ""
+  ${EndIf}
+  ${If} $Old != ""
+  ${AndIf} $INSTDIR == "$LOCALAPPDATA\Programs\${NAME}"
+    StrCpy $INSTDIR $Old
+  ${EndIf}
+!endif
   ClearErrors
 FunctionEnd
 
@@ -83,6 +97,19 @@ FunctionEnd
 
 Section
   Call Closed
+!ifdef OLD
+  ${If} $Old != ""
+    ; Its own uninstaller, as its updates run it: what the app kept stays, and so do the shortcuts. It has to work from where it is.
+    ExecWait '"$Old\Uninstall ${NAME}.exe" /S /KEEP_APP_DATA --updated /currentuser _?=$Old' $R4
+    ${If} ${FileExists} "$Old\resources\app.asar"
+      SetErrorLevel 2
+      Abort "The earlier ${NAME} couldn't be removed."
+    ${EndIf}
+    Delete "$Old\Uninstall ${NAME}.exe"
+    RMDir "$Old"
+    ClearErrors
+  ${EndIf}
+!endif
   SetOutPath "$INSTDIR"
   File /r "${FILES}\*.*"
   ${If} ${Errors}

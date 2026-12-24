@@ -475,11 +475,11 @@ pub fn report(note: &str, system: &str, language: &str) -> Value {
 /// `most`: how long the link may be.
 pub fn report_in(note: &str, system: &str, language: &str, most: usize) -> Value {
     let Made { app, repo, .. } = this();
-    let v = version();
+    let v = if crate::update::released() { version().to_string() } else { format!("Preview {}", version()) };
     let all = lock(&TROUBLES).1.clone();
     let note = note.trim();
     let first = all.front().map(|t| t.text.as_str()).or(note.lines().next()).filter(|l| !l.is_empty()).unwrap_or("Problem report");
-    let title = format!("{app} Preview {v}: {}", first.chars().take(90).collect::<String>());
+    let title = format!("{app} {v}: {}", first.chars().take(90).collect::<String>());
     let when = |t: &Trouble| chrono::DateTime::from_timestamp_millis(t.at).map(|d| d.format("%Y-%m-%d %H:%M UTC").to_string()).unwrap_or_default();
     let one = |t: &Trouble| format!("**{}**\n{} · {} · {}", t.text, t.code, t.during, when(t));
     let mut body = format!("### What happened\n{}\n\n### Error\n", if note.is_empty() { "_(Describe what you were doing and what went wrong.)_" } else { note });
@@ -488,7 +488,7 @@ pub fn report_in(note: &str, system: &str, language: &str, most: usize) -> Value
         body += &format!("\n\nEarlier:\n\n{}", all.iter().skip(1).map(one).collect::<Vec<_>>().join("\n\n"));
     }
     let os = match std::env::consts::OS { "android" => "Android", "windows" => "Windows", "macos" => "Mac", _ => "Linux" };
-    body += &format!("\n\n### Device\n- App: {app} Preview {v}, {os} ({})\n- System: {}\n- Language: {language}\n\n_The app takes names, numbers and addresses out of errors before this is written._", std::env::consts::ARCH, system);
+    body += &format!("\n\n### Device\n- App: {app} {v}, {os} ({})\n- System: {}\n- Language: {language}\n\n_The app takes names, numbers and addresses out of errors before this is written._", std::env::consts::ARCH, system);
     let url = |b: &str| format!("https://github.com/{repo}/issues/new?labels=bug&title={}&body={}", encoded(&title), encoded(b));
     let mut link = url(&body);
     let trimmed = link.len() > most;

@@ -62,16 +62,26 @@ public static class Engine
     }
 }
 
+/// <summary>A build made with NIMBUS_RELEASE takes the current app's place. Any other is a Preview, which runs beside it.</summary>
+public static class Me
+{
+#if TV
+    private const string App = "Nimbus TV";
+#else
+    private const string App = "Nimbus";
+#endif
+#if IN_PLACE
+    public const string Name = App;
+#else
+    public const string Name = App + " Preview";
+#endif
+}
+
 /// <summary>The sign-in, locked by Windows to this person's account on this computer.</summary>
 public static class Keep
 {
-    /// <summary>Not the current app's folder: this one runs beside it.</summary>
-    public static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-#if TV
-        "Nimbus TV Preview");
-#else
-        "Nimbus Preview");
-#endif
+    /// <summary>The earlier app's is in the roaming folder.</summary>
+    public static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Me.Name);
     /// <summary>The engine's: the file list, pictures and opened files. It empties this on signing out.</summary>
     public static readonly string Cache = Path.Combine(Folder, "cache");
     private static readonly string File_ = Path.Combine(Folder, "sign-in.bin");

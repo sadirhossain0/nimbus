@@ -1,6 +1,6 @@
 //! What Nimbus does on the desktop besides its window: it can keep running with the window closed, start when someone
 //! logs in, and show the files as a drive in the file manager.
-use crate::engine::{ask, now, text, ID};
+use crate::engine::{ask, now, text, ID, NAME};
 use crate::backup::when;
 use crate::window::Ui;
 use adw::prelude::*;
@@ -28,7 +28,7 @@ impl ksni::Tray for Icon {
         ID.into()
     }
     fn title(&self) -> String {
-        "Nimbus Preview".into()
+        NAME.into()
     }
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
         let Ok(p) = gtk::gdk_pixbuf::Pixbuf::from_read(crate::logo::bytes(self.dark)) else { return vec![] };
@@ -84,7 +84,7 @@ fn start_at_login(on: bool) -> std::io::Result<()> {
         c => vec![c],
     }).collect();
     std::fs::create_dir_all(to.parent().unwrap())?;
-    std::fs::write(to, format!("[Desktop Entry]\nType=Application\nName=Nimbus Preview\nExec=\"{me}\" {HIDDEN}\nX-GNOME-Autostart-enabled=true\n"))
+    std::fs::write(to, format!("[Desktop Entry]\nType=Application\nName={NAME}\nExec=\"{me}\" {HIDDEN}\nX-GNOME-Autostart-enabled=true\n"))
 }
 
 /// One line about the backups, for the icon.

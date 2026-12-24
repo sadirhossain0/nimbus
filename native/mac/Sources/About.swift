@@ -83,7 +83,7 @@ struct Newer {
 /// Settings, what's new, newer versions and "Report a Problem".
 extension Model {
     static var settingsFile: String {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("app.nimbus.cloud.preview/settings.json").path
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(Me.id + "/settings.json").path
     }
 
     /// The settings changed some other way.

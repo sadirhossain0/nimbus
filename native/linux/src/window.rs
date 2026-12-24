@@ -98,7 +98,7 @@ impl Ui {
         let gate = crate::lock::Gate::new();
         pages.add_named(&gate.all, Some("locked"));
         pages.add_named(&files.all, Some("files"));
-        let window = adw::ApplicationWindow::builder().application(app).title("Nimbus Preview").default_width(1080).default_height(720).width_request(360).height_request(300).content(&pages).build();
+        let window = adw::ApplicationWindow::builder().application(app).title(crate::engine::NAME).default_width(1080).default_height(720).width_request(360).height_request(300).content(&pages).build();
         files.fold_when_narrow(&window);
 
         let ui = Rc::new(Ui { window, pages, gate, form, form_page, plain, secret, next, other, step: Cell::new(Step::Phone), files, demo, newer: RefCell::default(), fetched: RefCell::default(), code, dots, scan: Cell::new(0), told_keyring: Cell::new(false), telling: Rc::default(), desk: Default::default() });
@@ -158,7 +158,7 @@ impl Ui {
         d.set_default_response(Some("ok"));
         d.set_close_response("ok");
         let clipboard = self.window.clipboard();
-        d.connect_response(Some("copy"), move |_, _| clipboard.set_text(&format!("{}\nNimbus Preview (Linux): {}", p.text, p.code)));
+        d.connect_response(Some("copy"), move |_, _| clipboard.set_text(&format!("{}\n{} (Linux): {}", p.text, crate::engine::NAME, p.code)));
         d.present(Some(&self.window));
     }
 

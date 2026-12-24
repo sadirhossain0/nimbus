@@ -30,6 +30,7 @@ public partial class MainWindow : Window
         try { Theme.Wear(Engine.Now("settings", new { at = Path.Combine(Keep.Folder, "settings.json") })!); }
         catch (Exception e) when (e is Problem or DllNotFoundException) { }
         InitializeComponent();
+        Title = Me.Name;
         Application.Current.MainWindow = this;
         Logo.Follow();
         // What nobody thought of is said, and the app goes on. Over and over, it's better gone.
@@ -120,7 +121,7 @@ public partial class MainWindow : Window
         };
         var ok = new Button { Content = "OK", MinWidth = 90, IsDefault = true, IsCancel = true };
         var copy = new Button { Content = "Copy details", Margin = new Thickness(0, 0, 8, 0) };
-        copy.Click += (_, _) => { try { Clipboard.SetText($"{p.Message}\nNimbus Preview (Windows {Environment.OSVersion.Version.Build}): {p.Code}"); } catch (System.Runtime.InteropServices.COMException) { } };
+        copy.Click += (_, _) => { try { Clipboard.SetText($"{p.Message}\n{Me.Name} (Windows {Environment.OSVersion.Version.Build}): {p.Code}"); } catch (System.Runtime.InteropServices.COMException) { } };
         ask.Content = new StackPanel
         {
             Margin = new Thickness(24), MaxWidth = 420,
