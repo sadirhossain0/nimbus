@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const REPO: &str = "sadirhossain0/nimbus";
+pub(crate) const REPO: &str = "sadirhossain0/nimbus";
 const APP: &str = "Nimbus";
 const NOTES: &str = include_str!("../../../RELEASE_NOTES.md");
 const HALF_A_DAY: i64 = 12 * 60 * 60 * 1000;
@@ -303,8 +303,26 @@ pub fn about(opened: bool) -> Value {
     json!({
         "version": v, "updated": updated, "notes": blocks(&section(NOTES, &v).unwrap_or_default()),
         "checked": s.checked, "due": s.auto_update && now() - s.checked > HALF_A_DAY,
-        "ask": format!("https://api.github.com/repos/{REPO}/releases?per_page=30"), "page": format!("https://github.com/{REPO}/releases"),
+        "ask": ask_url(), "page": format!("https://github.com/{REPO}/releases"),
     })
+}
+
+pub(crate) fn ask_url() -> String {
+    format!("https://api.github.com/repos/{REPO}/releases?per_page=30")
+}
+pub(crate) fn version_of(release: &Value) -> String {
+    release["tag_name"].as_str().unwrap_or_default().trim_start_matches('v').into()
+}
+/// The ones after this version, newest first.
+pub(crate) fn newer(all: &[Value]) -> Vec<&Value> {
+    let mine = numbers(&version());
+    let mut all: Vec<&Value> = all.iter().filter(|r| r["draft"] != true && r["prerelease"] != true && numbers(&version_of(r)) > mine).collect();
+    all.sort_by_key(|r| std::cmp::Reverse(numbers(&version_of(r))));
+    all
+}
+/// Older releases carried Nimbus TV's files too.
+pub(crate) fn for_tv(name: &str) -> bool {
+    name.split(['-', '_', ' ', '.']).any(|w| w == "tv")
 }
 
 /// Reads GitHub's answer to `ask`: whether there's a newer version, what's new in all since this one, and the file for this computer.
@@ -316,15 +334,12 @@ pub fn releases(answer: &str) -> Result<Value, String> {
     }
     let odd = || "GitHub's answer couldn't be read. Try again later.".to_string();
     let all: Vec<Value> = serde_json::from_str(answer).map_err(|_| odd())?;
-    let mine = version();
-    let of = |r: &Value| r["tag_name"].as_str().unwrap_or_default().trim_start_matches('v').to_string();
-    let mut all: Vec<&Value> = all.iter().filter(|r| r["draft"] != true && r["prerelease"] != true && numbers(&of(r)) > numbers(&mine)).collect();
-    all.sort_by_key(|r| std::cmp::Reverse(numbers(&of(r))));
+    let (all, of) = (newer(&all), version_of);
     let _ = set(None, Map::from_iter([("checked".to_string(), json!(now()))]));
     let Some(newest) = all.first() else { return Ok(json!({ "newer": false })) };
     let version = of(newest);
     let changes: Vec<Value> = all.iter().map(|r| json!({ "version": of(r), "date": r["published_at"].as_str().and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok()).map(|d| d.timestamp_millis()), "notes": blocks(&release_text(r["body"].as_str().unwrap_or_default(), &of(r))) })).collect();
-    Ok(json!({ "newer": true, "skipped": version == settings().skipped, "version": version, "changes": changes, "page": link(&newest["html_url"]), "download": file(&newest["assets"]) }))
+    Ok(json!({ "newer": true, "skipped": version == settings().skipped, "version": version, "changes": changes, "page": link(&newest["html_url"]), "download": file(&newest["assets"]), "installs": crate::update::can(), "quietly": crate::update::quietly() }))
 }
 /// Only this project's own addresses are ever opened.
 fn link(v: &Value) -> Option<&str> {
@@ -340,10 +355,8 @@ fn file(assets: &Value) -> Option<&str> {
         _ => &[".deb", ".appimage"],
     };
     let name = |a: &Value| a["name"].as_str().unwrap_or_default().to_lowercase();
-    // Older releases carried Nimbus TV's files too.
-    let tv = |n: &str| n.split(['-', '_', ' ', '.']).any(|w| w == "tv");
     let all = assets.as_array()?;
-    ends.iter().find_map(|end| all.iter().find(|a| name(a).ends_with(end) && !tv(&name(a))).and_then(|a| link(&a["browser_download_url"])))
+    ends.iter().find_map(|end| all.iter().find(|a| name(a).ends_with(end) && !for_tv(&name(a))).and_then(|a| link(&a["browser_download_url"])))
 }
 
 // ---- report a problem --------------------------------------------------------------------------

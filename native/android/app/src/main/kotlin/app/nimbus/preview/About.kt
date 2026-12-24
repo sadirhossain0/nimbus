@@ -91,6 +91,8 @@ class Newer(a: JSONObject) {
     class Change(val version: String, val day: String, val notes: List<Note>)
     val version: String = a.getString("version")
     val changes = a.getJSONArray("changes").map { c -> Change(c.getString("version"), if (c.isNull("date")) "" else DateFormat.getDateInstance(DateFormat.LONG).format(Date(c.getLong("date"))), notes(c.getJSONArray("notes"))) }
+    /** It can be fetched and installed here. */
+    val installs = a.getBoolean("installs")
     val at: String = if (a.isNull("download")) a.getString("page") else a.getString("download")
 }
 
@@ -159,7 +161,7 @@ private fun Notes(all: List<Note>) = Column(verticalArrangement = Arrangement.sp
 private fun NewerPage(m: Model, n: Newer) {
     val web = LocalUriHandler.current
     PageFrame("Nimbus ${n.version} is available", m, below = {
-        Button({ m.pages.removeLastOrNull(); runCatching { web.openUri(n.at) } }, Modifier.widthIn(max = 420.dp).fillMaxWidth()) { Text("Download") }
+        Button({ m.pages.removeLastOrNull(); if (n.installs) m.update() else runCatching { web.openUri(n.at) } }, Modifier.widthIn(max = 420.dp).fillMaxWidth()) { Text(if (n.installs) "Update" else "Download") }
         TextButton({ m.pages.removeLastOrNull(); m.skip(n.version) }) { Text("Skip this version") }
     }) {
         n.changes.forEach { c ->

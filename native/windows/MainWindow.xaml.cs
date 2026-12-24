@@ -518,6 +518,7 @@ public partial class MainWindow : Window
             await FilesPage.WhatsNew((await Engine.Ask("about"))!);
             Reply("22-newer", "");
             await FilesPage.ShowNewer();
+            await Shot("22b-ready");
             Reply("23-report", "It was slow");
             await FilesPage.Report();
             await Shot("24-green");

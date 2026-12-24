@@ -119,7 +119,7 @@ impl Ui {
             glib::ControlFlow::Continue
         });
     }
-    fn quit(&self) {
+    pub(crate) fn quit(&self) {
         self.desk.quits.set(true);
         if let Some(i) = self.desk.icon.take() {
             i.shutdown();

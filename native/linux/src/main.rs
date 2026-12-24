@@ -40,5 +40,7 @@ fn main() -> glib::ExitCode {
         ui.window.connect_destroy(move |_| { let _ = &keep; });
         ui.start();
     });
-    app.run_with_args::<&str>(&[])
+    let code = app.run_with_args::<&str>(&[]);
+    about::start_again();
+    code
 }

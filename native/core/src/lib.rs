@@ -18,4 +18,5 @@ pub mod session;
 pub mod smart;
 mod takeout;
 pub mod telegram;
+pub mod update;
 pub mod vault;

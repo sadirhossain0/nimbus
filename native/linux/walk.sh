@@ -182,9 +182,14 @@ if grep -E "CRITICAL|panicked" "$OUT/log-$LOOK-$HALF.txt"; then exit 1; fi
 echo "All screens done ($LOOK, half $HALF)"; exit 0
 elif [ $HALF = 3 ]; then
 shot 28-updated; key Escape; shot 29-newer-banner
+# The newer version is fetched, and "Restart" brings Nimbus back.
+xdotool mousemove 1000 64 click 1; sleep 0.8; shot 29a-newer; key Return; sleep 0.5; shot 29b-getting; sleep 3.5; shot 29c-ready
 key ctrl+comma; shot 30-settings; xdotool mousemove 655 349 click 1; sleep 0.5; shot 31-green; key Escape
 key ctrl+comma; for _ in 1 2 3 4 5 6 7 8 9 10; do xdotool click --repeat 8 5; done; xdotool mousemove 540 400 click --repeat 30 5; shot 32-settings-below; key Escape
 key F10; shot 33-menu; key Down Down Down Return; xdotool type "It was slow"; shot 34-report; key Escape
+sleep 0.8; xdotool mousemove 1000 64 click 1; sleep 2.5; kill -0 $APP 2>/dev/null && { shot failed; echo "It didn't restart"; exit 1; }
+APP=$(pgrep -n -u "$(id -u)" -f -- "^$1 --demo|/$(basename "$1") --demo") || { echo "It didn't come back"; exit 1; }
+at "(Nimbus Preview|Home)"; shot 35-restarted
 elif [ $HALF = 1 ]; then
 shot 3-home
 # The first folder card, and back again.

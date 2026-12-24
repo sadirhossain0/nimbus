@@ -13,6 +13,11 @@ public partial class App : Application
 {
     public const string Hidden = "--hidden";
     private Mutex? only;
+    /// <summary>A newer version, checked by the engine: it installs itself when this one closes.</summary>
+    public static string? Installer { get; set; }
+    /// <summary>"Restart" was pressed.</summary>
+    public static bool Again { get; set; }
+    private bool ending;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -31,9 +36,25 @@ public partial class App : Application
         }
         var w = new MainWindow();
         MainWindow = w;
-        SessionEnding += (_, _) => w.Desk.Quits = true;
+        SessionEnding += (_, _) => { w.Desk.Quits = true; ending = true; };
         ThreadPool.RegisterWaitForSingleObject(show, (_, _) => Dispatcher.InvokeAsync(w.Desk.Open), null, -1, false);
         if (e.Args.Contains(Hidden) && w.Desk.Keeps) w.StartHidden(); else w.Show();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        base.OnExit(e);
+        only?.Dispose();
+        // Not while Windows shuts down: it's still there the next time, and needn't be fetched again.
+        if (ending || Installer == null && !Again) return;
+        try
+        {
+            // The switches the current app uses: the same folder as before, no questions, and Nimbus after it if someone pressed "Restart".
+            System.Diagnostics.Process.Start(Installer != null
+                ? new System.Diagnostics.ProcessStartInfo(Installer, "--updated /S" + (Again ? " --force-run" : "")) { UseShellExecute = true }
+                : new(Environment.ProcessPath!, e.ApplicationExitCode == 0 && Environment.GetCommandLineArgs().Contains("--demo") ? "--demo" : ""));
+        }
+        catch (System.ComponentModel.Win32Exception) { }
     }
 
     [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(int process);
@@ -76,7 +97,7 @@ public sealed class Desk
         if (main.WindowState == WindowState.Minimized) main.WindowState = WindowState.Normal;
         main.Activate();
     }
-    private void Quit()
+    public void Quit()
     {
         Quits = true;
         Keep(false);

@@ -85,6 +85,8 @@ public partial class FilesPage
         ("Move to trash", "Delete"), ("Choose all", "Ctrl+A"), ("Tiles", "Ctrl+1"), ("List", "Ctrl+2"), ("Back", "Alt+Left"), ("Up to the folder around", "Alt+Up"), ("Refresh", "F5"), ("Settings", "Ctrl+,"),
     ];
     private JsonNode? newer;
+    /// <summary>The newest version, once it's here.</summary>
+    private string? fetched;
 
     /// <summary>Once the files are on screen: the notes after an update, and a look for a newer version twice a day.</summary>
     private void Opened()
@@ -99,7 +101,7 @@ public partial class FilesPage
             var a = (await Engine.Ask("about", new { opened = true }))!;
             if ((bool)a["updated"]! && !Main.Walking) await WhatsNew(a);
             // Nobody asked for this one, so a problem with it isn't shown.
-            if ((bool)a["due"]!) await LookForNewer(false);
+            if ((bool)a["due"]! && await LookForNewer(false) && (bool)newer!["quietly"]! && Newer.Visibility == Visibility.Visible) Fetched((await Engine.Ask("update"))!);
         }
         catch (Problem) { }
     }
@@ -121,6 +123,9 @@ public partial class FilesPage
         }
         newer = (await Engine.Ask("releases", new { answer }))!;
         var there = (bool)newer["newer"]!;
+        if (there && fetched == (string)newer["version"]!) return true;
+        fetched = null;
+        NewerButton.Content = "What's new";
         NewerText.Text = there ? $"Nimbus {newer["version"]} is available" : "";
         Newer.Visibility = there && (asked || !(bool)newer["skipped"]!) ? Visibility.Visible : Visibility.Collapsed;
         return there;
@@ -181,16 +186,32 @@ public partial class FilesPage
             body.Children.Add(Notes(c["notes"]));
         }
         var skip = new Button { Content = "Skip this version" };
-        var w = new Asking(Main, $"Nimbus {newer["version"]} is available", "", "Download", Scroll(body), skip, "Not now", 480);
+        var w = new Asking(Main, $"Nimbus {newer["version"]} is available", "", (bool)newer["installs"]! ? "Update" : "Download", Scroll(body), skip, "Not now", 480);
         skip.Click += async (_, _) =>
         {
             w.Close();
             await Set(new { skipped = (string?)newer["version"] });
             Newer.Visibility = Visibility.Collapsed;
         };
-        if (await Ask(w) && !Main.Walking) Web((string?)newer["download"] ?? (string)newer["page"]!);
+        if (!await Ask(w)) return;
+        if ((bool)newer["installs"]!) await Run("Getting the new version", async job => Fetched((await Engine.Ask("update", new { op = job.Op }))!));
+        else if (!Main.Walking) Web((string?)newer["download"] ?? (string)newer["page"]!);
     }
-    private async void OnNewer(object sender, RoutedEventArgs e) => await ShowNewer();
+    /// <summary>It's installed when Nimbus is closed; "Restart" does that at once.</summary>
+    private void Fetched(JsonNode a)
+    {
+        fetched = (string)a["version"]!;
+        App.Installer = (string?)a["file"];
+        NewerText.Text = $"Nimbus {fetched} is ready";
+        NewerButton.Content = "Restart";
+        Newer.Visibility = Visibility.Visible;
+    }
+    private async void OnNewer(object sender, RoutedEventArgs e)
+    {
+        if (fetched == null) { await ShowNewer(); return; }
+        App.Again = true;
+        Main.Desk.Quit();
+    }
 
     // ---- settings ----------------------------------------------------------------------------------
 
