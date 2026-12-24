@@ -98,7 +98,10 @@ impl Ui {
         for t in types {
             let (name, query) = (text(t, "name"), text(t, "query"));
             let badge = gtk::Label::builder().label(text(t, "badge")).css_classes(["badge".to_string(), format!("badge-{}", text(t, "colour").trim_start_matches('#'))]).build();
-            let b = gtk::Button::builder().child(&card(badge.upcast_ref(), &name, &count(t["files"].as_u64().unwrap_or(0)))).css_classes(["card"]).build();
+            let top = gtk::Box::builder().spacing(8).build();
+            top.append(&badge);
+            top.append(&crate::moves::relay());
+            let b = gtk::Button::builder().child(&card(top.upcast_ref(), &name, &count(t["files"].as_u64().unwrap_or(0)))).css_classes(["card"]).build();
             b.update_property(&[gtk::accessible::Property::Label(&name)]);
             let ui = Rc::downgrade(self);
             b.connect_clicked(move |_| if let Some(ui) = ui.upgrade() { ui.look_for(&query) });
@@ -134,17 +137,21 @@ impl Ui {
     fn home_actions(self: &Rc<Self>) {
         let row = gtk::Box::builder().homogeneous(true).spacing(8).margin_top(18).margin_bottom(6).build();
         let all: [(&str, &str, fn(&Rc<Ui>)); 5] = [
-            ("Upload", "document-send-symbolic", |ui| ui.pick(false)), ("New folder", "folder-new-symbolic", |ui| ui.ask_new_folder()), ("Private vault", "system-lock-screen-symbolic", |ui| ui.go(Place::view("vault"))),
+            ("Upload", "document-send-symbolic", |ui| ui.pick(false)), ("New folder", "list-add-symbolic", |ui| ui.ask_new_folder()), ("Private vault", "system-lock-screen-symbolic", |ui| ui.go(Place::view("vault"))),
             ("Telegram chats", "user-available-symbolic", |ui| ui.go(Place::view("chats"))), ("Shared spaces", "system-users-symbolic", |ui| ui.go(Place::view("spaces"))),
         ];
         for (i, (name, icon, act)) in all.into_iter().enumerate() {
             let b = {
                 let inside = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).build();
-                inside.append(&gtk::Image::from_icon_name(icon));
-                inside.append(&gtk::Label::builder().label(name).ellipsize(gtk::pango::EllipsizeMode::End).build());
-                gtk::Button::builder().child(&inside).build()
+                let sign = gtk::Image::from_icon_name(icon);
+                inside.append(&sign);
+                if i == 0 { inside.append(&crate::moves::roll(name)) } else { inside.append(&gtk::Label::builder().label(name).ellipsize(gtk::pango::EllipsizeMode::End).build()) }
+                let b = gtk::Button::builder().child(&inside).build();
+                b.update_property(&[gtk::accessible::Property::Label(name)]);
+                if i == 1 { crate::moves::plus(&b, &sign); b.connect_clicked(|b| crate::moves::pressed(b.upcast_ref())); }
+                b
             };
-            if i == 0 { b.add_css_class("suggested-action") }
+            b.add_css_class(if i == 0 { "suggested-action" } else { "traced" });
             b.add_css_class("home-action");
             let ui = Rc::downgrade(self);
             b.connect_clicked(move |_| if let Some(ui) = ui.upgrade() { act(&ui) });

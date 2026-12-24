@@ -30,6 +30,7 @@ public partial class MainWindow : Window
         try { Theme.Wear(Engine.Now("settings", new { at = Path.Combine(Keep.Folder, "settings.json") })!); }
         catch (Exception e) when (e is Problem or DllNotFoundException) { }
         InitializeComponent();
+        Moves.Boxes();
         FilesPage.Main = this;
         StateChanged += (_, _) => FilesPage.Away(WindowState == WindowState.Minimized);
         Microsoft.Win32.SystemEvents.SessionSwitch += (_, e) => Dispatcher.InvokeAsync(() => FilesPage.Away(e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock || WindowState == WindowState.Minimized));

@@ -111,6 +111,7 @@ extension Model {
                 return
             }
             if let wrong { throw wrong }
+            self.arrived(op, "Uploaded \(count(sent))")
             self.say(Said(words: "Uploaded \(count(sent))"))
         }
         sending -= 1

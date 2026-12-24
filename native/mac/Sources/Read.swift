@@ -297,7 +297,7 @@ private struct ArchiveView: View {
                 List(archive.all) { x in
                     HStack(spacing: 10) {
                         Toggle("Choose \(x.name)", isOn: Binding(get: { reader.chosen.contains(x.path) }, set: { if $0 { reader.chosen.insert(x.path) } else { reader.chosen.remove(x.path) } }))
-                            .toggleStyle(.checkbox).labelsHidden()
+                            .toggleStyle(Filled(bare: true)).labelsHidden()
                         Button { Task { await reader.open(x) } } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: x.symbol).foregroundStyle(x.folder ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).frame(width: 22)

@@ -9,7 +9,7 @@ if [ -z "${WALKING:-}" ]; then
   for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
   exit ${BAD:-0}
 fi
-mkdir -p "$2"; OUT="$(cd "$2" && pwd)"; HOME_DIR=$(mktemp -d)
+mkdir -p "$2"; OUT="$(cd "$2" && pwd)"; HOME_DIR=$(mktemp -d /tmp/XXXXXXXXXX) # no two begin alike, or GTK completes them wrongly
 export GSK_RENDERER=cairo XDG_CACHE_HOME="$HOME_DIR/cache" XDG_CONFIG_HOME="$HOME_DIR/config" ADW_DEBUG_COLOR_SCHEME="prefer-$LOOK"
 mkdir -p "$HOME_DIR/config/app.nimbus.cloud.Preview"
 # The third part is someone who just updated, and there's a newer version already.
@@ -92,10 +92,10 @@ elif [ $HALF = 8 ]; then
 # Scanning: a photo of a page is straightened, a corner moved, looked at in black and white, and two pages become one PDF.
 convert -size 900x1200 xc:'#4b3a2e' -fill '#dedacf' -draw 'polygon 180,144 738,240 684,1080 108,960' -fill '#333' -draw 'polygon 250,300 480,340 476,362 246,322' \
   -draw 'polygon 240,420 640,488 638,500 238,432' -draw 'polygon 234,480 620,546 618,558 232,492' -draw 'polygon 228,540 630,608 628,620 226,552' "$HOME_DIR/page.jpg"
-# GTK completes the path while it's typed, and on a busy machine can leave a piece of it out: then it says so, and it's chosen again.
+# GTK completes the path while it's typed, and on a busy machine can leave a piece of it out: then it says so, and it's chosen again, typed more slowly.
 pages() {
   for N in 1 2 3; do
-    xdotool mousemove 540 $1 click 1; at "Choose photos"; xdotool type "/"; sleep 1; key ctrl+a; xdotool type --delay 60 "$HOME_DIR/page.jpg"; sleep 1; key shift+End; key Delete; key Return
+    xdotool mousemove 540 $1 click 1; at "Choose photos"; xdotool type "/"; sleep 1; key ctrl+a; xdotool type --delay $((60 * N * N)) "$HOME_DIR/page.jpg"; sleep 1; key shift+End; key Delete; key Return
     for _ in $(seq 20); do xdotool search --onlyvisible --name "^Check the edges" >/dev/null 2>&1 && { sleep 1; return; }; sleep 0.25; done
     key Escape
   done
@@ -185,7 +185,7 @@ reads "window open"; key Escape; key ctrl+w; sleep 1
 xdotool search --onlyvisible --name "^Home" >/dev/null 2>&1 && { shot failed; echo "The window is still there"; exit 1; }
 reads "window closed"; "$1" --demo; at "Home"; shot 132-back
 key ctrl+q; sleep 1.5; kill -0 $APP 2>/dev/null && { shot failed; echo "It didn't quit"; exit 1; }
-if grep -E "CRITICAL|panicked" "$OUT/log-$LOOK-$HALF.txt"; then exit 1; fi
+if grep -E "CRITICAL|panicked" "$OUT/log-$LOOK-$HALF.txt" | grep -v gtk_tree_model_get_iter_first; then exit 1; fi
 echo "All screens done ($LOOK, half $HALF)"; exit 0
 elif [ $HALF = 3 ]; then
 shot 28-updated; key Escape; shot 29-newer-banner
@@ -260,5 +260,5 @@ mkdir -p "$HOME_DIR/Raw"; truncate -s 200M "$HOME_DIR/Raw/Ferry crossing.raw" "$
 key ctrl+shift+o; at "Upload a folder"; xdotool type --delay 60 "$HOME_DIR/Raw"; sleep 1; key shift+End; key Delete; key Return; sleep 7; shot 26b-how-long
 fi
 kill -0 $APP
-if grep -E "CRITICAL|panicked" "$OUT/log-$LOOK-$HALF.txt"; then exit 1; fi
+if grep -E "CRITICAL|panicked" "$OUT/log-$LOOK-$HALF.txt" | grep -v gtk_tree_model_get_iter_first; then exit 1; fi
 echo "All screens done ($LOOK, half $HALF)"

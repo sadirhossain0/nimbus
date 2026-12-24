@@ -187,7 +187,7 @@ private struct SpaceLine: View {
                     Text("Folders you keep together with other people. Everyone in a space sees what the others added. Each space is a Telegram group, so the people in it can see each other's Telegram names.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 10) {
-                        Button("New Shared Space…") { model.asking = .newSpace }
+                        Button { model.asking = .newSpace } label: { Plus(words: "New Shared Space…", open: model.asking != nil) }
                         TextField("Paste an invite link to join a space", text: $spaces.link).textFieldStyle(.roundedBorder).onSubmit { join() }
                         Button("Join") { join() }.disabled(spaces.link.trimmingCharacters(in: .whitespaces).isEmpty)
                     }

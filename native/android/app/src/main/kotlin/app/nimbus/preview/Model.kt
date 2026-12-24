@@ -87,6 +87,8 @@ class Transfer(val op: String, title: String) {
     var long by mutableStateOf(false)
     /** Not at once: files that are already on the phone open without anything flashing up. */
     var visible by mutableStateOf(false)
+    /** All of it is in Telegram: that's shown for a moment. */
+    var sent by mutableStateOf(false)
 }
 
 enum class After { Open, Share }
@@ -642,7 +644,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
             }
             val fine = guarded { work(t) }
             watch.cancel()
-            transfers.remove(t)
+            if (fine && t.sent && t.visible) viewModelScope.launch { delay(1100); transfers.remove(t) } else transfers.remove(t)
             // It took a while, and nobody is looking.
             if (!Going.shown && android.os.SystemClock.elapsedRealtime() - since > 10_000) Notices.finished(app, if (fine) "Finished" else "It didn't finish", (if (fine) said?.text else trouble?.text) ?: t.title)
         }
@@ -769,6 +771,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                 }
                 wrong?.let { throw it }
                 said = Said("Uploaded ${count(plan.size)}")
+                t.title = "Uploaded ${count(plan.size)}"; t.about = ""; t.sent = true
             } catch (e: Engine.Problem) {
                 if (e.code == "CANCELLED") said = Said("Upload stopped")
                 throw e

@@ -76,7 +76,7 @@ struct BackupSettings: View {
         Form {
             Section {
                 ForEach(list) { b in row(b) }
-                Button("Add Folder…") { if let to = Self.choose("Choose a folder to back up.", "Back Up") { send("backupAdd", ["path": to]) } }
+                Button { if let to = Self.choose("Choose a folder to back up.", "Back Up") { send("backupAdd", ["path": to]) } } label: { Plus(words: "Add Folder…", open: false) }
             } header: { Text("Folder backup") } footer: {
                 Text("Files in these folders are uploaded to Nimbus while it runs. New files are added, and a changed file becomes a new version. Deleting or moving files here changes nothing in Nimbus.").font(.caption).foregroundStyle(.secondary)
             }

@@ -7,6 +7,7 @@ mod desk;
 mod engine;
 mod files;
 mod items;
+mod moves;
 mod lock;
 mod window;
 

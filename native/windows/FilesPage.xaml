@@ -70,7 +70,7 @@
             </Button>
         </DataTemplate>
         <DataTemplate DataType="{x:Type local:FolderEntry}">
-            <local:Cell Margin="8">
+            <local:Cell Margin="8" Answers="Card">
                 <Border CornerRadius="7" Padding="16,14" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                     <StackPanel>
                         <TextBlock Text="&#xE8D5;" FontFamily="{StaticResource Icons}" FontSize="30" Foreground="{Binding Tint}" Margin="0,0,0,10" />
@@ -81,10 +81,11 @@
             </local:Cell>
         </DataTemplate>
         <DataTemplate DataType="{x:Type local:FileEntry}">
-            <local:Cell Margin="2" Padding="6">
+            <local:Cell Margin="2" Padding="6" Answers="Tile">
                 <StackPanel>
                     <local:Thumb File="{Binding}" Height="118" />
                     <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis" Margin="2,8,2,0" />
+                    <Border x:Name="Pen" Height="2" CornerRadius="1" Margin="2,0,2,-2" RenderTransformOrigin="0,0.5" Background="{DynamicResource AccentFillColorDefaultBrush}" IsHitTestVisible="False"><Border.RenderTransform><ScaleTransform ScaleX="0" /></Border.RenderTransform></Border>
                     <StackPanel Orientation="Horizontal" Margin="2,2,2,2">
                         <TextBlock Text="{Binding Star}" FontFamily="{StaticResource Icons}" FontSize="11" Foreground="#F2B538" VerticalAlignment="Center" Margin="{Binding StarRoom}" />
                         <TextBlock Text="{Binding About}" FontSize="12" Opacity="0.7" TextTrimming="CharacterEllipsis" />
@@ -93,7 +94,7 @@
             </local:Cell>
         </DataTemplate>
         <DataTemplate DataType="{x:Type local:FolderLine}">
-            <local:Cell DataContext="{Binding Entry}" Margin="2,1" Padding="8,7">
+            <local:Cell DataContext="{Binding Entry}" Margin="2,1" Padding="8,7" Answers="Line">
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="44" /><ColumnDefinition /><ColumnDefinition Width="110" /><ColumnDefinition Width="90" /></Grid.ColumnDefinitions>
                     <TextBlock Text="&#xE8D5;" FontFamily="{StaticResource Icons}" FontSize="22" Foreground="{Binding Tint}" Margin="4,0,0,0" VerticalAlignment="Center" Height="32" Padding="0,5" />
@@ -104,7 +105,7 @@
             </local:Cell>
         </DataTemplate>
         <DataTemplate DataType="{x:Type local:FileLine}">
-            <local:Cell DataContext="{Binding Entry}" Margin="2,1" Padding="8,7">
+            <local:Cell DataContext="{Binding Entry}" Margin="2,1" Padding="8,7" Answers="Line">
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="44" /><ColumnDefinition /><ColumnDefinition Width="110" /><ColumnDefinition Width="90" /></Grid.ColumnDefinitions>
                     <local:Thumb Small="True" Radius="4" Width="32" Height="32" HorizontalAlignment="Left" File="{Binding}" />
@@ -201,7 +202,7 @@
                         </Button.ContextMenu>
                     </Button>
                     <Button x:Name="Upload" DockPanel.Dock="Right" Style="{DynamicResource AccentButtonStyle}" ToolTip="Upload files to this folder (Ctrl+O)" AutomationProperties.Name="Upload" Click="OnUpload" VerticalAlignment="Center" Margin="8,0,0,0">
-                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE898;" FontFamily="{StaticResource Icons}" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center" /><TextBlock Text="Upload" /></StackPanel>
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE898;" FontFamily="{StaticResource Icons}" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center" /><ContentControl x:Name="UploadWords" Focusable="False" /></StackPanel>
                     </Button>
                     <Button x:Name="FolderButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8F4;" ToolTip="New folder (Ctrl+Shift+N)" AutomationProperties.Name="New folder" Click="OnNewFolder" />
                     <Button x:Name="PersonButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE712;" ToolTip="This person" AutomationProperties.Name="This person" Visibility="Collapsed" Click="OnPerson" />
@@ -263,13 +264,14 @@
                         <DataTemplate DataType="{x:Type local:Job}">
                             <Border Padding="24,10" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
                                 <DockPanel>
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="Cancel" AutomationProperties.Name="Cancel" Margin="12,0,0,0" Click="OnCancel" />
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="Cancel" AutomationProperties.Name="Cancel" Margin="12,0,0,0" Click="OnCancel" Visibility="{Binding Going, Converter={StaticResource Show}}" />
+                                    <TextBlock x:Name="Tick" DockPanel.Dock="Right" Text="&#xE73E;" FontFamily="{StaticResource Icons}" FontSize="20" Margin="12,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource SystemFillColorSuccessBrush}" Visibility="{Binding Sent, Converter={StaticResource Show}}" />
                                     <StackPanel VerticalAlignment="Center">
                                         <DockPanel Margin="0,0,0,6">
                                             <TextBlock DockPanel.Dock="Right" Text="{Binding About}" Margin="12,0,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                             <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
                                         </DockPanel>
-                                        <ProgressBar Maximum="1" Value="{Binding Part, Mode=OneWay}" AutomationProperties.Name="{Binding Title}" />
+                                        <ProgressBar Maximum="1" Value="{Binding Part, Mode=OneWay}" Visibility="{Binding Going, Converter={StaticResource Show}}" AutomationProperties.Name="{Binding Title}" />
                                     </StackPanel>
                                 </DockPanel>
                             </Border>

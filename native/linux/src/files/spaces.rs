@@ -105,8 +105,11 @@ impl Ui {
         s.page.append(&gtk::Label::builder().label("Folders you keep together with other people. Everyone in a space sees what the others added. Each space is a Telegram group, so the people in it can see each other's Telegram names.").xalign(0.0).wrap(true).css_classes(["dim-label"]).build());
         let ways = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).build();
         let new = adw::ActionRow::builder().title("New shared space").subtitle("You get a link to send to the people you want in it").activatable(true).action_name("win.space-new").build();
-        new.add_prefix(&gtk::Image::from_icon_name("list-add-symbolic"));
-        new.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        let plus = gtk::Image::from_icon_name("list-add-symbolic");
+        new.add_prefix(&plus);
+        crate::moves::plus(&new, &plus);
+        new.connect_activated(|r| crate::moves::pressed(r.upcast_ref()));
+        new.add_suffix(&crate::moves::relay());
         ways.append(&new);
         // It was in the list before this one.
         if let Some(old) = s.link.parent().and_downcast::<gtk::ListBox>() { old.remove(&s.link) }

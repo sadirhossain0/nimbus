@@ -166,6 +166,8 @@ struct Job: Identifiable {
     var batch: (before: Int64, whole: Int64)?
     /// Not at once: files that are already on the Mac open without anything flashing up.
     var visible = false
+    /// All of it is in Telegram: that's shown for a moment.
+    var sent = false
 }
 
 @MainActor
@@ -586,7 +588,7 @@ final class Model: ObservableObject {
                 var fields: [String: Any] = ["op": op]
                 if let b = jobs.first(where: { $0.id == op })?.batch { (fields["before"], fields["whole"]) = (b.before, b.whole) }
                 let p = try? await Engine.object("progress", fields)
-                guard !Task.isCancelled, let i = jobs.firstIndex(where: { $0.id == op }) else { continue }
+                guard !Task.isCancelled, let i = jobs.firstIndex(where: { $0.id == op }), !jobs[i].sent else { continue }
                 jobs[i].visible = true
                 if let words = p?["words"] as? String { jobs[i].about = words }
                 // macOS asks once whether Nimbus may say when something is done.
@@ -598,7 +600,13 @@ final class Model: ObservableObject {
         watch.cancel()
         // It took a while, and nobody is looking.
         if Date().timeIntervalSince(began) > 10, !demo { Notices.say(fine ? said?.words ?? "Finished: \(title)" : trouble?.text ?? "It didn't finish: \(title)") }
+        if fine, let i = jobs.firstIndex(where: { $0.id == op }), jobs[i].visible, jobs[i].sent { try? await Task.sleep(nanoseconds: 1_000_000_000) }
         jobs.removeAll { $0.id == op }
+    }
+    /// An upload is all there.
+    func arrived(_ op: String, _ title: String) {
+        guard let i = jobs.firstIndex(where: { $0.id == op }) else { return }
+        (jobs[i].title, jobs[i].about, jobs[i].sent) = (title, "", true)
     }
 
     func batch(_ op: String, _ before: Int64, _ whole: Int64) {

@@ -142,7 +142,7 @@ impl Ui {
             let _ = w.await;
         }
         let (sent, wrong) = (stored.get().0, wrong.take());
-        job.done(f);
+        if wrong.is_none() && sent > 0 { job.sent(f, &format!("Uploaded {}", count(sent as u64))) } else { job.done(f) }
         f.sending.set(f.sending.get() - 1);
         // The last one said is what's said outside the window: what went wrong, if anything did.
         if let Some(p) = wrong {

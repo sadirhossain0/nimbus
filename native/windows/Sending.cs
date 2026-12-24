@@ -75,7 +75,9 @@ public partial class FilesPage
             await Task.WhenAll(Enumerable.Range(0, Math.Min(atOnce, plan.Count)).Select(_ => Work()));
             if (wrong is { Code: "CANCELLED" }) { Toast("Upload stopped"); return; }
             if (wrong != null) throw wrong;
-            Toast($"Uploaded {Nimbus.Words.Count(sent)}");
+            job.Title = $"Uploaded {Nimbus.Words.Count(sent)}";
+            job.Up = true;
+            Toast(job.Title);
         });
         sending--;
         await LookForUnfinished();

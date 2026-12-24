@@ -1,6 +1,7 @@
 package app.nimbus.preview
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -124,7 +125,10 @@ internal fun SpacesPage(m: Model) {
         item("about") {
             Column(Modifier.padding(16.dp, 8.dp), Arrangement.spacedBy(12.dp)) {
                 Text("Folders you keep together with other people. Everyone in a space sees what the others added. Each space is a Telegram group, so the people in it can see each other's Telegram names.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                Button({ m.asking = Asking.NewSpace }) { Text("New shared space") }
+                val source = remember { MutableInteractionSource() }
+                Button({ m.asking = Asking.NewSpace }, interactionSource = source, contentPadding = ButtonDefaults.ButtonWithIconContentPadding) {
+                    Icon(Icons.Default.Add, null, Modifier.size(ButtonDefaults.IconSize).turns(source.met(), m.asking != null)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text("New shared space")
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(s.link, { s.link = it }, Modifier.weight(1f), label = { Text("Invite link") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { s.join() }))
                     FilledTonalButton({ s.join() }, enabled = s.link.isNotBlank()) { Text("Join") }

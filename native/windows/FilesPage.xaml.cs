@@ -72,6 +72,9 @@ public partial class FilesPage : UserControl
             x.IsVisibleChanged += (_, _) => Map.Cover(Viewing);
         }
         Jobs.ItemsSource = jobs;
+        var (rolls, go) = Moves.Roll("Upload", c => new TextBlock { Text = c });
+        UploadWords.Content = rolls;
+        Upload.Pointed(go);
         ConnectChats();
         ConnectSpaces();
         foreach (var (id, words) in Orders)
@@ -375,6 +378,7 @@ public partial class FilesPage : UserControl
     private void ShowSide(JsonNode over)
     {
         listingSide = true;
+        var (list, from) = (Side.ItemsSource, Side.SelectedIndex);
         var now = over["counts"]!.ToJsonString() + over["files"] + over["folders"]!.ToJsonString();
         if (now != side)
         {
@@ -394,6 +398,13 @@ public partial class FilesPage : UserControl
         }
         Side.SelectedItem = Side.Items.Cast<SideItem>().FirstOrDefault(i => i.Place == place || place.View == "person" && i.Place?.View == "people" || InChat && i.Place?.View == "chats" || InSpace && i.Place?.View == "spaces" || place.View is "duplicates" or "missing" && i.Place?.View == "storage");
         listingSide = false;
+        // (A list that's new has nothing it came from.)
+        if (list == Side.ItemsSource && from >= 0) Hopped(from);
+    }
+    private void Hopped(int from)
+    {
+        if (Side.SelectedIndex < 0 || Side.SelectedIndex == from || Side.ItemContainerGenerator.ContainerFromIndex(Side.SelectedIndex) is not ListBoxItem item) return;
+        if (item.Template.FindName("Mark", item) is FrameworkElement mark && item.Template.FindName("Sign", item) is FrameworkElement sign) Moves.Hop(mark, sign, Side.SelectedIndex > from);
     }
     private static string Words_(JsonNode over) => $"{Nimbus.Words.Size((long)over["bytes"]!)} · {Nimbus.Words.Count((int)over["files"]!)}";
 
@@ -455,8 +466,18 @@ public partial class FilesPage : UserControl
             else if (saidAt > began) Notice(SaidText.Text);
             else longAt = DateTime.UtcNow;
         }
-        jobs.Remove(job);
+        if (fine && job.Up && jobs.Contains(job)) Arrive(job); else jobs.Remove(job);
         await watch;
+    }
+
+    /// <summary>All of it is in Telegram: a tick for a moment, and it goes.</summary>
+    private async void Arrive(Job job)
+    {
+        (job.About, job.Sent) = ("", true);
+        Jobs.UpdateLayout();
+        if (Jobs.ItemContainerGenerator.ContainerFromItem(job) is DependencyObject row && Moves.Named<TextBlock>(row, "Tick") is { } tick) Moves.Sent(tick);
+        await Task.Delay(1100);
+        jobs.Remove(job);
     }
 
     private async Task<string> Fetch(FileEntry f, Job job)
@@ -579,7 +600,12 @@ public partial class FilesPage : UserControl
         e.Handled = true;
     }
 
-    private void OnSide(object sender, SelectionChangedEventArgs e) { if (!listingSide && Side.SelectedItem is SideItem { Place: Place p }) Go(p); }
+    private void OnSide(object sender, SelectionChangedEventArgs e)
+    {
+        if (listingSide || Side.SelectedItem is not SideItem { Place: Place p }) return;
+        if (e.RemovedItems is [SideItem was]) Hopped(Side.Items.IndexOf(was));
+        Go(p);
+    }
     private void OnBack(object sender, RoutedEventArgs e) => GoBack();
     private void OnLook(object sender, RoutedEventArgs e) => Look(!likes.Grid);
     private async void OnRefresh(object sender, RoutedEventArgs e)

@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.*
@@ -106,7 +107,7 @@ internal fun Home(m: Model, touch: Touch) {
                 "actions" -> wide("actions") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Action("Upload", painterResource(R.drawable.widget_upload), true) { pick.launch(arrayOf("*/*")) }
-                        Action("Folder", painterResource(R.drawable.ic_new_folder)) { m.asking = Asking.NewFolder("/") }
+                        Action("Folder", rememberVectorPainter(Icons.Default.Add), open = m.asking != null) { m.asking = Asking.NewFolder("/") }
                         Action("Vault", rememberVectorPainter(Icons.Default.Lock)) { touch.go(Place("vault")) }
                         Action("Chats", painterResource(R.drawable.ic_chats)) { touch.go(Place("chats")) }
                     }
@@ -127,12 +128,14 @@ private fun Greeting(title: String, status: String?, middle: Boolean) = Column(M
 }
 
 @Composable
-private fun RowScope.Action(name: String, icon: Painter, main: Boolean = false, act: () -> Unit) = Card(
-    act, Modifier.weight(1f), colors = CardDefaults.cardColors(if (main) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh),
-) {
-    Column(Modifier.fillMaxWidth().padding(4.dp, 14.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
-        Icon(icon, null, Modifier.size(24.dp))
-        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+private fun RowScope.Action(name: String, icon: Painter, main: Boolean = false, open: Boolean? = null, act: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val on = source.met()
+    Card(act, Modifier.weight(1f).traced(on && !main, CardDefaults.shape), interactionSource = source, colors = CardDefaults.cardColors(if (main) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Column(Modifier.fillMaxWidth().padding(4.dp, 14.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+            Icon(icon, null, if (open != null) Modifier.size(24.dp).turns(on, open) else Modifier.size(24.dp))
+            if (main) ProvideTextStyle(MaterialTheme.typography.labelLarge) { Roll(name, on) } else Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+        }
     }
 }
 
@@ -150,9 +153,15 @@ private fun RoomCard(r: Room, open: () -> Unit) = Card(open, colors = CardDefaul
 }
 
 @Composable
-private fun TypeCard(t: Front.Kind, open: () -> Unit) = Card(open, colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+private fun TypeCard(t: Front.Kind, open: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val on = source.met()
+    Card(open, Modifier.lifts(on), interactionSource = source, colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainerHigh)) { TypeWords(t, on) }
+}
+@Composable
+private fun TypeWords(t: Front.Kind, on: Boolean) {
     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-        Text(t.badge, Modifier.background(t.colour.copy(alpha = .16f), RoundedCornerShape(8.dp)).padding(8.dp, 9.dp), t.colour, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text(t.badge, Modifier.background(t.colour.copy(alpha = .16f), RoundedCornerShape(8.dp)).padding(8.dp, 9.dp), t.colour, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold); Relay(on) }
         Text(t.name, Modifier.padding(top = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
         Text(count(t.files), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
