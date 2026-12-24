@@ -28,6 +28,8 @@ final class Deck: ObservableObject {
     private var seen: [NSKeyValueObservation] = []
     private var kept = Date()
     private var closed = false
+    /// Where a jump goes that isn't done.
+    private var aim: Double?, jumping = false
 
     init(_ f: Item, _ answer: [String: Any], speed: Float, ended: @escaping @MainActor () -> Void) {
         (key, self.speed) = (f.key, speed)
@@ -67,7 +69,7 @@ final class Deck: ObservableObject {
         set(\.filling, item.status == .unknown || player.timeControlStatus == .waitingToPlayAtSpecifiedRate)
         set(\.broken, item.status == .failed)
         let t = player.currentTime().seconds
-        if t.isFinite { set(\.at, t) }
+        if aim == nil, t.isFinite { set(\.at, t) }
         if item.duration.isNumeric { set(\.long, item.duration.seconds) }
         if was && !on || on && Date().timeIntervalSince(kept) > 5 { keep(at, long) }
     }
@@ -82,7 +84,20 @@ final class Deck: ObservableObject {
     func jump(_ to: Double) {
         guard long > 0 else { return }
         at = min(max(0, to), max(0, long - 0.1))
-        player.seek(to: Self.time(at), toleranceBefore: .zero, toleranceAfter: .zero)
+        aim = at
+        chase()
+    }
+    /// One jump at a time: a second one while the first is under way can get lost. When it's there, on to the last place asked for.
+    private func chase() {
+        guard !closed, !jumping, let to = aim else { return }
+        jumping = true
+        player.seek(to: Self.time(to), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.jumping = false
+                if self.aim == to { self.aim = nil; self.look() } else { self.chase() }
+            }
+        }
     }
     /// Remembers where it is.
     private func keep(_ at: Double, _ of: Double) {
