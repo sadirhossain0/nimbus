@@ -9,6 +9,7 @@ mod files;
 mod items;
 mod moves;
 mod lock;
+mod logo;
 mod window;
 
 use adw::prelude::*;
@@ -21,6 +22,7 @@ fn main() -> glib::ExitCode {
     app.connect_startup(|app| {
         items::style();
         about::begin();
+        logo::begin();
         for (action, keys) in [
             ("win.search", &["<Ctrl>f"][..]), ("win.upload", &["<Ctrl>o"]), ("win.upload-folder", &["<Ctrl><Shift>o"]), ("win.filters", &["<Ctrl><Shift>f"]), ("win.details", &["<Alt>Return"]), ("win.new-folder", &["<Ctrl><Shift>n"]), ("win.refresh", &["<Ctrl>r"]), ("win.f5", &["F5"]), ("win.back", &["<Alt>Left"]), ("win.up", &["<Alt>Up"]), ("win.grid(true)", &["<Ctrl>1"]),
             ("win.grid(false)", &["<Ctrl>2"]), ("win.keys", &["<Ctrl>question"]), ("win.settings", &["<Ctrl>comma"]), ("window.close", &["<Ctrl>w"]), ("win.quit", &["<Ctrl>q"]),

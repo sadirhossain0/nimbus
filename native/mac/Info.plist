@@ -7,6 +7,8 @@
     <key>CFBundleName</key><string>Nimbus Preview</string>
     <key>CFBundleExecutable</key><string>Nimbus</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
+    <!-- macOS 26 and newer: the one that follows light, dark and the person's colour. -->
+    <key>CFBundleIconName</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1</string>
     <key>CFBundleVersion</key><string>1</string>

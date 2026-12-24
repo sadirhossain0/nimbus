@@ -471,6 +471,11 @@ impl Ui {
             v.job.take();
             v.wait.set_visible(false);
             let seen = picture.is_some();
+            // In a slideshow the one before is still there: the words are about this one.
+            if !seen && v.showing.get() {
+                v.canvas.whole();
+                v.canvas.show(items::seen(&e), 0);
+            }
             match (picture, r) {
                 (Some(t), _) => {
                     if v.showing.get() {

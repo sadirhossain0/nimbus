@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 final class Starting: NSObject, NSApplicationDelegate {
     static var appearance: NSAppearance?
-    func applicationWillFinishLaunching(_ notification: Notification) { NSApp.appearance = Self.appearance }
+    func applicationWillFinishLaunching(_ notification: Notification) { NSApp.appearance = Self.appearance; Logo.follow() }
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Started by the Mac at login: only the icon in the menu bar.
         let e = NSAppleEventManager.shared().currentAppleEvent
@@ -126,7 +126,7 @@ struct SignIn: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 72, height: 72).accessibilityHidden(true)
+            LogoView().frame(width: 80, height: 80)
             Text(words.title).font(.title2.bold())
             Text(words.about).foregroundStyle(.secondary).multilineTextAlignment(.center)
             if model.step == .qr {

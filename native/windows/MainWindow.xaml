@@ -1,5 +1,5 @@
 <Window x:Class="Nimbus.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Nimbus"
-        Title="Nimbus Preview" Icon="nimbus.ico" Width="1080" Height="720" MinWidth="640" MinHeight="420" WindowStartupLocation="CenterScreen">
+        Title="Nimbus Preview" Width="1080" Height="720" MinWidth="640" MinHeight="420" WindowStartupLocation="CenterScreen">
     <Grid>
         <ProgressBar x:Name="Loading" IsIndeterminate="True" Width="200" VerticalAlignment="Center" />
 

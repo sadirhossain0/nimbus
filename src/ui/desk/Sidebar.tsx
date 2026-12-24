@@ -9,6 +9,7 @@ import {
   VideocamRounded, WarningAmberRounded, PlaceRounded, ForumRounded,
 } from "@mui/icons-material";
 import { Box, CircularProgress, IconButton, ListItemIcon, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
+import { Logo } from "../Logo";
 import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { APP_NAME } from "../../config";
@@ -68,7 +69,7 @@ function Brand() {
       sx={{ all: "unset", boxSizing: "border-box", cursor: "pointer", display: "flex", alignItems: "center", gap: 1.25, px: 1.25, pt: 2, pb: 1.5, borderRadius: "9px",
         "& img": { transition: "transform .2s ease" }, "&:hover img": { transform: "rotate(-6deg) scale(1.06)" }, "&:active img": { transform: "scale(.92)" },
         "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } }}>
-      <Box component="img" src="./icon.svg" alt="" sx={{ width: 28, height: 28, borderRadius: "8px" }} />
+      <Logo sx={{ width: 28, height: 28, borderRadius: "8px" }} />
       <Typography fontWeight={800} fontSize={17} letterSpacing="-.01em">{APP_NAME}</Typography>
     </Box>
   );

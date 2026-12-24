@@ -5,7 +5,7 @@
 // The app is served from nimbus://app/ — a private, "secure" scheme with service-worker
 // support — so it keeps one stable origin (your login and library survive restarts)
 // and video streaming works exactly like in the browser.
-const { app, BrowserWindow, protocol, shell, ipcMain, Menu, dialog, net, safeStorage } = require("electron");
+const { app, BrowserWindow, protocol, shell, ipcMain, Menu, dialog, net, safeStorage, nativeTheme } = require("electron");
 const crypto = require("crypto");
 const fs = require("fs");
 const { spawn } = require("child_process");
@@ -48,6 +48,11 @@ if (!TV) app.commandLine.appendSwitch("disable-background-timer-throttling");
 if (!app.requestSingleInstanceLock()) app.quit();
 
 let win;
+/** Light or dark like the system. A page from before there were two only has the one. */
+function logo() {
+  const mine = path.join(WWW, `icon-${nativeTheme.shouldUseDarkColors ? "dark" : "light"}.png`);
+  return fs.existsSync(mine) ? mine : path.join(WWW, "icon-512.png");
+}
 let tray = null; // staying in the tray (tray.js), Nimbus only
 
 function createWindow(show = true) {
@@ -62,7 +67,7 @@ function createWindow(show = true) {
     backgroundColor: TV ? "#0b0a10" : "#0f1318",
     title: TITLE,
     autoHideMenuBar: true,
-    icon: path.join(WWW, "icon-512.png"),
+    icon: logo(),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true,
       additionalArguments: [...(MAC_INSET ? ["--nimbus-inset"] : []), ...(process.env.APPIMAGE ? ["--nimbus-appimage"] : []), ...(TV ? ["--nimbus-remote"] : ["--nimbus-backup"])],
@@ -836,10 +841,18 @@ app.whenReady().then(() => {
   }
   if (!TV) {
     tray = require("./tray").createTray({
-      app, ipcMain, title: TITLE, icon: path.join(WWW, "icon-512.png"),
+      app, ipcMain, title: TITLE, icon: logo,
       show: showWindow, restart: restartApp, updateReady: () => !!ready || !!ota.pending(),
     });
   }
+  // The logo is light or dark like the system. (The picture of the app where it's kept stays the same.)
+  const relogo = () => {
+    if (process.platform === "darwin") app.dock?.setIcon(logo());
+    else if (win && !win.isDestroyed()) win.setIcon(logo());
+    tray?.relogo();
+  };
+  nativeTheme.on("updated", relogo);
+  if (process.platform === "darwin") relogo();
   const hidden = !!tray?.startHidden();
   createWindow(!hidden);
   startWatchdog();

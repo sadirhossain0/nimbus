@@ -8,6 +8,7 @@ import {
   Badge, BottomNavigation, BottomNavigationAction, Box, CircularProgress, CssBaseline, Drawer, Fab, GlobalStyles, List, ListItemButton,
   ListItemIcon, ListItemText, ThemeProvider, Typography, useMediaQuery,
 } from "@mui/material";
+import { Logo } from "./ui/Logo";
 import { useEffect, useMemo, useRef } from "react";
 import { isAndroidApp, native } from "./core/android";
 import { createFolder, useLibrary } from "./core/library";
@@ -508,7 +509,7 @@ export function App() {
       {booting ? (
         <Box sx={{ minHeight: "100dvh", display: "grid", placeItems: "center", textAlign: "center" }}>
           <Box>
-            <Box component="img" src="./icon.svg" alt="" sx={{ width: 72, height: 72, borderRadius: 4 }} />
+            <Logo sx={{ width: 72, height: 72, borderRadius: 4 }} />
             <CircularProgress size={24} sx={{ display: "block", mx: "auto", mt: 2 }} />
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>Connecting…</Typography>
           </Box>

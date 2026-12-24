@@ -171,7 +171,7 @@ private fun SignIn(m: Model) {
         Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
     ) {
         Column(Modifier.widthIn(max = 420.dp), Arrangement.spacedBy(16.dp)) {
-            Image(painterResource(R.mipmap.ic_launcher_fg), null, Modifier.size(96.dp).align(Alignment.CenterHorizontally))
+            Logo(Modifier.size(96.dp).align(Alignment.CenterHorizontally))
             Text(title, style = MaterialTheme.typography.headlineSmall)
             Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (m.step == Step.Qr) {

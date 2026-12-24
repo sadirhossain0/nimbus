@@ -305,7 +305,13 @@ impl Client {
             let _ = std::fs::remove_dir_all(&room);
             return Err(e);
         }
-        let Some(folder) = folder else { self.still_open(&f)?; return Ok(json!({ "paths": out })) };
+        let Some(folder) = folder else {
+            self.still_open(&f)?;
+            if self.of_others(&f) {
+                warned(&out);
+            }
+            return Ok(json!({ "paths": out }));
+        };
         let stem = f.name.rsplit_once('.').map_or(f.name.as_str(), |n| n.0);
         let base = format!("{}/{stem}", folder.trim_end_matches('/'));
         let mut done = Ok(json!(wanted.len()));

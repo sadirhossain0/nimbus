@@ -30,6 +30,8 @@ public partial class MainWindow : Window
         try { Theme.Wear(Engine.Now("settings", new { at = Path.Combine(Keep.Folder, "settings.json") })!); }
         catch (Exception e) when (e is Problem or DllNotFoundException) { }
         InitializeComponent();
+        Application.Current.MainWindow = this;
+        Logo.Follow();
         // What nobody thought of is said, and the app goes on. Over and over, it's better gone.
         var unexpected = 0;
         Application.Current.DispatcherUnhandledException += (_, e) =>
@@ -338,6 +340,7 @@ public partial class MainWindow : Window
             {
                 dark = now;
                 Application.Current.ThemeMode = dark ? ThemeMode.Dark : ThemeMode.Light;
+                Logo.Wear();
                 var look = dark ? "dark" : "light";
                 await Shot($"3-home-{look}");
                 FilesPage.Go(camera);

@@ -628,7 +628,7 @@ impl Client {
         let part = beside(to);
         let done = op.or_cancelled(self.fetch(&f, &part, op)).await.and_then(|()| std::fs::rename(&part, to).map_err(|e| disk(&e)));
         if done.is_ok() && self.of_others(&f) {
-            warned(to);
+            warned(&[to]);
         }
         if done.is_err() {
             let _ = std::fs::remove_file(&part);
@@ -659,7 +659,7 @@ impl Client {
             }
             done?;
             if self.of_others(f) {
-                warned(&to);
+                warned(&[&to]);
             }
             before += f.size.max(0) as u64;
             op.done.store(before, Relaxed);
@@ -725,16 +725,16 @@ impl Client {
 /// Notes on a file that it came from the internet, as browsers do: Windows and macOS then ask before it runs as a program.
 /// A disk that can't keep such notes has the file all the same.
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(unused_variables))]
-fn warned(at: &Path) {
+fn warned(all: &[impl AsRef<Path>]) {
     #[cfg(windows)]
-    {
-        let mut note = at.as_os_str().to_owned();
+    for at in all {
+        let mut note = at.as_ref().as_os_str().to_owned();
         note.push(":Zone.Identifier");
         let _ = std::fs::write(note, "[ZoneTransfer]\r\nZoneId=3\r\n");
     }
     #[cfg(target_os = "macos")]
-    {
-        let _ = std::process::Command::new("/usr/bin/xattr").arg("-w").arg("com.apple.quarantine").arg(format!("0081;{:x};Nimbus;", edit::now() / 1000)).arg(at).status();
+    for some in all.chunks(200) {
+        let _ = std::process::Command::new("/usr/bin/xattr").arg("-w").arg("com.apple.quarantine").arg(format!("0081;{:x};Nimbus;", edit::now() / 1000)).args(some.iter().map(AsRef::as_ref)).status();
     }
 }
 

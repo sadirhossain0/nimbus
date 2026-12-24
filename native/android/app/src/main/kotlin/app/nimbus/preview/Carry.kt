@@ -74,17 +74,23 @@ class Carry(private val m: Model) {
     fun read(files: List<Uri>) = m.later {
         reading = true
         m.guarded {
-            val all = withContext(Dispatchers.IO) { JSONArray(files.map { opened(m.app, it) }) }
+            val all = withContext(Dispatchers.IO) { opened(m.app, files) }
             Engine.ask("takeoutRead", "files" to all)
         }
         look()
         reading = false
     }
-    private fun opened(c: Context, at: Uri): JSONObject {
-        val name = c.contentResolver.query(at, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "The ZIP file"
-        // The engine takes the open file over, and closes it.
-        val fd = try { c.contentResolver.openFileDescriptor(at, "r")?.detachFd() } catch (e: Exception) { null }
-        return JSONObject().put("name", name).put("fd", fd ?: throw Engine.Problem("$name can't be opened.", "FILE", false))
+    private fun opened(c: Context, files: List<Uri>): JSONArray {
+        val open = files.map { at ->
+            val name = runCatching { c.contentResolver.query(at, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull()
+            (name ?: "The ZIP file") to runCatching { c.contentResolver.openFileDescriptor(at, "r") }.getOrNull()
+        }
+        open.firstOrNull { it.second == null }?.let { bad ->
+            open.forEach { it.second?.close() }
+            throw Engine.Problem("${bad.first} can't be opened.", "FILE", false)
+        }
+        // The engine takes the open files over, and closes them.
+        return JSONArray(open.map { (name, file) -> JSONObject().put("name", name).put("fd", file!!.detachFd()) })
     }
 
     // ---- signing in with the other account -----------------------------------------------------

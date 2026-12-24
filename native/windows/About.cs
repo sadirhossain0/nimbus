@@ -43,6 +43,7 @@ public static class Theme
         Put(Softer, () => Brush((string)mine!["fill"]!, 0.9));
         Put(On, () => Brushes.White);
         Put(["AccentTextFillColorPrimaryBrush"], () => Brush((string)mine![IsDark(app.ThemeMode) ? "dark" : "light"]!));
+        Logo.Wear();
     }
 
     public static bool Dark => IsDark(Application.Current.ThemeMode);

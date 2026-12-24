@@ -1,4 +1,5 @@
 //! The window: starting, signing in and out, and problems. The files themselves are in files.rs.
+use crate::logo;
 use crate::engine::{ask, cache, keep, simple, text, Problem};
 use crate::files::Files;
 use crate::items;
@@ -86,9 +87,7 @@ impl Ui {
         }
         let form_page = adw::StatusPage::builder().child(&adw::Clamp::builder().maximum_size(420).child(&column).build()).build();
         // The app's own icon, from the program itself: this version isn't installed anywhere the system would find it.
-        if let Ok(t) = gtk::gdk::Texture::from_bytes(&glib::Bytes::from_static(include_bytes!("../../../public/icon-192.png"))) {
-            form_page.set_paintable(Some(&t));
-        }
+        form_page.set_paintable(logo::picture(logo::dark()).as_ref());
         let sign_in = adw::ToolbarView::builder().content(&form_page).build();
         sign_in.add_top_bar(&adw::HeaderBar::builder().show_title(false).build());
 
@@ -115,6 +114,13 @@ impl Ui {
         ui.connect_lock();
         ui.follow_backups();
         ui.connect_running();
+        logo::wear(&ui.window, logo::dark());
+        let me = Rc::downgrade(&ui);
+        adw::StyleManager::default().connect_dark_notify(move |_| if let Some(ui) = me.upgrade() {
+            logo::wear(&ui.window, logo::dark());
+            ui.form_page.set_paintable(logo::picture(logo::dark()).as_ref());
+            ui.relogo();
+        });
         ui
     }
 

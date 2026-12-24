@@ -16,10 +16,22 @@ done
 lipo -create build/Nimbus-* -output "$APP/Contents/MacOS/Nimbus"
 cp Info.plist "$APP/Contents/"
 for s in 16 32 128 256 512; do
-  sips -z $s $s ../../public/icon-512.png --out "build/icon.iconset/icon_${s}x${s}.png" >/dev/null
-  [ $s = 512 ] || sips -z $((s*2)) $((s*2)) ../../public/icon-512.png --out "build/icon.iconset/icon_${s}x${s}@2x.png" >/dev/null
+  sips -z $s $s logo/logo-light.png --out "build/icon.iconset/icon_${s}x${s}.png" >/dev/null
+  sips -z $((s*2)) $((s*2)) logo/logo-light.png --out "build/icon.iconset/icon_${s}x${s}@2x.png" >/dev/null
 done
 iconutil -c icns build/icon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
+cp logo/logo-{light,dark}.png "$APP/Contents/Resources/"
+# From macOS 26 on the system draws the icon itself: light, dark, clear or in the person's colour. Only Xcode 26 and newer can prepare that.
+xcode=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode.app 2>/dev/null | head -1 || true)
+if [ "$(DEVELOPER_DIR="$xcode" xcrun actool --version 2>/dev/null | grep -A1 short-bundle-version | grep -oE '[0-9]+' | head -1)" -ge 26 ] 2>/dev/null; then
+  mkdir -p build/car
+  DEVELOPER_DIR="$xcode" xcrun actool AppIcon.icon --compile build/car --app-icon AppIcon --include-all-app-icons --output-partial-info-plist build/icon.plist --output-format human-readable-text \
+    --notices --warnings --errors --enable-on-demand-resources NO --development-region en --target-device mac --platform macosx --minimum-deployment-target 26.0
+  cp build/car/Assets.car "$APP/Contents/Resources/"
+  DEVELOPER_DIR="$xcode" xcrun assetutil --info build/car/Assets.car | grep -E '"(Name|Appearance|AssetType)"' | sort | uniq -c | head -40
+else
+  echo "No Xcode 26 here: macOS 26 and newer will show the plain icon."
+fi
 # The converter for films a Mac can't play: a program of its own, beside the app's parts.
 node ../../desktop/fetch-engine.cjs mac-arm64 mac-x64
 lipo -create ../../desktop/engine/mac-{arm64,x64}/ffmpeg -output "$APP/Contents/Resources/ffmpeg"

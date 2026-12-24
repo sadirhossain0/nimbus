@@ -126,18 +126,31 @@ public sealed class Desk
             // A window that's never shown, only to hear what's pressed.
             ear = new(new HwndSourceParameters("Nimbus icon") { WindowStyle = 0, Width = 0, Height = 0 });
             ear.AddHook(Hear);
-            // The program's own icon has this number.
-            picture = LoadImage(GetModuleHandle(null), 32512, 1, GetSystemMetrics(49), GetSystemMetrics(50), 0);
+            Wear();
             Tell(0);
+            Logo.Changed += Rewear;
             look = new() { Interval = TimeSpan.FromSeconds(5) };
             look.Tick += async (_, _) => await Look();
             look.Start();
         }
     }
+    private void Wear()
+    {
+        var before = picture;
+        picture = Logo.Small(GetSystemMetrics(49));
+        if (before != IntPtr.Zero) Logo.DestroyIcon(before);
+    }
+    private void Rewear()
+    {
+        if (ear == null) return;
+        Wear();
+        Tell(1);
+    }
     private void Hide()
     {
         if (ear != null)
         {
+            Logo.Changed -= Rewear;
             Tell(2);
             look?.Stop();
             ear.Dispose();
