@@ -164,7 +164,7 @@ fn encoder(all: &str, soft: bool) -> &'static [&'static str] {
     if cfg!(target_os = "macos") && !soft && has("h264_videotoolbox") {
         &["-c:v", "h264_videotoolbox", "-b:v", "6M", "-realtime", "0", "-allow_sw", "1"]
     } else if has("libx264") {
-        &["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-profile:v", "high"]
+        &["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-profile:v", "high", "-sc_threshold", "0"]
     } else {
         &["-c:v", "h264_mf", "-b:v", "6M"]
     }
@@ -404,7 +404,8 @@ impl Converted {
             a.extend(["-c:v", "copy", "-bsf:v", "h264_mp4toannexb"].map(Into::into));
         } else {
             a.extend(encoder(&self.encoders, soft).iter().map(|s| s.to_string()));
-            a.extend(["-pix_fmt", "yuv420p", "-vf", "yadif=deint=interlaced,scale='trunc(iw*sar/2)*2':ih,setsar=1,scale='trunc(min(1920,iw)/2)*2':-2", "-bf", "0", "-force_key_frames"].map(Into::into));
+            // Key frames only where they're asked for: a piece is cut at the first one near its place.
+            a.extend(["-pix_fmt", "yuv420p", "-g", "600", "-vf", "yadif=deint=interlaced,scale='trunc(iw*sar/2)*2':ih,setsar=1,scale='trunc(min(1920,iw)/2)*2':-2", "-bf", "0", "-force_key_frames"].map(Into::into));
             a.push(format!("expr:gte(t,n_forced*{PIECE})"));
         }
         a.extend(["-c:a", "aac", "-b:a", "192k", "-ac", "2", "-af"].map(Into::into));
