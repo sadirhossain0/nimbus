@@ -25,7 +25,8 @@ public sealed class Asking : Window
     public Asking(Window owner, string title, string about, string yes, UIElement? body = null, UIElement? extra = null, string? no = "Cancel", double wide = 380)
     {
         (Title, Owner, SizeToContent, ResizeMode, WindowStartupLocation, ShowInTaskbar) = (title, owner, SizeToContent.WidthAndHeight, ResizeMode.NoResize, WindowStartupLocation.CenterOwner, false);
-        Yes = new Button { Content = yes, MinWidth = 90, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        // One line under a letter would be its key.
+        Yes = new Button { Content = yes.Replace("_", "__"), MinWidth = 90, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
         Yes.SetResourceReference(StyleProperty, "AccentButtonStyle");
         Yes.Click += (_, _) => Finish();
         // Without a second button, Escape presses this one.
@@ -353,7 +354,7 @@ public partial class FilesPage
         var row = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         foreach (var t in known.Where(t => !one || !files[0].Tags.Contains(t)).Take(12))
         {
-            var b = new Button { Content = "#" + t, FontSize = 12, Padding = new Thickness(8, 3, 8, 4), Margin = new Thickness(0, 0, 6, 6) };
+            var b = new Button { Content = new TextBlock { Text = "#" + t }, FontSize = 12, Padding = new Thickness(8, 3, 8, 4), Margin = new Thickness(0, 0, 6, 6) };
             b.Click += (_, _) =>
             {
                 tags.Text = (tags.Text.TrimEnd() + " " + t).TrimStart() + " ";

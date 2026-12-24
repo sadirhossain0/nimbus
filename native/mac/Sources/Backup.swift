@@ -76,7 +76,7 @@ struct BackupSettings: View {
         Form {
             Section {
                 ForEach(list) { b in row(b) }
-                Button("Add Folder…") { if let to = Self.choose("Choose a folder to back up.", "Back Up") { send("backupAdd", ["path": to]) } }
+                Button { if let to = Self.choose("Choose a folder to back up.", "Back Up") { send("backupAdd", ["path": to]) } } label: { Plus(words: "Add Folder…", open: false) }
             } header: { Text("Folder backup") } footer: {
                 Text("Files in these folders are uploaded to Nimbus while it runs. New files are added, and a changed file becomes a new version. Deleting or moving files here changes nothing in Nimbus.").font(.caption).foregroundStyle(.secondary)
             }
@@ -151,7 +151,7 @@ struct BackupSettings: View {
         }
     }
     private func move(_ b: Kept) async {
-        let a = NSAlert()
+        let a = Logo.alert()
         a.messageText = "Back up into"
         a.informativeText = "Where the files go in Nimbus. Folders inside are kept."
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
@@ -183,7 +183,7 @@ struct BackupSettings: View {
         return panel.runModal() == .OK ? panel.url?.path : nil
     }
     static func sure(_ title: String, _ words: String, _ yes: String) -> Bool {
-        let a = NSAlert()
+        let a = Logo.alert()
         (a.messageText, a.informativeText) = (title, words)
         a.addButton(withTitle: yes)
         a.addButton(withTitle: "Cancel")

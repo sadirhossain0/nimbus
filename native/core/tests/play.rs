@@ -83,6 +83,10 @@ fn films_and_music_play_without_downloading() {
     stop(&film, 21.5, 45.0);
     assert_eq!(from(&film), Value::Null);
     assert_eq!(ok(json!({ "call": "queue", "count": 3, "index": 2, "step": "next" })), 0);
+    let left = |of, n: usize| ok(json!({ "call": "notSent", "of": of, "all": vec![json!({ "name": "a.txt", "text": "Locked." }); n] }));
+    assert_eq!(left(1, 1), "Locked.");
+    assert_eq!(left(9, 1), "1 of 9 files couldn't be uploaded.\n\na.txt: Locked.");
+    assert!(left(9, 7).as_str().unwrap().ends_with("a.txt: Locked.\nand 2 more"));
 
     // After signing out the address is dead.
     ok(json!({ "call": "signOut" }));

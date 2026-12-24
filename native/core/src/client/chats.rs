@@ -264,14 +264,14 @@ impl Client {
         let c = self.talk(chat).await?;
         let topics = self.topics_of(&c).await;
         let same = |s: &Shown| s.chat == chat && s.kind == kind && s.query == query && s.topic == topic;
-        let before = {
+        let (before, end) = {
             let s = &lock(&self.chats).shown;
-            if more && same(s) { s.next } else { None }
+            if more && same(s) { (s.next, s.next.is_none()) } else { (None, false) }
         };
         let mut files = vec![];
         let (mut at, mut count) = (before, None);
         // Where people mostly talk, one page can be without any file.
-        for turn in 0..10 {
+        for turn in if end { 0..0 } else { 0..10 } {
             let page = self.tg.talk_files(chat, c.forum, Wanted { kind, query, topic, before: at, limit: if kind == Of::All { BATCH } else { PAGE } }).await?;
             files.extend(as_files(page.files));
             at = page.next;
@@ -285,7 +285,9 @@ impl Client {
         }
         let mut all = lock(&self.chats);
         all.files.extend(files.iter().map(|f| (f.0.key.clone(), f.0.clone())));
-        if before.is_none() {
+        if end {
+            // Asked twice for the last page: it's all there.
+        } else if before.is_none() {
             all.shown = Shown { chat: chat.into(), kind, query: query.into(), topic, files, next: at, count };
         } else if same(&all.shown) && all.shown.next == before {
             all.shown.files.extend(files);

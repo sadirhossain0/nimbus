@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -97,7 +98,7 @@ fun Files(m: Model, tiny: Boolean = false) {
 
     Row(Modifier.fillMaxSize()) {
         if (wide) NavigationRail {
-            tabs.forEachIndexed { i, t -> NavigationRailItem(i == at, { m.tab(t.to) }, { Icon(t.icon(), null) }, label = { Text(t.name) }) }
+            tabs.forEachIndexed { i, t -> NavigationRailItem(i == at, { m.tab(t.to) }, { Icon(t.icon(), null, Modifier.hops(i == at)) }, label = { Text(t.name) }) }
         }
         Scaffold(
             Modifier.weight(1f),
@@ -105,14 +106,18 @@ fun Files(m: Model, tiny: Boolean = false) {
             snackbarHost = { if (m.viewing == null && m.reader.levels.isEmpty()) SnackbarHost(snack, Modifier.imePadding()) },
             floatingActionButton = {
                 if (m.loaded && m.query == null && m.chosen.isEmpty() && (m.place.view in listOf("home", "folder") || m.place.view == "space" && m.spaces.now?.add == true || m.place.view == "vault" && m.vault == "open"))
-                    ExtendedFloatingActionButton({ Text("New") }, { Icon(Icons.Default.Add, "New") }, { adding = true })
+                {
+                    val source = remember { MutableInteractionSource() }
+                    val on = source.met()
+                    ExtendedFloatingActionButton({ Roll("New", on) }, { Icon(Icons.Default.Add, "New", Modifier.turns(on, adding)) }, { adding = true }, interactionSource = source)
+                }
             },
             bottomBar = {
                 Column {
                     Transfers(m, last = wide && m.music.deck == null)
                     MusicBar(m, last = wide)
                     if (!wide) NavigationBar {
-                        tabs.forEachIndexed { i, t -> NavigationBarItem(i == at, { m.tab(t.to) }, { Icon(t.icon(), null) }, label = { Text(t.name) }) }
+                        tabs.forEachIndexed { i, t -> NavigationBarItem(i == at, { m.tab(t.to) }, { Icon(t.icon(), null, Modifier.hops(i == at)) }, label = { Text(t.name) }) }
                     }
                 }
             },
@@ -346,9 +351,9 @@ private fun Transfers(m: Model, last: Boolean) {
                             Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                             if (t.about.isNotEmpty()) Text(t.about, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             val part = t.part
-                            if (part == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else LinearProgressIndicator({ part }, Modifier.fillMaxWidth())
+                            if (t.sent) Unit else if (part == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else LinearProgressIndicator({ part }, Modifier.fillMaxWidth())
                         }
-                        IconButton({ m.cancel(t) }) { Icon(Icons.Default.Close, "Cancel") }
+                        if (t.sent) Arrived() else IconButton({ m.cancel(t) }) { Icon(Icons.Default.Close, "Cancel") }
                     }
                 }
                 if (!may && going.any { it.long }) TextButton({ ask.launch(permission) }, Modifier.padding(start = 4.dp)) { Text("Tell me when it's done") }
@@ -492,32 +497,46 @@ private fun staysOnTop(shown: Any): LazyGridState {
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-private fun Modifier.press(f: Item, touch: Touch) = combinedClickable(onLongClickLabel = "Choose", onLongClick = { touch.hold(f) }, onClick = { touch.open(f) })
+@Composable
+private fun Modifier.press(f: Item, touch: Touch, source: MutableInteractionSource? = null) = combinedClickable(source, LocalIndication.current, onLongClickLabel = "Choose", onLongClick = { touch.hold(f) }, onClick = { touch.open(f) })
 @OptIn(ExperimentalFoundationApi::class)
-private fun Modifier.press(d: Folder, touch: Touch) = combinedClickable(onLongClickLabel = "More", onLongClick = { touch.folder(d) }, onClick = { touch.go(placeAt(d.path)) })
+@Composable
+private fun Modifier.press(d: Folder, touch: Touch, source: MutableInteractionSource? = null) = combinedClickable(source, LocalIndication.current, onLongClickLabel = "More", onLongClick = { touch.folder(d) }, onClick = { touch.go(placeAt(d.path)) })
 
 /** A tick over what's chosen. */
 @Composable
 private fun Mark(f: Item, touch: Touch, what: @Composable () -> Unit) = Box {
     what()
-    if (f.key in touch.chosen()) Box(Modifier.matchParentSize().clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = .45f)), Alignment.Center) {
+    if (f.key in touch.chosen()) Filling(Modifier.matchParentSize(), MaterialTheme.colorScheme.primary.copy(alpha = .45f), RoundedCornerShape(8.dp)) {
         Icon(Icons.Default.CheckCircle, "Chosen", tint = MaterialTheme.colorScheme.onPrimary)
     }
 }
 
 @Composable
-internal fun FolderCard(d: Folder, touch: Touch) = Card(Modifier.clip(CardDefaults.shape).press(d, touch)) {
+internal fun FolderCard(d: Folder, touch: Touch) {
+    val source = remember { MutableInteractionSource() }
+    val on = source.met()
+    Card(Modifier.lifts(on).clip(CardDefaults.shape).press(d, touch, source)) { FolderWords(d, on) }
+}
+@Composable
+private fun FolderWords(d: Folder, on: Boolean) {
     Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(2.dp)) {
         Icon(painterResource(R.drawable.ic_folder), null, Modifier.size(36.dp), tint(d))
         Spacer(Modifier.height(4.dp))
-        Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+        Text(d.name, Modifier.penned(on), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
         Text("${count(d.files)} · ${size(d.bytes)}", maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
-internal fun Tile(f: Item, touch: Touch) = Column(Modifier.clip(RoundedCornerShape(12.dp)).press(f, touch)) {
-    Mark(f, touch) { Picture(f, Modifier.fillMaxWidth().aspectRatio(4 / 3f).clip(RoundedCornerShape(12.dp))) }
+internal fun Tile(f: Item, touch: Touch) {
+    val source = remember { MutableInteractionSource() }
+    val on = source.met()
+    Column(Modifier.clip(RoundedCornerShape(12.dp)).press(f, touch, source)) { TileWords(f, touch, on) }
+}
+@Composable
+private fun ColumnScope.TileWords(f: Item, touch: Touch, on: Boolean) {
+    Mark(f, touch) { Picture(f, Modifier.brackets(on).fillMaxWidth().aspectRatio(4 / 3f).clip(RoundedCornerShape(12.dp))) }
     Column(Modifier.padding(4.dp, 6.dp)) {
         Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
         Text(about(f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

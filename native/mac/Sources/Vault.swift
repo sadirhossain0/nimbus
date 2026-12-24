@@ -10,7 +10,7 @@ private func longEnough(_ t: [String]) -> Bool { t[0].count >= 8 && t[0] == t[1]
 final class Secret: NSObject, NSTextFieldDelegate {
     /// The one that's open. The walk through the app types into it.
     static private(set) var now: Secret?
-    private let alert = NSAlert(), fits: ([String]) -> Bool, fields: [NSSecureTextField]
+    private let alert = Logo.alert(), fits: ([String]) -> Bool, fields: [NSSecureTextField]
     private var words: [String] { fields.map(\.stringValue) }
 
     private init(_ title: String, _ about: String, _ names: [String], _ yes: String, _ fits: @escaping ([String]) -> Bool) {

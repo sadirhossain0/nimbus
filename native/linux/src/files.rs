@@ -166,7 +166,7 @@ fn heading(t: &str) -> gtk::Label {
 impl Files {
     pub fn new() -> Files {
         // The side list
-        let side = gtk::ListBox::builder().css_classes(["navigation-sidebar"]).build();
+        let side = gtk::ListBox::builder().css_classes(["navigation-sidebar", "places"]).build();
         let account = adw::WindowTitle::new("Nimbus", "");
         let total = gtk::Label::builder().xalign(0.0).css_classes(["caption", "dim-label"]).hexpand(true).build();
         let busy = gtk::Spinner::new();
@@ -202,7 +202,7 @@ impl Files {
         ways.append(Some("Upload a folder…"), Some("win.upload-folder"));
         ways.append(Some("Scan a document…"), Some("win.scan"));
         ways.append(Some("Paste"), Some("win.paste"));
-        let upload = adw::SplitButton::builder().child(&adw::ButtonContent::builder().icon_name("document-send-symbolic").label("Upload").build()).tooltip_text("Upload files to this folder (Ctrl+O)").dropdown_tooltip("More ways to upload").menu_model(&ways).css_classes(["suggested-action"]).build();
+        let upload = adw::SplitButton::builder().child(&crate::moves::rolling("document-send-symbolic", "Upload")).tooltip_text("Upload files to this folder (Ctrl+O)").dropdown_tooltip("More ways to upload").menu_model(&ways).css_classes(["suggested-action"]).build();
         let new_folder = icon_button("folder-new-symbolic", "New folder (Ctrl+Shift+N)");
         new_folder.set_action_name(Some("win.new-folder"));
         let bar = adw::HeaderBar::builder().title_widget(&title).build();
@@ -245,7 +245,7 @@ impl Files {
         let selection = gtk::MultiSelection::new(Some(store.clone()));
         let grid = gtk::GridView::builder().enable_rubberband(true).model(&selection).factory(&items::factory(true, places.clone(), open_menu(&menu)))
             .min_columns(2).max_columns(12).margin_start(12).margin_end(12).margin_top(6).margin_bottom(12).build();
-        let lines = gtk::ListView::builder().enable_rubberband(true).model(&selection).factory(&items::factory(false, places.clone(), open_menu(&menu)))
+        let lines = gtk::ListView::builder().css_classes(["files"]).enable_rubberband(true).model(&selection).factory(&items::factory(false, places.clone(), open_menu(&menu)))
             .margin_start(12).margin_end(12).margin_top(6).margin_bottom(12).build();
         let scroll = |w: &gtk::Widget| gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(w).build();
         let (grid_at, lines_at) = (scroll(grid.upcast_ref()), scroll(lines.upcast_ref()));
@@ -576,7 +576,7 @@ impl Ui {
         self.window.set_title(Some(&title));
         f.back.set_visible(!f.before.borrow().is_empty());
         let at = f.side_places.borrow().iter().position(|x| *x == *p || person && x.view == "people" || matches!(p.view.as_str(), "duplicates" | "missing") && x.view == "storage" || p.chat().is_some() && x.view == "chats" || p.view == "space" && x.view == "spaces");
-        f.side.select_row(at.and_then(|i| f.side.row_at_index(i as i32)).as_ref());
+        crate::moves::hop(&f.side, at.and_then(|i| f.side.row_at_index(i as i32)).as_ref());
     }
     /// After a viewer: the keys are for the files again. Only something on screen may have them, or typing doesn't search.
     fn focus_files(&self) {
@@ -1025,6 +1025,8 @@ pub(crate) struct Job {
     pub(crate) op: String,
     row: gtk::Box,
     title: gtk::Label,
+    texts: gtk::Box,
+    cancel: gtk::Button,
     going: Rc<Cell<bool>>,
     /// Of several files, the bytes of those before this one, and of all of them.
     batch: Rc<Cell<(u64, Option<u64>)>>,
@@ -1070,7 +1072,22 @@ impl Job {
                 glib::timeout_future(Duration::from_millis(200)).await;
             }
         });
-        Job { op, row, title, going, batch, began: Instant::now() }
+        Job { op, row, title, texts, cancel, going, batch, began: Instant::now() }
+    }
+    /// It's all in Telegram: a tick is there for a moment, where it could be stopped.
+    pub(crate) fn sent(&self, f: &Files, words: &str) {
+        if !self.row.is_visible() { return self.done(f) }
+        self.going.set(false);
+        if self.began.elapsed() > Duration::from_secs(10) { f.long.set(Some(Instant::now())) }
+        self.title.set_label(words);
+        if let Some(b) = self.texts.last_child() { b.set_visible(false) }
+        self.row.remove(&self.cancel);
+        self.row.append(&gtk::Image::builder().icon_name("object-select-symbolic").pixel_size(20).margin_end(8).css_classes(["sent"]).build());
+        let (row, jobs, at) = (self.row.clone(), f.jobs.clone(), f.jobs_at.clone());
+        glib::timeout_add_local_once(Duration::from_millis(1100), move || {
+            jobs.remove(&row);
+            at.set_reveal_child(jobs.first_child().is_some());
+        });
     }
     pub(crate) fn done(&self, f: &Files) {
         self.going.set(false);

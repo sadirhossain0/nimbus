@@ -89,6 +89,8 @@ class Going : Service() {
             if (wifi == null) wifi = applicationContext.getSystemService(WifiManager::class.java).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Nimbus:working").also { it.setReferenceCounted(false); it.acquire() }
         }
     }
+    /** Newer Android gives it six hours a day, and closes an app that goes on. */
+    @Suppress("unused") fun onTimeout(id: Int, type: Int) = stopSelf()
     override fun onDestroy() {
         scope.cancel()
         awake?.takeIf { it.isHeld }?.release(); wifi?.takeIf { it.isHeld }?.release()

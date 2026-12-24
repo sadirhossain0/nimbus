@@ -118,7 +118,7 @@ pub fn style() {
         ".picture { border-radius: 12px; background: alpha(currentColor, .07); }
         .face { border-radius: 999px; }
         .tile { padding: 6px; border-radius: 16px; }
-        gridview, listview { background: transparent; } listview > row { border-radius: 10px; }
+        gridview, listview { background: transparent; }
         gridview > child { border-radius: 16px; padding: 0; }
         .bare { padding: 0; border-radius: 16px; font-weight: normal; }
         .badge { background: rgba(0,0,0,.6); color: white; border-radius: 6px; padding: 1px 6px; font-size: .8em; }
@@ -154,6 +154,8 @@ pub fn style() {
         css += &format!("progressbar.kind-{k} progress {{ background: #{c}; }}");
     }
     css += "progressbar.tint-8a8f98 progress { background: #8a8f98; }";
+    css += crate::moves::CSS;
+    css += &crate::moves::after();
     let p = gtk::CssProvider::new();
     p.load_from_string(&css);
     gtk::style_context_add_provider_for_display(&gdk::Display::default().expect("no screen"), &p, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -257,7 +259,7 @@ pub struct Tile {
 impl Tile {
     pub fn new() -> Tile {
         let preview = Preview::new(150, 118, 44);
-        let (name, about) = (label(&[]), label(&["dim-label", "caption"]));
+        let (name, about) = (label(&["penned"]), label(&["dim-label", "caption"]));
         name.set_margin_top(8);
         for l in [&name, &about] {
             l.set_margin_start(4);

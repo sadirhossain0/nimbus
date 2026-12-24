@@ -194,7 +194,7 @@ impl Carry {
             return Ok(());
         }
         let d = adw::AlertDialog::new(Some("Carry on with a copy?"), Some("There's already a copy that this account can add to. Nimbus can carry on with it and add what's missing."));
-        d.add_responses(&[("cancel", "Cancel"), ("other", "Use another account"), ("yes", &format!("Carry on with “{}”", text(&there, "name")))]);
+        d.add_responses(&[("cancel", "Cancel"), ("other", "Use another account"), ("yes", &format!("Carry on with “{}”", text(&there, "name").replace('_', "__")))]);
         d.set_response_appearance("yes", adw::ResponseAppearance::Suggested);
         d.set_close_response("cancel");
         match d.choose_future(&self.ui.window).await.as_str() {
@@ -344,7 +344,7 @@ impl Carry {
         let d = adw::AlertDialog::new(Some("Open a copy?"), Some("This account's library is shown from the copy from then on, and new files go there. Files you delete there are gone from the copy. Offline files, backups and the drive on this computer have to be set up again. You can go back at any time, here."));
         d.add_response("cancel", "Cancel");
         for c in &own {
-            d.add_response(&text(c, "id"), &format!("Open “{}”", text(c, "name")));
+            d.add_response(&text(c, "id"), &format!("Open “{}”", text(c, "name").replace('_', "__")));
         }
         d.set_close_response("cancel");
         let to = d.choose_future(&self.ui.window).await;

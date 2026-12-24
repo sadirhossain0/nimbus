@@ -94,36 +94,50 @@ public partial class FilesPage
             var colour = Painted((string)t["colour"]!);
             var behind = colour.Clone();
             behind.Opacity = 0.16;
+            var (arrow, go) = Moves.Relay(13);
             var badge = new Border { Background = behind, CornerRadius = new CornerRadius(7), Padding = new Thickness(7, 6, 7, 6), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 10), Child = new TextBlock { Text = (string)t["badge"]!, Foreground = colour, FontSize = 11, FontWeight = FontWeights.Bold } };
             var b = new Button
             {
                 Margin = new Thickness(8), Padding = new Thickness(16, 14, 16, 14), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
-                Content = new StackPanel { Children = { badge, new TextBlock { Text = name, FontWeight = FontWeights.SemiBold }, new TextBlock { Text = count, FontSize = 12, Opacity = 0.7, Margin = new Thickness(0, 2, 0, 0) } } },
+                Content = new StackPanel { Children = { new StackPanel { Orientation = Orientation.Horizontal, Children = { badge, new Border { Child = arrow, Opacity = 0.7, Margin = new Thickness(8, 0, 0, 10) } } }, new TextBlock { Text = name, FontWeight = FontWeights.SemiBold }, new TextBlock { Text = count, FontSize = 12, Opacity = 0.7, Margin = new Thickness(0, 2, 0, 0) } } },
             };
             AutomationProperties.SetName(b, $"{name}, {count}");
+            b.Pointed(go);
+            Moves.Lift(b);
             b.Click += (_, _) => LookFor((string)t["query"]!);
             grid.Children.Add(b);
         }
         return grid;
     }
 
+    private const string Plus = "\uE710";
     private FrameworkElement Actions()
     {
         var row = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Margin = new Thickness(4, 8, 4, 0) };
         void Add(string name, string sign, Action act, bool main = false)
         {
-            var b = new Button
+            var room = new Thickness(8, 12, 8, 12);
+            var b = new Button { Margin = new Thickness(4), Padding = room, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var icon = Sign(sign, 20);
+            FrameworkElement words = new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis };
+            if (main)
             {
-                Margin = new Thickness(4), Padding = new Thickness(8, 12, 8, 12), HorizontalAlignment = HorizontalAlignment.Stretch,
-                Content = new StackPanel { Children = { Sign(sign, 20), new TextBlock { Text = name, Margin = new Thickness(0, 6, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis } } },
-            };
-            if (main) b.SetResourceReference(StyleProperty, "AccentButtonStyle");
+                b.SetResourceReference(StyleProperty, "AccentButtonStyle");
+                var (rolls, go) = Moves.Roll(name, c => new TextBlock { Text = c });
+                words = (FrameworkElement)rolls;
+                words.HorizontalAlignment = HorizontalAlignment.Center;
+                b.Pointed(go);
+            }
+            words.Margin = new Thickness(0, 6, 0, 0);
+            var inside = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Children = { icon, words } };
+            b.Content = main ? inside : Moves.Traced(b, inside, room);
+            if (!main) b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             AutomationProperties.SetName(b, name);
-            b.Click += (_, _) => act();
+            if (sign == Plus) Moves.Turns(b, icon, NewFolder); else b.Click += (_, _) => act();
             row.Children.Add(b);
         }
         Add("Upload", "\uE898", () => OnUpload(this, new()), true);
-        Add("New folder", "\uE8F4", () => OnNewFolder(this, new()));
+        Add("New folder", Plus, () => { });
         Add("Private vault", "\uE72E", () => Go(new("vault")));
         Add("Telegram chats", "\uE8F2", () => Go(new("chats")));
         Add("Shared spaces", "\uE902", () => Go(new("spaces")));

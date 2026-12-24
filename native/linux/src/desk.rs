@@ -20,6 +20,7 @@ enum Press {
 /// The icon by the clock. It lives on a thread of its own.
 struct Icon {
     line: String,
+    dark: bool,
     press: async_channel::Sender<Press>,
 }
 impl ksni::Tray for Icon {
@@ -30,7 +31,7 @@ impl ksni::Tray for Icon {
         "Nimbus Preview".into()
     }
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
-        let Ok(p) = gtk::gdk_pixbuf::Pixbuf::from_read(&include_bytes!("../../../public/icon-192.png")[..]) else { return vec![] };
+        let Ok(p) = gtk::gdk_pixbuf::Pixbuf::from_read(crate::logo::bytes(self.dark)) else { return vec![] };
         [24, 48].iter().filter_map(|n| {
             let p = p.scale_simple(*n, *n, gtk::gdk_pixbuf::InterpType::Hyper)?.add_alpha(false, 0, 0, 0).ok()?;
             let (line, data) = (p.rowstride() as usize, p.read_pixel_bytes());
@@ -127,6 +128,10 @@ impl Ui {
         // A window that was never shown can't be closed.
         if self.window.is_realized() { self.window.close() } else { self.window.destroy() }
     }
+    /// The logo is the other one now.
+    pub fn relogo(&self) {
+        if let Some(i) = &*self.desk.icon.borrow() { i.update(|i| i.dark = crate::logo::dark()); }
+    }
     /// Places or takes away the icon. Some desktops have no place for one, or only get it later.
     fn keep_running(self: &Rc<Self>, on: bool) {
         self.desk.keeps.set(on);
@@ -138,7 +143,7 @@ impl Ui {
             return;
         }
         let (press, pressed) = async_channel::unbounded();
-        let Ok(i) = (Icon { line: line(), press }).assume_sni_available(true).spawn() else { return };
+        let Ok(i) = (Icon { line: line(), dark: crate::logo::dark(), press }).assume_sni_available(true).spawn() else { return };
         self.desk.icon.replace(Some(i));
         let ui = Rc::downgrade(self);
         glib::spawn_future_local(async move {

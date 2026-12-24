@@ -143,7 +143,7 @@ extension Model {
         }
     }
     private func tell(_ words: String) {
-        let a = NSAlert()
+        let a = Logo.alert()
         a.messageText = "You're up to date"
         a.informativeText = words + "."
         a.runModal()

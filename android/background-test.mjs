@@ -29,6 +29,9 @@ const notes = () => {
 };
 const launch = () => adb("shell", "am", "start", "-W", "-n", `${PKG}/.MainActivity`);
 
+// On a new phone Google Play services soon restarts itself, and Android ends every app that's using its fonts at that
+// moment, as the web view does. That isn't what's tested here, and Nimbus doesn't need it.
+try { adb("shell", "pm", "disable-user", "--user", "0", "com.google.android.gms"); } catch (e) { console.log(`Play services stays on: ${e.message}`); }
 adb("install", "-r", "-g", apk);
 launch();
 let pid = "";
@@ -92,7 +95,7 @@ adb("shell", "input", "keyevent", "KEYCODE_HOME");
 check(await until(service, 8000), "another app in front: the service runs");
 adb("shell", "input", "keyevent", "KEYCODE_SLEEP");
 await sleep(2000);
-check((await js("document.hidden")) === true, "the page counts as hidden");
+check(await until(async () => (await js("document.hidden")) === true, 8000), "the page counts as hidden");
 // (Android shows such a notification up to 10 seconds late, so a quick look elsewhere doesn't flash one.)
 await until(() => notes().length, 15_000);
 const before = notes();

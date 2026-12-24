@@ -67,7 +67,7 @@ public partial class FilesPage
         Pick([]);
         Lay(true);
         if (spaces != null) DrawSpaces(words); else Say("", "Loading…", "");
-        if (spaces != null && !top) return;
+        if (spaces != null && (!top || words != "")) return;
         JsonArray now;
         try { now = (await Engine.Ask("spaces"))!.AsArray(); }
         catch (Problem) when (mine == turn && spaces == null) { Say("\uE774", "Your shared spaces couldn't be loaded", "", again: true); throw; }
@@ -82,8 +82,8 @@ public partial class FilesPage
         var page = new StackPanel { Margin = new Thickness(24, 4, 24, 28), MaxWidth = 760 };
         page.Children.Add(new TextBlock { Text = "Folders you keep together with other people. Everyone in a space sees what the others added. Each space is a Telegram group, so the people in it can see each other's Telegram names.", TextWrapping = TextWrapping.Wrap, Opacity = 0.7, Margin = new Thickness(0, 0, 0, 14) });
         var ways = new DockPanel();
-        var make = new Button { Content = "New shared space…", Margin = new Thickness(0, 0, 12, 0) };
-        make.Click += async (_, _) => await NewSpace();
+        var make = Moves.Plus("New shared space…", NewSpace);
+        make.Margin = new Thickness(0, 0, 12, 0);
         ways.Children.Add(make);
         var join = new Button { Content = "Join", Margin = new Thickness(8, 0, 0, 0), IsEnabled = spaceLink.Trim() != "" };
         join.Click += async (_, _) => await JoinSpace(spaceLink);

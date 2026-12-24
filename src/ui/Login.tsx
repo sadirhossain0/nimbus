@@ -1,6 +1,7 @@
 import { fmtWait, plainText, waitSeconds } from "../core/plainError";
 import { ArrowForwardRounded, KeyRounded, PhoneAndroidRounded, ScienceRounded, SmsRounded } from "@mui/icons-material";
 import { Alert, Box, Button, Card, CircularProgress, Divider, Link, TextField, Typography } from "@mui/material";
+import { Logo } from "./Logo";
 import { useEffect, useRef, useState } from "react";
 import { APP_NAME, LOGIN_TAGLINE, NS } from "../config";
 import { saveSession, startDemo, startTelegram, storedSession } from "../core/session";
@@ -200,7 +201,7 @@ export function Login({ other }: { other?: (client: any) => Promise<void> } = {}
     <Box component={other ? "div" : "main"} sx={other ? { pt: 1 } : { minHeight: "100dvh", display: "grid", placeItems: "center", p: 2 }}>
       <Box sx={{ width: "100%", maxWidth: 440 }}>
         {!other && <Box sx={{ textAlign: "center", mb: 3 }}>
-          <Box component="img" src="./icon.svg" alt="" sx={{ width: 80, height: 80, borderRadius: 5 }} />
+          <Logo sx={{ width: 80, height: 80, borderRadius: 5 }} />
           <Typography variant="h4" component="h1" fontWeight={800} sx={{ mt: 1 }}>{APP_NAME}</Typography>
           <Typography color="text.secondary">{LOGIN_TAGLINE}</Typography>
         </Box>}

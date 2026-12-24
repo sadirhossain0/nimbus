@@ -108,10 +108,12 @@ impl Ui {
         let at_once = now(json!({ "call": "settings" })).ok().and_then(|s| s["uploads"].as_u64()).unwrap_or(1).clamp(1, 4) as usize;
         let plan = Rc::new(plan);
         let (next, stored, wrong) = (Rc::new(Cell::new(0)), Rc::new(Cell::new((0, 0))), Rc::new(RefCell::new(None)));
+        let left = Rc::new(RefCell::new(Vec::new()));
         if whole.is_some() { job.batch.set((0, whole)) }
         let (title, batch) = (job.title.clone(), job.batch.clone());
         let workers: Vec<_> = (0..at_once.min(many)).map(|_| {
             let (ui, plan, next, stored, wrong, title, batch, op) = (self.clone(), plan.clone(), next.clone(), stored.clone(), wrong.clone(), title.clone(), batch.clone(), job.op.clone());
+            let left = left.clone();
             glib::spawn_future_local(async move {
                 while let Some(p) = plan.get(next.replace(next.get() + 1)).filter(|_| wrong.borrow().is_none()) {
                     // The vault can be locked while it's still going: then its names aren't for everyone.
@@ -128,6 +130,11 @@ impl Ui {
                         let _ = std::fs::remove_file(t);
                     }
                     if let Err(p) = r {
+                        // Only this one can't go: the others do.
+                        if p.code == "APP" {
+                            left.borrow_mut().push(json!({ "name": said, "text": p.text }));
+                            continue;
+                        }
                         wrong.borrow_mut().get_or_insert(p);
                         break;
                     }
@@ -141,8 +148,10 @@ impl Ui {
         for w in workers {
             let _ = w.await;
         }
-        let (sent, wrong) = (stored.get().0, wrong.take());
-        job.done(f);
+        let (sent, left) = (stored.get().0, left.take());
+        let said = |v: Value| Problem::new(v.as_str().unwrap_or_default(), "APP");
+        let wrong = wrong.take().or_else(|| if left.is_empty() { None } else { now(json!({ "call": "notSent", "of": many, "all": left })).map_or_else(Some, |v| Some(said(v))) });
+        if wrong.is_none() && sent > 0 { job.sent(f, &format!("Uploaded {}", count(sent as u64))) } else { job.done(f) }
         f.sending.set(f.sending.get() - 1);
         // The last one said is what's said outside the window: what went wrong, if anything did.
         if let Some(p) = wrong {

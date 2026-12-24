@@ -27,7 +27,7 @@ android {
 }
 
 val icons by tasks.registering(Sync::class) {
-    from("../../../android/res") { include("mipmap-*/**", "drawable/ic_launcher_bg.xml") }
+    from("../../../android/res") { include("mipmap-*/**", "drawable*/ic_launcher_bg.xml") }
     into(layout.buildDirectory.dir("icons"))
 }
 tasks.named("preBuild") { dependsOn(icons) }

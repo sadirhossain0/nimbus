@@ -55,7 +55,7 @@ extension Model {
         }
         let taken = plan.filter { $0["existing"] is String }
         if !taken.isEmpty, let window = Self.window {
-            let ask = NSAlert()
+            let ask = Logo.alert()
             ask.messageText = taken.count == 1 ? "“\(taken[0]["name"] as? String ?? "")” is already here" : "\(count(taken.count)) are already here"
             ask.informativeText = "Replacing keeps the ones that are here as earlier versions."
             for words in ["Replace", "Keep Both", "Cancel"] { ask.addButton(withTitle: words) }
@@ -77,6 +77,7 @@ extension Model {
         await job("Uploading") { op in
             // As many at once as the settings say. To the person it's one job: the engine adds up what has the same name.
             var (next, stored, wrong) = (0, Int64(0), nil as Error?)
+            var left: [[String: String]] = []
             let whole = sizes.count == plan.count ? sizes.reduce(0, +) : nil
             if let whole { self.batch(op, 0, whole) }
             @MainActor func work() async {
@@ -95,6 +96,8 @@ extension Model {
                     fields["thumb"] = film.picture
                     fields["video"] = film.video
                     do { try await Engine.ask("upload", fields) } catch {
+                        // Only this one can't go: the others do.
+                        if let x = error as? Engine.Problem, x.code == "APP" { left.append(["name": called, "text": x.text]); continue }
                         if wrong == nil { wrong = error }
                         return
                     }
@@ -111,6 +114,11 @@ extension Model {
                 return
             }
             if let wrong { throw wrong }
+            if !left.isEmpty {
+                if sent > 0 { self.say(Said(words: "Uploaded \(count(sent))")) }
+                throw Engine.Problem(text: try await Engine.ask("notSent", ["of": plan.count, "all": left]) as? String ?? left[0]["text"]!, code: "APP")
+            }
+            self.arrived(op, "Uploaded \(count(sent))")
             self.say(Said(words: "Uploaded \(count(sent))"))
         }
         sending -= 1

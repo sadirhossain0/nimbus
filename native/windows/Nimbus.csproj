@@ -12,7 +12,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Nimbus</RootNamespace>
     <AssemblyName>Nimbus Preview</AssemblyName>
-    <ApplicationIcon>nimbus.ico</ApplicationIcon>
+    <ApplicationIcon>nimbus-light.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Version>0.1.0</Version>
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
@@ -28,6 +28,6 @@
     <EmbeddedResource Include="map\*.html;map\*.js;map\*.css" LogicalName="map/%(Filename)%(Extension)" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.0" />
     <Content Include="..\core\target\release\nimbus_core.dll" Link="nimbus_core.dll" CopyToOutputDirectory="PreserveNewest" />
-    <Resource Include="nimbus.ico" />
+    <Resource Include="nimbus-light.ico;nimbus-dark.ico" />
   </ItemGroup>
 </Project>

@@ -280,7 +280,7 @@ impl Ui {
         };
 
         let g = group("Account");
-        let who = adw::ActionRow::builder().title(self.files.whose()).subtitle("Your files are kept in your own Telegram account.").build();
+        let who = adw::ActionRow::builder().use_markup(false).title(self.files.whose()).subtitle("Your files are kept in your own Telegram account.").build();
         let out = gtk::Button::builder().label("Sign out").valign(gtk::Align::Center).css_classes(["destructive-action"]).build();
         let (ui, w) = (self.clone(), d.downgrade());
         out.connect_clicked(move |_| {

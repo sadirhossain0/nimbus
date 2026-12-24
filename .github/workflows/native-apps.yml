@@ -34,6 +34,8 @@ jobs:
         working-directory: native/linux
         run: |
           cargo build --locked --features demo
+          # A program that crashes leaves its memory where the walk looks for it.
+          echo '/tmp/core.%e.%p' | sudo tee /proc/sys/kernel/core_pattern
           ./walk.sh target/debug/nimbus-linux ../../shots
       - uses: actions/upload-artifact@v4
         if: always()

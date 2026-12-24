@@ -94,7 +94,10 @@ public partial class FilesPage
                 return p;
             }
             var folders = Part("Folder backup", "Files in these folders are uploaded to Nimbus while it runs. New files are added, and a changed file becomes a new version. Deleting or moving files here changes nothing in Nimbus.");
-            var add = new Button { Content = "Add folder…", Margin = new Thickness(0, 4, 0, 0) };
+            var adds = () => { };
+            var add = Moves.Plus("Add folder…", () => { adds(); return Task.CompletedTask; });
+            add.Margin = new Thickness(0, 4, 0, 0);
+            add.HorizontalAlignment = HorizontalAlignment.Left;
             body.Children.Add(add);
             var copies = Part("Copy of your library", "Keeps a second copy of your files outside Telegram, in a folder here or on another drive. Files you delete in Nimbus stay in the copy, and changes in the copy don't change Nimbus. The vault isn't copied, and the files in the copy aren't encrypted.");
             var pick = new Button { Content = "Choose folder…", Margin = new Thickness(0, 4, 0, 0) };
@@ -168,7 +171,7 @@ public partial class FilesPage
                 var d = new Microsoft.Win32.OpenFolderDialog { Title = title };
                 return d.ShowDialog(w) == true ? d.FolderName : null;
             }
-            add.Click += (_, _) => { if (Choose("Choose a folder to back up") is string path) Send("backupAdd", new { path }); };
+            adds = () => { if (Choose("Choose a folder to back up") is string path) Send("backupAdd", new { path }); };
             pick.Click += (_, _) =>
             {
                 if (Choose("Choose where the copy goes") is not string path) return;

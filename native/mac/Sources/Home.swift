@@ -102,13 +102,13 @@ extension Model {
     private func type(_ t: Front.Kind) -> some View {
         Button { model.look(for: t.query) } label: {
             VStack(alignment: .leading, spacing: 3) {
-                Text(t.badge).font(.caption2.bold()).foregroundStyle(Color(hex: t.colour)).padding(.horizontal, 7).padding(.vertical, 8)
-                    .background(Color(hex: t.colour).opacity(0.16), in: RoundedRectangle(cornerRadius: 7)).padding(.bottom, 6)
+                HStack(spacing: 8) { Text(t.badge).font(.caption2.bold()).foregroundStyle(Color(hex: t.colour)).padding(.horizontal, 7).padding(.vertical, 8)
+                    .background(Color(hex: t.colour).opacity(0.16), in: RoundedRectangle(cornerRadius: 7)); Relay(size: 11).foregroundStyle(.secondary) }.padding(.bottom, 6)
                 Text(t.id).fontWeight(.semibold).lineLimit(1)
                 Text(count(t.files)).font(.caption).foregroundStyle(.secondary)
             }
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10)).contentShape(Rectangle())
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10)).contentShape(Rectangle()).modifier(Pointing(card: true))
         }
         .buttonStyle(.plain).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
     }
@@ -131,7 +131,7 @@ extension Model {
     private var actions: some View {
         HStack(spacing: 10) {
             action("Upload", "arrow.up.doc", main: true) { model.pick() }
-            action("New Folder", "folder.badge.plus") { model.asking = .newFolder("/") }
+            action("New Folder", "plus") { model.asking = .newFolder("/") }
             action("Private Vault", "lock") { model.go(Place(view: "vault")) }
             action("Telegram Chats", "bubble.left.and.bubble.right") { model.go(Place(view: "chats")) }
             action("Shared Spaces", "person.2") { model.go(Place(view: "spaces")) }
@@ -141,11 +141,11 @@ extension Model {
     private func action(_ name: String, _ symbol: String, main: Bool = false, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
             VStack(spacing: 6) {
-                Image(systemName: symbol).font(.title2).frame(height: 24)
-                Text(name).lineLimit(1).minimumScaleFactor(0.8)
+                Turning(icon: symbol, pressed: true).environment(\.opened, model.asking != nil).font(.title2).frame(height: 24)
+                if main { Roll(words: name) } else { Text(name).lineLimit(1).minimumScaleFactor(0.8) }
             }
             .foregroundStyle(main ? Color.white : Color.primary).padding(.vertical, 12).padding(.horizontal, 6).frame(maxWidth: .infinity)
-            .background(main ? AnyShapeStyle(model.wear.colour) : AnyShapeStyle(.quaternary.opacity(0.5)), in: RoundedRectangle(cornerRadius: 10)).contentShape(Rectangle())
+            .background(main ? AnyShapeStyle(model.wear.colour) : AnyShapeStyle(.quaternary.opacity(0.5)), in: RoundedRectangle(cornerRadius: 10)).modifier(Traced(on: !main)).contentShape(Rectangle()).modifier(Pointing())
         }
         .buttonStyle(.plain)
     }

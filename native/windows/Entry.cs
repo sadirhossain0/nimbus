@@ -134,6 +134,12 @@ public sealed class Job(string op, string title) : INotifyPropertyChanged
     private string about = "";
     /// <summary>How far it is and how long it still takes, in words.</summary>
     public string About { get => about; set { about = value; Changed(nameof(About)); } }
+    private bool sent;
+    /// <summary>It's all there: the bar and the button to stop it are gone, and a tick is there for a moment.</summary>
+    public bool Sent { get => sent; set { sent = value; Changed(nameof(Sent)); Changed(nameof(Going)); } }
+    public bool Going => !sent;
+    /// <summary>It was an upload.</summary>
+    public bool Up { get; set; }
     /// <summary>Of several files, the bytes of those before this one, and of all of them.</summary>
     public (long Before, long? Whole) Batch { get; set; }
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -154,6 +160,19 @@ public sealed class Cell : Button
         Loaded += (_, _) => { Chosen.Changed -= Look; Chosen.Changed += Look; Look(); };
         Unloaded += (_, _) => Chosen.Changed -= Look;
         DataContextChanged += (_, _) => Look();
+        this.Pointed(Answer);
+    }
+    /// <summary>How it answers when it's pointed at: a Card comes up a little, a Line gets corners, and a Tile's name a line under it.</summary>
+    public string Answers { get; set; } = "";
+    private bool lifts;
+    private void Answer(bool on)
+    {
+        if (Answers == "Tile" && Moves.Named<Border>(this, "Pen") is { } pen) Moves.Pen(pen, on);
+        if (Answers == "Line" && Template.FindName("Back", this) is Border back) Moves.Brackets(back, on);
+        if (Answers != "Card" || lifts) return;
+        lifts = true;
+        Moves.Lift(this);
+        if (on) Moves.Up(this, true);
     }
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
@@ -183,6 +202,7 @@ public sealed class Thumb : Grid
         back.SetResourceReference(Border.BackgroundProperty, "ControlFillColorTertiaryBrush");
         badge = new() { Child = length, Background = new SolidColorBrush(Color.FromArgb(170, 0, 0, 0)), CornerRadius = new(9), Padding = new(7, 1, 7, 2), Margin = new(6), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
         foreach (UIElement x in new UIElement[] { back, sign, picture, badge }) Children.Add(x);
+        IsVisibleChanged += (_, _) => { if (IsVisible && skipped) Load(); };
     }
 
     // ---- pictures already seen: the oldest go first ----
@@ -192,8 +212,11 @@ public sealed class Thumb : Grid
     public static BitmapSource? Known(FileEntry f) => Seen.GetValueOrDefault(f.Picture);
     public static void Forget() { Seen.Clear(); Order.Clear(); }
 
+    /// <summary>Nobody saw it when its picture would have come.</summary>
+    private bool skipped;
     private async void Load()
     {
+        skipped = false;
         var f = File;
         back.CornerRadius = picture.CornerRadius = new(Radius);
         picture.BeginAnimation(OpacityProperty, null);
@@ -208,7 +231,8 @@ public sealed class Thumb : Grid
         if (Seen.TryGetValue(f.Picture, out var known)) { Put(known); return; }
         // Only for what stays in view: flicking past a thousand photos shouldn't fetch them all.
         await Task.Delay(80);
-        if (File != f || !IsVisible && IsLoaded) return;
+        if (File != f) return;
+        if (!IsVisible && IsLoaded) { skipped = true; return; }
         try
         {
             if ((string?)await Engine.Ask("thumb", new { key = f.Id }) is not string path) return;

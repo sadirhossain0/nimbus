@@ -379,6 +379,14 @@ impl Telegram {
     pub async fn qr(&self) -> Res<Qr> {
         let r = functions::auth::ExportLoginToken { api_id: self.api.id, api_hash: self.api.hash.clone(), except_ids: vec![] };
         let mut got = self.ask(&r).await;
+        // The code is asked for again and again while it's on screen: a connection that's gone for a moment doesn't end that.
+        for rest in [2, 5] {
+            if !matches!(got, Err(Error::Offline)) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(rest)).await;
+            got = self.ask(&r).await;
+        }
         if let Ok(enums::auth::LoginToken::MigrateTo(m)) = got {
             self.wire.set_home(m.dc_id).await;
             got = self.ask(&functions::auth::ImportLoginToken { token: m.token }).await;

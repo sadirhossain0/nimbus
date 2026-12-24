@@ -464,6 +464,11 @@ impl Client {
                     let _ = self.tg.remove(to, &copies.iter().map(|c| c.id).collect::<Vec<_>>()).await;
                 }
                 if let Some(e) = problem {
+                    // What Telegram copied with it has no name or folder yet, and won't get one.
+                    let rest: Vec<i64> = made.flatten().map(|c| c.id).collect();
+                    if !rest.is_empty() {
+                        let _ = self.tg.remove(to, &rest).await;
+                    }
                     return Err(e);
                 }
                 op.done.fetch_add(1, Relaxed);

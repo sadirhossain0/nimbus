@@ -276,6 +276,9 @@ enum Call {
     Subtitles { key: Option<String>, path: Option<PathBuf>, op: Option<String> },
     /// Music: which one comes now, after next, back or ended. Null: it stops. Answers at once.
     Queue { #[serde(flatten)] queue: Queue },
+    /// What to say after uploading `of` files, when these (`name` and `text`, what went wrong) stayed behind. A file with the code
+    /// APP is the only one that can't go: the rest goes on without it. After any other code nothing else would go, either. Answers at once.
+    NotSent { of: usize, all: Vec<client::Left> },
 
     // Reading. Files say what they open with here: `opens` is photo, video, audio, pdf, archive, text, or null for another app.
     /// The `text` of a stored file or one on this device.
@@ -618,6 +621,7 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Pack { keys, name, password, to, folder, op } => wait(client()?.pack(&keys, &name, password.filter(|p| !p.is_empty()), to.as_deref(), folder.as_deref(), as_chosen, &OPS.begin(op).op))?,
         Call::Check { key, op } => wait(client()?.check(&key, &OPS.begin(op).op))?,
         Call::Queue { queue } => json!(client::turn_to(&queue)),
+        Call::NotSent { of, all } => json!(client::not_sent(of, &all)),
         Call::Trash { keys, op } => wait(client()?.trash(&keys, &OPS.begin(op).op))?,
         Call::Restore { keys, folders, op } => wait(client()?.restore(&keys, &folders, &OPS.begin(op).op))?,
         Call::DeleteForever { keys, op } => wait(client()?.delete_forever(keys.as_deref(), &OPS.begin(op).op))?,

@@ -87,6 +87,8 @@ class Transfer(val op: String, title: String) {
     var long by mutableStateOf(false)
     /** Not at once: files that are already on the phone open without anything flashing up. */
     var visible by mutableStateOf(false)
+    /** All of it is in Telegram: that's shown for a moment. */
+    var sent by mutableStateOf(false)
 }
 
 enum class After { Open, Share }
@@ -585,10 +587,11 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                     front = page
                 } else if (at.view == "chats") {
                     listing = Listing(); understood = emptyList()
-                    chats.load()
+                    // Not for every letter that's typed.
+                    if (words.isEmpty() || chats.all.isNullOrEmpty()) chats.load()
                 } else if (at.view == "spaces") {
                     listing = Listing(); understood = emptyList()
-                    spaces.load()
+                    if (words.isEmpty() || spaces.all == null) spaces.load()
                 } else if (at.view == "chat") {
                     understood = emptyList()
                     listing = Listing(files = chats.list(at.folder, words))
@@ -642,7 +645,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
             }
             val fine = guarded { work(t) }
             watch.cancel()
-            transfers.remove(t)
+            if (fine && t.sent && t.visible) viewModelScope.launch { delay(1100); transfers.remove(t) } else transfers.remove(t)
             // It took a while, and nobody is looking.
             if (!Going.shown && android.os.SystemClock.elapsedRealtime() - since > 10_000) Notices.finished(app, if (fine) "Finished" else "It didn't finish", (if (fine) said?.text else trouble?.text) ?: t.title)
         }
@@ -663,8 +666,8 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     fun read(f: Item) { if (!reader.open(f)) hand(f, After.Open) }
     /** A photo in the viewer, with the others from there to go on to. */
     fun look(f: Item, all: List<Item>) {
-        val photos = all.filter { it.kind == "photo" && it.complete }.ifEmpty { listOf(f) }
-        viewing = photos to photos.indexOfFirst { it.key == f.key }.coerceAtLeast(0)
+        val photos = all.filter { it.kind == "photo" && it.complete }.takeIf { l -> l.any { it.key == f.key } } ?: listOf(f)
+        viewing = photos to photos.indexOfFirst { it.key == f.key }
     }
     /** The viewer after a change: turned, renamed or starred ones stay, ones that are gone go. */
     private suspend fun follow() {
@@ -750,6 +753,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                 var next = 0
                 var stored = 0L
                 var wrong: Throwable? = null
+                val left = JSONArray()
                 coroutineScope {
                     repeat(wear.uploads.coerceIn(1, 4).coerceAtMost(plan.size)) {
                         launch {
@@ -759,7 +763,12 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                                 val name = if (p.optBoolean("vault")) "a private file" else p.getString("name")
                                 t.title = app.getString(R.string.uploading, name) + if (plan.size > 1) " ($next of ${plan.size})" else ""
                                 // What already runs is finished, also when another one went wrong.
-                                try { one(p, t.op) } catch (e: Engine.Problem) { if (wrong == null) wrong = e; return@launch }
+                                try { one(p, t.op) } catch (e: Engine.Problem) {
+                                    // Only this one can't go: the others do.
+                                    if (e.code == "APP") { left.put(JSONObject().put("name", name).put("text", e.message)); continue }
+                                    if (wrong == null) wrong = e
+                                    return@launch
+                                }
                                 stored += p.optLong("size")
                                 if (whole != null) t.batch = stored to whole
                                 show()
@@ -768,7 +777,12 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                     }
                 }
                 wrong?.let { throw it }
+                if (left.length() > 0) {
+                    if (left.length() < plan.size) said = Said("Uploaded ${count(plan.size - left.length())}")
+                    throw Engine.Problem(Engine.ask("notSent", "of" to plan.size, "all" to left) as String, "APP", false)
+                }
                 said = Said("Uploaded ${count(plan.size)}")
+                t.title = "Uploaded ${count(plan.size)}"; t.about = ""; t.sent = true
             } catch (e: Engine.Problem) {
                 if (e.code == "CANCELLED") said = Said("Upload stopped")
                 throw e

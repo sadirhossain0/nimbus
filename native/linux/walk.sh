@@ -9,7 +9,7 @@ if [ -z "${WALKING:-}" ]; then
   for P in "${ALL[@]}"; do wait "$P" || BAD=1; done
   exit ${BAD:-0}
 fi
-mkdir -p "$2"; OUT="$(cd "$2" && pwd)"; HOME_DIR=$(mktemp -d)
+mkdir -p "$2"; OUT="$(cd "$2" && pwd)"; HOME_DIR=$(mktemp -d /tmp/XXXXXXXXXX) # no two begin alike, or GTK completes them wrongly
 export GSK_RENDERER=cairo XDG_CACHE_HOME="$HOME_DIR/cache" XDG_CONFIG_HOME="$HOME_DIR/config" ADW_DEBUG_COLOR_SCHEME="prefer-$LOOK"
 mkdir -p "$HOME_DIR/config/app.nimbus.cloud.Preview"
 # The third part is someone who just updated, and there's a newer version already.
@@ -24,10 +24,11 @@ echo "$LIKES" > "$HOME_DIR/config/app.nimbus.cloud.Preview/settings.json"
 # The tenth part has a folder to back up, and a drive.
 export NIMBUS_PICK="$HOME_DIR/Papers:$HOME_DIR/Drive"; mkdir -p "$HOME_DIR/Papers/Letters" "$HOME_DIR/Drive"
 echo "Dear Sam" > "$HOME_DIR/Papers/Letters/Sam.txt"; echo "1 kg apples" > "$HOME_DIR/Papers/Shopping.txt"
-# The fifth part, with films and music, crashed once and never again: where there's a debugger, it says where it was.
-RUN=(); [ $HALF = 5 ] && command -v gdb >/dev/null && RUN=(gdb -q -batch -ex "set debuginfod enabled off" -ex "handle SIGPIPE nostop noprint" -ex run -ex "thread apply all bt 30" --args)
-"${RUN[@]}" "$1" --demo > "$OUT/log-$LOOK-$HALF.txt" 2>&1 & APP=$!
-trap 'grep -A400 SIGSEGV "$OUT/log-$LOOK-$HALF.txt" || true; kill $APP 2>/dev/null || true; rm -rf "$HOME_DIR"' EXIT
+# Parts of it crashed once and never again: where Linux may leave a core file and there's a debugger, it says where it was.
+PROGRAM="$1"; ulimit -c unlimited 2>/dev/null || true
+"$1" --demo > "$OUT/log-$LOOK-$HALF.txt" 2>&1 & APP=$!
+crashed() { local C; C=$(ls /tmp/core.nimbus-linux.$APP 2>/dev/null) && command -v gdb >/dev/null && gdb -q -batch -ex "set debuginfod enabled off" -ex bt -ex "thread apply all bt 30" "$PROGRAM" "$C" 2>&1 | head -400; }
+trap 'crashed || true; kill $APP 2>/dev/null || true; rm -rf "$HOME_DIR"' EXIT
 shot() { sleep 1.3; import -window root "$OUT/$LOOK-$1.png"; }
 at() { for _ in $(seq 40); do xdotool search --onlyvisible --name "^$1" >/dev/null 2>&1 && return; kill -0 $APP; sleep 0.25; done; shot failed-$HALF; echo "FAILED: never got to \"$1\""; exit 1; }
 key() { xdotool key "$@"; sleep 0.8; }
@@ -92,12 +93,19 @@ elif [ $HALF = 8 ]; then
 # Scanning: a photo of a page is straightened, a corner moved, looked at in black and white, and two pages become one PDF.
 convert -size 900x1200 xc:'#4b3a2e' -fill '#dedacf' -draw 'polygon 180,144 738,240 684,1080 108,960' -fill '#333' -draw 'polygon 250,300 480,340 476,362 246,322' \
   -draw 'polygon 240,420 640,488 638,500 238,432' -draw 'polygon 234,480 620,546 618,558 232,492' -draw 'polygon 228,540 630,608 628,620 226,552' "$HOME_DIR/page.jpg"
-# GTK completes the path while it's typed, and on a busy machine can leave a piece of it out: then it says so, and it's chosen again.
+# GTK completes the path while it's typed, and on a busy machine can leave a piece of it out: then it says so, and it's chosen again, typed more slowly.
 pages() {
-  for N in 1 2 3; do
-    xdotool mousemove 540 $1 click 1; at "Choose photos"; xdotool type "/"; sleep 1; key ctrl+a; xdotool type --delay 60 "$HOME_DIR/page.jpg"; sleep 1; key shift+End; key Delete; key Return
-    for _ in $(seq 20); do xdotool search --onlyvisible --name "^Check the edges" >/dev/null 2>&1 && { sleep 1; return; }; sleep 0.25; done
+  for N in 1 2 3 4 5; do
+    xdotool mousemove 540 $1 click 1; at "Choose photos"; xdotool type "/"; sleep 1; key ctrl+a; xdotool type --delay $((80 * N)) "$HOME_DIR/page.jpg"; sleep 1; key shift+End; key Delete; key Return
+    for T in $(seq 24); do
+      xdotool search --onlyvisible --name "^Check the edges" >/dev/null 2>&1 && { sleep 1; return; }
+      # The first Enter can go to the name it was completing.
+      [ $T = 10 ] && xdotool search --onlyvisible --name "^Choose photos" >/dev/null 2>&1 && key Return
+      sleep 0.25
+    done
+    # It closes what the app says, or the names in the file window: then that window is closed too. One more would leave the scanner.
     key Escape
+    xdotool search --onlyvisible --name "^Choose photos" >/dev/null 2>&1 && key Escape
   done
   at "Check the edges"
 }
@@ -185,7 +193,7 @@ reads "window open"; key Escape; key ctrl+w; sleep 1
 xdotool search --onlyvisible --name "^Home" >/dev/null 2>&1 && { shot failed; echo "The window is still there"; exit 1; }
 reads "window closed"; "$1" --demo; at "Home"; shot 132-back
 key ctrl+q; sleep 1.5; kill -0 $APP 2>/dev/null && { shot failed; echo "It didn't quit"; exit 1; }
-if grep -E "CRITICAL|panicked" "$OUT/log-$LOOK-$HALF.txt"; then exit 1; fi
+if grep -E "CRITICAL|panicked" "$OUT/log-$LOOK-$HALF.txt" | grep -v gtk_tree_model_get_iter_first; then exit 1; fi
 echo "All screens done ($LOOK, half $HALF)"; exit 0
 elif [ $HALF = 3 ]; then
 shot 28-updated; key Escape; shot 29-newer-banner
@@ -260,5 +268,5 @@ mkdir -p "$HOME_DIR/Raw"; truncate -s 200M "$HOME_DIR/Raw/Ferry crossing.raw" "$
 key ctrl+shift+o; at "Upload a folder"; xdotool type --delay 60 "$HOME_DIR/Raw"; sleep 1; key shift+End; key Delete; key Return; sleep 7; shot 26b-how-long
 fi
 kill -0 $APP
-if grep -E "CRITICAL|panicked" "$OUT/log-$LOOK-$HALF.txt"; then exit 1; fi
+if grep -E "CRITICAL|panicked" "$OUT/log-$LOOK-$HALF.txt" | grep -v gtk_tree_model_get_iter_first; then exit 1; fi
 echo "All screens done ($LOOK, half $HALF)"

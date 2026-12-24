@@ -63,7 +63,7 @@ final class Carry: ObservableObject {
             var there: [String: Any]?
             guard await model.guarded({ there = (try await Engine.object("secondFind")["posting"] as? [[String: Any]])?.first }) else { return }
             if let c = there, let id = c["id"] as? String {
-                let a = NSAlert()
+                let a = Logo.alert()
                 (a.messageText, a.informativeText) = ("Carry on with a copy?", "There's already a copy that this account can add to. Nimbus can carry on with it and add what's missing.")
                 a.addButton(withTitle: "Carry On with “\(c["name"] as? String ?? "")”")
                 a.addButton(withTitle: "Use Another Account")
@@ -142,7 +142,7 @@ final class Carry: ObservableObject {
             defer { busy = false }
             var own: [[String: Any]] = []
             guard await model.guarded({ own = try await Engine.object("secondFind")["own"] as? [[String: Any]] ?? [] }) else { return }
-            let a = NSAlert()
+            let a = Logo.alert()
             if own.isEmpty {
                 (a.messageText, a.informativeText) = ("No copy here", "This account doesn't hold a copy of another library.")
                 a.runModal()
@@ -215,7 +215,7 @@ final class Carry: ObservableObject {
         guard await model.guarded({ a = try await Engine.object("prefsRestore", what) }) else { return }
         let from = "Backup from \(Self.day(a["at"])) (\(a["device"] as? String ?? ""), Nimbus \(a["version"] as? String ?? ""))."
         let n = a["changes"] as? Int ?? 0
-        let alert = NSAlert()
+        let alert = Logo.alert()
         if n == 0 {
             (alert.messageText, alert.informativeText) = ("Nothing to restore", "\(from) Your settings already match it.")
             alert.runModal()

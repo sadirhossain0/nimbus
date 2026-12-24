@@ -51,6 +51,7 @@ public partial class FilesPage
             var atOnce = Math.Clamp((int?)(await Engine.Ask("settings"))!["uploads"] ?? 1, 1, 4);
             var (next, before) = (0, 0L);
             Problem? wrong = null;
+            var left = new List<object>();
             if (whole != null) job.Batch = (0, whole);
             async Task Work()
             {
@@ -64,6 +65,8 @@ public partial class FilesPage
                     job.Title = plan.Count > 1 ? $"Uploading {said} ({next} of {plan.Count})" : $"Uploading {said}";
                     var film = await Film.Look(path);
                     try { await Engine.Ask("upload", new { path, name, folder = (string)p["folder"]!, replace = (string?)p["existing"], vault = hidden, thumb = film?.Picture, video = film?.Video, op = job.Op }); }
+                    // Only this one can't go: the others do.
+                    catch (Problem x) when (x.Code == "APP") { left.Add(new { name = said, text = x.Message }); continue; }
                     catch (Problem x) { wrong ??= x; return; }
                     finally { if (film?.Picture is string t) TryDelete(t); }
                     sent++;
@@ -75,7 +78,14 @@ public partial class FilesPage
             await Task.WhenAll(Enumerable.Range(0, Math.Min(atOnce, plan.Count)).Select(_ => Work()));
             if (wrong is { Code: "CANCELLED" }) { Toast("Upload stopped"); return; }
             if (wrong != null) throw wrong;
-            Toast($"Uploaded {Nimbus.Words.Count(sent)}");
+            if (left.Count > 0)
+            {
+                if (sent > 0) Toast($"Uploaded {Nimbus.Words.Count(sent)}");
+                throw new Problem((string)Engine.Now("notSent", new { of = plan.Count, all = left })!, "APP");
+            }
+            job.Title = $"Uploaded {Nimbus.Words.Count(sent)}";
+            job.Up = true;
+            Toast(job.Title);
         });
         sending--;
         await LookForUnfinished();

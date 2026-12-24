@@ -282,7 +282,9 @@ private struct Slides: View {
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
                 // Until then the one before stays, however long it takes.
                 while !there, !Task.isCancelled { try? await Task.sleep(nanoseconds: 200_000_000) }
-                guard !Task.isCancelled, !model.viewing.isEmpty else { return }
+                guard !Task.isCancelled else { return }
+                // The vault was locked, or they're gone.
+                if model.viewing.isEmpty { SlidesWindow.close(); return }
                 there = false
                 withAnimation(.easeInOut(duration: 0.7)) { model.at = (model.at + 1) % model.viewing.count }
             }

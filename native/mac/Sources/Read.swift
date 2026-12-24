@@ -128,7 +128,7 @@ final class Reader: ObservableObject {
 
     private func password(for title: String, wrong: Bool) -> String? {
         if let answer { return answer }
-        let ask = NSAlert(), field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 230, height: 24))
+        let ask = Logo.alert(), field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 230, height: 24))
         ask.messageText = title
         ask.informativeText = wrong ? "That password isn't right. Try again." : ""
         ask.accessoryView = field
@@ -213,8 +213,7 @@ extension Model {
         let called = name.lowercased().hasSuffix(".zip") ? name : name + ".zip"
         var fields: [String: Any] = ["keys": files.map(\.key), "name": called, "password": password]
         if let to { fields["to"] = to.path } else { fields["folder"] = place.view == "folder" ? place.folder : files[0].folder }
-        await change("Making \(called)", "pack", fields) { _ in nil }
-        if trouble == nil { say(Said(words: to == nil ? "\(called) made" : "\(called) saved")) }
+        await change("Making \(called)", "pack", fields) { _ in Said(words: to == nil ? "\(called) made" : "\(called) saved") }
     }
 }
 
@@ -297,7 +296,7 @@ private struct ArchiveView: View {
                 List(archive.all) { x in
                     HStack(spacing: 10) {
                         Toggle("Choose \(x.name)", isOn: Binding(get: { reader.chosen.contains(x.path) }, set: { if $0 { reader.chosen.insert(x.path) } else { reader.chosen.remove(x.path) } }))
-                            .toggleStyle(.checkbox).labelsHidden()
+                            .toggleStyle(Filled(bare: true)).labelsHidden()
                         Button { Task { await reader.open(x) } } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: x.symbol).foregroundStyle(x.folder ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).frame(width: 22)

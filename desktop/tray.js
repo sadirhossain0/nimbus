@@ -11,7 +11,7 @@ const LINUX = process.platform === "linux";
 
 /**
  * `show`: bring the window up (making it if needed); `restart`: start again on the newest version;
- * `updateReady`: whether there's one waiting; `icon`: the app's picture.
+ * `updateReady`: whether there's one waiting; `icon()`: the app's picture.
  */
 function createTray({ app, ipcMain, show, restart, updateReady, icon, title }) {
   const file = path.join(app.getPath("userData"), "tray.json");
@@ -28,7 +28,7 @@ function createTray({ app, ipcMain, show, restart, updateReady, icon, title }) {
   }
 
   function image() {
-    const src = nativeImage.createFromPath(icon);
+    const src = nativeImage.createFromPath(icon());
     const px = MAC ? 18 : LINUX ? 24 : 16;
     const img = nativeImage.createEmpty();
     for (const s of [1, 1.5, 2, 3]) {
@@ -102,6 +102,8 @@ function createTray({ app, ipcMain, show, restart, updateReady, icon, title }) {
   place();
   return {
     refresh,
+    /** The logo is the other one now. */
+    relogo: () => tray?.setImage(image()),
     /** Started by the computer at login: no window, just the icon. */
     startHidden: () => !!tray && (process.argv.includes(HIDDEN) || (MAC && app.getLoginItemSettings().wasOpenedAtLogin)),
     /** Closing this window hides it while the app stays in the tray. */

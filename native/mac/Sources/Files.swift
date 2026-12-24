@@ -167,7 +167,7 @@ private struct Side: View {
     }
 
     private func row(_ p: Place) -> some View {
-        Label { Text(p.title) } icon: { Image(systemName: p.symbol).foregroundStyle(model.wear.colour) }.badge(p.view == "all" ? model.overview.files : model.overview.counts[p.view] ?? 0).tag(p)
+        Label { Text(p.title) } icon: { Image(systemName: p.symbol).foregroundStyle(model.wear.colour).modifier(Hops(on: model.place == p)) }.badge(p.view == "all" ? model.overview.files : model.overview.counts[p.view] ?? 0).tag(p)
     }
 }
 
@@ -199,9 +199,9 @@ private struct Jobs: View {
                                 Text(j.title).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
                                 Text(j.about).font(.callout.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
                             }
-                            ProgressView(value: j.part ?? 0)
+                            if !j.sent { ProgressView(value: j.part ?? 0) }
                         }
-                        Button { model.cancel(j.id) } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary).help("Cancel").accessibilityLabel("Cancel")
+                        if j.sent { Arrived() } else { Button { model.cancel(j.id) } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary).help("Cancel").accessibilityLabel("Cancel") }
                     }
                 }
             }
@@ -378,12 +378,12 @@ struct FolderCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Image(systemName: "folder.fill").font(.system(size: 32)).foregroundStyle(Color(hex: folder.colour)).padding(.bottom, 4)
-            Text(folder.name).fontWeight(.semibold).lineLimit(1)
+            Text(folder.name).fontWeight(.semibold).lineLimit(1).overlay(alignment: .bottom) { Pen().offset(y: 2) }
             Text("\(count(folder.files)) · \(size(folder.bytes))").font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
-        .contentShape(Rectangle())
+        .contentShape(Rectangle()).modifier(Pointing(card: true))
     }
 }
 
@@ -391,7 +391,7 @@ struct Tile: View {
     let file: Item
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Preview(file: file).aspectRatio(4 / 3, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 10)).padding(.bottom, 4)
+            Preview(file: file).aspectRatio(4 / 3, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 10)).overlay { Bracketed().padding(-3) }.padding(.bottom, 4)
             Text(file.name).lineLimit(1).truncationMode(.middle)
             HStack(spacing: 4) {
                 if file.favorite { Image(systemName: "star.fill").foregroundStyle(.yellow).accessibilityLabel("Favorite") }
@@ -400,7 +400,7 @@ struct Tile: View {
             }
             .font(.caption).foregroundStyle(.secondary)
         }
-        .contentShape(Rectangle())
+        .contentShape(Rectangle()).modifier(Pointing())
     }
 }
 

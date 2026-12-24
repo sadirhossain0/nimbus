@@ -30,8 +30,9 @@ class Keep(context: Context) {
         }.getOrNull()
         set(v) {
             if (v == null) return prefs.edit().remove(NAME).apply()
-            val c = Cipher.getInstance(KIND).apply { init(Cipher.ENCRYPT_MODE, key()) }
-            prefs.edit().putString(NAME, Base64.encodeToString(c.iv + c.doFinal(v.toByteArray()), Base64.NO_WRAP)).apply()
+            fun lock() { val c = Cipher.getInstance(KIND).apply { init(Cipher.ENCRYPT_MODE, key()) }; prefs.edit().putString(NAME, Base64.encodeToString(c.iv + c.doFinal(v.toByteArray()), Base64.NO_WRAP)).apply() }
+            // Some phones lose the key in an update: a new one then. Without any, it's asked again next time, and the app goes on.
+            runCatching { lock() }.recoverCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(NAME); lock() }
         }
 
     private companion object {

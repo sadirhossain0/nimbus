@@ -248,7 +248,11 @@ impl Ui {
     pub fn backup_page(self: &Rc<Self>, d: &adw::PreferencesDialog) {
         let page = adw::PreferencesPage::builder().title("Backup").name("backup").icon_name("folder-download-symbolic").build();
         let group = |title: &str, about: &str, icon: &str, words: &str| {
-            let b = gtk::Button::builder().child(&adw::ButtonContent::builder().icon_name(icon).label(words).build()).valign(gtk::Align::Start).css_classes(["flat"]).build();
+            let (inside, sign) = (gtk::Box::builder().spacing(6).build(), gtk::Image::from_icon_name(icon));
+            inside.append(&sign);
+            inside.append(&gtk::Label::new(Some(words)));
+            let b = gtk::Button::builder().child(&inside).valign(gtk::Align::Start).css_classes(["flat"]).build();
+            crate::moves::plus(&b, &sign);
             let g = adw::PreferencesGroup::builder().title(title).description(about).header_suffix(&b).build();
             page.add(&g);
             (g, b)

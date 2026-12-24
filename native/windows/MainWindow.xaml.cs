@@ -30,6 +30,17 @@ public partial class MainWindow : Window
         try { Theme.Wear(Engine.Now("settings", new { at = Path.Combine(Keep.Folder, "settings.json") })!); }
         catch (Exception e) when (e is Problem or DllNotFoundException) { }
         InitializeComponent();
+        Application.Current.MainWindow = this;
+        Logo.Follow();
+        // What nobody thought of is said, and the app goes on. Over and over, it's better gone.
+        var unexpected = 0;
+        Application.Current.DispatcherUnhandledException += (_, e) =>
+        {
+            if (Walking || ++unexpected > 5) return;
+            e.Handled = true;
+            Tell(e.Exception as Problem ?? new Problem("Something went wrong inside Nimbus.", e.Exception.GetType().Name));
+        };
+        Moves.Boxes();
         FilesPage.Main = this;
         StateChanged += (_, _) => FilesPage.Away(WindowState == WindowState.Minimized);
         Microsoft.Win32.SystemEvents.SessionSwitch += (_, e) => Dispatcher.InvokeAsync(() => FilesPage.Away(e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock || WindowState == WindowState.Minimized));
@@ -90,7 +101,8 @@ public partial class MainWindow : Window
     public void Tell(Problem p)
     {
         last = p;
-        if (Walking) return;
+        // Several things that fail for the same reason say so once.
+        if (Walking || telling == p.Message) return;
         if (!IsVisible) { WhenSeen(() => Tell(p)); return; }
         var ask = new Window
         {
@@ -108,8 +120,11 @@ public partial class MainWindow : Window
                 new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { copy, ok } },
             },
         };
+        telling = p.Message;
         ask.ShowDialog();
+        telling = null;
     }
+    private string? telling;
 
     public void Save(JsonNode? text)
     {
@@ -325,6 +340,7 @@ public partial class MainWindow : Window
             {
                 dark = now;
                 Application.Current.ThemeMode = dark ? ThemeMode.Dark : ThemeMode.Light;
+                Logo.Wear();
                 var look = dark ? "dark" : "light";
                 await Shot($"3-home-{look}");
                 FilesPage.Go(camera);

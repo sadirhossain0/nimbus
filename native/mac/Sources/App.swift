@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 final class Starting: NSObject, NSApplicationDelegate {
     static var appearance: NSAppearance?
-    func applicationWillFinishLaunching(_ notification: Notification) { NSApp.appearance = Self.appearance }
+    func applicationWillFinishLaunching(_ notification: Notification) { NSApp.appearance = Self.appearance; Logo.follow() }
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Started by the Mac at login: only the icon in the menu bar.
         let e = NSAppleEventManager.shared().currentAppleEvent
@@ -23,6 +23,7 @@ final class Starting: NSObject, NSApplicationDelegate {
 struct NimbusApp: App {
     @NSApplicationDelegateAdaptor(Starting.self) private var starting
     @StateObject private var model: Model
+    private let keys = BackKeys()
 
     init() {
         let model = Model(demo: ProcessInfo.processInfo.environment["NIMBUS_DEMO"] != nil)
@@ -36,8 +37,11 @@ struct NimbusApp: App {
             Main(model: model)
                 .frame(minWidth: 640, minHeight: 420)
                 .tint(model.wear.colour)
+                .modifier(LogoInDialogs())
                 .background(Grip())
                 .task {
+                    // A photo, a film and what's asked have their own ways out.
+                    keys.start(may: { model.canGoBack && model.viewing.isEmpty && !model.film && !model.scanning && model.asking == nil && model.preview == nil }) { model.back() }
                     await model.start()
                     await Shots.takeIfAsked(model)
                 }
@@ -53,7 +57,7 @@ struct NimbusApp: App {
             }
             CommandGroup(replacing: .newItem) {
                 Button("New Folder") { model.asking = .newFolder(model.place.folder) }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!model.canAdd)
-                Button("Upload…") { model.pick() }.keyboardShortcut("o").disabled(!model.loaded || model.inTrash)
+                Button("Upload…") { model.pick() }.keyboardShortcut("o").disabled(!model.loaded || model.inTrash || model.shut || model.chatting || model.closed)
                 Button("Scan a Document…") { model.scanner.start(model.here) }.disabled(!model.canAdd || model.scanning)
                 Button("Get Info") { if let f = model.pickedFiles.first { Task { await model.details(f) } } }.keyboardShortcut("i").disabled(model.picked.count != 1 || model.pickedFiles.count != 1 || model.pickedFiles[0].chat)
                 Button("Refresh") { Task { await model.refresh() } }.keyboardShortcut("r").disabled(!model.ready || model.refreshing)
@@ -73,12 +77,12 @@ struct NimbusApp: App {
             }
             CommandMenu("Go") {
                 Button("Back") { model.back() }.keyboardShortcut("[").disabled(!model.canGoBack)
-                Button("Enclosing Folder") { model.up() }.keyboardShortcut(.upArrow).disabled(!model.ready || model.place.view != "folder")
+                Button("Enclosing Folder") { model.up() }.keyboardShortcut(.upArrow).disabled(!model.ready || model.place.view != "folder" && !model.inSpace)
                 Divider()
                 ForEach(Place.views, id: \.view) { p in Button(p.title) { model.go(p) }.disabled(!model.ready) }
             }
         }
-        Settings { SettingsView(model: model) }
+        Settings { SettingsView(model: model).modifier(LogoInDialogs()) }
     }
 }
 
@@ -123,7 +127,7 @@ struct SignIn: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 72, height: 72).accessibilityHidden(true)
+            LogoView().frame(width: 80, height: 80)
             Text(words.title).font(.title2.bold())
             Text(words.about).foregroundStyle(.secondary).multilineTextAlignment(.center)
             if model.step == .qr {

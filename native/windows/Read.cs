@@ -265,20 +265,24 @@ public sealed class ReadPage : Grid
                 while (at.IsVisible && at.ViewportHeight > 0 && Next() is (int n, double wide))
                 {
                     drawn[n] = wide;
-                    using var p = doc.GetPage((uint)n);
-                    using var to = new InMemoryRandomAccessStream();
-                    await p.RenderToStreamAsync(to, new() { DestinationWidth = (uint)wide, DestinationHeight = (uint)Math.Max(1, wide * all[n].High / all[n].Wide) });
-                    to.Seek(0);
-                    var b = new BitmapImage();
-                    b.BeginInit();
-                    b.CacheOption = BitmapCacheOption.OnLoad;
-                    b.StreamSource = to.AsStreamForRead();
-                    b.EndInit();
-                    all[n].Picture.Source = b;
+                    // A page Windows can't draw stays white; the others are still there.
+                    try { await Draw(n, wide); } catch (Exception) { }
                 }
             }
-            catch (Exception) { /* A page Windows can't draw stays white; the others are still there. */ }
             finally { drawing = false; }
+        }
+        private async Task Draw(int n, double wide)
+        {
+            using var p = doc.GetPage((uint)n);
+            using var to = new InMemoryRandomAccessStream();
+            await p.RenderToStreamAsync(to, new() { DestinationWidth = (uint)wide, DestinationHeight = (uint)Math.Max(1, wide * all[n].High / all[n].Wide) });
+            to.Seek(0);
+            var b = new BitmapImage();
+            b.BeginInit();
+            b.CacheOption = BitmapCacheOption.OnLoad;
+            b.StreamSource = to.AsStreamForRead();
+            b.EndInit();
+            all[n].Picture.Source = b;
         }
         private (int, double)? Next()
         {

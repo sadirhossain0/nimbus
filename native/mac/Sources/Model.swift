@@ -166,6 +166,8 @@ struct Job: Identifiable {
     var batch: (before: Int64, whole: Int64)?
     /// Not at once: files that are already on the Mac open without anything flashing up.
     var visible = false
+    /// All of it is in Telegram: that's shown for a moment.
+    var sent = false
 }
 
 @MainActor
@@ -405,7 +407,7 @@ final class Model: ObservableObject {
         spaces.forget()
         (person, inside) = (nil, nil)
         scanner.forget()
-        (asking, sure, said, newer) = (nil, nil, nil, nil)
+        (asking, sure, said, newer, preview) = (nil, nil, nil, nil, nil)
         (vault, vaultLeft, wrong) = ("", [], nil)
         account = ""
         loaded = false
@@ -539,8 +541,10 @@ final class Model: ObservableObject {
                 understood = (a["understood"] as? [[String: Any]] ?? []).map { Understood(label: $0["label"] as? String ?? "", left: $0["rest"] as? String ?? "") }
                 list = (a["folders"] as? [[String: Any]] ?? []).map { .folder(Folder($0)) } + (a["files"] as? [[String: Any]] ?? []).map { .file(Item($0)) }
             }
-            if next.chats { try await self.chats.load() }
-            if next.spaces { try await self.spaces.load() }
+            // Searching among them is about what's here: Telegram isn't asked for every letter.
+            let typing = self.shown?.place == at && self.shown?.words != words
+            if next.chats, !typing || self.chats.all.isEmpty { try await self.chats.load() }
+            if next.spaces, !typing || self.spaces.all == nil { try await self.spaces.load() }
             if at.view == "chat" { list = try await self.chats.list(at.folder, words).map { .file($0) } }
             let front = next.start ? Front(try await Engine.object("home")) : Front([:])
             let old = front.parts.contains { $0.is == "memories" } ? try await Engine.object("memories") : [:]
@@ -586,7 +590,7 @@ final class Model: ObservableObject {
                 var fields: [String: Any] = ["op": op]
                 if let b = jobs.first(where: { $0.id == op })?.batch { (fields["before"], fields["whole"]) = (b.before, b.whole) }
                 let p = try? await Engine.object("progress", fields)
-                guard !Task.isCancelled, let i = jobs.firstIndex(where: { $0.id == op }) else { continue }
+                guard !Task.isCancelled, let i = jobs.firstIndex(where: { $0.id == op }), !jobs[i].sent else { continue }
                 jobs[i].visible = true
                 if let words = p?["words"] as? String { jobs[i].about = words }
                 // macOS asks once whether Nimbus may say when something is done.
@@ -598,7 +602,13 @@ final class Model: ObservableObject {
         watch.cancel()
         // It took a while, and nobody is looking.
         if Date().timeIntervalSince(began) > 10, !demo { Notices.say(fine ? said?.words ?? "Finished: \(title)" : trouble?.text ?? "It didn't finish: \(title)") }
+        if fine, let i = jobs.firstIndex(where: { $0.id == op }), jobs[i].visible, jobs[i].sent { try? await Task.sleep(nanoseconds: 1_000_000_000) }
         jobs.removeAll { $0.id == op }
+    }
+    /// An upload is all there.
+    func arrived(_ op: String, _ title: String) {
+        guard let i = jobs.firstIndex(where: { $0.id == op }) else { return }
+        (jobs[i].title, jobs[i].about, jobs[i].sent) = (title, "", true)
     }
 
     func batch(_ op: String, _ before: Int64, _ whole: Int64) {
