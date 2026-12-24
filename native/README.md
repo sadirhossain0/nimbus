@@ -108,6 +108,7 @@ Before the switch:
 - The version that writes the note has to be out for a while first. Without a note, someone who keeps files in Saved Messages would start in a new, empty channel.
 - Android's part has to be tried by installing over the current app on the emulator. It needs the same package name and signing key.
 - KWallet isn't tried yet. If the password can't be read there, the person signs in once more.
+- The first release with the native apps needs the line `<!-- needs: glibc 2.39, macos 13 -->` in its text. The current app reads it (`src/core/updates.ts`) and doesn't offer that version to an older Linux or Mac, where it couldn't start. The app that reads the line also has to be out for a while first.
 - An AppImage of the current app that's left on the disk can still be opened beside the new one, with the same sign-in.
 
 `smoke/earlier` keeps a made-up sign-in with the Electron the current app uses, and the checks open it with each app's own code.
