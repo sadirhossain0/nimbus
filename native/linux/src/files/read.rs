@@ -510,7 +510,8 @@ fn draw_pages(path: &std::path::Path, password: Option<&str>, asked: &mpsc::Rece
         let (n, scale) = todo.remove(0);
         let Some(page) = pdf.pages().get(n) else { continue };
         let set = hayro::PixmapSettings { x_scale: scale, y_scale: scale, bg_color: hayro::vello_cpu::color::palette::css::WHITE };
-        let p = hayro::render(page, &cache, &settings, &hayro::RenderSettings::default(), &set);
+        // One page it can't draw stays white: the others are still there to read.
+        let Ok(p) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hayro::render(page, &cache, &settings, &hayro::RenderSettings::default(), &set))) else { continue };
         let (w, h) = (i32::from(p.width()), i32::from(p.height()));
         let t = gdk::MemoryTexture::new(w, h, gdk::MemoryFormat::R8g8b8a8Premultiplied, &glib::Bytes::from(p.data_as_u8_slice()), w as usize * 4);
         if tell.send_blocking(Page::Drawn(n, scale, t)).is_err() {

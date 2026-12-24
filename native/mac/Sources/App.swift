@@ -56,7 +56,7 @@ struct NimbusApp: App {
             }
             CommandGroup(replacing: .newItem) {
                 Button("New Folder") { model.asking = .newFolder(model.place.folder) }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!model.canAdd)
-                Button("Upload…") { model.pick() }.keyboardShortcut("o").disabled(!model.loaded || model.inTrash)
+                Button("Upload…") { model.pick() }.keyboardShortcut("o").disabled(!model.loaded || model.inTrash || model.shut || model.chatting || model.closed)
                 Button("Scan a Document…") { model.scanner.start(model.here) }.disabled(!model.canAdd || model.scanning)
                 Button("Get Info") { if let f = model.pickedFiles.first { Task { await model.details(f) } } }.keyboardShortcut("i").disabled(model.picked.count != 1 || model.pickedFiles.count != 1 || model.pickedFiles[0].chat)
                 Button("Refresh") { Task { await model.refresh() } }.keyboardShortcut("r").disabled(!model.ready || model.refreshing)
@@ -76,7 +76,7 @@ struct NimbusApp: App {
             }
             CommandMenu("Go") {
                 Button("Back") { model.back() }.keyboardShortcut("[").disabled(!model.canGoBack)
-                Button("Enclosing Folder") { model.up() }.keyboardShortcut(.upArrow).disabled(!model.ready || model.place.view != "folder")
+                Button("Enclosing Folder") { model.up() }.keyboardShortcut(.upArrow).disabled(!model.ready || model.place.view != "folder" && !model.inSpace)
                 Divider()
                 ForEach(Place.views, id: \.view) { p in Button(p.title) { model.go(p) }.disabled(!model.ready) }
             }

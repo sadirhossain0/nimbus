@@ -323,11 +323,7 @@ impl Ui {
     /// With the others of its kind from where it was opened.
     pub(super) fn play(self: &Rc<Self>, e: &Shared) {
         let f = &self.files;
-        let all: Vec<Shared> = if f.listing() {
-            (0..f.store.n_items()).filter_map(|i| Entry::of(f.store.item(i))).collect()
-        } else {
-            f.shown.borrow().1["recent"].as_array().map(|r| r.iter().map(Entry::file).collect()).unwrap_or_default()
-        };
+        let all = f.around();
         let mut list: Vec<Shared> = all.into_iter().filter(|x| x.plays() && x.is_music() == e.is_music() && x.complete).collect();
         if !list.iter().any(|x| x.id == e.id) {
             list = vec![e.clone()];

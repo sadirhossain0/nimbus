@@ -39,6 +39,8 @@ pub struct Ui {
     /// Asking whether the code was scanned stops when this goes up.
     scan: Cell<u32>,
     told_keyring: Cell<bool>,
+    /// The problem that's on screen.
+    telling: Rc<RefCell<String>>,
     pub desk: crate::desk::Desk,
 }
 
@@ -100,7 +102,7 @@ impl Ui {
         let window = adw::ApplicationWindow::builder().application(app).title("Nimbus Preview").default_width(1080).default_height(720).width_request(360).height_request(300).content(&pages).build();
         files.fold_when_narrow(&window);
 
-        let ui = Rc::new(Ui { window, pages, gate, form, form_page, plain, secret, next, other, step: Cell::new(Step::Phone), files, demo, newer: RefCell::default(), fetched: RefCell::default(), code, dots, scan: Cell::new(0), told_keyring: Cell::new(false), desk: Default::default() });
+        let ui = Rc::new(Ui { window, pages, gate, form, form_page, plain, secret, next, other, step: Cell::new(Step::Phone), files, demo, newer: RefCell::default(), fetched: RefCell::default(), code, dots, scan: Cell::new(0), told_keyring: Cell::new(false), telling: Rc::default(), desk: Default::default() });
         ui.on(&ui.next, |ui| ui.submit());
         ui.on(&ui.other, |ui| ui.show_step(if ui.step.get() == Step::Phone { Step::Qr } else { Step::Phone }, None));
         let weak = Rc::downgrade(&ui);
@@ -139,7 +141,13 @@ impl Ui {
             return;
         }
         self.files.after_long(&p.text);
+        // Several things that fail for the same reason say so once.
+        if self.telling.replace(p.text.clone()) == p.text {
+            return;
+        }
         let d = adw::AlertDialog::new(None, Some(&p.text));
+        let (telling, text) = (self.telling.clone(), p.text.clone());
+        d.connect_closed(move |_| if *telling.borrow() == text { telling.take(); });
         d.add_responses(&[("copy", "Copy details"), ("ok", "OK")]);
         d.set_default_response(Some("ok"));
         d.set_close_response("ok");

@@ -92,6 +92,8 @@ impl Ui {
     pub(super) async fn show_spaces(self: &Rc<Self>, words: &str) -> Result<(), Problem> {
         let s = &self.files.spaces;
         if s.list.borrow().is_none() { self.files.content.set_visible_child_name("loading") } else { self.draw_spaces(words) }
+        // Not for every letter that's typed.
+        if s.list.borrow().is_some() && !words.is_empty() { return Ok(()) }
         let a = simple("spaces").await?.as_array().cloned().unwrap_or_default();
         let new = s.list.borrow().as_ref() != Some(&a);
         s.list.replace(Some(a));

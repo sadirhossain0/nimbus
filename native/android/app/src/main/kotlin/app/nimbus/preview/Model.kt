@@ -587,10 +587,11 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                     front = page
                 } else if (at.view == "chats") {
                     listing = Listing(); understood = emptyList()
-                    chats.load()
+                    // Not for every letter that's typed.
+                    if (words.isEmpty() || chats.all.isNullOrEmpty()) chats.load()
                 } else if (at.view == "spaces") {
                     listing = Listing(); understood = emptyList()
-                    spaces.load()
+                    if (words.isEmpty() || spaces.all == null) spaces.load()
                 } else if (at.view == "chat") {
                     understood = emptyList()
                     listing = Listing(files = chats.list(at.folder, words))
@@ -752,6 +753,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                 var next = 0
                 var stored = 0L
                 var wrong: Throwable? = null
+                val left = JSONArray()
                 coroutineScope {
                     repeat(wear.uploads.coerceIn(1, 4).coerceAtMost(plan.size)) {
                         launch {
@@ -761,7 +763,12 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                                 val name = if (p.optBoolean("vault")) "a private file" else p.getString("name")
                                 t.title = app.getString(R.string.uploading, name) + if (plan.size > 1) " ($next of ${plan.size})" else ""
                                 // What already runs is finished, also when another one went wrong.
-                                try { one(p, t.op) } catch (e: Engine.Problem) { if (wrong == null) wrong = e; return@launch }
+                                try { one(p, t.op) } catch (e: Engine.Problem) {
+                                    // Only this one can't go: the others do.
+                                    if (e.code == "APP") { left.put(JSONObject().put("name", name).put("text", e.message)); continue }
+                                    if (wrong == null) wrong = e
+                                    return@launch
+                                }
                                 stored += p.optLong("size")
                                 if (whole != null) t.batch = stored to whole
                                 show()
@@ -770,6 +777,10 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                     }
                 }
                 wrong?.let { throw it }
+                if (left.length() > 0) {
+                    if (left.length() < plan.size) said = Said("Uploaded ${count(plan.size - left.length())}")
+                    throw Engine.Problem(Engine.ask("notSent", "of" to plan.size, "all" to left) as String, "APP", false)
+                }
                 said = Said("Uploaded ${count(plan.size)}")
                 t.title = "Uploaded ${count(plan.size)}"; t.about = ""; t.sent = true
             } catch (e: Engine.Problem) {

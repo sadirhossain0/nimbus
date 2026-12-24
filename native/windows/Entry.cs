@@ -202,6 +202,7 @@ public sealed class Thumb : Grid
         back.SetResourceReference(Border.BackgroundProperty, "ControlFillColorTertiaryBrush");
         badge = new() { Child = length, Background = new SolidColorBrush(Color.FromArgb(170, 0, 0, 0)), CornerRadius = new(9), Padding = new(7, 1, 7, 2), Margin = new(6), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
         foreach (UIElement x in new UIElement[] { back, sign, picture, badge }) Children.Add(x);
+        IsVisibleChanged += (_, _) => { if (IsVisible && skipped) Load(); };
     }
 
     // ---- pictures already seen: the oldest go first ----
@@ -211,8 +212,11 @@ public sealed class Thumb : Grid
     public static BitmapSource? Known(FileEntry f) => Seen.GetValueOrDefault(f.Picture);
     public static void Forget() { Seen.Clear(); Order.Clear(); }
 
+    /// <summary>Nobody saw it when its picture would have come.</summary>
+    private bool skipped;
     private async void Load()
     {
+        skipped = false;
         var f = File;
         back.CornerRadius = picture.CornerRadius = new(Radius);
         picture.BeginAnimation(OpacityProperty, null);
@@ -227,7 +231,8 @@ public sealed class Thumb : Grid
         if (Seen.TryGetValue(f.Picture, out var known)) { Put(known); return; }
         // Only for what stays in view: flicking past a thousand photos shouldn't fetch them all.
         await Task.Delay(80);
-        if (File != f || !IsVisible && IsLoaded) return;
+        if (File != f) return;
+        if (!IsVisible && IsLoaded) { skipped = true; return; }
         try
         {
             if ((string?)await Engine.Ask("thumb", new { key = f.Id }) is not string path) return;

@@ -379,12 +379,7 @@ impl Ui {
     /// With the others from where it was opened to go on to.
     pub(super) fn open_photo(self: &Rc<Self>, e: &Shared) {
         let f = &self.files;
-        let all: Vec<Shared> = if f.listing() {
-            (0..f.store.n_items()).filter_map(|i| Entry::of(f.store.item(i))).collect()
-        } else {
-            f.shown.borrow().1["recent"].as_array().map(|r| r.iter().map(Entry::file).collect()).unwrap_or_default()
-        };
-        self.open_photos(e, all);
+        self.open_photos(e, f.around());
     }
     pub(super) fn open_photos(self: &Rc<Self>, e: &Shared, all: Vec<Shared>) {
         let v = &self.files.photo;

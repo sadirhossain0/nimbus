@@ -57,7 +57,7 @@ mod takeout;
 pub use takeout::Export;
 mod vault;
 pub use camera::{CameraSet, Shot};
-pub use send::{Found, Upload};
+pub use send::{not_sent, Found, Left, Upload};
 
 /// Pieces on their way at the same time.
 const AT_ONCE: usize = 4;
@@ -627,6 +627,9 @@ impl Client {
         op.total.store(f.size.max(0) as u64, Relaxed);
         let part = beside(to);
         let done = op.or_cancelled(self.fetch(&f, &part, op)).await.and_then(|()| std::fs::rename(&part, to).map_err(|e| disk(&e)));
+        if done.is_ok() && self.of_others(&f) {
+            warned(to);
+        }
         if done.is_err() {
             let _ = std::fs::remove_file(&part);
         }
@@ -655,6 +658,9 @@ impl Client {
                 let _ = std::fs::remove_file(&part);
             }
             done?;
+            if self.of_others(f) {
+                warned(&to);
+            }
             before += f.size.max(0) as u64;
             op.done.store(before, Relaxed);
         }
@@ -675,6 +681,11 @@ impl Client {
         private_folder(&folder).map_err(|e| disk(&e))?;
         let r = self.download(key, &to, op).await?;
         self.still_open(&f).map(|()| r)
+    }
+
+    /// From a chat or a shared space: someone else may have made it.
+    fn of_others(&self, f: &CloudFile) -> bool {
+        !vault::sealed(f) && { let lib = lock(&self.library); !lib.files.iter().chain(&lib.versions).any(|x| x.key == f.key) }
     }
 
     fn one(&self, to: &Path) -> Arc<tokio::sync::Mutex<()>> {
@@ -708,6 +719,22 @@ impl Client {
     /// Text for "Copy details": nothing private.
     pub fn about(&self) -> String {
         format!("{} engine {}", self.app.name(), env!("CARGO_PKG_VERSION"))
+    }
+}
+
+/// Notes on a file that it came from the internet, as browsers do: Windows and macOS then ask before it runs as a program.
+/// A disk that can't keep such notes has the file all the same.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(unused_variables))]
+fn warned(at: &Path) {
+    #[cfg(windows)]
+    {
+        let mut note = at.as_os_str().to_owned();
+        note.push(":Zone.Identifier");
+        let _ = std::fs::write(note, "[ZoneTransfer]\r\nZoneId=3\r\n");
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("/usr/bin/xattr").arg("-w").arg("com.apple.quarantine").arg(format!("0081;{:x};Nimbus;", edit::now() / 1000)).arg(at).status();
     }
 }
 

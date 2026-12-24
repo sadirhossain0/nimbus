@@ -67,7 +67,7 @@ public partial class FilesPage
         Pick([]);
         Lay(true);
         if (spaces != null) DrawSpaces(words); else Say("", "Loading…", "");
-        if (spaces != null && !top) return;
+        if (spaces != null && (!top || words != "")) return;
         JsonArray now;
         try { now = (await Engine.Ask("spaces"))!.AsArray(); }
         catch (Problem) when (mine == turn && spaces == null) { Say("\uE774", "Your shared spaces couldn't be loaded", "", again: true); throw; }

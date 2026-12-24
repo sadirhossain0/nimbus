@@ -91,8 +91,8 @@ extension Model {
         await show()
     }
     func hide(_ p: Person, _ hidden: Bool) async {
-        await guarded { try await Engine.ask("personHide", ["id": p.id, "hidden": hidden]) }
-        if hidden { back() } else { await show() }
+        let done = await guarded { try await Engine.ask("personHide", ["id": p.id, "hidden": hidden]) }
+        if done, hidden { back() } else { await show() }
     }
 }
 

@@ -421,7 +421,8 @@ final class Music: ObservableObject {
         let c = MPRemoteCommandCenter.shared()
         func on(_ command: MPRemoteCommand, _ act: @escaping @MainActor (Music) -> Void) {
             command.addTarget { [weak self] _ in
-                Task { @MainActor in if let self, self.deck != nil { act(self) } }
+                // Under a film the keys are for that one.
+                Task { @MainActor in if let self, self.deck != nil, !self.model.film { act(self) } }
                 return .success
             }
         }

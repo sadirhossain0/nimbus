@@ -42,6 +42,19 @@ impl Files {
             }
         }
     }
+    /// What's on the page with the one that's opened: the list, or everything the first page shows.
+    pub(super) fn around(&self) -> Vec<Shared> {
+        if self.listing() {
+            return (0..self.store.n_items()).filter_map(|i| Entry::of(self.store.item(i))).collect();
+        }
+        let shown = self.shown.borrow();
+        let parts = shown.1["home"]["parts"].as_array().into_iter().flatten().filter(|p| p["is"] == "files");
+        let mut all: Vec<Shared> = vec![];
+        for e in parts.flat_map(|p| p["files"].as_array().into_iter().flatten()).map(Entry::file) {
+            if !all.iter().any(|x| x.id == e.id) { all.push(e) }
+        }
+        all
+    }
     /// Whether there are tiles or lines to choose from.
     pub(super) fn listing(&self) -> bool {
         self.content.visible_child_name().is_some_and(|n| n == "grid" || n == "lines")

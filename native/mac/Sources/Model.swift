@@ -407,7 +407,7 @@ final class Model: ObservableObject {
         spaces.forget()
         (person, inside) = (nil, nil)
         scanner.forget()
-        (asking, sure, said, newer) = (nil, nil, nil, nil)
+        (asking, sure, said, newer, preview) = (nil, nil, nil, nil, nil)
         (vault, vaultLeft, wrong) = ("", [], nil)
         account = ""
         loaded = false
@@ -541,8 +541,10 @@ final class Model: ObservableObject {
                 understood = (a["understood"] as? [[String: Any]] ?? []).map { Understood(label: $0["label"] as? String ?? "", left: $0["rest"] as? String ?? "") }
                 list = (a["folders"] as? [[String: Any]] ?? []).map { .folder(Folder($0)) } + (a["files"] as? [[String: Any]] ?? []).map { .file(Item($0)) }
             }
-            if next.chats { try await self.chats.load() }
-            if next.spaces { try await self.spaces.load() }
+            // Searching among them is about what's here: Telegram isn't asked for every letter.
+            let typing = self.shown?.place == at && self.shown?.words != words
+            if next.chats, !typing || self.chats.all.isEmpty { try await self.chats.load() }
+            if next.spaces, !typing || self.spaces.all == nil { try await self.spaces.load() }
             if at.view == "chat" { list = try await self.chats.list(at.folder, words).map { .file($0) } }
             let front = next.start ? Front(try await Engine.object("home")) : Front([:])
             let old = front.parts.contains { $0.is == "memories" } ? try await Engine.object("memories") : [:]

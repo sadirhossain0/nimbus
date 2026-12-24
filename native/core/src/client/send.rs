@@ -567,6 +567,28 @@ impl Client {
     }
 }
 
+/// A file that couldn't be uploaded, and why.
+#[derive(serde::Deserialize)]
+pub struct Left {
+    name: String,
+    text: String,
+}
+/// What's said once the others are there.
+pub fn not_sent(of: usize, all: &[Left]) -> String {
+    const SHOWN: usize = 5;
+    if let (1, [one]) = (of, all) {
+        return one.text.clone();
+    }
+    let mut s = if of == all.len() { "None of the files could be uploaded.\n".to_string() } else if all.len() == 1 { format!("1 of {of} files couldn't be uploaded.\n") } else { format!("{} of {of} files couldn't be uploaded.\n", all.len()) };
+    for f in all.iter().take(SHOWN) {
+        s += &format!("\n{}: {}", f.name, f.text);
+    }
+    if all.len() > SHOWN {
+        s += &format!("\nand {} more", all.len() - SHOWN);
+    }
+    s
+}
+
 /// Files systems leave in every folder.
 fn litter(name: &str) -> bool {
     matches!(name.to_lowercase().as_str(), ".ds_store" | "thumbs.db" | "desktop.ini" | ".localized") || name.starts_with("._") || name.starts_with("~$")

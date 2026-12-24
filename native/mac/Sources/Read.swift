@@ -213,8 +213,7 @@ extension Model {
         let called = name.lowercased().hasSuffix(".zip") ? name : name + ".zip"
         var fields: [String: Any] = ["keys": files.map(\.key), "name": called, "password": password]
         if let to { fields["to"] = to.path } else { fields["folder"] = place.view == "folder" ? place.folder : files[0].folder }
-        await change("Making \(called)", "pack", fields) { _ in nil }
-        if trouble == nil { say(Said(words: to == nil ? "\(called) made" : "\(called) saved")) }
+        await change("Making \(called)", "pack", fields) { _ in Said(words: to == nil ? "\(called) made" : "\(called) saved") }
     }
 }
 
