@@ -2,12 +2,23 @@
 //! plays with this same file, so it knows nothing about the app around it.
 use gst::prelude::*;
 use gtk::{gdk, glib};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 pub fn clock(seconds: f64) -> String {
     let s = seconds.max(0.0) as u64;
     if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
+}
+
+/// The languages films mostly come in.
+fn language(code: &str) -> Option<&'static str> {
+    Some(match code.to_lowercase().split('-').next()? {
+        "en" | "eng" => "English", "ja" | "jpn" => "Japanese", "bn" | "ben" => "Bangla", "hi" | "hin" => "Hindi", "ur" | "urd" => "Urdu", "ta" | "tam" => "Tamil", "te" | "tel" => "Telugu",
+        "es" | "spa" => "Spanish", "fr" | "fre" | "fra" => "French", "de" | "ger" | "deu" => "German", "it" | "ita" => "Italian", "pt" | "por" => "Portuguese", "ru" | "rus" => "Russian",
+        "ko" | "kor" => "Korean", "zh" | "chi" | "zho" => "Chinese", "ar" | "ara" => "Arabic", "tr" | "tur" => "Turkish", "nl" | "dut" | "nld" => "Dutch", "pl" | "pol" => "Polish", "sv" | "swe" => "Swedish",
+        "id" | "ind" => "Indonesian", "th" | "tha" => "Thai", "vi" | "vie" => "Vietnamese", "fa" | "per" | "fas" => "Persian", "uk" | "ukr" => "Ukrainian",
+        _ => return None,
+    })
 }
 
 pub enum Word {
@@ -31,6 +42,10 @@ pub struct Deck {
     jumping: Cell<bool>,
     /// Where the running jump goes: until it's there, the player still tells the place before.
     aim: Cell<f64>,
+    /// Its sound tracks (the player's name for each, what it's called, its language), its picture, and the track that's heard.
+    pub tracks: RefCell<Vec<(String, String, String)>>,
+    film: RefCell<Option<String>>,
+    pub heard: RefCell<String>,
 }
 impl Deck {
     pub fn new(url: &str, picture: Option<&gtk::Picture>, from: f64, speed: f64, tell: impl Fn(Word) + 'static) -> Option<Rc<Deck>> {
@@ -73,6 +88,24 @@ impl Deck {
                     }
                     Eos(_) => { d.on.set(false); tell(Word::Ended) }
                     Error(_) => { d.on.set(false); tell(Word::Broken) }
+                    StreamCollection(c) => {
+                        let mut all = vec![];
+                        for s in c.stream_collection().iter() {
+                            let Some(id) = s.stream_id() else { continue };
+                            if s.stream_type().contains(gst::StreamType::VIDEO) { d.film.borrow_mut().get_or_insert(id.to_string()); }
+                            if !s.stream_type().contains(gst::StreamType::AUDIO) { continue }
+                            let tags = s.tags();
+                            let lang = tags.as_ref().and_then(|t| t.get::<gst::tags::LanguageCode>().map(|l| l.get().to_string())).filter(|l| l != "und").unwrap_or_default();
+                            let name = tags.as_ref().and_then(|t| t.get::<gst::tags::Title>().map(|l| l.get().to_string())).filter(|t| !t.is_empty());
+                            let name = name.or_else(|| language(&lang).map(String::from)).unwrap_or_else(|| format!("Track {}", all.len() + 1));
+                            all.push((id.to_string(), name, lang));
+                        }
+                        *d.tracks.borrow_mut() = all;
+                    }
+                    StreamsSelected(m) => {
+                        if let Some(s) = m.streams().iter().find(|s| s.stream_type().contains(gst::StreamType::AUDIO)).and_then(|s| s.stream_id()) { *d.heard.borrow_mut() = s.to_string() }
+                        tell(Word::News);
+                    }
                     ClockLost(_) => { let _ = d.bin.set_state(gst::State::Paused); d.go() }
                     _ => {}
                 }
@@ -80,10 +113,17 @@ impl Deck {
                 glib::idle_add_local_once(move || drop(d));
                 glib::ControlFlow::Continue
             }).unwrap();
-            Deck { bin, _watch: watch, on: Cell::new(true), ready: Cell::new(false), filling: Cell::new(false), speed: Cell::new(speed), to: Cell::new((from > 0.0).then_some(from)), jumping: Cell::new(false), aim: Cell::new(0.0) }
+            Deck { bin, _watch: watch, on: Cell::new(true), ready: Cell::new(false), filling: Cell::new(false), speed: Cell::new(speed), to: Cell::new((from > 0.0).then_some(from)), jumping: Cell::new(false), aim: Cell::new(0.0), tracks: RefCell::default(), film: RefCell::default(), heard: RefCell::default() }
         });
         deck.bin.set_state(gst::State::Paused).ok()?;
         Some(deck)
+    }
+    /// Another sound track.
+    #[allow(dead_code)]
+    pub fn hear(&self, id: &str) {
+        let film = self.film.borrow();
+        let all: Vec<&str> = film.as_deref().into_iter().chain([id]).collect();
+        self.bin.send_event(gst::event::SelectStreams::new(&all));
     }
     fn go(&self) {
         if self.ready.get() {
@@ -129,5 +169,28 @@ impl Deck {
 impl Drop for Deck {
     fn drop(&mut self) {
         let _ = self.bin.set_state(gst::State::Null);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// DECK_FILM: the address of a film with two sound tracks, English and Bangla.
+    #[test]
+    #[ignore = "needs a film"]
+    fn another_sound_track() {
+        let d = Deck::new(&std::env::var("DECK_FILM").unwrap(), None, 0.0, 1.0, |_| ()).unwrap();
+        let until = |what: &str, ok: &dyn Fn() -> bool| {
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while !ok() { assert!(std::time::Instant::now() < end, "{what}"); glib::MainContext::default().iteration(false); std::thread::sleep(std::time::Duration::from_millis(5)); }
+        };
+        until("it doesn't start", &|| d.ready.get() && d.tracks.borrow().len() == 2 && !d.heard.borrow().is_empty());
+        let all = d.tracks.borrow().clone();
+        assert_eq!(all.iter().map(|t| t.1.as_str()).collect::<Vec<_>>(), ["English", "Bangla"]);
+        assert_eq!(*d.heard.borrow(), all[0].0);
+        d.hear(&all[1].0);
+        until("the other isn't heard", &|| *d.heard.borrow() == all[1].0);
+        let at = d.at();
+        until("it stands still", &|| d.at() > at + 1.0);
     }
 }
