@@ -650,6 +650,7 @@ enum Shots {
             model.go(videos)
             for (name, why, sounds) in [("Night train.mkv", "H.264 video with Dolby Digital sound in MKV form", 2), ("Old holiday.avi", "MPEG-4 (DivX/Xvid) video with MP3 sound in AVI form", 1)] {
                 await model.guarded { try await Engine.ask("upload", ["path": odd + "/" + name, "name": name, "folder": "/Films"]) }
+                await model.show()
                 await at(videos)
                 for case .file(let f) in model.entries where f.name == name { Task { await model.open(.file(f)) } }
                 await playing(model.films.deck, past: 1.5, name)
