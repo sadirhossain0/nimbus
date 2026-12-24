@@ -60,7 +60,8 @@ Ticked: in all four.
 - [x] Photo viewer with rotate and edit; slideshow; memories
 - [x] Places on a map
 - [x] Video and music player that streams, with speed, subtitles and picking up where you stopped
-- [ ] Videos a system can't play by itself (converted, as the current desktop app does); play keys and what's playing outside the window on Windows and Linux; a small window for videos there
+- [x] Play keys and what's playing outside the window, and a small window for videos, on Windows and Linux too
+- [ ] Videos a system can't play by itself (converted, as the current desktop app does)
 - [x] PDF, text and archive viewing; unpacking and making ZIPs, with a password too; checking that a file is intact
 - [x] Scanner: photos of pages, edges found and straightened, one PDF
 
@@ -96,6 +97,12 @@ Linux needs GStreamer with its "good" plugins and libav for playing, and libshum
 `core/src/update.rs` finds the newest release on GitHub, fetches the file for this kind of app, and keeps it only if it matches the SHA-256 GitHub lists. The apps only say "go". As in the current app, the Windows installer and the Linux AppImage do this on their own and are used from the next start, and Android asks first. On a Mac and with the .deb, Nimbus opens the download page.
 
 Test builds never do it: the newest release is the current app, and it would be installed beside them.
+
+## What's playing, outside the window
+
+Linux systems ask for it over MPRIS (`linux/src/files/outside.rs`), Windows has its media controls (`windows/Outside.cs`), and Android and Mac do it with their own players. Files in the vault show up there as "Private file", without a picture.
+
+A small video window stays over the others on Windows. On Linux only the person can ask for that (Super and right click, "Always on Top"): GNOME doesn't let an app do it.
 
 ## The map
 

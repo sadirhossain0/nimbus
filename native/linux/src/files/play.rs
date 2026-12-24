@@ -1,5 +1,6 @@
 //! Films over everything, and music that goes on while you look around. The system's own media parts
 //! (GStreamer) play them from the address the engine gives.
+use super::outside::{Act, Now};
 use super::*;
 use gst::prelude::*;
 
@@ -170,6 +171,46 @@ fn show_play(b: &gtk::Button, on: bool) {
     b.set_tooltip_text(Some(if on { "Pause (Space)" } else { "Play (Space)" }));
 }
 
+/// A film in a small window of its own, while the rest of the app does something else.
+struct Small {
+    window: adw::Window,
+    words: gtk::Label,
+    play: gtk::Button,
+    tools: gtk::Revealer,
+}
+impl Small {
+    fn new(big: &gtk::Picture, acts: &gio::SimpleActionGroup) -> Small {
+        let picture = gtk::Picture::builder().content_fit(gtk::ContentFit::Contain).hexpand(true).vexpand(true).focusable(true).build();
+        big.bind_property("paintable", &picture, "paintable").sync_create().build();
+        let words = gtk::Label::builder().css_classes(["subtitles", "small"]).visible(false).wrap(true).justify(gtk::Justification::Center).halign(gtk::Align::Center).valign(gtk::Align::End).margin_bottom(12).margin_start(12).margin_end(12).build();
+        let play = button("media-playback-pause-symbolic", "Pause (Space)", "film.play");
+        play.add_css_class("small-play");
+        let top = gtk::CenterBox::builder().valign(gtk::Align::Start).hexpand(true).build();
+        top.set_start_widget(Some(&button("view-fullscreen-symbolic", "Back to the big window (I)", "film.small")));
+        top.set_end_widget(Some(&button("window-close-symbolic", "Close (Escape)", "film.close")));
+        let row = gtk::Box::builder().spacing(12).halign(gtk::Align::Center).valign(gtk::Align::Center).vexpand(true).build();
+        for w in [&button("media-seek-backward-symbolic", "Back 10 seconds (Left)", "film.less"), &play, &button("media-seek-forward-symbolic", "On 10 seconds (Right)", "film.more")] {
+            row.append(w);
+        }
+        let all = gtk::Box::builder().orientation(gtk::Orientation::Vertical).css_classes(["small-tools"]).build();
+        all.append(&top);
+        all.append(&row);
+        let tools = gtk::Revealer::builder().transition_type(gtk::RevealerTransitionType::Crossfade).child(&all).build();
+        let over = gtk::Overlay::builder().child(&picture).build();
+        over.add_overlay(&words);
+        over.add_overlay(&tools);
+        // It's moved by its picture and resized at its edges.
+        let window = adw::Window::builder().title("Nimbus").default_width(420).default_height(236).width_request(260).height_request(146).css_classes(["film-page"]).content(&gtk::WindowHandle::builder().child(&over).build()).build();
+        window.insert_action_group("film", Some(acts));
+        let motion = gtk::EventControllerMotion::new();
+        let (a, b) = (tools.clone(), tools.clone());
+        motion.connect_enter(move |_, _, _| a.set_reveal_child(true));
+        motion.connect_leave(move |_| b.set_reveal_child(false));
+        window.add_controller(motion);
+        Small { window, words, play, tools }
+    }
+}
+
 // ---- films -------------------------------------------------------------------------------------
 
 pub struct Film {
@@ -178,6 +219,7 @@ pub struct Film {
     title: adw::WindowTitle,
     picture: gtk::Picture,
     words: gtk::Label,
+    small: Small,
     wait: gtk::Spinner,
     sorry: gtk::Box,
     sorry_words: gtk::Label,
@@ -238,7 +280,7 @@ impl Film {
             if act == "film.less" { middle.append(&before); middle.append(&b); middle.append(&play) } else { middle.append(&b); middle.append(&after) }
         }
         let right = gtk::Box::builder().spacing(4).build();
-        for w in [subs.upcast_ref::<gtk::Widget>(), fast.upcast_ref(), button("view-fullscreen-symbolic", "Fullscreen (F)", "film.fullscreen").upcast_ref()] {
+        for w in [subs.upcast_ref::<gtk::Widget>(), fast.upcast_ref(), button("view-restore-symbolic", "Small window (I)", "film.small").upcast_ref(), button("view-fullscreen-symbolic", "Fullscreen (F)", "film.fullscreen").upcast_ref()] {
             right.append(w);
         }
         second.set_start_widget(Some(&left));
@@ -258,7 +300,8 @@ impl Film {
         let acts = gio::SimpleActionGroup::new();
         all.insert_action_group("film", Some(&acts));
         let now = std::time::Instant::now();
-        Film { all, acts, title, picture, words, wait, sorry, sorry_words, play, before, after, place, at_words, long_words, fast, subs, loud, list: RefCell::default(), n: Cell::new(0), deck: RefCell::default(), lines: RefCell::default(), turn: Cell::new(0), used: Cell::new(now), kept: Cell::new(now), awake: Cell::new(0), note: RefCell::default() }
+        let small = Small::new(&picture, &acts);
+        Film { all, acts, title, picture, words, small, wait, sorry, sorry_words, play, before, after, place, at_words, long_words, fast, subs, loud, list: RefCell::default(), n: Cell::new(0), deck: RefCell::default(), lines: RefCell::default(), turn: Cell::new(0), used: Cell::new(now), kept: Cell::new(now), awake: Cell::new(0), note: RefCell::default() }
     }
     pub(super) fn now(&self) -> Option<Shared> {
         self.list.borrow().get(self.n.get()).cloned()
@@ -272,6 +315,7 @@ impl Film {
         self.picture.set_paintable(gdk::Paintable::NONE);
         self.lines.take();
         self.list.take();
+        self.small.window.set_visible(false);
         self.unnote();
     }
     fn unnote(&self) {
@@ -303,6 +347,7 @@ impl Film {
         self.at_words.set_label(&clock(at));
         self.long_words.set_label(&clock(long));
         show_play(&self.play, d.on.get());
+        show_play(&self.small.play, d.on.get());
         self.wait.set_visible(d.waiting() && !self.sorry.is_visible());
         let said = self.lines.borrow().iter().filter(|l| l.0 <= at && at < l.1).map(|l| l.2.as_str()).collect::<Vec<_>>().join("\n");
         self.words.set_visible(!said.is_empty());
@@ -310,7 +355,9 @@ impl Film {
         self.words.set_margin_bottom(if self.note.borrow().is_some() { 110 } else if self.all.reveals_bottom_bars() { 104 } else { 36 });
         if self.words.label() != said {
             self.words.set_label(&said);
+            self.small.words.set_label(&said);
         }
+        self.small.words.set_visible(!said.is_empty() && !self.small.tools.reveals_child());
         if d.on.get() && !d.waiting() && self.used.get().elapsed() > Duration::from_secs(3) && !self.fast.is_active() && !self.subs.is_active() && !self.loud.is_active() {
             self.bars(false);
         }
@@ -323,6 +370,80 @@ impl Film {
 impl Ui {
     pub(super) fn filming(&self) -> bool {
         self.files.over.visible_child_name().as_deref() == Some("film")
+    }
+
+    pub(super) fn small(&self) -> bool {
+        self.files.film.small.window.is_visible()
+    }
+    /// Out into a small window, or back.
+    fn small_film(self: &Rc<Self>) {
+        let (f, v) = (&self.files, &self.files.film);
+        if self.small() {
+            v.small.window.set_visible(false);
+            if let Some(e) = v.now() { self.window.set_title(Some(&e.name)) }
+            f.over.set_visible_child_name("film");
+            v.used();
+            v.picture.grab_focus();
+            return self.window.present();
+        }
+        self.window.set_fullscreened(false);
+        // As wide as the film: no black beside it.
+        if let Some((w, h)) = v.picture.paintable().map(|p| (p.intrinsic_width(), p.intrinsic_height())).filter(|s| s.0 > 0 && s.1 > 0) {
+            let wide = (420.0 * (f64::from(w) / f64::from(h) / (16.0 / 9.0)).sqrt()).clamp(260.0, 560.0);
+            v.small.window.set_default_size(wide as i32, (wide * f64::from(h) / f64::from(w)) as i32);
+        }
+        if let Some(e) = v.now() { v.small.window.set_title(Some(&if e.vault { "Nimbus".into() } else { e.name.clone() })) }
+        f.over.set_visible_child_name("files");
+        self.title();
+        self.focus_files();
+        v.small.window.present();
+    }
+
+    // ---- for the rest of the computer ----------------------------------------------------------
+
+    /// The one that's heard, or was last: a film before music.
+    fn on_now(&self) -> Option<(Shared, Rc<Deck>, bool)> {
+        let (v, m) = (&self.files.film, &self.files.music);
+        let film = v.now().zip(v.deck()).map(|(e, d)| (e, d, true));
+        let song = m.now().zip(m.deck()).map(|(e, d)| (e, d, false));
+        match (film, song) {
+            (Some(f), Some(s)) => Some(if s.1.on.get() && !f.1.on.get() { s } else { f }),
+            (f, s) => f.or(s),
+        }
+    }
+    /// What's in the vault doesn't say its name out there.
+    pub(super) fn playing(&self) -> Option<Now> {
+        let (e, d, film) = self.on_now()?;
+        let v = &self.files.film;
+        let title = if e.vault { "Private file".into() } else { song_name(&e) };
+        let n = v.list.borrow().len();
+        // Which one it is stays between it and this app.
+        let key = if e.vault { "private".into() } else { e.id.clone() };
+        Some(Now {
+            key, title, on: d.on.get(), long: d.long(), speed: d.speed.get(), loud: if film { v.loud.value() } else { 1.0 },
+            before: !film || v.n.get() > 0, after: !film || v.n.get() + 1 < n,
+        })
+    }
+    pub(super) fn playing_at(&self) -> f64 {
+        self.on_now().map_or(0.0, |n| n.1.at())
+    }
+    pub(super) fn playing_picture(&self) -> Option<gdk::Texture> {
+        self.on_now().filter(|n| !n.0.vault).and_then(|n| items::seen(&n.0))
+    }
+    pub(super) fn playing_act(self: &Rc<Self>, act: Act) {
+        let Some((_, d, film)) = self.on_now() else { return };
+        let does = |name: &str| if film { self.files.film.acts.activate_action(name, None) } else { self.files.music.acts.activate_action(name, None) };
+        match act {
+            Act::Turn => does("play"),
+            Act::Play(on) => if d.on.get() != on { does("play") },
+            Act::Stop => does(if film { "close" } else { "stop" }),
+            Act::Before => does("before"),
+            Act::After => does("after"),
+            Act::Jump(to) => {
+                d.jump(to);
+                if film { self.files.film.draw() } else { self.files.music.draw() }
+            }
+        }
     }
 
     /// With the others of its kind from where it was opened.
@@ -345,6 +466,7 @@ impl Ui {
         if let Some(d) = f.music.deck() {
             d.play(false);
         }
+        f.film.small.window.set_visible(false);
         *f.film.list.borrow_mut() = list;
         f.film.n.set(n);
         f.over.set_visible_child_name("film");
@@ -353,9 +475,11 @@ impl Ui {
     }
     pub(super) fn close_film(self: &Rc<Self>) {
         let f = &self.files;
+        let big = self.filming();
         f.film.keep();
         f.film.forget();
         self.awake(false);
+        if !big { return }
         self.window.set_fullscreened(false);
         f.over.set_visible_child_name("files");
         self.title();
@@ -396,7 +520,7 @@ impl Ui {
         let n = v.list.borrow().len();
         v.title.set_title(&e.name);
         v.title.set_subtitle(&if n > 1 { format!("{} of {n}", v.n.get() + 1) } else { String::new() });
-        self.window.set_title(Some(&e.name));
+        if self.filming() { self.window.set_title(Some(&e.name)) }
         for b in [&v.before, &v.after] {
             b.set_visible(n > 1);
         }
@@ -436,7 +560,8 @@ impl Ui {
             deck.bin.set_property("volume", v.loud.value());
             *v.deck.borrow_mut() = Some(deck);
             ui.awake(true);
-            if from > 0.0 {
+            ui.watch_playing();
+            if from > 0.0 && !ui.small() {
                 let t = adw::Toast::builder().title(format!("Continuing from {}", clock(from))).button_label("Start over").build();
                 let me = Rc::downgrade(&ui);
                 t.connect_button_clicked(move |_| if let Some(d) = me.upgrade().and_then(|ui| ui.files.film.deck()) { d.jump(0.0) });
@@ -464,6 +589,7 @@ impl Ui {
     }
     fn film_broken(self: &Rc<Self>, why: &str) {
         let v = &self.files.film;
+        if self.small() { self.small_film() }
         v.wait.set_visible(false);
         v.sorry_words.set_label(why);
         v.sorry.set_visible(true);
@@ -544,6 +670,7 @@ impl Ui {
         add("close", |ui| ui.close_film());
         add("play", |ui| if let Some(d) = ui.files.film.deck() {
             d.play(!d.on.get());
+            if let Some(m) = ui.files.music.deck().filter(|m| d.on.get() && m.on.get()) { m.play(false); ui.files.music.draw() }
             ui.files.film.keep();
             ui.awake(d.on.get());
         });
@@ -551,7 +678,8 @@ impl Ui {
         add("more", |ui| if let Some(d) = ui.files.film.deck() { d.jump(d.at() + 10.0) });
         add("before", |ui| ui.next_film(-1));
         add("after", |ui| ui.next_film(1));
-        add("fullscreen", |ui| ui.window.set_fullscreened(!ui.window.is_fullscreen()));
+        add("small", |ui| ui.small_film());
+        add("fullscreen", |ui| if ui.small() { ui.small_film(); ui.window.fullscreen() } else { ui.window.set_fullscreened(!ui.window.is_fullscreen()) });
         add("save", |ui| if let Some(e) = ui.files.film.now() { ui.save_copy(&e) });
         add("outside", |ui| if let Some(e) = ui.files.film.now() { ui.close_film(); ui.open_outside(&e) });
         add("subtitles-file", |ui| {
@@ -595,6 +723,7 @@ impl Ui {
         });
         let ui = Rc::downgrade(self);
         v.loud.connect_value_changed(move |_, x| if let Some(d) = ui.upgrade().and_then(|ui| ui.files.film.deck()) { d.bin.set_property("volume", x) });
+        for all in [v.all.upcast_ref::<gtk::Widget>(), v.small.window.upcast_ref()] {
         let press = gtk::EventControllerKey::builder().propagation_phase(gtk::PropagationPhase::Capture).build();
         let ui = Rc::downgrade(self);
         press.connect_key_pressed(move |_, key, _, held| {
@@ -612,6 +741,7 @@ impl Ui {
                 gdk::Key::Escape if ui.window.is_fullscreen() => "fullscreen",
                 gdk::Key::Escape => "close",
                 gdk::Key::F11 | gdk::Key::f => "fullscreen",
+                gdk::Key::i => "small",
                 gdk::Key::Up | gdk::Key::Down => {
                     v.used();
                     v.loud.set_value(v.loud.value() + if key == gdk::Key::Up { 0.05 } else { -0.05 });
@@ -627,7 +757,10 @@ impl Ui {
             let _ = v.all.activate_action(&format!("film.{name}"), None);
             glib::Propagation::Stop
         });
-        v.all.add_controller(press);
+        all.add_controller(press);
+        }
+        let ui = Rc::downgrade(self);
+        v.small.window.connect_close_request(move |_| { if let Some(ui) = ui.upgrade() { ui.close_film() } glib::Propagation::Stop });
         let motion = gtk::EventControllerMotion::new();
         let (ui, last) = (Rc::downgrade(self), Cell::new((0.0, 0.0)));
         motion.connect_motion(move |_, x, y| {
@@ -856,6 +989,8 @@ impl Ui {
                 return ui.open_outside(&e);
             };
             *m.deck.borrow_mut() = Some(deck);
+            if let Some(d) = ui.files.film.deck().filter(|d| d.on.get()) { d.play(false); ui.awake(false); ui.files.film.draw() }
+            ui.watch_playing();
             glib::timeout_add_local(Duration::from_millis(300), move || {
                 let m = &ui.files.music;
                 if m.turn.get() != turn {
@@ -879,7 +1014,7 @@ impl Ui {
     }
     /// Nothing plays on with the window gone.
     pub fn hush(self: &Rc<Self>) {
-        if self.filming() { self.close_film() }
+        if self.filming() || self.small() { self.close_film() }
         self.stop_music();
     }
     fn stop_music(&self) {
@@ -894,7 +1029,12 @@ impl Ui {
             a.connect_activate(move |_, _| if let Some(ui) = ui.upgrade() { act(&ui) });
             m.acts.add_action(&a);
         };
-        add("play", |ui| if let Some(d) = ui.files.music.deck() { d.play(!d.on.get()); ui.files.music.keep(); ui.files.music.draw() });
+        add("play", |ui| if let Some(d) = ui.files.music.deck() {
+            d.play(!d.on.get());
+            if let Some(f) = ui.files.film.deck().filter(|f| d.on.get() && f.on.get()) { f.play(false); ui.awake(false); ui.files.film.draw() }
+            ui.files.music.keep();
+            ui.files.music.draw()
+        });
         add("before", |ui| ui.turn_to("back"));
         add("after", |ui| ui.turn_to("next"));
         add("stop", |ui| ui.stop_music());

@@ -56,7 +56,14 @@ STOPPED="$XDG_CACHE_HOME/app.nimbus.cloud.Preview/stopped.json"
 xdotool type "morning walk.mp4"; sleep 1; key Return; at "Morning walk"; sleep 2; shot 70-film
 key Right Right; key space; shot 71-further; key Escape; sleep 0.7
 python3 -c 'import json,sys; t=str(json.load(open(sys.argv[1]))); print("stopped:", t); import re; sys.exit(not any(20 < float(x) < 44 for x in re.findall(r"\b\d+\.\d+", t)))' "$STOPPED" || { shot failed; echo "The film didn't run"; exit 1; }
-key Return; at "Morning walk"; sleep 2; shot 72-goes-on; key Escape; sleep 0.6
+key Return; at "Morning walk"; sleep 2; shot 72-goes-on
+# In a small window, with the files beside it, and asked from outside the window like a play key does.
+M() { gdbus call --session --dest org.mpris.MediaPlayer2.app.nimbus.cloud.Preview --object-path /org/mpris/MediaPlayer2 --method "org.$@"; }
+is() { sleep 1; M freedesktop.DBus.Properties.GetAll org.mpris.MediaPlayer2.Player > "$OUT/player-$LOOK.txt"; grep -q "$1" "$OUT/player-$LOOK.txt" || { shot failed-$HALF; echo "FAILED: the player didn't say $1"; cat "$OUT/player-$LOOK.txt"; exit 1; }; }
+xdotool windowfocus "$W"; key i; at "Morning walk"; SMALL=$(xdotool search --onlyvisible --name "^Morning walk" | tail -1); xdotool windowmove "$SMALL" 560 380; sleep 0.5; shot 72b-small
+is "'Playing'"; is "'xesam:title': <'Morning walk'>"
+M mpris.MediaPlayer2.Player.PlayPause; is "'Paused'"; M mpris.MediaPlayer2.Player.Seek 5000000; sleep 1; xdotool mousemove 760 500; shot 72c-small-paused
+xdotool windowfocus "$SMALL"; key i; at "Morning walk"; sleep 0.6; shot 72d-back; M mpris.MediaPlayer2.Player.Stop; sleep 1; xdotool windowfocus "$W"
 xdotool mousemove 80 408 click 1; at "Music"; sleep 0.6; xdotool mousemove 330 180 click --repeat 2 --delay 80 1; sleep 2.5; shot 73-music
 xdotool mousemove 500 690 click 1; sleep 1; shot 74-now-playing; key space; shot 75-paused; key Escape
 elif [ $HALF = 6 ]; then
