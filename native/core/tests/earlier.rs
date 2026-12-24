@@ -172,7 +172,7 @@ fn on_a_computer(dir: &Path, sign_in: &str, note: &str) {
     carried().unwrap();
     tidy(now + 13 * day);
     assert!(film.exists(), "not yet");
-    let mut open = std::process::Command::new("/bin/sh").args(["-c", "sleep 60; : nimbus"]).spawn().unwrap();
+    let mut open = stand_in();
     std::fs::remove_file(&link).unwrap();
     std::os::unix::fs::symlink(format!("here-{}", open.id()), &link).unwrap();
     tidy(now + 15 * day);
