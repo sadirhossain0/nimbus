@@ -61,7 +61,7 @@ Ticked: in all four.
 - [x] Places on a map
 - [x] Video and music player that streams, with speed, subtitles and picking up where you stopped
 - [x] Play keys and what's playing outside the window, and a small window for videos, on Windows and Linux too
-- [ ] Videos a system can't play by itself (converted, as the current desktop app does)
+- [x] Videos a system can't play by itself (converted, as the current desktop app does)
 - [x] PDF, text and archive viewing; unpacking and making ZIPs, with a password too; checking that a file is intact
 - [x] Scanner: photos of pages, edges found and straightened, one PDF
 
