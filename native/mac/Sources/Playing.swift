@@ -143,6 +143,8 @@ final class Films: ObservableObject {
         turn += 1
         let mine = turn
         guard let f = now else { return }
+        // The window is named after it.
+        model.objectWillChange.send()
         let was = deck
         (deck, known, using, lines, from) = (nil, [], "", [], nil)
         (helpless, converted, sounds, sound) = (false, nil, [], 0)
