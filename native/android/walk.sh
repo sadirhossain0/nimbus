@@ -16,7 +16,9 @@ for node in re.findall(r"<node [^>]*>", sys.stdin.read()):
         a, b, c, d = map(int, re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node).groups())
         print((a + c) // 2, (b + d) // 2); break' "$1"
 }
-see() { for _ in $(seq 20); do P=$(where "$1"); [ -n "$P" ] && return; sleep 1; done; fail "no \"$1\" on the screen"; }
+# An emulator that's still busy says its own launcher isn't responding, over whatever is open. That isn't this app: it's told to wait.
+busy() { if adb exec-out cat /sdcard/ui.xml | grep "Pixel Launcher isn" >/dev/null; then local P; P=$(where "Wait"); [ -z "$P" ] || adb shell input tap $P; fi; }
+see() { for _ in $(seq 20); do P=$(where "$1"); [ -n "$P" ] && return; busy; sleep 1; done; fail "no \"$1\" on the screen"; }
 tap() { see "$1"; adb shell input tap $P; sleep 1; }
 # The same, further down a page.
 down() { for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do P=$(where "$1"); [ -n "$P" ] && break; adb shell input swipe 150 480 150 260 400; sleep 1; done; tap "$1"; }
@@ -175,6 +177,9 @@ photo() {
   fail "the phone doesn't list $2.png"
 }
 adb shell mkdir -p /sdcard/DCIM/Camera; photo 3-home Beach; photo 4-folder Harbour
+# Backing up waits for Wi-Fi, which an emulator now and then loses.
+wifi() { adb shell dumpsys connectivity | grep "Active default network" >/dev/null && adb shell cmd wifi status | grep "Wifi is connected" >/dev/null; }
+adb shell svc wifi enable; for _ in $(seq 30); do wifi && break; adb shell cmd wifi connect-network AndroidWifi open >/dev/null 2>&1 || true; sleep 2; done
 tap "Menu"; tap "Settings"; see "Appearance"; down "Camera backup"; see "Back up this phone"; shot 61-camera-off
 tap "Back up this phone"; sleep 2; shot 62-camera-access; tap "Allow all"; see "Back up which photos"; shot 63-camera-which; tap "All of them"; sleep 2; [ -z "$(where 'Allow"')" ] || tap 'Allow"'
 see "Up to date"; shot 64-camera-on

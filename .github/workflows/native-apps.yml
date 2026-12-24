@@ -78,7 +78,7 @@ jobs:
   mac:
     # Apple-chip ones are often not free. The test version is for both kinds.
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: Run it on the demo account
