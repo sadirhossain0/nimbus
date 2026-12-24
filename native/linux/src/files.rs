@@ -13,6 +13,7 @@ mod changes;
 mod chats;
 mod details;
 mod finding;
+mod home;
 mod links;
 mod map;
 mod people;
@@ -649,7 +650,11 @@ impl Ui {
                     return Ok((over, a));
                 }
                 if home {
-                    over["memories"] = simple("memories").await?;
+                    let page = simple("home").await?;
+                    if page["parts"].as_array().is_some_and(|p| p.iter().any(|p| p["is"] == "memories")) {
+                        over["memories"] = simple("memories").await?;
+                    }
+                    over["home"] = page;
                 }
                 Ok::<_, Problem>((over.clone(), if storage { simple("storage").await? } else if home || map || people || vault && over["vault"] != "open" { Value::Null } else { ask(request).await? }))
             };
@@ -810,66 +815,6 @@ impl Ui {
         self.title();
     }
 
-    fn show_home(self: &Rc<Self>, over: &Value) {
-        let f = &self.files;
-        if f.shown.borrow().1 == *over && f.home.first_child().is_some() {
-            f.content.set_visible_child_name("home");
-            return self.show_chosen();
-        }
-        f.shown.borrow_mut().1 = over.clone();
-        while let Some(w) = f.home.first_child() {
-            f.home.remove(&w);
-        }
-        let none = vec![];
-        let (folders, recent) = (over["folders"].as_array().unwrap_or(&none), over["recent"].as_array().unwrap_or(&none));
-        if folders.is_empty() && recent.is_empty() {
-            f.nothing.set_icon_name(Some("document-send-symbolic"));
-            f.nothing.set_title("No files yet");
-            f.nothing.set_description(Some("Drop files here, or press Upload."));
-            return f.content.set_visible_child_name("nothing");
-        }
-        let flow = || gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).homogeneous(true).row_spacing(12).column_spacing(12).min_children_per_line(2).max_children_per_line(8).build();
-        let button = |child: &gtk::Widget, e: Shared, class: &[&str]| {
-            let b = gtk::Button::builder().child(child).css_classes(class).build();
-            b.update_property(&[gtk::accessible::Property::Label(&e.name)]);
-            let (ui, x) = (Rc::downgrade(self), e.clone());
-            b.connect_clicked(move |_| if let Some(ui) = ui.upgrade() { ui.open(&x) });
-            let click = gtk::GestureClick::builder().button(gdk::BUTTON_SECONDARY).build();
-            let ui = Rc::downgrade(self);
-            click.connect_pressed(move |g, _, x, y| if let (Some(ui), Some(w)) = (ui.upgrade(), g.widget()) { ui.item_menu(e.clone(), &w, x, y) });
-            b.add_controller(click);
-            // The box around it isn't something to stop at with Tab.
-            gtk::FlowBoxChild::builder().child(&b).focusable(false).build()
-        };
-        if !folders.is_empty() {
-            f.home.append(&heading("Folders"));
-            let row = flow();
-            for d in folders {
-                let e = Entry::folder(d);
-                let card = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).css_classes(["folder-card"]).build();
-                card.append(&gtk::Image::builder().icon_name("folder-symbolic").pixel_size(36).halign(gtk::Align::Start).margin_bottom(6).css_classes([format!("tint-{}", text(d, "colour").trim_start_matches('#'))]).build());
-                let line = |t: &str, c: &[&str]| gtk::Label::builder().label(t).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).width_chars(14).css_classes(c).build();
-                card.append(&line(&e.name, &["heading"]));
-                card.append(&line(&format!("{} · {}", e.size, size(&d["bytes"])), &["caption", "dim-label"]));
-                row.append(&button(card.upcast_ref(), e, &["card"]));
-            }
-            f.home.append(&row);
-        }
-        self.show_memories(&over["memories"]);
-        f.home.append(&heading("Recent"));
-        let row = flow();
-        row.set_row_spacing(2);
-        row.set_column_spacing(4);
-        for d in recent {
-            let (e, tile) = (Entry::file(d), Tile::new());
-            tile.set(&e);
-            row.append(&button(tile.all.upcast_ref(), e, &["flat", "bare"]));
-        }
-        f.home.append(&row);
-        f.content.set_visible_child_name("home");
-        self.show_chosen();
-    }
-
     // ---- one item ------------------------------------------------------------------------------
 
     fn item_menu(self: &Rc<Self>, e: Shared, at: &gtk::Widget, x: f64, y: f64) {
@@ -989,6 +934,9 @@ impl Ui {
         }
         if !e.complete {
             return self.trouble(Problem::new("Parts of this file are missing in Telegram, so it can't be opened.", "MISSING"));
+        }
+        if !e.older {
+            drop(glib::spawn_future_local(ask(json!({ "call": "opened", "key": e.id }))));
         }
         if e.is_photo() && !e.older {
             return self.open_photo(e);
@@ -1120,9 +1068,6 @@ impl Job {
             }
         });
         Job { op, row, title, going, batch, began: Instant::now() }
-    }
-    fn say(&self, words: &str) {
-        self.title.set_label(words);
     }
     fn done(&self, f: &Files) {
         self.going.set(false);

@@ -124,7 +124,8 @@ pub fn style() {
         .badge { background: rgba(0,0,0,.6); color: white; border-radius: 6px; padding: 1px 6px; font-size: .8em; }
         .sheet { background: white; box-shadow: 0 1px 4px alpha(black, 0.3); }
         .kind-photo { color: #2bb3c9; } .kind-video { color: #9a6bf2; } .kind-audio { color: #e45fa5; } .kind-document { color: #4b8df8; } .kind-archive { color: #f08a3c; }
-        .folder-card { padding: 14px; } .small-pill { padding: 2px 10px; font-weight: normal; font-size: .9em; }
+        .folder-card { padding: 14px; } .badge { border-radius: 9px; padding: 8px 7px; font-size: .75em; font-weight: 800; } .home-action { padding: 10px 14px; }
+        .search-look { border-radius: 99px; padding: 10px 18px; font-weight: normal; color: alpha(currentColor, .7); } .search-look.big { padding: 16px 24px; font-size: 1.1em; } .small-pill { padding: 2px 10px; font-weight: normal; font-size: .9em; }
         .side-count { opacity: .55; font-size: .9em; }
         .colour { min-width: 26px; min-height: 26px; padding: 3px; border-radius: 99px; } .colour > radio, .colour > check { min-width: 24px; min-height: 24px; margin: 0; padding: 0; border: none; box-shadow: none; border-radius: 99px; color: white; -gtk-icon-size: 14px; }
         .colour:checked { box-shadow: 0 0 0 2px alpha(currentColor, .7); }
@@ -145,6 +146,7 @@ pub fn style() {
         .drop-here { box-shadow: inset 0 0 0 3px @accent_bg_color; }",
     );
     for c in ["4b8df8", "f2b538", "ef5b6b", "34c17b", "9a6bf2", "f08a3c", "2bb3c9", "e45fa5"] {
+        css += &format!(".badge-{c} {{ color: #{c}; background: alpha(#{c}, .16); }}");
         css += &format!(".tint-{c} {{ color: #{c}; }} progressbar.tint-{c} progress {{ background: #{c}; }}");
     }
     for (k, c) in [("photo", "2bb3c9"), ("video", "9a6bf2"), ("audio", "e45fa5"), ("document", "4b8df8"), ("archive", "f08a3c"), ("other", "8a8f98")] {
@@ -272,6 +274,10 @@ impl Tile {
         self.name.set_label(&e.name);
         self.name.set_tooltip_text(Some(&e.name));
         self.about.set_label(&e.about());
+    }
+    /// Something else than its size and date.
+    pub fn say(&self, about: &str) {
+        self.about.set_label(about);
     }
 }
 

@@ -6,6 +6,7 @@ struct Wear {
     struct Accent: Identifiable { let id: String, name: String, fill: Color, light: Color, dark: Color }
     var theme = "system", accent = "system", accents: [Accent] = []
     var splitMB = 1990, checksums = true, thumbnails = true, autoUpdate = true, rememberPosition = true, autoplayNext = true
+    var uploads = 2, layout = "drive"
     var pin = false, lockOnOpen = false, protect = false, confirmDelete = true, biometric = false
 
     init(_ a: [String: Any] = [:]) {
@@ -16,6 +17,8 @@ struct Wear {
             return Accent(id: s("id"), name: s("name"), fill: Color(hex: s("fill")), light: Color(hex: s("light")), dark: Color(hex: s("dark")))
         }
         splitMB = (a["splitMB"] as? NSNumber)?.intValue ?? splitMB
+        uploads = a["uploads"] as? Int ?? uploads
+        layout = a["layout"] as? String ?? layout
         checksums = a["checksums"] as? Bool ?? checksums
         thumbnails = a["thumbnails"] as? Bool ?? thumbnails
         autoUpdate = a["autoUpdate"] as? Bool ?? autoUpdate
@@ -329,6 +332,8 @@ struct SettingsView: View {
     @State private var kept: Int64?
     @State private var here = (files: 0, bytes: Int64(0))
     @State private var leaving = false
+    /// Files are kept in Saved Messages. Nil: not known, or a copy of another library is open.
+    @State private var saved: Bool?
 
     private static let splits = [(100, "100 MB"), (500, "500 MB"), (1024, "1 GB"), (1536, "1.5 GB"), (1990, "1.9 GB"), (3990, "3.9 GB (Telegram Premium)")]
 
@@ -367,6 +372,11 @@ struct SettingsView: View {
                         ForEach(model.wear.accents) { a in dot(a.id, a.name, a.fill) }
                     }
                 }
+                Picker(selection: Binding(get: { model.wear.layout }, set: { to in model.set("layout", to) })) { ForEach(Front.looks, id: \.0) { Text($0.1).tag($0.0) } } label: {
+                    Text("Home screen")
+                    Text(Front.looks.first { $0.0 == model.wear.layout }?.2 ?? "").font(.caption).foregroundStyle(.secondary)
+                }
+                .onChange(of: model.wear.layout) { _ in Task { await model.show() } }
             }
             RunningSettings()
             Section {
@@ -404,6 +414,26 @@ struct SettingsView: View {
 
     private var uploads: some View {
         Form {
+            // A copy of another library is where it is.
+            if let saved, model.ready {
+                Section {
+                    LabeledContent {
+                        Button("Switch…") {
+                            let about = saved ? "New files will be stored in a private channel made for Nimbus. Your library shows the channel, and what Nimbus put in Saved Messages." : "New files will be stored in Saved Messages, and your library shows those instead of the private channel. What's in the channel stays there: switch back to see it."
+                            if BackupSettings.sure("Switch storage?", about + " Offline files, backups and the drive on this Mac have to be set up again.", "Switch") { Task { await model.keepIn(saved: !saved); await look() } }
+                        }
+                    } label: {
+                        Text("Files are kept in")
+                        Text(saved ? "Saved Messages, mixed with your other saved messages" : "A private channel only you can see").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Section {
+                Picker(selection: bind(\.uploads, "uploads")) { ForEach(1..<5, id: \.self) { Text(inFiles($0)).tag($0) } } label: {
+                    Text("Upload at once")
+                    Text("More can be faster on a good connection").font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Section {
                 Picker("Split files larger than", selection: bind(\.splitMB, "splitMB")) { ForEach(Self.splits, id: \.0) { Text($0.1).tag($0.0) } }
             } footer: { Text("Bigger files are stored in parts and joined when you open them.").font(.caption).foregroundStyle(.secondary) }
@@ -416,6 +446,12 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .task { await look() }
+    }
+    private func look() async {
+        saved = nil
+        guard (try? await Engine.object("secondCopy"))?["open"] as? Bool != true else { return }
+        saved = (try? await Engine.object("keptIn"))?["saved"] as? Bool
     }
 
     private var account: some View {

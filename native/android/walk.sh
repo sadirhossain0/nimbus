@@ -16,8 +16,12 @@ for node in re.findall(r"<node [^>]*>", sys.stdin.read()):
         a, b, c, d = map(int, re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node).groups())
         print((a + c) // 2, (b + d) // 2); break' "$1"
 }
-see() { for _ in $(seq 20); do P=$(where "$1"); [ -n "$P" ] && return; sleep 1; done; fail "no \"$1\" on the screen"; }
+# An emulator that's still busy says its own launcher isn't responding, over whatever is open. That isn't this app: it's told to wait.
+busy() { if adb exec-out cat /sdcard/ui.xml | grep "Pixel Launcher isn" >/dev/null; then local P; P=$(where "Wait"); [ -z "$P" ] || adb shell input tap $P; fi; }
+see() { for _ in $(seq 20); do P=$(where "$1"); [ -n "$P" ] && return; busy; sleep 1; done; fail "no \"$1\" on the screen"; }
 tap() { see "$1"; adb shell input tap $P; sleep 1; }
+# The same, further down a page.
+down() { for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do P=$(where "$1"); [ -n "$P" ] && break; adb shell input swipe 150 480 150 260 400; sleep 1; done; tap "$1"; }
 
 adb install -r "$1" >/dev/null
 adb logcat -c || true
@@ -111,7 +115,7 @@ adb shell input keyevent BACK; sleep 1; tap "Home"; tap "Menu"; tap "Settings"; 
 tap "Dark"; tap "Green"; sleep 1; shot 28-settings-green
 adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; sleep 1; shot 29-settings-below
 tap "What's new"; shot 30-whats-new; adb shell input keyevent BACK
-tap "Report a problem"; see "What were you doing"; shot 31-report; adb shell input keyevent BACK
+down "Report a problem"; see "What were you doing"; shot 31-report; adb shell input keyevent BACK
 adb shell input keyevent BACK; see "Camera"; shot 32-home-green
 # The private vault: set up, looked through, something deleted for good, locked, and opened again.
 chip "Offline files"; see "No offline files"; shot 49-offline; tap "Home"
@@ -120,7 +124,7 @@ tap "Photos"; tap "People"; see "See your photos by who"; shot 49a-people-off; t
 tap "No name yet"; tap "Menu"; tap "Add a name"; see "If someone else"; adb shell input text Maya; shot 49c-name; tap 'Save"'; see "Maya"; shot 49d-person
 hold "IMG_2046.jpg"; tap 'More"'; tap "This isn't Maya"; see "1 photo removed from Maya"; shot 49e-not-maya
 tap "Menu"; tap "Same person as"; see "No name yet"; shot 49f-same; tap "Cancel"; tap "Home"
-tap "Menu"; tap "Settings"; see "Appearance"; adb shell input swipe 150 500 150 200 400; sleep 1; tap "Search inside files"; tap "Search photos by what"; sleep 1; shot 49g-inside
+tap "Menu"; tap "Settings"; see "Appearance"; down "Search inside files"; tap "Search photos by what"; sleep 1; shot 49g-inside
 adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 3
 tap "Search"; adb shell input text mountains; see "Photos showing"; sleep 1; shot 49h-showing; tap "Close search"; tap "Home"
 # Storage: what takes the room. One file is stored twice.
@@ -132,19 +136,19 @@ chip "Telegram chats"; see "Film club"; shot 49o-chats; tap "Street recordings";
 tap "All topics"; tap "Trains"; see "Train 35"; shot 49q-one-topic; tap "Trains"; tap "All topics"; see "Street 055"
 tap "Copy all to Nimbus"; see "Each topic in its own folder"; shot 49r-copy-all; tap 'Copy"'; sleep 2; shot 49s-copying; see "Close"; sleep 1; shot 49t-copied; tap "Close"
 adb shell input keyevent BACK; tap "Film club"; see "Watch list.txt"; hold "Watch list.txt"; shot 49u-chosen; tap "Copy to Nimbus"; see "My files"; tap "My files"; tap "Copy here"; see "“Watch list.txt” copied"; shot 49v-taken
-tap "Movie night poster.jpg"; see "Share"; sleep 1; shot 49w-photo; adb shell input keyevent BACK; tap "Back"; tap "Back"
+tap "Movie night poster.jpg"; see "Share"; sleep 1; shot 49w-photo; adb shell input keyevent BACK; tap 'Back"'; tap 'Back"'
 see "Search"; tap "Search"; adb shell input text Welcome; tap "More for Welcome.txt"; see "Rename"; adb shell input swipe 160 560 160 160 400; tap "Send to a chat"; see "Find a chat"; tap "Alex Morgan"; shot 49x-send; tap 'Send"'; see "Sent"; shot 49y-sent; tap "Close search"; tap "Home"
 # Links other people can use: a bot is connected, an upload link made, someone sends files; then an album link.
 hold "Camera"; see "Upload link"; shot 49za-folder-menu; tap "Upload link"; see "People send files to your own"; tap "Set up"; see "Bot token"; tap "Bot token"; adb shell input text "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw8"; adb shell input keyevent ENTER; see "Check setup"; tap "Check setup"; sleep 1; shot 49zb-bot
-tap "Back"; see "Name people see"; shot 49zc-upload-link; adb shell input swipe 150 500 150 150 400; tap 'Make link"'; see "Copy"; shot 49zd-link; sleep 6; shot 49ze-arrived; tap "Back"
-hold "Camera"; tap "Album link"; see "Album name"; adb shell input swipe 150 500 150 100 400; tap "Public link"; sleep 1; adb shell input swipe 150 500 150 100 400; shot 49zf-album; tap 'Make link"'; see "Stop sharing"; shot 49zg-album-link; tap "Back"
-tap "Menu"; tap "Settings"; see "Appearance"; adb shell input swipe 150 500 150 150 400; sleep 1; tap "Links and bots"; see "Check setup"; adb shell input swipe 150 500 150 100 400; sleep 1; shot 49zh-links; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; sleep 1; shot 49zi-downloader; tap "Back"; tap "Back"
+tap 'Back"'; see "Name people see"; shot 49zc-upload-link; adb shell input swipe 150 500 150 150 400; tap 'Make link"'; see "Copy"; shot 49zd-link; sleep 6; shot 49ze-arrived; tap 'Back"'
+hold "Camera"; tap "Album link"; see "Album name"; adb shell input swipe 150 500 150 100 400; tap "Public link"; sleep 1; adb shell input swipe 150 500 150 100 400; shot 49zf-album; tap 'Make link"'; see "Stop sharing"; shot 49zg-album-link; tap 'Back"'
+tap "Menu"; tap "Settings"; see "Appearance"; down "Links and bots"; see "Check setup"; adb shell input swipe 150 500 150 100 400; sleep 1; shot 49zh-links; adb shell input swipe 150 500 150 100 300; adb shell input swipe 150 500 150 100 300; sleep 1; shot 49zi-downloader; tap 'Back"'; tap 'Back"'
 # Shared spaces: the list, one of them, who's in it, its link, a folder of it, a new one, joining by link, and adding a file.
 chip "Shared spaces"; see "Film night"; shot 49zj-spaces; tap "Summer trip"; see "Packing list.txt"; sleep 1; shot 49zk-space
 tap "Menu"; tap "People in this space"; see "Maya Chen"; shot 49zl-people; tap "Close"; tap "Menu"; tap "Invite people"; see "Make another link"; shot 49zm-invite; tap "Close"
 tap "Plans"; see "Costs.csv"; tap "More for Costs.csv"; see "Copy to my files"; shot 49zn-file-menu; tap "Delete"; see "It's removed from the space"; shot 49zo-delete; tap 'Delete"'; sleep 2; [ -z "$(where "Costs.csv")" ] || fail "Costs.csv is still in the space"
-tap "Back"; tap "Back"; tap "New shared space"; see "Create"; adb shell input text Allotment; tap "Create"; see "Nothing here yet"; shot 49zp-made; tap "Back"
-tap "Invite link"; adb shell input text "t.me/+recipes"; adb shell input keyevent ENTER; see "Kitchen.jpg"; sleep 1; shot 49zq-joined; tap "Back"; tap "Back"
+tap 'Back"'; tap 'Back"'; tap "New shared space"; see "Create"; adb shell input text Allotment; tap "Create"; see "Nothing here yet"; shot 49zp-made; tap 'Back"'
+tap "Invite link"; adb shell input text "t.me/+recipes"; adb shell input keyevent ENTER; see "Kitchen.jpg"; sleep 1; shot 49zq-joined; tap 'Back"'; tap 'Back"'
 see "Search"; tap "Search"; adb shell input text Welcome; tap "More for Welcome.txt"; see "Rename"; adb shell input swipe 160 560 160 160 400; tap "Add to a space"; see "Everyone in the space"; shot 49zr-add; tap 'Add"'; sleep 2; shot 49zs-added; tap "Close search"; tap "Home"
 chip "Private vault"; see "Your private vault"; shot 50-vault-new; tap "Set up vault"
 see "Choose a vault password"; adb shell input text gardengate; adb shell input keyevent ENTER; sleep 1; adb shell input text gardengate; sleep 1; shot 51-vault-password; tap 'Set up vault'
@@ -154,7 +158,7 @@ tap "More for Bank letter.pdf"; see "Details"; [ -z "$(where "Move to")" ] || fa
 tap "Lock the vault"; see "Vault is locked"; tap "Vault password"; adb shell input text wrong; adb shell input keyevent ENTER; see "Wrong password"; shot 56-vault-wrong
 for _ in 1 2 3 4 5; do adb shell input keyevent DEL; done; adb shell input text gardengate; adb shell input keyevent ENTER; see "Passport.jpg"
 # A PIN, asked for when the app opens.
-tap "Home"; tap "Menu"; tap "Settings"; tap "PIN, app lock"; see "The PIN protects"; tap "Set a PIN"; see "Choose a PIN"; adb shell input text 2580; adb shell input keyevent ENTER; sleep 1; adb shell input text 2580; adb shell input keyevent ENTER; see "Change"; shot 57-protection
+tap "Home"; tap "Menu"; tap "Settings"; down "PIN, app lock"; see "The PIN protects"; tap "Set a PIN"; see "Choose a PIN"; adb shell input text 2580; adb shell input keyevent ENTER; sleep 1; adb shell input text 2580; adb shell input keyevent ENTER; see "Change"; shot 57-protection
 pin() { for d in 2 5 8 0; do tap "$d\""; done; }
 tap "Ask for the PIN when"; see "Enter your PIN"; pin; shot 58-pin; tap 'OK"'; sleep 1
 adb shell am force-stop "$ID"; adb shell am start -W -n "$ID/app.nimbus.preview.MainActivity" --ez demo true
@@ -173,10 +177,16 @@ photo() {
   fail "the phone doesn't list $2.png"
 }
 adb shell mkdir -p /sdcard/DCIM/Camera; photo 3-home Beach; photo 4-folder Harbour
-tap "Menu"; tap "Settings"; see "Appearance"; adb shell input swipe 150 500 150 200 400; sleep 1; tap "Camera backup"; see "Back up this phone"; shot 61-camera-off
+# Backing up waits for Wi-Fi, which an emulator now and then loses.
+wifi() { adb shell dumpsys connectivity | grep "Active default network" >/dev/null && adb shell cmd wifi status | grep "Wifi is connected" >/dev/null; }
+online() { adb shell svc wifi enable; for _ in $(seq 30); do wifi && break; adb shell cmd wifi connect-network AndroidWifi open >/dev/null 2>&1 || true; sleep 2; done; }
+# What only shows once it's backed up. Lost Wi-Fi is brought back: that the app waits for it is right.
+backed() { for _ in 1 2 3; do for _ in $(seq 15); do [ -n "$(where "$1")" ] && return; sleep 1; done; wifi || online; done; see "$1"; }
+online
+tap "Menu"; tap "Settings"; see "Appearance"; down "Camera backup"; see "Back up this phone"; shot 61-camera-off
 tap "Back up this phone"; sleep 2; shot 62-camera-access; tap "Allow all"; see "Back up which photos"; shot 63-camera-which; tap "All of them"; sleep 2; [ -z "$(where 'Allow"')" ] || tap 'Allow"'
-see "Up to date"; shot 64-camera-on
-photo 5-photos Garden; sleep 8; see "3 files backed up"; shot 65-camera-by-itself
+backed "Up to date"; shot 64-camera-on
+photo 5-photos Garden; sleep 8; backed "3 files backed up"; shot 65-camera-by-itself
 adb shell input swipe 150 500 150 100 300; sleep 1; shot 66-camera-options; tap "Free up space"; see "Free up space on this phone?"; shot 67-camera-free; tap "Free all"; sleep 2; shot 68-camera-android-asks; tap 'Allow"'; sleep 3; shot 69-camera-freed
 [ -z "$(adb shell ls /sdcard/DCIM/Camera | grep png)" ] || fail "the photos are still on the phone"
 adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; see "Camera backup"; shot 70-home-camera
@@ -184,9 +194,17 @@ adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; see "Came
 open_at() { adb shell am start -n "$ID/app.nimbus.preview.MainActivity" --es open "$1" >/dev/null; }
 open_at search; see "Close search"; open_at photos; sleep 1; [ -z "$(where "Close search")" ] || fail "still searching"; see "Photos"; shot 71-widget-photos
 # Google Photos, a copy on a second account, and the settings kept in Telegram.
-tap "Home"; tap "Menu"; tap "Settings"; see "Appearance"; adb shell input swipe 150 500 150 200 400; sleep 1; tap "Copies and import"; see "Set up a copy"; shot 72-copies
+tap "Home"; tap "Menu"; tap "Settings"; see "Appearance"; down "Copies and import"; see "Set up a copy"; shot 72-copies
 tap "Set up a copy"; see "Continue"; shot 73-second-account; tap "Continue"; see "Other phone number"; sleep 2; adb shell input text "+15550177"; adb shell input keyevent ENTER
 see "Telegram sent a code"; sleep 2; adb shell input text 12345; adb shell input keyevent ENTER; see "Up to date"; shot 74-second-on
 adb shell input swipe 150 500 150 150 400; sleep 1; tap "Choose ZIP files"; see "Import 5"; shot 75-found; tap "Import 5"; see "5 files imported"; shot 76-imported
 adb shell input swipe 150 500 150 100 300; sleep 1; tap "Back up settings"; see "Restore settings from Telegram"; sleep 4; tap "Restore settings from Telegram"; sleep 1; shot 77-backups; tap "Cancel"
+# The other looks of the first page, and files kept in Saved Messages instead of the channel.
+adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; see "Camera"
+look() { tap 'Home"'; tap "Menu"; tap "Settings"; down "Home screen"; }
+look; see "Drive"; shot 78-looks; tap "Dashboard"; see "Good "; sleep 1; shot 79-dashboard
+look; tap "Browse by type"; see "Documents"; shot 80-types; down "PDFs"; see "Garden plan.pdf"; shot 81-pdfs
+tap "Close search"; look; tap "Search first"; see "Search your files"; shot 82-search; tap "Search your files"; see "Close search"; tap "Close search"
+look; tap "Drive"; see "Camera"; tap "Menu"; tap "Settings"; down "Upload at once"; shot 83-at-once; tap "3 files"; sleep 1; down "Files are kept in"; see "Switch storage?"; shot 84-switch; tap 'Switch"'
+see "No files yet"; shot 85-saved-messages; tap "Menu"; tap "Settings"; down "Files are kept in"; see "Switch storage?"; tap 'Switch"'; see "Camera"; shot 86-back
 echo "All screens done"

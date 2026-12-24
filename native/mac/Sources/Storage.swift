@@ -132,16 +132,25 @@ extension Model {
         let most = Double(all.map(\.bytes).max() ?? 0)
         group(title, all) { p in
             row(p.path.map { path in { model.go(Place(view: "folder", folder: path)) } }) {
-                VStack(spacing: 6) {
-                    HStack {
-                        Text(p.name).lineLimit(1)
-                        Text(count(p.files)).font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Text(size(p.bytes)).monospacedDigit()
-                    }
-                    ProgressView(value: Double(p.bytes), total: max(most, 1)).tint(p.colour.map { Color(hex: $0) } ?? model.wear.colour).accessibilityLabel(p.name)
-                }
+                PartBar(model: model, part: p, most: most)
             }
+        }
+    }
+}
+
+/// A name, how much, and how that compares with the largest.
+@MainActor struct PartBar: View {
+    @ObservedObject var model: Model
+    let part: Room.Part, most: Double
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack {
+                Text(part.name).lineLimit(1)
+                Text(count(part.files)).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Text(size(part.bytes)).monospacedDigit()
+            }
+            ProgressView(value: Double(part.bytes), total: max(most, 1)).tint(part.colour.map { Color(hex: $0) } ?? model.wear.colour).accessibilityLabel(part.name)
         }
     }
 }

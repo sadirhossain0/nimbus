@@ -298,36 +298,7 @@ extension Message where More == EmptyView {
 
 // MARK: Tiles
 
-private let columns = [GridItem(.adaptive(minimum: 150, maximum: 240), spacing: 16, alignment: .top)]
-
-private struct Home: View {
-    @ObservedObject var model: Model
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if !model.overview.folders.isEmpty {
-                    Text("Folders").font(.title3.bold())
-                    LazyVGrid(columns: columns, spacing: 16) {
-                        ForEach(model.overview.folders) { f in
-                            Button { model.go(Place(view: "folder", folder: f.path)) } label: { FolderCard(folder: f) }.buttonStyle(.plain).contextMenu { Choices(model: model, all: [.folder(f)]) }
-                        }
-                    }
-                    .padding(.bottom, 12)
-                }
-                if !model.memories.isEmpty { MemoriesRow(model: model).padding(.bottom, 12) }
-                if !model.overview.recent.isEmpty {
-                    Text("Recent").font(.title3.bold())
-                    LazyVGrid(columns: columns, spacing: 16) {
-                        ForEach(model.overview.recent) { f in
-                            Button { Task { await model.open(.file(f)) } } label: { Tile(file: f) }.buttonStyle(.plain).contextMenu { Choices(model: model, all: [.file(f)]) }
-                        }
-                    }
-                }
-            }
-            .padding(20)
-        }
-    }
-}
+let tileColumns = [GridItem(.adaptive(minimum: 150, maximum: 240), spacing: 16, alignment: .top)]
 
 /// Like Finder: a click chooses, a double click opens, Space looks inside.
 private struct Grid: View {
@@ -339,7 +310,7 @@ private struct Grid: View {
     var body: some View {
         ScrollViewReader { scroll in
             ScrollView {
-                LazyVGrid(columns: columns, spacing: 16) {
+                LazyVGrid(columns: tileColumns, spacing: 16) {
                     ForEach(model.entries) { e in
                         Group {
                             switch e {
@@ -402,7 +373,7 @@ private struct Grid: View {
     }
 }
 
-private struct FolderCard: View {
+struct FolderCard: View {
     let folder: Folder
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -416,7 +387,7 @@ private struct FolderCard: View {
     }
 }
 
-private struct Tile: View {
+struct Tile: View {
     let file: Item
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -425,7 +396,7 @@ private struct Tile: View {
             HStack(spacing: 4) {
                 if file.favorite { Image(systemName: "star.fill").foregroundStyle(.yellow).accessibilityLabel("Favorite") }
                 if file.offline { Image(systemName: "arrow.down.circle.fill").accessibilityLabel("Kept offline").help("Kept offline") }
-                Text(!file.by.isEmpty ? "\(file.by) · \(size(file.size)) · \(file.date.formatted(.dateTime.day().month().year()))" : file.copy ? "\(size(file.size)) · Extra copy" : file.complete ? "\(size(file.size)) · \(file.date.formatted(.dateTime.day().month().year()))" : "Parts are missing").lineLimit(1)
+                Text(!file.why.isEmpty ? file.why : !file.by.isEmpty ? "\(file.by) · \(size(file.size)) · \(file.date.formatted(.dateTime.day().month().year()))" : file.copy ? "\(size(file.size)) · Extra copy" : file.complete ? "\(size(file.size)) · \(file.date.formatted(.dateTime.day().month().year()))" : "Parts are missing").lineLimit(1)
             }
             .font(.caption).foregroundStyle(.secondary)
         }

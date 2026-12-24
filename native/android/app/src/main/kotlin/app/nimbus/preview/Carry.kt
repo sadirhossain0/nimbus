@@ -286,17 +286,18 @@ private fun SecondSignIn(c: Carry, step: Carry.Step) {
             })
             if (step == Carry.Step.Qr) Dots(c.dots, Modifier.widthIn(max = 240.dp).fillMaxWidth().align(Alignment.CenterHorizontally))
             else if (step != Carry.Step.Intro) OutlinedTextField(
-                value, { value = it }, Modifier.fillMaxWidth().focusRequester(focus), enabled = !c.waiting, singleLine = true, isError = c.problem != null,
+                value, { value = it }, Modifier.fillMaxWidth().focusRequester(focus), readOnly = c.waiting, singleLine = true, isError = c.problem != null,
                 label = { Text(when (step) { Carry.Step.Phone -> "Other phone number"; Carry.Step.Code -> "Code"; else -> "Password" }) },
                 visualTransformation = if (step == Carry.Step.Password) PasswordVisualTransformation() else VisualTransformation.None,
                 keyboardOptions = KeyboardOptions(keyboardType = when (step) { Carry.Step.Phone -> KeyboardType.Phone; Carry.Step.Code -> KeyboardType.Number; else -> KeyboardType.Password }, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { go() }),
             )
-            // In here, so the field is there by then. While it waits it takes no keys.
-            if (step != Carry.Step.Intro && step != Carry.Step.Qr) LaunchedEffect(step, c.waiting) { if (!c.waiting) focus.requestFocus() }
+            // In here, so the field is there by then. It keeps the keyboard while it waits: the key that sent the code would press
+            // the button the focus went to otherwise, which is Cancel.
+            if (step != Carry.Step.Intro && step != Carry.Step.Qr) LaunchedEffect(step) { focus.requestFocus() }
             c.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (step == Carry.Step.Phone) TextButton({ c.show(Carry.Step.Qr) }) { Text("Use a QR code") }
-            else if (step != Carry.Step.Intro) TextButton({ c.show(Carry.Step.Phone) }) { Text(if (step == Carry.Step.Qr) "Use a phone number" else "Use another number") }
+            if (step == Carry.Step.Phone) TextButton({ c.show(Carry.Step.Qr) }, enabled = !c.waiting) { Text("Use a QR code") }
+            else if (step != Carry.Step.Intro) TextButton({ c.show(Carry.Step.Phone) }, enabled = !c.waiting || step == Carry.Step.Qr) { Text(if (step == Carry.Step.Qr) "Use a phone number" else "Use another number") }
         } },
     )
 }

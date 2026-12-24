@@ -56,7 +56,7 @@ private val tabs = listOf(
 private val sorts = listOf("newest" to "Newest first", "oldest" to "Oldest first", "name" to "Name", "largest" to "Largest first")
 
 /** What a press on something does: open it, or show what can be done with it. */
-private class Touch(val open: (Item) -> Unit, val hold: (Item) -> Unit, val more: (Item) -> Unit, val go: (Place) -> Unit, val folder: (Folder) -> Unit, val chosen: () -> Map<String, Item>)
+internal class Touch(val open: (Item) -> Unit, val hold: (Item) -> Unit, val more: (Item) -> Unit, val go: (Place) -> Unit, val folder: (Folder) -> Unit, val chosen: () -> Map<String, Item>)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -415,41 +415,14 @@ internal fun Message(icon: Painter, title: String, text: String?, more: @Composa
     }
 }
 
-private val room = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp)
-private fun LazyGridScope.heading(words: String) = item(words, { GridItemSpan(maxLineSpan) }, "heading") {
+internal val room = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp)
+internal fun LazyGridScope.heading(words: String) = item(words, { GridItemSpan(maxLineSpan) }, "heading") {
     Text(words, Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
-}
-
-@Composable
-private fun Home(m: Model, touch: Touch) = LazyVerticalGrid(
-    GridCells.Adaptive(132.dp), Modifier.fillMaxSize(), contentPadding = room, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
-) {
-    val o = m.overview
-    val (day, years) = m.memories
-    item("kinds", { GridItemSpan(maxLineSpan) }) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf("recent" to R.drawable.ic_recent, "places" to R.drawable.ic_place, "people" to R.drawable.ic_people, "videos" to R.drawable.ic_video, "music" to R.drawable.ic_audio, "documents" to R.drawable.ic_document, "vault" to R.drawable.ic_lock, "offline" to R.drawable.ic_offline, "trash" to R.drawable.ic_restore, "storage" to R.drawable.ic_storage, "chats" to R.drawable.ic_chats, "spaces" to R.drawable.ic_space)) { (view, icon) ->
-                val to = Place(view)
-                AssistChip({ touch.go(to) }, { Text(to.title) }, leadingIcon = { Icon(painterResource(icon), null, Modifier.size(AssistChipDefaults.IconSize)) })
-            }
-        }
-    }
-    if (o.folders.isNotEmpty()) heading("Folders")
-    items(o.folders, { "folder ${it.path}" }, contentType = { "folder" }) { FolderCard(it, touch) }
-    if (years.isNotEmpty()) {
-        heading(day)
-        item("years", { GridItemSpan(maxLineSpan) }) { LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(years, { it.title }) { MemoryCard(it) { f -> if (f.kind == "photo") m.look(f, it.files) else touch.open(f) } } } }
-    }
-    if (o.recent.isNotEmpty()) heading("Recent")
-    items(o.recent, { it.key }, contentType = { "tile" }) { Tile(it, touch) }
-    item("total", { GridItemSpan(maxLineSpan) }) {
-        Text("${size(o.bytes)} · ${count(o.files)}", Modifier.clickable(role = Role.Button) { touch.go(Place("storage")) }.padding(top = 8.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
 }
 
 /** One earlier year, with its first photo. */
 @Composable
-private fun MemoryCard(y: Memory, open: (Item) -> Unit) {
+internal fun MemoryCard(y: Memory, open: (Item) -> Unit) {
     val cover = y.files.firstOrNull { it.kind == "photo" } ?: y.files[0]
     Box(Modifier.size(200.dp, 130.dp).clip(RoundedCornerShape(16.dp)).clickable { open(cover) }) {
         Picture(cover, Modifier.fillMaxSize())
@@ -533,7 +506,7 @@ private fun Mark(f: Item, touch: Touch, what: @Composable () -> Unit) = Box {
 }
 
 @Composable
-private fun FolderCard(d: Folder, touch: Touch) = Card(Modifier.clip(CardDefaults.shape).press(d, touch)) {
+internal fun FolderCard(d: Folder, touch: Touch) = Card(Modifier.clip(CardDefaults.shape).press(d, touch)) {
     Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(2.dp)) {
         Icon(painterResource(R.drawable.ic_folder), null, Modifier.size(36.dp), tint(d))
         Spacer(Modifier.height(4.dp))
@@ -543,7 +516,7 @@ private fun FolderCard(d: Folder, touch: Touch) = Card(Modifier.clip(CardDefault
 }
 
 @Composable
-private fun Tile(f: Item, touch: Touch) = Column(Modifier.clip(RoundedCornerShape(12.dp)).press(f, touch)) {
+internal fun Tile(f: Item, touch: Touch) = Column(Modifier.clip(RoundedCornerShape(12.dp)).press(f, touch)) {
     Mark(f, touch) { Picture(f, Modifier.fillMaxWidth().aspectRatio(4 / 3f).clip(RoundedCornerShape(12.dp))) }
     Column(Modifier.padding(4.dp, 6.dp)) {
         Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
@@ -646,5 +619,5 @@ private fun ItemSheet(f: Item, m: Model, close: () -> Unit, save: () -> Unit) = 
 private fun offlineWords(files: List<Item>) = if (!files.all { it.offline }) "Keep offline" else if (files.size == 1) "Remove offline copy" else "Remove offline copies"
 private fun tint(d: Folder) = Color(android.graphics.Color.parseColor(d.colour))
 @Composable fun size(bytes: Long): String = Formatter.formatShortFileSize(LocalContext.current, bytes)
-@Composable private fun about(f: Item) =
-    (if (f.favorite) "★ " else if (f.by.isNotEmpty()) "${f.by} · " else "") + size(f.size) + " · " + if (f.copy) "Extra copy" else if (f.offline) "Offline" else DateUtils.formatDateTime(LocalContext.current, f.date, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_ABBREV_MONTH)
+@Composable private fun about(f: Item) = f.why ?: (
+    (if (f.favorite) "★ " else if (f.by.isNotEmpty()) "${f.by} · " else "") + size(f.size) + " · " + if (f.copy) "Extra copy" else if (f.offline) "Offline" else DateUtils.formatDateTime(LocalContext.current, f.date, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_ABBREV_MONTH))

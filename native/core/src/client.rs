@@ -26,6 +26,7 @@ mod chats;
 pub use chats::Turn;
 mod drive;
 mod edit;
+mod home;
 pub use edit::{norm_tag, patched, Naming};
 use edit::Change;
 mod library_copy;
@@ -57,7 +58,7 @@ pub use send::{Found, Upload};
 const AT_ONCE: usize = 4;
 
 type Res<T> = Result<T, Error>;
-fn other(t: &str) -> Error {
+pub(crate) fn other(t: &str) -> Error {
     Error::Other(t.into())
 }
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -346,7 +347,7 @@ impl Client {
             *lock(&self.channel) = Some(c);
         }
         // As the current app writes it, so both know a copy of the library as this account's.
-        *lock(&self.whose) = lock(&self.channel).as_ref().map(|c| format!("telegram:{}:channel-{}", account.id, c.id));
+        *lock(&self.whose) = lock(&self.channel).as_ref().map(|c| if c.id == crate::telegram::SAVED { format!("telegram:{}:saved", account.id) } else { format!("telegram:{}:channel-{}", account.id, c.id) });
         Ok(json!({ "account": account, "saved": self.saved()? }))
     }
 
@@ -388,6 +389,7 @@ impl Client {
         let _ = std::fs::remove_file(self.cache.join(LIST));
         send::remove_unfinished(&self.cache);
         self.forget_playing();
+        self.forget_home();
         self.forget_places();
         self.scan_close();
         self.vault_lock();
@@ -801,15 +803,18 @@ fn disk(e: &std::io::Error) -> Error {
     })
 }
 
-/// Running operations by the name the app gave them.
+/// Running operations by the name the app gave them. Several at once can share one: then they're one thing to the person.
 #[derive(Default)]
-pub struct Ops(Mutex<HashMap<String, Arc<Op>>>, Mutex<HashMap<String, Pace>>);
+pub struct Ops(Mutex<HashMap<String, Vec<Arc<Op>>>>, Mutex<HashMap<String, Pace>>);
 impl Ops {
     /// Null when nothing by that name runs. Between two of several files, what was known goes on.
     pub fn progress(&self, name: &str, before: u64, whole: Option<u64>) -> Value {
-        let Some(o) = self.get(name) else { return Value::Null };
-        let total = whole.unwrap_or_else(|| o.total.load(Relaxed));
-        let done = before + o.done.load(Relaxed);
+        let all = self.get(name);
+        if all.is_empty() {
+            return Value::Null;
+        }
+        let total = whole.unwrap_or_else(|| all.iter().map(|o| o.total.load(Relaxed)).sum());
+        let done = before + all.iter().map(|o| o.done.load(Relaxed)).sum::<u64>();
         let done = if total > 0 { done.min(total) } else { done };
         let now = std::time::Instant::now();
         let mut all = lock(&self.1);
@@ -819,14 +824,24 @@ impl Ops {
         let left = p.left(now, done, total);
         json!({ "done": done, "total": total, "words": crate::pace::words(done, total, left) })
     }
-    pub fn get(&self, name: &str) -> Option<Arc<Op>> {
-        lock(&self.0).get(name).cloned()
+    /// Something with a name is running.
+    pub fn busy(&self) -> bool {
+        !lock(&self.0).is_empty()
+    }
+    fn get(&self, name: &str) -> Vec<Arc<Op>> {
+        lock(&self.0).get(name).cloned().unwrap_or_default()
+    }
+    /// Whether there was anything to stop.
+    pub fn cancel(&self, name: &str) -> bool {
+        let all = self.get(name);
+        all.iter().for_each(|o| o.cancelled.store(true, Relaxed));
+        !all.is_empty()
     }
     /// Listed for as long as the result is kept.
     pub fn begin(&self, name: Option<String>) -> Running<'_> {
         let op = Arc::new(Op::default());
         if let Some(n) = &name {
-            lock(&self.0).insert(n.clone(), op.clone());
+            lock(&self.0).entry(n.clone()).or_default().push(op.clone());
         }
         Running { ops: self, name, op }
     }
@@ -839,7 +854,13 @@ pub struct Running<'a> {
 impl Drop for Running<'_> {
     fn drop(&mut self) {
         if let Some(n) = &self.name {
-            lock(&self.ops.0).remove(n);
+            let mut all = lock(&self.ops.0);
+            if let Some(same) = all.get_mut(n) {
+                same.retain(|o| !Arc::ptr_eq(o, &self.op));
+                if same.is_empty() {
+                    all.remove(n);
+                }
+            }
         }
     }
 }

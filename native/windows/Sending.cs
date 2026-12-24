@@ -37,7 +37,7 @@ public partial class FilesPage
         await Upload_([.. plan.Select(p => p!)]);
     }
 
-    /// <summary>Uploads one after the other. Answers whether all of it is stored.</summary>
+    /// <summary>Uploads them. Answers whether all of it is stored.</summary>
     private async Task<bool> Upload_(List<JsonNode> plan)
     {
         sending++;
@@ -45,25 +45,36 @@ public partial class FilesPage
         var sent = 0;
         long? Bytes(JsonNode p) => (long?)p["size"];
         long? whole = plan.All(p => Bytes(p) != null) ? plan.Sum(p => Bytes(p)!.Value) : null;
-        var before = 0L;
         await Run("Uploading", async job =>
         {
-            foreach (var p in plan)
+            // As many at once as the settings say. To the person it's one job: the engine adds up what has the same name.
+            var atOnce = Math.Clamp((int?)(await Engine.Ask("settings"))!["uploads"] ?? 1, 1, 4);
+            var (next, before) = (0, 0L);
+            Problem? wrong = null;
+            if (whole != null) job.Batch = (0, whole);
+            async Task Work()
             {
-                var (path, name) = ((string)p["path"]!, (string)p["name"]!);
-                // The vault can be locked while it's still going: then its names aren't for everyone.
-                var hidden = (bool?)p["vault"] ?? false;
-                var said = hidden ? "a private file" : name;
-                job.Title = plan.Count > 1 ? $"Uploading {said} ({sent + 1} of {plan.Count})" : $"Uploading {said}";
-                if (whole != null) job.Batch = (before, whole); else job.Part = 0;
-                before += Bytes(p) ?? 0;
-                var film = await Film.Look(path);
-                try { await Engine.Ask("upload", new { path, name, folder = (string)p["folder"]!, replace = (string?)p["existing"], vault = hidden, thumb = film?.Picture, video = film?.Video, op = job.Op }); }
-                catch (Problem x) when (x.Code == "CANCELLED") { Toast("Upload stopped"); return; }
-                finally { if (film?.Picture is string t) TryDelete(t); }
-                sent++;
-                await List(false);
+                while (wrong == null && next < plan.Count)
+                {
+                    var p = plan[next++];
+                    var (path, name) = ((string)p["path"]!, (string)p["name"]!);
+                    // The vault can be locked while it's still going: then its names aren't for everyone.
+                    var hidden = (bool?)p["vault"] ?? false;
+                    var said = hidden ? "a private file" : name;
+                    job.Title = plan.Count > 1 ? $"Uploading {said} ({next} of {plan.Count})" : $"Uploading {said}";
+                    var film = await Film.Look(path);
+                    try { await Engine.Ask("upload", new { path, name, folder = (string)p["folder"]!, replace = (string?)p["existing"], vault = hidden, thumb = film?.Picture, video = film?.Video, op = job.Op }); }
+                    catch (Problem x) { wrong ??= x; return; }
+                    finally { if (film?.Picture is string t) TryDelete(t); }
+                    sent++;
+                    before += Bytes(p) ?? 0;
+                    if (whole != null) job.Batch = (before, whole);
+                    await List(false);
+                }
             }
+            await Task.WhenAll(Enumerable.Range(0, Math.Min(atOnce, plan.Count)).Select(_ => Work()));
+            if (wrong is { Code: "CANCELLED" }) { Toast("Upload stopped"); return; }
+            if (wrong != null) throw wrong;
             Toast($"Uploaded {Nimbus.Words.Count(sent)}");
         });
         sending--;

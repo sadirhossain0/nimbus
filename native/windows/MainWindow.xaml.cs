@@ -593,13 +593,19 @@ public partial class MainWindow : Window
             await Ready(() => read.Page is TextBox { Text.Length: > 20 }, "the text");
             await Shot("31-text");
             read.Back();
-            void Press(string name) => Under<Button>(read).First(b => System.Windows.Automation.AutomationProperties.GetName(b) == name).RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            // The list says how many there are before its rows are drawn.
+            async Task Press(string name)
+            {
+                Button? found = null;
+                await Ready(() => (found = Under<Button>(read).FirstOrDefault(b => System.Windows.Automation.AutomationProperties.GetName(b) == name)) != null, name);
+                found!.RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            }
             await FilesPage.Open(One("Project files.zip"));
             await Ready(() => read.Page is DockPanel && read.About == "5 files", "the archive");
             await Shot("32-archive");
-            Press("Drawings");
+            await Press("Drawings");
             await Ready(() => read.About == "2 files", "the folder in the archive");
-            Press("Sizes.csv");
+            await Press("Sizes.csv");
             await Ready(() => read.Page is TextBox, "a file in the archive");
             await Shot("33-inside");
             read.Close();
@@ -622,7 +628,7 @@ public partial class MainWindow : Window
             };
             await FilesPage.Open(One("Mine.zip"));
             await Ready(() => read.About == "1 file, with a password", "the locked ZIP");
-            Press("Garden plan.pdf");
+            await Press("Garden plan.pdf");
             await Ready(() => read.PdfDrawn, "the PDF in the locked ZIP");
             read.Close();
             Need(last == null, "reading failed");
@@ -843,6 +849,15 @@ public partial class MainWindow : Window
             await Engine.Ask("backupRemove", new { id = (string)(await Engine.Ask("backups"))!["list"]![0]!["id"]! });
             Directory.Delete(drive, true);
             Directory.Delete(papers, true);
+            // The first page in its other looks, and files kept in Saved Messages.
+            FilesPage.Go(home);
+            await At(home);
+            foreach (var look in new[] { "dashboard", "types", "search", "drive" })
+            {
+                await Engine.Ask("settings", new { set = new { layout = look } });
+                await FilesPage.Changed();
+                await Shot($"49-first-{look}");
+            }
             // The private vault: set up, a photo, locked, and opened again. Then a PIN.
             Place vault = new("vault");
             FilesPage.Go(vault);
@@ -886,6 +901,14 @@ public partial class MainWindow : Window
             await Shot("57-locked");
             await TryPin("2580");
             Need(FilesPage.IsVisible, "the PIN doesn't open it");
+            FilesPage.Go(home);
+            await At(home);
+            FilesPage.Answer = async w => { await Shot("58-keep-in", w); return true; };
+            await FilesPage.KeepIn(true);
+            await Ready(() => FilesPage.IsReady && FilesPage.Entries.Count == 0, "Saved Messages");
+            await FilesPage.KeepIn(false);
+            await Ready(() => FilesPage.IsReady && FilesPage.Entries.Count > 5, "the channel again");
+            Need(last == null, "switching where files are kept");
             await SignOut();
             Need(SignInPage.IsVisible, "still signed in");
         }

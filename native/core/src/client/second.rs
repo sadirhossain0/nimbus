@@ -550,11 +550,26 @@ impl Client {
             Some(c) => c,
             None => self.tg.find_or_make_channel().await?,
         };
+        self.open_library(to, id.is_some()).await
+    }
+    /// Files go into Saved Messages from now on, or into the private channel again. What's in the channel stays there; what's in
+    /// Saved Messages shows either way.
+    pub async fn keep_in(&self, saved: bool) -> Res<()> {
+        if saved == self.in_saved() {
+            return Ok(());
+        }
+        let to = if saved { Channel { id: crate::telegram::SAVED.into(), hash: String::new(), title: "Saved Messages".into() } } else { self.tg.find_or_make_channel().await? };
+        self.open_library(to, false).await
+    }
+    pub fn in_saved(&self) -> bool {
+        lock(&self.channel).as_ref().is_some_and(|c| c.id == crate::telegram::SAVED)
+    }
+    async fn open_library(&self, to: Channel, copy: bool) -> Res<()> {
         let _one = self.editing.lock().await;
-        let was = if id.is_some() && !self.is_copy_open() { lock(&self.channel).clone() } else { lock(&self.before).clone() };
+        let was = if copy && !self.is_copy_open() { lock(&self.channel).clone() } else { lock(&self.before).clone() };
         self.forget();
         self.tg.use_channel(Some(&to))?;
-        *lock(&self.before) = was.filter(|_| id.is_some());
+        *lock(&self.before) = was.filter(|_| copy);
         *lock(&self.channel) = Some(to);
         lock(&self.items).clear();
         lock(&self.since).clear();

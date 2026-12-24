@@ -356,15 +356,7 @@ impl Carry {
         self.close();
         let ui = self.ui.clone();
         glib::spawn_future_local(async move {
-            match ask(json!({ "call": "openCopy", "id": id })).await {
-                Ok(a) => {
-                    ui.save(text(&a, "saved"));
-                    crate::items::forget_pictures();
-                    ui.files.reset();
-                    ui.open_library(false);
-                }
-                Err(p) => ui.trouble(p),
-            }
+            ui.other_library(json!({ "call": "openCopy", "id": id })).await;
         });
     }
 

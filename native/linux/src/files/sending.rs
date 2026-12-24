@@ -1,5 +1,6 @@
 //! Uploading: files, whole folders, what's pasted, and going on with what stopped.
 use super::*;
+use crate::engine::now;
 use std::path::{Path, PathBuf};
 
 fn cancelled(p: &Problem) -> bool {
@@ -62,7 +63,7 @@ impl Ui {
         }
     }
 
-    /// Finds the files, asks about names that are taken, and uploads one after the other.
+    /// Finds the files, asks about names that are taken, and uploads them.
     async fn send_all(self: &Rc<Self>, paths: Vec<PathBuf>, only_for_this: Option<PathBuf>) {
         // Outside a folder they go to the top one.
         let (folder, vault) = (self.files.place.borrow().folder.clone(), self.files.in_vault());
@@ -99,33 +100,48 @@ impl Ui {
         let f = &self.files;
         f.sending.set(f.sending.get() + 1);
         f.left.set_revealed(false);
-        let (many, mut sent) = (plan.len(), 0);
+        let many = plan.len();
         let job = Job::new(f, "Uploading");
         let bytes = |p: &Value| p["size"].as_u64();
         let whole = plan.iter().map(bytes).sum::<Option<u64>>();
-        let mut wrong = None;
-        for (i, p) in plan.iter().enumerate() {
-            // The vault can be locked while it's still going: then its names aren't for everyone.
-            let vault = p["vault"] == true;
-            let name = text(p, "name");
-            let said = if vault { "a private file" } else { &name };
-            job.say(&if many > 1 { format!("Uploading {said} ({} of {many})", i + 1) } else { format!("Uploading {said}") });
-            if whole.is_some() { job.batch.set((plan[..i].iter().filter_map(bytes).sum(), whole)) }
-            let path = PathBuf::from(text(p, "path"));
-            let film = if gio::content_type_guess(Some(&path), &[]).0.starts_with("video/") { self.film(&path).await } else { None };
-            let (thumb, video) = film.unzip();
-            let thumb = thumb.flatten();
-            let r = ask(json!({ "call": "upload", "path": path, "name": name, "folder": p["folder"], "replace": p["existing"], "vault": vault, "thumb": thumb, "video": video, "op": job.op })).await;
-            if let Some(t) = thumb {
-                let _ = std::fs::remove_file(t);
-            }
-            if let Err(p) = r {
-                wrong = Some(p);
-                break;
-            }
-            sent += 1;
-            self.show(false);
+        // As many at once as the settings say. To the person it's one job: the engine adds up what has the same name.
+        let at_once = now(json!({ "call": "settings" })).ok().and_then(|s| s["uploads"].as_u64()).unwrap_or(1).clamp(1, 4) as usize;
+        let plan = Rc::new(plan);
+        let (next, stored, wrong) = (Rc::new(Cell::new(0)), Rc::new(Cell::new((0, 0))), Rc::new(RefCell::new(None)));
+        if whole.is_some() { job.batch.set((0, whole)) }
+        let (title, batch) = (job.title.clone(), job.batch.clone());
+        let workers: Vec<_> = (0..at_once.min(many)).map(|_| {
+            let (ui, plan, next, stored, wrong, title, batch, op) = (self.clone(), plan.clone(), next.clone(), stored.clone(), wrong.clone(), title.clone(), batch.clone(), job.op.clone());
+            glib::spawn_future_local(async move {
+                while let Some(p) = plan.get(next.replace(next.get() + 1)).filter(|_| wrong.borrow().is_none()) {
+                    // The vault can be locked while it's still going: then its names aren't for everyone.
+                    let vault = p["vault"] == true;
+                    let name = text(p, "name");
+                    let said = if vault { "a private file" } else { &name };
+                    title.set_label(&if many > 1 { format!("Uploading {said} ({} of {many})", next.get()) } else { format!("Uploading {said}") });
+                    let path = PathBuf::from(text(p, "path"));
+                    let film = if gio::content_type_guess(Some(&path), &[]).0.starts_with("video/") { ui.film(&path).await } else { None };
+                    let (thumb, video) = film.unzip();
+                    let thumb = thumb.flatten();
+                    let r = ask(json!({ "call": "upload", "path": path, "name": name, "folder": p["folder"], "replace": p["existing"], "vault": vault, "thumb": thumb, "video": video, "op": op })).await;
+                    if let Some(t) = thumb {
+                        let _ = std::fs::remove_file(t);
+                    }
+                    if let Err(p) = r {
+                        wrong.borrow_mut().get_or_insert(p);
+                        break;
+                    }
+                    let (n, b) = stored.get();
+                    stored.set((n + 1, b + p["size"].as_u64().unwrap_or(0)));
+                    if whole.is_some() { batch.set((stored.get().1, whole)) }
+                    ui.show(false);
+                }
+            })
+        }).collect();
+        for w in workers {
+            let _ = w.await;
         }
+        let (sent, wrong) = (stored.get().0, wrong.take());
         job.done(f);
         f.sending.set(f.sending.get() - 1);
         // The last one said is what's said outside the window: what went wrong, if anything did.

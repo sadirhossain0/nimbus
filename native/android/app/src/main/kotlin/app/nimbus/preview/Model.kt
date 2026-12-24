@@ -15,6 +15,7 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,12 +47,14 @@ data class Item(
     val by: String = "",
     val mine: Boolean = false,
     val canRemove: Boolean = false,
+    /** Why it's suggested on the first page. */
+    val why: String? = null,
 ) {
     /** The path of the shared space it's in. */
     val space get() = if (folder.startsWith("/space:")) "/" + folder.split('/')[1] else null
 }
 data class Listing(val folders: List<Folder> = emptyList(), val files: List<Item> = emptyList())
-data class Overview(val files: Int = 0, val bytes: Long = 0, val folders: List<Folder> = emptyList(), val recent: List<Item> = emptyList(), val trash: Int = 0, val tags: List<String> = emptyList(), val exts: List<String> = emptyList())
+data class Overview(val files: Int = 0, val bytes: Long = 0, val folders: List<Folder> = emptyList(), val trash: Int = 0, val tags: List<String> = emptyList(), val exts: List<String> = emptyList())
 data class Trouble(val text: String, val details: String)
 /** A short word about something that worked, and how to take it back. */
 data class Said(val text: String, val undo: (() -> Unit)? = null)
@@ -165,6 +168,8 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     /** What the engine last heard about the connection. */
     private var costly: Boolean? = null
     /** This day in earlier years, and what to call it. */
+    /** The first page. */
+    var front by mutableStateOf(Front(JSONObject())); private set
     var memories by mutableStateOf<Pair<String, List<Memory>>>("" to emptyList()); private set
 
     /** Screens over the files; the last one is on top. */
@@ -235,10 +240,13 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     /** The settings changed some other way. */
     suspend fun wearAgain() { wear = Wear(Engine.ask("settings") as JSONObject) }
     /** Another library (a copy on this account), or back to the account's own: like signing in again. */
-    fun openCopy(id: String?) = later { guarded {
+    fun openCopy(id: String?) = otherLibrary("openCopy", "id" to id)
+    /** Files go into Saved Messages from now on, or into the private channel again. */
+    fun keepIn(saved: Boolean) = otherLibrary("keepIn", "saved" to saved)
+    private fun otherLibrary(call: String, how: Pair<String, Any?>) = later { guarded {
         CameraBackup.ready = false
         CameraBackup.stop()
-        val a = Engine.ask("openCopy", "id" to id) as JSONObject
+        val a = Engine.ask(call, how) as JSONObject
         save(a)
         clearScreen()
         enter(false)
@@ -324,6 +332,8 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     // ---- settings, versions and problems ---------------------------------------------------
 
     fun set(name: String, value: Any) { viewModelScope.launch { guarded { wear = Wear(Engine.ask("settings", "set" to JSONObject().put(name, value)) as JSONObject) } } }
+    /** Another look for the first page, and there it is. */
+    fun wear(look: Front.Look) = later { if (guarded { wear = Wear(Engine.ask("settings", "set" to JSONObject().put("layout", look.id)) as JSONObject) }) { pages.clear(); tab(Place("home")) } }
     fun countKept(clear: Boolean) { viewModelScope.launch { guarded {
         kept = (Engine.ask("kept", "clear" to clear) as JSONObject).getLong("bytes")
         here = (Engine.ask("overview") as JSONObject).getJSONObject("offline").let { it.getInt("files") to it.getLong("bytes") }
@@ -553,9 +563,13 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
                     understood = emptyList()
                     val a = Engine.ask("overview") as JSONObject
                     vault = a.getString("vault")
-                    overview = Overview(a.getInt("files"), a.getLong("bytes"), a.getJSONArray("folders").map(::folder), a.getJSONArray("recent").map(::item), a.getJSONObject("counts").getInt("trash"), a.getJSONArray("tags").words(), a.getJSONArray("exts").words())
-                    val old = Engine.ask("memories") as JSONObject
-                    memories = old.getString("title") to old.getJSONArray("years").map { Memory(it.getString("title"), it.getLong("date"), it.getJSONArray("files").map(::item)) }.filter { it.files.isNotEmpty() }
+                    overview = Overview(a.getInt("files"), a.getLong("bytes"), a.getJSONArray("folders").map(::folder), a.getJSONObject("counts").getInt("trash"), a.getJSONArray("tags").words(), a.getJSONArray("exts").words())
+                    val page = Front(Engine.ask("home") as JSONObject)
+                    if (page.parts.any { it.kind == "memories" }) {
+                        val old = Engine.ask("memories") as JSONObject
+                        memories = old.getString("title") to old.getJSONArray("years").map { Memory(it.getString("title"), it.getLong("date"), it.getJSONArray("files").map(::item)) }.filter { it.files.isNotEmpty() }
+                    }
+                    front = page
                 } else if (at.view == "chats") {
                     listing = Listing(); understood = emptyList()
                     chats.load()
@@ -623,6 +637,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     fun cancel(t: Transfer) { viewModelScope.launch { runCatching { Engine.ask("cancel", "op" to t.op) } } }
 
     fun open(f: Item) {
+        if (f.complete) viewModelScope.launch { runCatching { Engine.ask("opened", "key" to f.key) } }
         when {
             !f.complete -> trouble = Trouble("Parts of this file are missing in Telegram, so it can't be opened.", "MISSING")
             f.kind == "photo" -> look(f, onScreen())
@@ -716,15 +731,30 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         transfer(app.getString(R.string.uploading, "")) { t ->
             try {
                 val sizes = plan.mapNotNull { if (it.isNull("size")) null else it.getLong("size") }
-                for ((i, p) in plan.withIndex()) {
-                    if (sizes.size == plan.size) t.batch = sizes.take(i).sum() to sizes.sum()
-                    // The vault can be locked while it's still going: then its names aren't for everyone.
-                    val name = if (p.optBoolean("vault")) "a private file" else p.getString("name")
-                    if (t.batch == null) t.part = null
-                    t.title = app.getString(R.string.uploading, name) + if (plan.size > 1) " (${i + 1} of ${plan.size})" else ""
-                    one(p, t.op)
-                    show()
+                val whole = if (sizes.size == plan.size) sizes.sum() else null
+                if (whole != null) t.batch = 0L to whole
+                // As many at once as the settings say. To the person it's one job: the engine adds up what has the same name.
+                var next = 0
+                var stored = 0L
+                var wrong: Throwable? = null
+                coroutineScope {
+                    repeat(wear.uploads.coerceIn(1, 4).coerceAtMost(plan.size)) {
+                        launch {
+                            while (wrong == null && next < plan.size) {
+                                val p = plan[next++]
+                                // The vault can be locked while it's still going: then its names aren't for everyone.
+                                val name = if (p.optBoolean("vault")) "a private file" else p.getString("name")
+                                t.title = app.getString(R.string.uploading, name) + if (plan.size > 1) " ($next of ${plan.size})" else ""
+                                // What already runs is finished, also when another one went wrong.
+                                try { one(p, t.op) } catch (e: Engine.Problem) { if (wrong == null) wrong = e; return@launch }
+                                stored += p.optLong("size")
+                                if (whole != null) t.batch = stored to whole
+                                show()
+                            }
+                        }
+                    }
                 }
+                wrong?.let { throw it }
                 said = Said("Uploaded ${count(plan.size)}")
             } catch (e: Engine.Problem) {
                 if (e.code == "CANCELLED") said = Said("Upload stopped")
@@ -797,7 +827,7 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
 
     // ---- changes ---------------------------------------------------------------------------
 
-    private fun onScreen() = if (listed?.start == true) overview.recent else listing.files
+    private fun onScreen() = if (listed?.start == true) front.files else listing.files
 
     fun choose(f: Item) { chosen = if (f.key in chosen) chosen - f.key else chosen + (f.key to f) }
     fun chooseAll() { chosen = onScreen().associateBy { it.key } }
@@ -903,13 +933,13 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     }
 }
 
-private fun folder(a: JSONObject) = Folder(a.getString("path"), a.getString("name"), a.getInt("files"), a.getLong("bytes"), a.getString("colour"))
+internal fun folder(a: JSONObject) = Folder(a.getString("path"), a.getString("name"), a.getInt("files"), a.getLong("bytes"), a.getString("colour"))
 internal fun item(a: JSONObject) = Item(
     a.getString("key"), a.getString("name"), a.getString("folder"), a.getLong("size"), a.getLong("date"), a.getString("mime"), a.getString("category"),
     a.getBoolean("favorite"), a.getBoolean("hasThumb"), if (a.isNull("seconds")) 0 else a.getInt("seconds"), a.getBoolean("complete"),
     a.getJSONArray("tags").words(), if (!a.isNull("note")) a.getString("note") else if (a.has("text") && !a.isNull("text")) a.getString("text") else null, a.optInt("turn"), if (a.isNull("opens")) null else a.getString("opens"),
     a.optBoolean("vault"), a.optBoolean("offline"), a.optBoolean("copy"), a.optBoolean("chat"),
-    a.optJSONObject("space")?.getString("by").orEmpty(), a.optJSONObject("space")?.getBoolean("mine") == true, a.optJSONObject("space")?.getBoolean("remove") == true,
+    a.optJSONObject("space")?.getString("by").orEmpty(), a.optJSONObject("space")?.getBoolean("mine") == true, a.optJSONObject("space")?.getBoolean("remove") == true, if (a.isNull("why")) null else a.getString("why"),
 )
 internal fun <T> JSONArray.map(f: (JSONObject) -> T): List<T> = (0 until length()).map { f(getJSONObject(it)) }
 internal fun JSONArray.words(): List<String> = (0 until length()).map { getString(it) }

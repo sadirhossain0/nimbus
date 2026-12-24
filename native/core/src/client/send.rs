@@ -131,7 +131,7 @@ impl Unfinished {
     pub(super) fn key(&self) -> Option<String> {
         self.group.as_ref().map(|g| format!("g:main:{g}"))
     }
-    fn sent(&self) -> u64 {
+    pub(super) fn sent(&self) -> u64 {
         let whole: u64 = self.stored.iter().map(|k| self.size.saturating_sub(k * self.part).min(self.part)).sum();
         whole + self.pieces.as_ref().map_or(0, |p| p.done.len() as u64 * CHUNK as u64)
     }

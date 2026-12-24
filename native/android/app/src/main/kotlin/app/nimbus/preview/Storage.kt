@@ -114,20 +114,23 @@ internal fun StoragePage(m: Model, room: Room, more: (Item) -> Unit) {
 private fun LazyListScope.heading(words: String) = item("heading $words") {
     Text(words, Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp), MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
 }
+/** A name, how much, and how that compares with the largest. */
+@Composable
+internal fun PartBar(p: Room.Part, name: String, most: Long, modifier: Modifier) = Column(modifier, Arrangement.spacedBy(8.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(name, Modifier.weight(1f, false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(count(p.files), Modifier.padding(horizontal = 8.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.weight(1f))
+        Text(size(p.bytes))
+    }
+    LinearProgressIndicator({ p.bytes.toFloat() / most }, Modifier.fillMaxWidth().height(8.dp).clip(CircleShape), color = p.colour ?: MaterialTheme.colorScheme.primary, drawStopIndicator = {})
+}
 private fun LazyListScope.parts(title: String, all: List<Room.Part>, m: Model, name: (Room.Part) -> String) {
     if (all.isEmpty()) return
     heading(title)
     val most = all.maxOf { it.bytes }.coerceAtLeast(1)
     items(all, { "$title ${it.name}" }) { p ->
-        Column((p.path?.let { to -> Modifier.clickable(role = Role.Button) { m.go(Place("folder", to)) } } ?: Modifier).padding(16.dp, 10.dp), Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(name(p), Modifier.weight(1f, false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(count(p.files), Modifier.padding(horizontal = 8.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.weight(1f))
-                Text(size(p.bytes))
-            }
-            LinearProgressIndicator({ p.bytes.toFloat() / most }, Modifier.fillMaxWidth().height(8.dp).clip(CircleShape), color = p.colour ?: MaterialTheme.colorScheme.primary, drawStopIndicator = {})
-        }
+        PartBar(p, name(p), most, (p.path?.let { to -> Modifier.clickable(role = Role.Button) { m.go(Place("folder", to)) } } ?: Modifier).padding(16.dp, 10.dp))
     }
 }
 

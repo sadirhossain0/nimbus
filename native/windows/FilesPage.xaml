@@ -44,6 +44,7 @@
         <DataTemplate DataType="{x:Type local:Heading}">
             <TextBlock Text="{Binding Text}" FontSize="18" FontWeight="SemiBold" Margin="8,14,0,8" />
         </DataTemplate>
+        <DataTemplate DataType="{x:Type local:Drawn}"><local:DrawnHere /></DataTemplate>
         <DataTemplate DataType="{x:Type local:Band}">
             <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="{Binding Across}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>

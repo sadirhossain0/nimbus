@@ -27,6 +27,18 @@ public partial class FilesPage
     }
     private static Brush KindColour(string kind) => Painted(kind switch { "photo" => "#2bb3c9", "video" => "#9a6bf2", "audio" => "#e45fa5", "document" => "#4b8df8", "archive" => "#f08a3c", _ => "#8a8f98" });
 
+    /// <summary>A name, how much, and how that compares with the largest.</summary>
+    private static FrameworkElement Bar(string name, JsonNode x, double most, Brush? colour)
+    {
+        var size = new TextBlock { Text = Nimbus.Words.Size((long)x["bytes"]!) };
+        DockPanel.SetDock(size, Dock.Right);
+        var about = new TextBlock { Text = Nimbus.Words.Count((int)x["files"]!), FontSize = 12, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) };
+        var part = new ProgressBar { Maximum = most > 0 ? most : 1, Value = (double)x["bytes"]!, Height = 6, MinHeight = 6, Margin = new Thickness(0, 8, 0, 0) };
+        if (colour != null) part.Foreground = colour;
+        AutomationProperties.SetName(part, name);
+        return new StackPanel { Children = { new DockPanel { Children = { size, new StackPanel { Orientation = Orientation.Horizontal, Children = { new TextBlock { Text = name }, about } } } }, part } };
+    }
+
     private void DrawStorage(JsonNode s)
     {
         var now = s.ToJsonString();
@@ -106,17 +118,8 @@ public partial class FilesPage
             foreach (var x in all)
             {
                 var name = key == "months" ? DateTime.ParseExact((string)x!["month"]!, "yyyy-MM", CultureInfo.InvariantCulture).ToString("Y") : (string)x!["name"]!;
-                var size = Text(Nimbus.Words.Size((long)x["bytes"]!));
-                DockPanel.SetDock(size, Dock.Right);
-                var about = Text(Nimbus.Words.Count((int)x["files"]!), 12, 0.7);
-                about.VerticalAlignment = VerticalAlignment.Center;
-                about.Margin = new Thickness(8, 0, 8, 0);
-                var part = new ProgressBar { Maximum = most > 0 ? most : 1, Value = (double)x["bytes"]!, Height = 6, MinHeight = 6, Margin = new Thickness(0, 8, 0, 0) };
-                if (key == "kinds") part.Foreground = KindColour((string)x["category"]!);
-                if (key == "folders") part.Foreground = Painted((string)x["colour"]!);
-                AutomationProperties.SetName(part, name);
                 var path = (string?)x["path"];
-                Card(new StackPanel { Children = { new DockPanel { Children = { size, new StackPanel { Orientation = Orientation.Horizontal, Children = { Text(name), about } } } }, part } }, name, path == null ? null : () => To(new("folder", path)));
+                Card(Bar(name, x, most, key switch { "kinds" => KindColour((string)x["category"]!), "folders" => Painted((string)x["colour"]!), _ => null }), name, path == null ? null : () => To(new("folder", path)));
             }
         }
 

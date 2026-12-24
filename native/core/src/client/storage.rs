@@ -93,7 +93,7 @@ impl Client {
     }
 
     /// The worst of all backups in one line; null without any.
-    fn backups_health(&self) -> Option<Value> {
+    pub(super) fn backups_health(&self) -> Option<Value> {
         let (mut all, camera) = (self.backups()["list"].take(), self.camera());
         let all = all.as_array_mut()?;
         if camera["on"] == true {
