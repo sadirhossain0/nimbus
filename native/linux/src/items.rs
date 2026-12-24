@@ -226,7 +226,19 @@ impl Preview {
             if *me.now.borrow() != id {
                 return;
             }
-            let Ok(Value::String(path)) = ask(json!({ "call": "thumb", "key": key })).await else { return };
+            // The internet may have been away for a moment: it's asked for again after 5, 20 and 80 seconds, while it's in view.
+            let mut wait = 5;
+            let path = loop {
+                match ask(json!({ "call": "thumb", "key": key })).await {
+                    Ok(Value::String(path)) => break path,
+                    Err(_) if wait <= 80 => glib::timeout_future_seconds(wait).await,
+                    _ => return,
+                }
+                wait *= 4;
+                if *me.now.borrow() != id {
+                    return;
+                }
+            };
             let Ok(Ok(t)) = gio::spawn_blocking(move || gdk::Texture::from_filename(path)).await else { return };
             SEEN.with_borrow_mut(|s| {
                 // The oldest ones go first: each takes up to a megabyte.
