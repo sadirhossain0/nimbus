@@ -41,7 +41,7 @@ Get-Process $Name -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 1
 $theirs = Theirs
 if (!$p.WaitForExit(180000)) { throw "the installer doesn't finish" }
-if ($p.ExitCode) { throw "the installer ended with $($p.ExitCode)" }
+if ($p.ExitCode) { Get-ChildItem $was_in, $to -ErrorAction SilentlyContinue | Select-Object -First 12 FullName | Out-Host; throw "the installer ended with $($p.ExitCode)" }
 if (Test-Path "$was_in\resources\app.asar") { throw "the earlier app's files are still there" }
 if (Test-Path "$was_in\Uninstall $Name.exe") { throw "the earlier uninstaller is still there" }
 if (!(Test-Path $exe)) { throw "the new one isn't at $exe" }

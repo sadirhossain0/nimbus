@@ -107,8 +107,11 @@ Section
   Call Closed
 !ifdef OLD
   ${If} $Old != ""
-    ; Its own uninstaller, as its updates run it: what the app kept stays, and so do the shortcuts. It has to work from where it is.
-    ExecWait '"$Old\Uninstall ${NAME}.exe" /S /KEEP_APP_DATA --updated /currentuser _?=$Old' $R4
+    ; Its own uninstaller, as its updates run it: what the app kept stays, and so do the shortcuts.
+    ; It ends every program that runs from the folder, so it's started from another one, or it would end itself.
+    InitPluginsDir
+    CopyFiles /SILENT "$Old\Uninstall ${NAME}.exe" "$PLUGINSDIR\earlier.exe"
+    ExecWait '"$PLUGINSDIR\earlier.exe" /S /KEEP_APP_DATA --updated /currentuser _?=$Old' $R4
     ${If} ${FileExists} "$Old\resources\app.asar"
       SetErrorLevel 2
       Abort "The earlier ${NAME} couldn't be removed."
