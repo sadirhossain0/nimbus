@@ -24,7 +24,7 @@ mod backup;
 mod camera;
 mod chats;
 pub use frames::{Film, Look, Looks};
-pub use chats::Turn;
+pub use chats::{Copied, Placer, Turn};
 mod drive;
 mod edit;
 mod home;

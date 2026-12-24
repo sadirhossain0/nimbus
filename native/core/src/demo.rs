@@ -128,9 +128,11 @@ fn place(p: &enums::InputPeer) -> i64 {
     }
 }
 /// The chats: a number, a name, and what it is.
-const TALKS: [(i64, &str, &str); 7] = [
-    (102, "Night photos", "channel"), (103, "Film club", "group"), (104, "Street recordings", "forum"), (105, "Alex Morgan", "user"), (106, "Members only", "closed"), (107, "Work notes", "mine"), (108, "Print helper", "bot"),
+/// The last is there for Nimbus TV: what the other app stored.
+const TALKS: [(i64, &str, &str); 8] = [
+    (102, "Night photos", "channel"), (103, "Film club", "group"), (104, "Street recordings", "forum"), (105, "Alex Morgan", "user"), (106, "Members only", "closed"), (107, "Work notes", "mine"), (108, "Print helper", "bot"), (NIMBUS, "Nimbus Cloud", "mine"),
 ];
+pub const NIMBUS: i64 = 109;
 const TOPICS: [(i32, &str); 3] = [(10, "Rain"), (20, "Trains"), (1, "General")];
 fn talk_user(id: i64, name: &str, bot: bool) -> enums::User {
     let (first, last) = name.split_once(' ').unwrap_or((name, ""));
@@ -489,7 +491,7 @@ impl Server {
                 chats.extend(self.copy.iter().map(|c| channel(COPY, &c.0, who == OTHER)));
                 chats.extend(self.groups.iter().filter(|g| g.1.members.contains(&who)).filter_map(|g| self.group_chat(who, *g.0)));
                 let (mut dialogs, mut users): (Vec<enums::Dialog>, _) = (vec![], vec![]);
-                for (id, name, what) in TALKS.iter().filter(|_| who == ME) {
+                for (id, name, what) in TALKS.iter().filter(|t| who == ME && self.talks.contains_key(&t.0)) {
                     let person = matches!(*what, "user" | "bot");
                     let peer: enums::Peer = if person { types::PeerUser { user_id: *id }.into() } else { types::PeerChannel { channel_id: *id }.into() };
                     if person { users.push(talk_user(*id, name, *what == "bot")) } else { chats.push(talk_chat(*id, name, what)) }
@@ -756,13 +758,19 @@ pub struct Made {
     pub video: Option<(i32, i32, f64)>,
 }
 /// An account with these files, the oldest first. One without a name is a list the apps keep: only its details.
-pub fn made(app: App, signed_in: bool, cache: &std::path::Path, files: Vec<Made>) -> Client {
+pub fn made(app: App, signed_in: bool, cache: &std::path::Path, files: Vec<Made>, chats: Vec<(i64, Option<i32>, Made)>) -> Client {
+    let docs = files.len() as i64;
     let messages: Vec<Stored> = files.into_iter().enumerate().map(|(i, m)| Stored {
         caption: crate::meta::build_caption(app, &m.name, &m.meta), mime: if m.name.is_empty() { String::new() } else { crate::meta::guess_mime(&m.name, "") }, name: m.name, bytes: m.bytes,
         picture: m.picture.map(Into::into), seconds: m.video.map(|v| v.2), size: m.video.map(|v| (v.0, v.1)), doc: i as i64 + 1, ..Default::default()
     }).collect();
-    let talks = [ME, 102, 103, 104, 105, 106, 107, 108].map(|t| (t, vec![])).into();
-    opened(app, signed_in, cache, Server { talks, first: messages.len() as i32, docs: messages.len() as i64, messages, today: chrono::Utc::now().timestamp() as i32 - 3600, ..Default::default() })
+    let mut talks: HashMap<i64, Vec<Stored>> = [ME, 102, 103, 104, 105, 106, 107, 108].map(|t| (t, vec![])).into();
+    for (i, (chat, topic, m)) in chats.into_iter().enumerate() {
+        // Only the other app's storage has details in the words.
+        let caption = if chat == NIMBUS { crate::meta::build_caption(App::Nimbus, &m.name, &m.meta) } else { String::new() };
+        talks.entry(chat).or_default().push(Stored { caption, topic, mime: crate::meta::guess_mime(&m.name, ""), name: m.name, bytes: m.bytes, picture: m.picture.map(Into::into), seconds: m.video.map(|v| v.2), size: m.video.map(|v| (v.0, v.1)), doc: 10_000 + i as i64, ..Default::default() });
+    }
+    opened(app, signed_in, cache, Server { talks, first: messages.len() as i32, docs, messages, today: chrono::Utc::now().timestamp() as i32 - 3600, ..Default::default() })
 }
 fn opened(app: App, signed_in: bool, cache: &std::path::Path, server: Server) -> Client {
     let server = Arc::new(Mutex::new(server));

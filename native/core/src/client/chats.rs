@@ -22,6 +22,8 @@ struct Take {
     doc: Option<i64>,
     #[serde(default)]
     topic: Option<i64>,
+    #[serde(default)]
+    text: String,
 }
 /// Copied by Telegram, but not in its folder yet.
 #[derive(Clone, Serialize, Deserialize)]
@@ -30,6 +32,8 @@ struct Pending {
     name: String,
     #[serde(default)]
     topic: Option<i64>,
+    #[serde(default)]
+    text: String,
 }
 /// A batch being copied right now: after a crash its copies are looked for before copying again.
 #[derive(Clone, Serialize, Deserialize)]
@@ -61,6 +65,9 @@ struct Job {
     topics: BTreeMap<i64, String>,
     folder: String,
     per_topic: bool,
+    /// What Nimbus TV wants to remember: it decides itself where each file goes.
+    #[serde(default)]
+    extra: Value,
     forum: bool,
     cursor: Option<i64>,
     started: bool,
@@ -118,8 +125,23 @@ impl Job {
             Some(t) => format!("{} · {t}", self.title),
             None => self.title.clone(),
         };
-        json!({ "id": self.id, "chat": self.chat, "folder": self.folder, "title": format!("{from} → {}{}", place(&self.folder), if self.per_topic { " (a folder per topic)" } else { "" }), "state": state, "about": about, "part": part })
+        json!({ "id": self.id, "from": from, "extra": self.extra, "chat": self.chat, "folder": self.folder, "title": format!("{from} → {}{}", place(&self.folder), if self.per_topic { " (a folder per topic)" } else { "" }), "state": state, "about": about, "part": part })
     }
+}
+
+/// A copy that needs its place.
+pub struct Copied<'a> {
+    pub name: &'a str,
+    /// What was written with it, and where it was.
+    pub text: &'a str,
+    pub chat: &'a str,
+    pub topic: Option<&'a str>,
+    pub per_topic: bool,
+}
+/// Says what a copy's details are, by what was remembered for this chat.
+pub type Placer = Arc<dyn Fn(&Value, Copied<'_>) -> Meta + Send + Sync>;
+fn within(folder: String) -> Meta {
+    Meta::from_iter([("p".to_string(), folder.into())])
 }
 
 /// The chat that's open, as far as it was looked through.
@@ -146,6 +168,7 @@ pub struct Chats {
     stored: usize,
     wake: Arc<tokio::sync::Notify>,
     task: Option<Task>,
+    placer: Option<Placer>,
 }
 /// Ends with the account.
 struct Task(tokio::task::AbortHandle);
@@ -207,7 +230,7 @@ impl Client {
         c.known = all;
         Ok(c.known.iter().map(|t| {
             let words = match t.kind { "saved" => "Your cloud notes", "group" => "Group", "channel" => "Channel", "bot" => "Bot", _ => "Person" };
-            json!({ "id": t.id, "title": t.title, "kind": t.kind, "words": words, "post": t.post })
+            json!({ "id": t.id, "title": t.title, "kind": t.kind, "words": words, "post": t.post, "mine": t.mine })
         }).collect())
     }
 
@@ -294,6 +317,12 @@ impl Client {
         if let Some(files) = self.in_spaces(keys) {
             return self.space_take(files, &folder, op).await;
         }
+        let (copied, n, first) = self.chat_take_as(keys, |_| within(folder.clone()), op).await?;
+        let words = if copied == n { format!("{} copied to {}", if n == 1 { format!("“{first}”") } else { format!("{} files", grouped(n)) }, place(&folder)) } else { format!("Copied {} of {}", grouped(copied), grouped(n)) };
+        Ok(json!({ "copied": copied, "words": words }))
+    }
+    /// The same, with the details each is given. Answers with how many were copied, of how many, and the first one's name.
+    pub async fn chat_take_as(&self, keys: &[String], details: impl Fn(&str) -> Meta, op: &Op) -> Res<(usize, usize, String)> {
         let files: Vec<CloudFile> = keys.iter().map(|k| self.chat_file(k).ok_or_else(|| other("Open the chat again to load its files."))).collect::<Res<_>>()?;
         op.total.store(files.len() as u64, Relaxed);
         let mut by_chat: Vec<(&str, Vec<&CloudFile>)> = vec![];
@@ -313,8 +342,8 @@ impl Client {
                 // Not stopped half-way: what Telegram copies gets its folder.
                 let ids: Vec<i64> = some.iter().map(|f| f.parts[0].id).collect();
                 let made = self.tg.take(src, &ids).await?;
-                let pending = some.iter().zip(made).filter_map(|(f, m)| Some(Pending { item: m?, name: f.name.clone(), topic: None })).collect();
-                let (done, left, e) = self.file_all(pending, |_| folder.clone(), op).await;
+                let pending = some.iter().zip(made).filter_map(|(f, m)| Some(Pending { item: m?, name: f.name.clone(), topic: None, text: String::new() })).collect();
+                let (done, left, e) = self.file_all(pending, |p| details(&p.name), op).await;
                 copied += done.len();
                 // Without a folder it's in the first one, which is better than nowhere.
                 self.put(done.into_iter().chain(left.into_iter().map(|p| p.item)).collect(), vec![]);
@@ -324,18 +353,43 @@ impl Client {
         if let Some(e) = wrong {
             return Err(e);
         }
-        let n = files.len();
-        let words = if copied == n { format!("{} copied to {}", if n == 1 { format!("“{}”", files[0].name) } else { format!("{} files", grouped(n)) }, place(&folder)) } else { format!("Copied {} of {}", grouped(copied), grouped(n)) };
-        Ok(json!({ "copied": copied, "words": words }))
+        Ok((copied, files.len(), files.first().map(|f| f.name.clone()).unwrap_or_default()))
+    }
+
+    // ---- for Nimbus TV: the videos somewhere -------------------------------------------------------
+
+    pub fn place_copies(&self, how: Placer) {
+        lock(&self.chats).placer = Some(how);
+    }
+    /// The chat's topics, General first; none when it hasn't any.
+    pub async fn chat_topics(&self, chat: &str) -> Res<Vec<(i64, String)>> {
+        let c = self.talk(chat).await?;
+        Ok(self.topics_of(&c).await)
+    }
+    /// One page of a chat's files of one kind, and where the next one starts.
+    pub async fn chat_page(&self, chat: &str, kind: Of, topic: Option<i64>, before: Option<i64>) -> Res<(Vec<CloudFile>, Option<i64>)> {
+        let c = self.talk(chat).await?;
+        let page = self.tg.talk_files(chat, c.forum, Wanted { kind, query: "", topic, before, limit: BATCH }).await?;
+        let files: Vec<CloudFile> = as_files(page.files).into_iter().map(|f| f.0).collect();
+        lock(&self.chats).files.extend(files.iter().map(|f| (f.key.clone(), f.clone())));
+        Ok((files, page.next))
+    }
+    /// All files of a chat that's an app's storage (or Saved Messages, "self"), as that app has them.
+    pub async fn chat_library(&self, chat: &str) -> Res<Vec<CloudFile>> {
+        if !self.tg.knows(chat) {
+            self.chats().await?;
+        }
+        let files = meta::assemble(&self.tg.stored_in(chat).await?).files;
+        lock(&self.chats).files.extend(files.iter().map(|f| (f.key.clone(), f.clone())));
+        Ok(files)
     }
 
     /// Gives copies their details. Answers with those that have them, the others, and what went wrong if it had to stop.
-    async fn file_all(&self, mut all: Vec<Pending>, folder: impl Fn(&Pending) -> String, op: &Op) -> (Vec<RawItem>, Vec<Pending>, Option<Error>) {
+    async fn file_all(&self, mut all: Vec<Pending>, details: impl Fn(&Pending) -> Meta, op: &Op) -> (Vec<RawItem>, Vec<Pending>, Option<Error>) {
         let mut done = vec![];
         while let Some(p) = all.first() {
-            let mut m = Meta::new();
+            let mut m = details(p);
             m.insert("v".into(), 1.into());
-            m.insert("p".into(), folder(p).into());
             if p.item.name != p.name {
                 m.insert("n".into(), p.name.clone().into());
             }
@@ -364,13 +418,13 @@ impl Client {
     // ---- copying everything ------------------------------------------------------------------------
 
     /// Starts copying everything that fits out of a chat. It goes on by itself, also after a restart.
-    pub async fn chat_take_all(&self, chat: &str, kind: Of, query: &str, topic: Option<i64>, folder: &str, per_topic: bool) -> Res<Value> {
+    pub async fn chat_take_all(&self, chat: &str, kind: Of, query: &str, topic: Option<i64>, folder: &str, per_topic: bool, extra: Value) -> Res<Value> {
         let c = self.talk(chat).await?;
         let topics = self.topics_of(&c).await;
         let id = hex(&crate::telegram::random::<5>());
         let job = Job {
             id: id.clone(), whose: lock(&self.whose).clone(), chat: chat.into(), title: c.title, kind, query: query.trim().into(), topic, per_topic: per_topic && topic.is_none() && !topics.is_empty(), topics: topics.into_iter().collect(),
-            folder: meta::norm_path(folder), forum: c.forum, cursor: None, started: false, total: None, copied: 0, skipped: 0, unfiled: 0, pending: vec![], batch: None, state: State::Running, error: String::new(), tries: 0, until: None, asked: false,
+            folder: meta::norm_path(folder), extra, forum: c.forum, cursor: None, started: false, total: None, copied: 0, skipped: 0, unfiled: 0, pending: vec![], batch: None, state: State::Running, error: String::new(), tries: 0, until: None, asked: false,
         };
         let mut all = lock(&self.chats);
         all.jobs.retain(|j| j.state != State::Done);
@@ -517,7 +571,8 @@ impl Client {
         }
         self.talk(&j.chat).await?;
         let page = self.tg.talk_files(&j.chat, j.forum, Wanted { kind: j.kind, query: &j.query, topic: j.topic, before: j.cursor, limit: BATCH }).await?;
-        let takes: Vec<Take> = page.files.iter().map(|f| Take { id: f.item.id, name: f.item.name.clone(), doc: f.doc, topic: f.topic }).collect();
+        let films = |f: &&Found| j.extra.is_null() || f.item.mime.starts_with("video/") || meta::guess_mime(&f.item.name, "").starts_with("video/");
+        let takes: Vec<Take> = page.files.iter().filter(films).map(|f| Take { id: f.item.id, name: f.item.name.clone(), doc: f.doc, topic: f.topic, text: f.text.clone() }).collect();
         let mark = if takes.is_empty() { 0 } else { self.tg.newest().await? };
         {
             let mut all = lock(&self.chats);
@@ -545,7 +600,7 @@ impl Client {
         if let Some(j) = all.job(id) {
             for (t, m) in takes.into_iter().zip(made) {
                 match m {
-                    Some(item) => j.pending.push(Pending { item, name: t.name, topic: t.topic }),
+                    Some(item) => j.pending.push(Pending { item, name: t.name, topic: t.topic, text: t.text }),
                     None => j.skipped += 1,
                 }
             }
@@ -556,8 +611,12 @@ impl Client {
 
     /// A few at a time, so files show up while it goes on.
     async fn chat_file_some(&self, j: &Job) -> Res<()> {
+        let placer = lock(&self.chats).placer.clone();
         let some: Vec<Pending> = j.pending.iter().take(20).cloned().collect();
-        let (mut done, left, wrong) = self.file_all(some, |p| j.folder_for(p.topic), &Op::default()).await;
+        let (mut done, left, wrong) = self.file_all(some, |p| match &placer {
+            Some(how) if !j.extra.is_null() => how(&j.extra, Copied { name: &p.name, text: &p.text, chat: &j.title, topic: p.topic.filter(|t| *t != 1).and_then(|t| j.topics.get(&t)).map(String::as_str), per_topic: j.per_topic }),
+            _ => within(j.folder_for(p.topic)),
+        }, &Op::default()).await;
         let filed = done.len();
         // Something about this one file: it stays without a folder, and the rest go on.
         let odd = |e: &Error| matches!(e, Error::Telegram { name, .. } if name.starts_with("MESSAGE_") || name.contains("CAPTION"));
@@ -626,8 +685,8 @@ impl Client {
     pub(super) fn forget_chats(&self) {
         let mut c = lock(&self.chats);
         let _ = std::fs::remove_file(&c.at);
-        let (at, stored, wake, task) = (c.at.clone(), c.stored, c.wake.clone(), c.task.take());
-        *c = Chats { at, stored, wake, task, ..Default::default() };
+        let (at, stored, wake, task, placer) = (c.at.clone(), c.stored, c.wake.clone(), c.task.take(), c.placer.take());
+        *c = Chats { at, stored, wake, task, placer, ..Default::default() };
     }
 }
 

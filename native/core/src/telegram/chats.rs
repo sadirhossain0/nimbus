@@ -14,6 +14,8 @@ pub struct Chat {
     pub forum: bool,
     /// This account may write in it.
     pub post: bool,
+    /// A channel this account made.
+    pub mine: bool,
 }
 
 /// A file in a chat.
@@ -59,7 +61,7 @@ impl Telegram {
     /// Saved Messages, and then the chats in the order Telegram has them.
     pub async fn talks(&self) -> Res<Vec<Chat>> {
         let mine = self.channel_of("main")?;
-        let mut out = vec![Chat { id: "self".into(), title: "Saved Messages".into(), kind: "saved", forum: false, post: true }];
+        let mut out = vec![Chat { id: "self".into(), title: "Saved Messages".into(), kind: "saved", forum: false, post: true, mine: false }];
         let mut peers = HashMap::from([("self".to_string(), enums::InputPeer::PeerSelf)]);
         self.dialogs(|dialogs, chats, users| {
             for d in dialogs {
@@ -78,6 +80,17 @@ impl Telegram {
     /// Whether files of this chat can be asked for already. If not: `talks` first.
     pub fn knows(&self, chat: &str) -> bool {
         lock(&self.talks).contains_key(chat)
+    }
+
+    /// Everything in a chat that's an app's storage, with the app's own details.
+    pub async fn stored_in(&self, chat: &str) -> Res<Vec<RawItem>> {
+        let src = format!("chat:{chat}");
+        let (mut out, mut seen) = (vec![], 0);
+        let mut r = functions::messages::GetHistory { peer: self.peer(&src)?, offset_id: 0, offset_date: 0, add_offset: 0, limit: 100, max_id: 0, min_id: 0, hash: 0 };
+        while let Some(next) = self.page(self.ask(&r).await?, &src, r.offset_id, &mut out, &mut seen, &|_| {})? {
+            r.offset_id = next;
+        }
+        Ok(out)
     }
 
     /// One page of a chat's files, newest first.
@@ -240,20 +253,20 @@ fn talk(p: &enums::Peer, chats: &[enums::Chat], users: &[enums::User]) -> Option
             enums::User::User(u) if u.id == p.user_id && !u.is_self && !u.deleted => {
                 let name = [u.first_name.as_deref(), u.last_name.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" ");
                 let peer = types::InputPeerUser { user_id: u.id, access_hash: u.access_hash? }.into();
-                Some((Chat { id: u.id.to_string(), title: named(&name), kind: if u.bot { "bot" } else { "user" }, forum: false, post: true }, peer))
+                Some((Chat { id: u.id.to_string(), title: named(&name), kind: if u.bot { "bot" } else { "user" }, forum: false, post: true, mine: false }, peer))
             }
             _ => None,
         }),
         enums::Peer::Chat(p) => chats.iter().find_map(|c| match c {
             enums::Chat::Chat(c) if c.id == p.chat_id && !c.left && !c.deactivated => {
-                Some((Chat { id: format!("-{}", c.id), title: named(&c.title), kind: "group", forum: false, post: true }, types::InputPeerChat { chat_id: c.id }.into()))
+                Some((Chat { id: format!("-{}", c.id), title: named(&c.title), kind: "group", forum: false, post: true, mine: false }, types::InputPeerChat { chat_id: c.id }.into()))
             }
             _ => None,
         }),
         enums::Peer::Channel(p) => chats.iter().find_map(|c| match c {
             enums::Chat::Channel(c) if c.id == p.channel_id && !c.left && !super::spaces::is_space(c) => {
                 let may = c.creator || c.admin_rights.as_ref().is_some_and(|enums::ChatAdminRights::Rights(r)| r.post_messages);
-                let chat = Chat { id: format!("-100{}", c.id), title: named(&c.title), kind: if c.megagroup { "group" } else { "channel" }, forum: c.forum, post: c.megagroup || may };
+                let chat = Chat { id: format!("-100{}", c.id), title: named(&c.title), kind: if c.megagroup { "group" } else { "channel" }, forum: c.forum, post: c.megagroup || may, mine: c.creator && c.broadcast };
                 Some((chat, types::InputPeerChannel { channel_id: c.id, access_hash: c.access_hash? }.into()))
             }
             _ => None,

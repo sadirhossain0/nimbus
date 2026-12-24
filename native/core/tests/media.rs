@@ -16,7 +16,7 @@ fn client(name: &str) -> Client {
         part(0), part(1),
         Made { meta: meta(json!({ "v": 1, "k": "profiles", "p": "/", "pr": [{ "id": "main", "n": "Me", "a": 0 }], "at": 1 })), ..Default::default() },
         Made { name: "Clip.mp4".into(), bytes: b"0123456789".to_vec(), video: Some((1920, 800, 61.0)), ..Default::default() },
-    ])
+    ], vec![])
 }
 
 #[tokio::test(flavor = "multi_thread")]

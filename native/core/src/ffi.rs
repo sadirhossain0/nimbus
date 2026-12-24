@@ -537,7 +537,7 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Chats => wait(client()?.chats())?,
         Call::ChatFiles { chat, kind, query, topic, more } => wait(client()?.chat_files(&chat, kind, &query, topic, more))?,
         Call::ChatTake { keys, folder, op } => wait(client()?.chat_take(&keys, &folder, &OPS.begin(op).op))?,
-        Call::ChatTakeAll { chat, kind, query, topic, folder, per_topic } => wait(client()?.chat_take_all(&chat, kind, &query, topic, &folder, per_topic))?,
+        Call::ChatTakeAll { chat, kind, query, topic, folder, per_topic } => wait(client()?.chat_take_all(&chat, kind, &query, topic, &folder, per_topic, Value::Null))?,
         Call::ChatCopies => client()?.chat_copies(),
         Call::ChatCopySet { id, to } => client()?.chat_copy_set(&id, to),
         Call::UploadLinks => wait(client()?.upload_links())?,
