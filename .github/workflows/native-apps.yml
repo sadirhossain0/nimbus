@@ -70,10 +70,18 @@ jobs:
           ./try-appimage.sh ../../Nimbus-Preview-linux-x64.AppImage
       - uses: actions/upload-artifact@v4
         with: { name: Nimbus-Preview-Linux, path: Nimbus-Preview-linux-x64.* }
+      - name: In place of the current app on Ubuntu
+        working-directory: native/linux
+        env: { GH_TOKEN: "${{ github.token }}", NIMBUS_RELEASE: "1", PACKAGE: nimbus-desktop }
+        run: |
+          cargo build --release --locked
+          gh release download --repo ${{ github.repository }} -p "*-linux-amd64.deb" -O "$RUNNER_TEMP/old.deb"
+          ./deb.sh target/release/nimbus-linux nimbus app.nimbus.cloud "Nimbus" 99.0.0 "Your Telegram as a personal cloud drive" "Utility;FileTools;GTK;" ../../public "$RUNNER_TEMP/new.deb"
+          ./try-in-place.sh "$RUNNER_TEMP/old.deb" "$RUNNER_TEMP/new.deb" nimbus-desktop nimbus app.nimbus.cloud
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -115,6 +123,15 @@ jobs:
           pwsh -File try-setup.ps1 "Nimbus Preview" ../../Nimbus-Preview-Setup.exe ../../newer.exe 99.0.0 'C:\Picked folder\Nimbus'
       - uses: actions/upload-artifact@v4
         with: { name: Nimbus-Preview-Windows, path: Nimbus-Preview-Setup.exe }
+      - name: In place of the current app
+        working-directory: native/windows
+        env: { GH_TOKEN: "${{ github.token }}", NIMBUS_RELEASE: "1" }
+        run: |
+          cargo build --release --locked --manifest-path ../core/Cargo.toml
+          dotnet publish -c Release -p:Version=99.0.0 -o in-place
+          ./setup.sh "Nimbus" 99.0.0 in-place nimbus-light.ico "$(cygpath -u "$RUNNER_TEMP")/in-place.exe"
+          pwsh -File try-in-place.ps1 "Nimbus" "$(cygpath -w "$RUNNER_TEMP")\\in-place.exe" 99.0.0 ${{ github.repository }}
+          pwsh -File try-in-place.ps1 "Nimbus" "$(cygpath -w "$RUNNER_TEMP")\\in-place.exe" 99.0.0 ${{ github.repository }} 'C:\PickedFolder\Nimbus'
 
   mac:
     # Apple-chip ones are often not free. The test version is for both kinds.
@@ -148,6 +165,14 @@ jobs:
           ./dmg.sh "build/Nimbus Preview.app" ../../Nimbus-Preview.dmg
       - uses: actions/upload-artifact@v4
         with: { name: Nimbus-Preview-Mac, path: Nimbus-Preview.dmg }
+      - name: As the current app's next version
+        working-directory: native/mac
+        run: |
+          NIMBUS_RELEASE=1 VERSION=99.0.0 ARCHS=x86_64 ./build.sh
+          [ "$(plutil -extract CFBundleIdentifier raw "build/Nimbus.app/Contents/Info.plist")" = app.nimbus.desktop ]
+          "build/Nimbus.app/Contents/MacOS/Nimbus" & APP=$!
+          sleep 15; kill $APP; wait $APP || [ $? = 143 ]
+          test -d "$HOME/Library/Application Support/app.nimbus.cloud"
 
   android:
     runs-on: ubuntu-24.04
