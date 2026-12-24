@@ -429,7 +429,7 @@ struct SettingsView: View {
                 }
             }
             Section {
-                Picker(selection: bind(\.uploads, "uploads")) { ForEach(1..<5, id: \.self) { Text(count($0)).tag($0) } } label: {
+                Picker(selection: bind(\.uploads, "uploads")) { ForEach(1..<5, id: \.self) { Text(inFiles($0)).tag($0) } } label: {
                     Text("Upload at once")
                     Text("More can be faster on a good connection").font(.caption).foregroundStyle(.secondary)
                 }
