@@ -61,7 +61,7 @@ Ticked: in all four.
 - [x] Places on a map
 - [x] Video and music player that streams, with speed, subtitles and picking up where you stopped
 - [x] Play keys and what's playing outside the window, and a small window for videos, on Windows and Linux too
-- [ ] Videos a system can't play by itself (converted, as the current desktop app does)
+- [x] Videos a system can't play by itself (converted, as the current desktop app does)
 - [x] PDF, text and archive viewing; unpacking and making ZIPs, with a password too; checking that a file is intact
 - [x] Scanner: photos of pages, edges found and straightened, one PDF
 
@@ -103,6 +103,14 @@ Test builds never do it: the newest release is the current app, and it would be 
 Linux systems ask for it over MPRIS (`linux/src/files/outside.rs`), Windows has its media controls (`windows/Outside.cs`), and Android and Mac do it with their own players. Files in the vault show up there as "Private file", without a picture.
 
 A small video window stays over the others on Windows. On Linux only the person can ask for that (Super and right click, "Always on Top"): GNOME doesn't let an app do it.
+
+## Videos a system can't play
+
+Linux (GStreamer) and Android play nearly everything themselves. Macs open only MP4 and MOV, and Windows has no Dolby or DTS sound and lacks some codecs. There, the engine converts a film while it plays (`core/src/client/convert.rs`), with an [ffmpeg](https://ffmpeg.org) that comes beside the app as a program of its own (GPL, its notice next to it; `desktop/fetch-engine.cjs` gets and checks it).
+
+The player gets a list of pieces a few seconds long (HLS), so it knows the length and can jump anywhere before any of it is converted. If only the box or the sound is the trouble, the picture is taken over as it is, which costs next to nothing. Everything stays in memory. On Windows these play in `windows/Reel.cs` with the system's newer player: WPF's own can't open such a list.
+
+Try it: `NIMBUS_FFMPEG=/usr/bin/ffmpeg cargo test --features demo --test convert -- --ignored`. `odd.sh` makes films for the walks.
 
 ## The map
 

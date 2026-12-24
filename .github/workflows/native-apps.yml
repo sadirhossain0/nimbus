@@ -60,7 +60,12 @@ jobs:
           cargo build --release --locked --features demo --manifest-path ../core/Cargo.toml
           dotnet publish -c Release -o demo
           mkdir -p ../../shots
-          timeout 240 "demo/Nimbus Preview.exe" --demo --shots "$(cygpath -w "$(cd ../../shots && pwd)")" || true
+          # Films Windows can't play by itself, and what they're converted with.
+          node ../../desktop/fetch-engine.cjs win-x64
+          cp ../../desktop/engine/win-x64/ffmpeg.exe demo/
+          bash ../odd.sh demo/ffmpeg.exe ../../odd
+          export NIMBUS_ODD="$(cygpath -w "$(cd ../../odd && pwd)")"
+          timeout 360 "demo/Nimbus Preview.exe" --demo --shots "$(cygpath -w "$(cd ../../shots && pwd)")" || true
           cat ../../shots/failed.txt 2>/dev/null && exit 1
           cat ../../shots/done.txt; cat ../../shots/outside.txt || true
       - uses: actions/upload-artifact@v4
@@ -71,9 +76,11 @@ jobs:
         run: |
           cargo build --release --locked --manifest-path ../core/Cargo.toml
           dotnet publish -c Release -o out
+          cp ../../desktop/engine/win-x64/ffmpeg.exe out/
+          cp ../../desktop/engine/win-x64/NOTICE.txt out/ffmpeg-NOTICE.txt
           ls -l out
       - uses: actions/upload-artifact@v4
-        with: { name: Nimbus-Preview-Windows, path: native/windows/out/Nimbus Preview.exe }
+        with: { name: Nimbus-Preview-Windows, path: native/windows/out }
 
   mac:
     # Apple-chip ones are often not free. The test version is for both kinds.
@@ -86,6 +93,9 @@ jobs:
         run: |
           ARCHS=x86_64 ./build.sh --features demo
           mkdir -p ../../shots
+          # Films a Mac can't play by itself.
+          export NIMBUS_ODD="$RUNNER_TEMP/odd"
+          bash ../odd.sh "build/Nimbus Preview.app/Contents/Resources/ffmpeg" "$NIMBUS_ODD"
           NIMBUS_DEMO=1 NIMBUS_SHOTS="$PWD/../../shots" "build/Nimbus Preview.app/Contents/MacOS/Nimbus" & APP=$!
           for i in $(seq 300); do kill -0 $APP 2>/dev/null || break; sleep 1; done
           if kill -0 $APP 2>/dev/null; then

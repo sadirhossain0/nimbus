@@ -56,6 +56,19 @@ fn films_and_music_play_without_downloading() {
     assert!(get(path, &format!("Range: bytes={size}-\r\n")).0.starts_with("HTTP/1.1 416"));
     assert!(get("00000000000000000000000000000000/file.mp4", "").0.starts_with("HTTP/1.1 404"));
 
+    // A player that jumps opens another connection while the first one is still there, and takes nothing from that any more.
+    let big: Vec<u8> = (0..40u32 << 20).map(|n| (n >> 12) as u8).collect();
+    std::fs::write(cache.join("big.mpg"), &big).unwrap();
+    let key = ok(json!({ "call": "upload", "path": cache.join("big.mpg"), "name": "Big.mpg", "folder": "/Films" }))["key"].clone();
+    let other = ok(json!({ "call": "stream", "key": key }))["url"].as_str().unwrap().rsplit_once(&format!("{host}/")).unwrap().1.to_string();
+    let mut first = std::net::TcpStream::connect(host).unwrap();
+    write!(first, "GET /{other} HTTP/1.1\r\nHost: x\r\nRange: bytes=0-\r\n\r\n").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    for at in (0..big.len()).step_by(1 << 20) {
+        assert_eq!(get(&other, &format!("Range: bytes={at}-{at}\r\n")).1, big[at..=at]);
+    }
+    drop(first);
+
     // Where it was stopped. Close to the end counts as seen; a place in a song isn't kept.
     let stop = |f: &Value, at: f64, of: f64| ok(json!({ "call": "stopped", "key": f["key"], "at": at, "of": of }));
     let from = |f: &Value| ok(json!({ "call": "stream", "key": f["key"] }))["from"].clone();

@@ -33,6 +33,15 @@ jobs:
       - name: Engine tests
         working-directory: native/core
         run: cargo test --locked --features demo && cargo build --release --locked
+      # With the ffmpeg the apps come with (the one for Linux stops on the kind of stream this makes, so there it's the system's).
+      - name: Convert films while they play
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get install -qy --no-install-recommends ffmpeg >/dev/null; export NIMBUS_FFMPEG=/usr/bin/ffmpeg ;;
+            macOS) node desktop/fetch-engine.cjs mac-x64; export NIMBUS_FFMPEG="$PWD/desktop/engine/mac-x64/ffmpeg" ;;
+            Windows) node desktop/fetch-engine.cjs win-x64; export NIMBUS_FFMPEG="$(cygpath -w "$PWD/desktop/engine/win-x64/ffmpeg.exe")" ;;
+          esac
+          cd native/core && cargo test --locked --features demo --test convert -- --ignored --nocapture 2>&1 | grep -v Parsed_astats
       - name: Reach Telegram itself, without an account
         if: runner.os == 'Linux'
         working-directory: native/core

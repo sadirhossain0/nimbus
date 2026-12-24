@@ -19,7 +19,9 @@ final class Deck: ObservableObject {
     @Published private(set) var filling = true
     @Published private(set) var at = 0.0
     @Published private(set) var long = 0.0
-    @Published private(set) var broken = false
+    @Published private(set) var broken = false { didSet { if broken, !oldValue, !closed { failed?() } } }
+    /// What to do when this Mac can't play it.
+    var failed: (@MainActor () -> Void)?
     private let key: String
     private var clock: Any?
     private var watch: [NSObjectProtocol] = []
@@ -116,6 +118,14 @@ final class Films: ObservableObject {
     @Published private(set) var lines: [Subtitle] = []
     /// Where it went on from, till that's been seen.
     @Published var from: Double?
+    /// Nothing more can be tried: it's said that it doesn't play.
+    @Published private(set) var helpless = false
+    /// For a film that's converted while it plays: what it is, the names of its sound tracks, and the one that's heard.
+    @Published private(set) var converted: String?
+    @Published private(set) var sounds: [String] = []
+    @Published private(set) var sound = 0
+    /// Going on to the next one by itself.
+    private var goesOn = true
     private var turn = 0
     unowned let model: Model
     init(_ model: Model) { self.model = model }
@@ -133,15 +143,25 @@ final class Films: ObservableObject {
         turn += 1
         let mine = turn
         guard let f = now else { return }
+        // The window is named after it.
+        model.objectWillChange.send()
         let was = deck
         (deck, known, using, lines, from) = (nil, [], "", [], nil)
+        (helpless, converted, sounds, sound) = (false, nil, [], 0)
         await was?.close()
         let there = await model.guarded {
             let s = try await Engine.object("settings"), a = try await Engine.object("stream", ["key": f.key])
             guard mine == self.turn else { return }
-            let next = s["autoplayNext"] as? Bool ?? true
-            self.deck = Deck(f, a, speed: (s["speed"] as? NSNumber)?.floatValue ?? 1) { [weak self] in if next { self?.move(1) } }
-            self.from = (a["from"] as? NSNumber)?.doubleValue
+            self.goesOn = s["autoplayNext"] as? Bool ?? true
+            // What a Mac opens by itself starts at once. For the rest, a look inside says what has to be converted.
+            var made: [String: Any]?
+            if !["mp4", "m4v", "mov"].contains((f.name as NSString).pathExtension.lowercased()) {
+                made = try? await Engine.ask("convert", ["key": f.key]) as? [String: Any]
+                guard mine == self.turn else { return }
+            }
+            let from = (a["from"] as? NSNumber)?.doubleValue
+            self.put(f, made, a["url"] as? String, from: from, speed: (s["speed"] as? NSNumber)?.floatValue ?? 1)
+            self.from = from
             let subs = a["subtitles"] as? [[String: Any]] ?? []
             self.known = subs.map { ($0["key"] as? String ?? "", $0["name"] as? String ?? "") }
             // Without them the film still plays.
@@ -151,6 +171,40 @@ final class Films: ObservableObject {
         Task {
             try? await Task.sleep(nanoseconds: 7_000_000_000)
             if mine == turn { from = nil }
+        }
+    }
+    private func put(_ f: Item, _ made: [String: Any]?, _ url: String?, from: Double?, speed: Float) {
+        if let m = made { (converted, sounds) = (m["why"] as? String ?? "", m["sounds"] as? [String] ?? []) }
+        let d = Deck(f, ["url": made?["url"] as? String ?? url ?? "", "from": from ?? 0], speed: speed) { [weak self] in if self?.goesOn == true { self?.move(1) } }
+        d.failed = { [weak self, weak d] in Task { if let d { await self?.mend(f, d) } } }
+        deck = d
+    }
+    /// It doesn't play as it is: then it's converted, or more of it is.
+    private func mend(_ f: Item, _ d: Deck) async {
+        let mine = turn
+        guard deck === d else { return }
+        let made = try? await Engine.ask("convert", ["key": f.key, "again": true]) as? [String: Any]
+        guard mine == turn, deck === d else { return }
+        guard let made else { helpless = true; return }
+        let at = d.at > 1 ? d.at : from
+        await d.close()
+        guard mine == turn else { return }
+        put(f, made, nil, from: at, speed: d.speed)
+    }
+    /// Another sound track of a converted film: made anew from where it is.
+    func hear(_ n: Int) {
+        guard let f = now, let d = deck, converted != nil, n != sound, sounds.indices.contains(n) else { return }
+        sound = n
+        let mine = turn
+        Task {
+            let at = d.at
+            await d.close()
+            await model.guarded {
+                try await Engine.ask("convertSound", ["track": n])
+                let a = try await Engine.object("stream", ["key": f.key])
+                guard mine == self.turn, let url = a["url"] as? String, let u = URL(string: url) else { return }
+                self.put(f, nil, u.deletingLastPathComponent().appendingPathComponent("play.m3u8").absoluteString, from: at, speed: d.speed)
+            }
         }
     }
     private func read(_ name: String, _ which: [String: Any]) async throws {
@@ -173,7 +227,12 @@ final class Films: ObservableObject {
         let was = deck
         (deck, list, at, from, lines) = (nil, [], 0, nil, [])
         if model.film { model.film = false }
-        Task { await was?.close() }
+        let made = converted != nil
+        (helpless, converted, sounds, sound) = (false, nil, [], 0)
+        Task {
+            await was?.close()
+            if made, deck == nil { _ = try? await Engine.ask("convertStop") }
+        }
     }
     func saying(_ t: Double) -> String { lines.filter { $0.from <= t && t < $0.to }.map(\.text).joined(separator: "\n") }
 }
@@ -229,14 +288,14 @@ private struct FilmView: View {
     @ObservedObject var deck: Deck
     var body: some View {
         ZStack {
-            if deck.broken {
+            if deck.broken && films.helpless {
                 VStack(spacing: 14) {
                     Text("This Mac can't play this kind of video.").foregroundStyle(.white)
                     Button("Open in Another App") { if let f = films.now { films.close(); Task { await films.model.openOutside(f) } } }
                 }
             } else {
                 Screen(player: deck.player)
-                if deck.filling { ProgressView().colorScheme(.dark).allowsHitTesting(false) }
+                if deck.filling || deck.broken { ProgressView().colorScheme(.dark).allowsHitTesting(false) }
             }
             let words = films.saying(deck.at)
             if !words.isEmpty {
@@ -272,6 +331,14 @@ struct FilmTools: View {
             .pickerStyle(.inline)
             Button("Choose a File…") { films.useOwn() }
         } label: { Label("Subtitles", systemImage: "captions.bubble") }.help("Subtitles")
+        if films.sounds.count > 1 {
+            Menu {
+                Picker("Sound", selection: Binding(get: { films.sound }, set: { films.hear($0) })) {
+                    ForEach(Array(films.sounds.enumerated()), id: \.offset) { Text($0.element).tag($0.offset) }
+                }
+                .pickerStyle(.inline)
+            } label: { Label("Sound", systemImage: "waveform") }.help("Sound")
+        }
         SpeedMenu(now: films.deck?.speed ?? 1) { films.fast($0) }
         if let f = films.now, !f.vault {
             Button { Task { await films.model.share(f) } } label: { Label("Share", systemImage: "square.and.arrow.up") }.help("Share")

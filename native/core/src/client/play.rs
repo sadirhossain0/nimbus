@@ -18,6 +18,8 @@ pub struct Streams {
     server: Option<tokio::task::AbortHandle>,
     /// The secret in each address, and the file it's for: other programs on this device can't guess one.
     open: HashMap<String, String>,
+    /// A film that's converted while it plays.
+    pub(super) converted: Option<Arc<super::convert::Converted>>,
     pieces: std::collections::VecDeque<((String, i64, u64), Arc<Vec<u8>>)>,
 }
 impl Drop for Streams {
@@ -315,6 +317,7 @@ impl Client {
         {
             let mut s = lock(&self.streams);
             s.open.retain(|_, k| !keys.contains(k));
+            s.converted = None;
             s.pieces.clear();
         }
         let mut a = lock(&self.archive);
@@ -325,7 +328,7 @@ impl Client {
 }
 
 /// "bytes=0-99", "bytes=100-" or "bytes=-100". Outside: that isn't in the file. Inside: it asks for all of it.
-fn range(asked: Option<&str>, size: u64) -> Option<Option<(u64, u64)>> {
+pub(super) fn range(asked: Option<&str>, size: u64) -> Option<Option<(u64, u64)>> {
     let Some((a, b)) = asked.and_then(|r| r.trim().strip_prefix("bytes=")).filter(|r| !r.contains(',')).and_then(|r| r.split_once('-')) else { return Some(None) };
     let (from, to) = match (a.trim().parse::<u64>(), b.trim().parse::<u64>()) {
         (Ok(a), Ok(b)) if a <= b => (a, b.saturating_add(1).min(size)),
@@ -334,6 +337,12 @@ fn range(asked: Option<&str>, size: u64) -> Option<Option<(u64, u64)>> {
         _ => return Some(None),
     };
     (from < to).then_some(Some((from, to)))
+}
+
+/// What a player wants of something: a part, and whether it wants the bytes or only to know about them.
+pub(super) struct Heard<'a> {
+    pub range: Option<&'a str>,
+    pub body: bool,
 }
 
 /// One player's connection, which can ask for several parts, one after the other.
@@ -351,7 +360,8 @@ async fn talk(me: std::sync::Weak<Client>, mut s: TcpStream) {
         };
         let head = String::from_utf8_lossy(&heard[..end]).into_owned();
         heard.drain(..end);
-        if reply(&me, &mut s, &head).await.is_none() {
+        let last = head.lines().any(|l| l.split_once(':').is_some_and(|(k, v)| k.eq_ignore_ascii_case("connection") && v.trim().eq_ignore_ascii_case("close")));
+        if reply(&me, &mut s, &head).await.is_none() || last {
             return;
         }
     }
@@ -371,7 +381,17 @@ async fn reply(me: &std::sync::Weak<Client>, s: &mut TcpStream, head: &str) -> O
     let Some(f) = f.filter(|_| method == "GET" || method == "HEAD") else {
         return s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").await.ok();
     };
-    send_file(me, s, &f, asked, method == "GET", "").await
+    match path.split('/').nth(2) {
+        Some(name) if name == "play.m3u8" || name.ends_with(".ts") && !name.starts_with("file.") => super::convert::talk(me, s, &f.key, name, &Heard { range: asked, body: method == "GET" }).await,
+        _ => send_file(me, s, &f, asked, method == "GET", "").await,
+    }
+}
+/// Something that's stopped when nobody waits for it any more.
+struct Going<T>(tokio::task::JoinHandle<T>);
+impl<T> Drop for Going<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 /// A file, or the part of it that's asked for.
 pub(super) async fn send_file(me: &std::sync::Weak<Client>, s: &mut TcpStream, f: &CloudFile, asked: Option<&str>, whole: bool, extra: &str) -> Option<()> {
@@ -394,7 +414,13 @@ pub(super) async fn send_file(me: &std::sync::Weak<Client>, s: &mut TcpStream, f
         s.write_all(say.as_bytes()).await.ok()?;
         return Some(());
     }
-    let get = |b: vault::Bit| async move { me.upgrade()?.piece(&b).await.ok().map(|p| (p, b.wanted)) };
+    // Each is fetched on its own, also while this player doesn't take what it has. A player that jumps opens the next connection
+    // before it closes this one: it would wait for a piece that this one has begun, and never goes on with.
+    let get = |b: vault::Bit| {
+        let me = me.clone();
+        let mut going = Going(tokio::spawn(async move { me.upgrade()?.piece(&b).await.ok().map(|p| (p, b.wanted)) }));
+        async move { (&mut going.0).await.ok().flatten() }
+    };
     let mut coming: FuturesOrdered<_> = left.by_ref().take(1).map(get).collect();
     let mut gone = [0; 1];
     loop {

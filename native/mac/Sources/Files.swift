@@ -41,7 +41,7 @@ struct Files: View {
                 }
                 return true
             }
-            .navigationTitle(model.photo?.name ?? (model.film ? "Video" : model.reading ? model.reader.title : model.place.view == "person" ? model.person?.title ?? "No name yet" : model.inChat ? model.chats.name(model.place.folder) : model.inSpace ? model.spaces.title(model.place) : model.place.title))
+            .navigationTitle(model.photo?.name ?? (model.film ? model.films.now?.name ?? "Video" : model.reading ? model.reader.title : model.place.view == "person" ? model.person?.title ?? "No name yet" : model.inChat ? model.chats.name(model.place.folder) : model.inSpace ? model.spaces.title(model.place) : model.place.title))
             .navigationSubtitle(subtitle)
             .toolbar { tools }
         }

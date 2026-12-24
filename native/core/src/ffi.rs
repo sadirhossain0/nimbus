@@ -14,7 +14,9 @@ use serde_json::{json, Value};
 use std::ffi::{c_char, CStr, CString};
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::{atomic::Ordering::Relaxed, Arc, LazyLock, Mutex, PoisonError};
+#[cfg(feature = "demo")]
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 #[derive(Deserialize)]
 #[serde(tag = "call", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -259,6 +261,14 @@ enum Call {
     // Playing. The address works while the app runs, also for jumping ahead, and only on this device.
     /// `url` for the system's player, `from` where it was stopped, and `subtitles` lying next to it.
     Stream { key: String },
+    /// For a film this system's player may not do: `url` of it converted, `why` in words, `long` in seconds, and its `sounds` by
+    /// name. Null: play it as it is. `again`: that was tried, and didn't work.
+    Convert { key: String, #[serde(default)] again: bool },
+    /// Another of its `sounds`: open the address again after this.
+    ConvertSound { track: usize },
+    ConvertStop,
+    #[cfg(feature = "demo")]
+    ConvertSaid,
     /// Every few seconds while playing, and when leaving: `at` seconds of `of`.
     Stopped { key: String, at: f64, of: f64 },
     /// Lines with `from`, `to` and `text`, of a stored file or one on this device.
@@ -583,6 +593,11 @@ fn run(c: Call) -> Result<Value, Fail> {
         Call::Places { zoom } => client()?.places(zoom),
         Call::FindPlaces { op } => wait(client()?.find_places(&OPS.begin(op).op))?,
         Call::Stream { key } => wait(client()?.stream(&key))?,
+        Call::Convert { key, again } => wait(client()?.convert(&key, again))?,
+        Call::ConvertSound { track } => { client()?.convert_sound(track); Value::Null }
+        #[cfg(feature = "demo")]
+        Call::ConvertSaid => json!(client()?.convert_said()),
+        Call::ConvertStop => { client()?.convert_stop(); Value::Null }
         Call::Stopped { key, at, of } => client()?.stopped(&key, at, of)?,
         Call::Subtitles { key, path, op } => wait(client()?.subtitles(key.as_deref(), path.as_deref(), &OPS.begin(op).op))?,
         Call::Text { key, path, op } => wait(client()?.text(key.as_deref(), path.as_deref(), &OPS.begin(op).op))?,

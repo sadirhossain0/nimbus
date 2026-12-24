@@ -36,6 +36,7 @@ pub(crate) use links::{BotApi, Refused};
 mod offline;
 mod photo;
 mod place;
+mod convert;
 mod play;
 pub use play::{turn_to, Queue};
 mod prefs;
