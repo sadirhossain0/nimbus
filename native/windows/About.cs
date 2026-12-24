@@ -255,7 +255,7 @@ public partial class FilesPage
         Row("Play the next video", "When one ends, the one after it in the list starts", Tick("autoplayNext", on => new { autoplayNext = on }));
 
         Heading("Backup");
-        Row("Folder backup and a copy of your library", "Keep folders on this computer in Nimbus, and your files on another drive", Leave("Open", ShowBackup));
+        Row("Backup and import", "Folders on this computer, copies of your library, Google Photos, and these settings", Leave("Open", ShowBackup));
 
         Row("Nimbus as a drive", "Your folders in File Explorer and other apps", Leave("Open", ShowDrive));
 

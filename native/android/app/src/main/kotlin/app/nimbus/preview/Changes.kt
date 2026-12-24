@@ -124,10 +124,10 @@ private fun Words(title: String, label: String, now: String, yes: String, close:
     val fine = text.text.isNotBlank() && text.text.trim() != now
     val go = { if (fine) { close(); act(text.text.trim()) } }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
     AlertDialog(
         close, title = { Text(title) },
         text = {
+            LaunchedEffect(Unit) { focus.requestFocus() }
             OutlinedTextField(
                 text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text(label) }, singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { go() }),

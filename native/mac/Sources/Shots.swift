@@ -387,6 +387,20 @@ enum Shots {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         need(FileManager.default.fileExists(atPath: copied) && model.trouble == nil, "the backup or the copy isn't there")
+        // Pictures from Google Photos, a copy on a second account, and the settings as they are now.
+        await model.guarded {
+            try await Engine.ask("takeoutRead", ["files": [Any]()])
+            try await Engine.ask("takeoutStart")
+            try await Engine.ask("secondSignIn", ["phone": "+1 555 0177"])
+            try await Engine.ask("secondSignIn", ["code": "12345"])
+            try await Engine.ask("prefsSave")
+        }
+        for _ in 0..<300 {
+            let second = (try? await Engine.object("secondCopy"))?["copy"] as? [String: Any]
+            if (second?["title"] as? String ?? "").hasPrefix("Up to date"), (try? await Engine.object("takeout"))?["state"] as? String == "done" { break }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        need((try? await Engine.object("takeout"))?["files"] as? Int == 5 && model.trouble == nil, "the Google Photos import isn't done")
         // The drive, as other apps see it.
         let drives = (try? await Engine.object("driveSet", ["on": true]))?["url"] as? String ?? ""
         let there = URL(string: drives + "Welcome.txt")
@@ -409,6 +423,13 @@ enum Shots {
         for tab in ["general", "uploads", "backup", "drive", "protection", "account"] {
             model.tab = tab
             await shot("16-settings-\(tab)", settings: true)
+            if tab == "backup" {
+                func find(_ v: NSView?) -> NSScrollView? { (v as? NSScrollView) ?? v?.subviews.lazy.compactMap { find($0) }.first }
+                if let list = find(NSApp.windows.first { isSettings($0) }?.contentView), let all = list.documentView {
+                    all.scroll(NSPoint(x: 0, y: all.isFlipped ? all.bounds.height : 0))
+                    await shot("16-settings-carry", settings: true)
+                }
+            }
         }
         NSApp.windows.first { isSettings($0) }?.close()
         let id = await backup()["id"] as? String ?? ""

@@ -41,6 +41,9 @@ pub struct Upload {
     /// When the phone says it was taken, for one that doesn't say.
     #[serde(skip)]
     pub shot: Option<i64>,
+    /// Details that come with it from elsewhere: a note, tags, a favorite.
+    #[serde(skip)]
+    pub more: Meta,
 }
 
 /// A file an app found by itself: `folder` is inside the one it goes to, "" for one that was picked alone.
@@ -169,7 +172,7 @@ impl Upload {
             drop(self.open());
         }
     }
-    fn open(&self) -> Res<std::fs::File> {
+    pub(super) fn open(&self) -> Res<std::fs::File> {
         #[cfg(unix)]
         if let Some(fd) = self.fd {
             // Handed over by the app, which doesn't use it any more.
@@ -315,6 +318,9 @@ impl Client {
                 }
                 if let Some((a, o)) = first.taken.place {
                     add("gp", json!([a, o]));
+                }
+                for (n, v) in &u.more {
+                    add(n, v.clone());
                 }
             }
             let single = parts == 1;

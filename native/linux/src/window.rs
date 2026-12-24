@@ -44,6 +44,28 @@ pub fn spinner() -> gtk::Spinner {
     gtk::Spinner::builder().spinning(true).width_request(32).height_request(32).halign(gtk::Align::Center).valign(gtk::Align::Center).build()
 }
 
+/// The code to scan, and its rows of dots.
+pub fn qr_code() -> (gtk::DrawingArea, Rc<RefCell<Vec<String>>>) {
+    let code = gtk::DrawingArea::builder().content_width(232).content_height(232).halign(gtk::Align::Center).css_classes(["code"]).build();
+    code.update_property(&[gtk::accessible::Property::Label("QR code")]);
+    let dots: Rc<RefCell<Vec<String>>> = Rc::default();
+    let d = dots.clone();
+    code.set_draw_func(move |_, cr, w, _| {
+        let d = d.borrow();
+        // Whole points, so there are no thin lines between the dots.
+        let one = (f64::from(w) / (d.len() as f64 + 6.0)).floor();
+        let edge = ((f64::from(w) - one * d.len() as f64) / 2.0).floor();
+        cr.set_source_rgb(0.0, 0.0, 0.0);
+        for (y, row) in d.iter().enumerate() {
+            for (x, _) in row.bytes().enumerate().filter(|b| b.1 == b'1') {
+                cr.rectangle(edge + x as f64 * one, edge + y as f64 * one, one, one);
+            }
+        }
+        let _ = cr.fill();
+    });
+    (code, dots)
+}
+
 impl Ui {
     pub fn new(app: &adw::Application, demo: bool) -> Rc<Ui> {
         let plain = adw::EntryRow::new();
@@ -54,23 +76,7 @@ impl Ui {
         let next = gtk::Button::builder().css_classes(["suggested-action", "pill"]).halign(gtk::Align::Center).build();
         let other = gtk::Button::builder().css_classes(["flat"]).halign(gtk::Align::Center).build();
         let column = gtk::Box::new(gtk::Orientation::Vertical, 18);
-        let code = gtk::DrawingArea::builder().content_width(232).content_height(232).halign(gtk::Align::Center).css_classes(["code"]).build();
-        code.update_property(&[gtk::accessible::Property::Label("QR code")]);
-        let dots: Rc<RefCell<Vec<String>>> = Rc::default();
-        let d = dots.clone();
-        code.set_draw_func(move |_, cr, w, _| {
-            let d = d.borrow();
-            // Whole points, so there are no thin lines between the dots.
-            let one = (f64::from(w) / (d.len() as f64 + 6.0)).floor();
-            let edge = ((f64::from(w) - one * d.len() as f64) / 2.0).floor();
-            cr.set_source_rgb(0.0, 0.0, 0.0);
-            for (y, row) in d.iter().enumerate() {
-                for (x, _) in row.bytes().enumerate().filter(|b| b.1 == b'1') {
-                    cr.rectangle(edge + x as f64 * one, edge + y as f64 * one, one, one);
-                }
-            }
-            let _ = cr.fill();
-        });
+        let (code, dots) = qr_code();
         for w in [code.upcast_ref::<gtk::Widget>(), form.upcast_ref(), next.upcast_ref(), other.upcast_ref()] {
             column.append(w);
         }

@@ -30,10 +30,14 @@ mod photo;
 mod place;
 mod play;
 pub use play::{turn_to, Queue};
+mod prefs;
 mod read;
 mod scan;
 pub use scan::Page;
+mod second;
 mod send;
+mod takeout;
+pub use takeout::Export;
 mod vault;
 pub use camera::{CameraSet, Shot};
 pub use send::{Found, Upload};
@@ -69,6 +73,19 @@ impl Op {
             Either::Right(_) => Err(cancelled()),
         }
     }
+}
+fn phone_number(typed: &str) -> Res<String> {
+    let digits: String = typed.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.len() < 5 {
+        return Err(Error::Telegram { code: 400, name: "PHONE_NUMBER_INVALID".into(), value: None });
+    }
+    Ok(format!("+{digits}"))
+}
+/// A sign-in link as rows of dots, "1" is a dark one. The screen leaves a light edge of four dots around it.
+fn drawn(link: &str, expires: i32) -> Res<Value> {
+    let code = qrcodegen::QrCode::encode_text(link, qrcodegen::QrCodeEcc::Medium).map_err(|_| other("The code couldn't be drawn."))?;
+    let dots: Vec<String> = (0..code.size()).map(|y| (0..code.size()).map(|x| if code.get_module(x, y) { '1' } else { '0' }).collect()).collect();
+    Ok(json!({ "step": "qr", "link": link, "expires": expires, "dots": dots }))
 }
 pub fn cancelled() -> Error {
     Error::Telegram { code: 0, name: "CANCELLED".into(), value: None }
@@ -130,6 +147,9 @@ struct Saved {
     session: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     channel: Option<Channel>,
+    /// This account's own, while a copy of another library is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    before: Option<Channel>,
 }
 
 pub struct Client {
@@ -137,6 +157,7 @@ pub struct Client {
     app: App,
     signed_in: AtomicBool,
     channel: Mutex<Option<Channel>>,
+    before: Mutex<Option<Channel>>,
     /// The phone number and Telegram's name for the code it sent.
     sent: Mutex<Option<(String, String)>>,
     items: Mutex<Vec<RawItem>>,
@@ -165,6 +186,8 @@ pub struct Client {
     camera: Mutex<camera::Camera>,
     drive: Mutex<drive::Drive>,
     mirror: Mutex<library_copy::Mirror>,
+    second: Mutex<second::Second>,
+    takeout: Mutex<takeout::Takeout>,
     /// Whose account it is, the way the current app writes that.
     whose: Mutex<Option<String>>,
     /// Goes up whenever the library changes.
@@ -181,6 +204,7 @@ impl Client {
         let signed_in = data.is_some();
         let c = Self::over(app, Telegram::new(app, api, data.unwrap_or_default()), cache);
         c.signed_in.store(signed_in, Relaxed);
+        *lock(&c.before) = saved.as_ref().and_then(|s| s.before.clone());
         if let Some(channel) = saved.and_then(|s| s.channel) {
             c.tg.use_channel(Some(&channel))?;
             *lock(&c.channel) = Some(channel);
@@ -203,6 +227,7 @@ impl Client {
         *lock(&c.camera) = camera::Camera::at(&cache.join("backup"));
         *lock(&c.drive) = drive::Drive::at(cache.join("drive.json"));
         *lock(&c.mirror) = library_copy::Mirror::at(cache.join("library-copy.json"));
+        *lock(&c.second) = second::Second::at(cache.join("second-copy.json"));
         *lock(&c.channel) = Some(channel);
         c.signed_in.store(signed_in, Relaxed);
         if signed_in {
@@ -216,11 +241,13 @@ impl Client {
     pub fn over(app: App, tg: Telegram, cache: &Path) -> Client {
         // Left there when the app was stopped with the vault open.
         let _ = std::fs::remove_dir_all(cache.join(vault::OPENED));
+        let _ = std::fs::remove_dir_all(cache.join(takeout::ROOM));
         // Not in the cache: systems empty that when they need room.
         let home = crate::about::home().unwrap_or_else(|| cache.into());
         let (offline, backups) = (Mutex::new(offline::Offline::at(home.join("offline"))), Mutex::new(backup::Backups::at(home.join("backup"))));
         let mirror = Mutex::new(library_copy::Mirror::at(home.join("library-copy.json")));
-        Client { mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        let second = Mutex::new(second::Second::at(home.join("second-copy.json")));
+        Client { takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -234,7 +261,7 @@ impl Client {
 
     fn saved(&self) -> Res<String> {
         let session = self.tg.session().ok_or_else(|| other("The sign-in isn't complete."))?;
-        Ok(json!(Saved { session, channel: lock(&self.channel).clone() }).to_string())
+        Ok(json!(Saved { session, channel: lock(&self.channel).clone(), before: lock(&self.before).clone() }).to_string())
     }
 
     // ---- sign-in -----------------------------------------------------------------------------
@@ -251,11 +278,7 @@ impl Client {
     }
 
     pub async fn send_code(&self, phone: &str) -> Res<Value> {
-        let phone: String = phone.chars().filter(|c| c.is_ascii_digit()).collect();
-        if phone.len() < 5 {
-            return Err(Error::Telegram { code: 400, name: "PHONE_NUMBER_INVALID".into(), value: None });
-        }
-        let phone = format!("+{phone}");
+        let phone = phone_number(phone)?;
         let sent = self.tg.send_code(&phone).await?;
         *lock(&self.sent) = Some((phone, sent));
         Ok(json!({ "step": "code" }))
@@ -272,12 +295,7 @@ impl Client {
 
     pub async fn qr(&self) -> Res<Value> {
         match self.tg.qr().await? {
-            Qr::Show { link, expires } => {
-                // Rows of dots, "1" is a dark one. The screen leaves a light edge of four dots around it.
-                let code = qrcodegen::QrCode::encode_text(&link, qrcodegen::QrCodeEcc::Medium).map_err(|_| other("The code couldn't be drawn."))?;
-                let dots: Vec<String> = (0..code.size()).map(|y| (0..code.size()).map(|x| if code.get_module(x, y) { '1' } else { '0' }).collect()).collect();
-                Ok(json!({ "step": "qr", "link": link, "expires": expires, "dots": dots }))
-            }
+            Qr::Show { link, expires } => drawn(&link, expires),
             Qr::Then(s) => self.step(s),
         }
     }
@@ -337,6 +355,8 @@ impl Client {
         self.forget_drive();
         self.forget_backups();
         self.library_copy_stop();
+        self.forget_second();
+        self.forget_takeout();
         *lock(&self.whose) = None;
         self.fresh.store(false, Relaxed);
         for f in [PICTURES, OPENED, EASEL] {

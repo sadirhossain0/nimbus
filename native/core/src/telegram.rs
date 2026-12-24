@@ -18,6 +18,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use zeroize::Zeroizing;
 
+mod second;
+pub(crate) use second::copy_title;
+pub use second::There;
+
 /// Above this Telegram wants the other way of sending parts.
 const BIG_FILE: u64 = 10 * 1024 * 1024;
 
@@ -124,6 +128,10 @@ pub trait Wire: Send + Sync {
     fn set_home(&self, server: i32) -> Later<'_, ()>;
     /// The key of the home server, once there is one.
     fn key(&self) -> Option<[u8; 256]>;
+    /// Where another account of a stand-in server signs in.
+    fn another(&self) -> Option<Arc<dyn Wire>> {
+        None
+    }
 }
 
 struct Net {
@@ -263,6 +271,14 @@ impl Telegram {
         R::Return::from_bytes(&answer).map_err(|_| Error::Other("Telegram's answer couldn't be read. Try again.".into()))
     }
 
+    /// The same app with nobody signed in yet, for the moment another account is needed.
+    pub fn another(&self) -> Telegram {
+        match self.wire.another() {
+            Some(w) => Self::over(self.app, self.api.clone(), w),
+            None => Self::new(self.app, self.api.clone(), SessionData::default()),
+        }
+    }
+
     #[doc(hidden)]
     pub async fn use_server(&self, server: i32) {
         self.wire.set_home(server).await;
@@ -386,6 +402,25 @@ impl Telegram {
             enums::Chat::Channel(c) if c.title == title && c.creator && c.broadcast => Some(Channel { id: c.id.to_string(), hash: c.access_hash?.to_string(), title: c.title }),
             _ => None,
         };
+        let mut found = None;
+        self.chats(|chats| {
+            found = chats.into_iter().find_map(ours);
+            found.is_some()
+        }).await?;
+        if let Some(c) = found {
+            return Ok(c);
+        }
+        let about = format!("Private storage for {0}. Files here are managed by the app.", self.app.name());
+        self.make_channel(title, about).await?.into_iter().find_map(ours).ok_or_else(|| Error::Other("Telegram didn't create the channel. Try again.".into()))
+    }
+
+    async fn make_channel(&self, title: &str, about: String) -> Res<Vec<enums::Chat>> {
+        let made = self.ask(&functions::channels::CreateChannel { broadcast: true, megagroup: false, for_import: false, forum: false, title: title.into(), about, geo_point: None, address: None, ttl_period: None }).await?;
+        Ok(chats_in(made))
+    }
+
+    /// Goes through everything in the person's list of chats, page by page, until `enough` has what it wants.
+    async fn chats(&self, mut enough: impl FnMut(Vec<enums::Chat>) -> bool) -> Res<()> {
         let mut r = functions::messages::GetDialogs { exclude_pinned: false, folder_id: None, offset_date: 0, offset_id: 0, offset_peer: enums::InputPeer::Empty, limit: 100, hash: 0 };
         let mut seen = HashSet::new();
         loop {
@@ -396,25 +431,14 @@ impl Telegram {
             };
             let place = dialogs.iter().rev().find_map(|d| next_dialogs(d, &messages, &chats, &users));
             let new = dialogs.iter().filter(|d| seen.insert(chat_key(d))).count();
-            if let Some(c) = chats.into_iter().find_map(ours) {
-                return Ok(c);
-            }
-            if last || dialogs.is_empty() {
-                break;
+            if enough(chats) || last || dialogs.is_empty() {
+                return Ok(());
             }
             match place {
                 Some((date, id, peer)) if new > 0 => (r.offset_date, r.offset_id, r.offset_peer, r.exclude_pinned) = (date, id, peer, true),
                 _ => return Err(unsure()),
             }
         }
-        let about = format!("Private storage for {0}. Files here are managed by the app.", self.app.name());
-        let made = self.ask(&functions::channels::CreateChannel { broadcast: true, megagroup: false, for_import: false, forum: false, title: title.into(), about, geo_point: None, address: None, ttl_period: None }).await?;
-        let chats = match made {
-            enums::Updates::Updates(u) => u.chats,
-            enums::Updates::Combined(u) => u.chats,
-            _ => vec![],
-        };
-        chats.into_iter().find_map(ours).ok_or_else(|| Error::Other("Telegram didn't create the channel. Try again.".into()))
     }
 
     fn channel_of(&self, src: &str) -> Res<Option<(i64, i64)>> {
@@ -660,12 +684,17 @@ impl Telegram {
 
     /// Stores the same file once more, without sending its bytes again. Its details are the other's until they're changed.
     pub async fn copy(&self, src: &str, id: i64) -> Res<RawItem> {
-        let r = functions::messages::ForwardMessages {
-            silent: false, background: false, from_ephemeral: false, with_my_score: false, drop_author: true, drop_media_captions: false, noforwards: false, allow_paid_floodskip: false,
-            from_peer: self.peer(src)?, id: vec![id as i32], random_id: vec![i64::from_le_bytes(random())], to_peer: self.peer(src)?, top_msg_id: None, reply_to: None, schedule_date: None,
-            schedule_repeat_period: None, send_as: None, quick_reply_shortcut: None, effect: None, video_timestamp: None, allow_paid_stars: None, suggested_post: None,
-        };
-        self.sent(self.ask(&r).await?, src).await
+        let made = self.forward(self.peer(src)?, vec![id as i32], vec![i64::from_le_bytes(random())], self.peer(src)?).await?;
+        self.sent(made, src).await
+    }
+
+    /// Telegram copies the messages itself, details and all.
+    async fn forward(&self, from_peer: enums::InputPeer, id: Vec<i32>, random_id: Vec<i64>, to_peer: enums::InputPeer) -> Res<enums::Updates> {
+        self.ask(&functions::messages::ForwardMessages {
+            silent: true, background: false, from_ephemeral: false, with_my_score: false, drop_author: true, drop_media_captions: false, noforwards: false, allow_paid_floodskip: false,
+            from_peer, id, random_id, to_peer, top_msg_id: None, reply_to: None, schedule_date: None, schedule_repeat_period: None, send_as: None, quick_reply_shortcut: None, effect: None,
+            video_timestamp: None, allow_paid_stars: None, suggested_post: None,
+        }).await
     }
 
     /// What follows `tag` in the app's own text note in Saved Messages.
@@ -688,8 +717,11 @@ impl Telegram {
     }
 
     pub async fn update_meta(&self, src: &str, id: i64, name: &str, m: &Meta) -> Res<()> {
+        self.write_caption(self.peer(src)?, id, name, m).await
+    }
+    async fn write_caption(&self, peer: enums::InputPeer, id: i64, name: &str, m: &Meta) -> Res<()> {
         let r = functions::messages::EditMessage {
-            no_webpage: true, invert_media: false, peer: self.peer(src)?, id: id as i32, message: Some(meta::build_caption(self.app, name, m)), media: None, reply_markup: None, entities: None,
+            no_webpage: true, invert_media: false, peer, id: id as i32, message: Some(meta::build_caption(self.app, name, m)), media: None, reply_markup: None, entities: None,
             schedule_date: None, schedule_repeat_period: None, quick_reply_shortcut_id: None, rich_message: None,
         };
         match self.ask(&r).await {
@@ -712,6 +744,14 @@ impl Telegram {
             }
         }
         Ok(())
+    }
+}
+
+fn chats_in(u: enums::Updates) -> Vec<enums::Chat> {
+    match u {
+        enums::Updates::Updates(u) => u.chats,
+        enums::Updates::Combined(u) => u.chats,
+        _ => vec![],
     }
 }
 
