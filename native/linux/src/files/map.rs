@@ -24,6 +24,10 @@ pub struct Atlas {
 
 impl Atlas {
     pub fn new() -> Atlas {
+        // The AppImage brings its own reader of certificates, which looks where Ubuntu keeps them. AppRun found where this system does.
+        if let Some(d) = std::env::var_os("SSL_CERT_FILE").and_then(|f| gio::TlsFileDatabase::new(f).ok()) {
+            gio::TlsBackend::default().set_default_database(Some(&d));
+        }
         let map = shumate::SimpleMap::new();
         let viewport = map.viewport().expect("a map without a view");
         viewport.set_max_zoom_level(18);

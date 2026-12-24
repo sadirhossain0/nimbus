@@ -98,6 +98,17 @@ Linux needs GStreamer with its "good" plugins and libav for playing, and libshum
 
 Test builds never do it: the newest release is the current app, and it would be installed beside them.
 
+## Installers
+
+Each makes one for both apps, from a name and a folder or program:
+
+- `windows/setup.sh` runs [NSIS](https://nsis.sourceforge.io) on `setup.nsi`: for one person, without an administrator. The app updates itself with it (`--updated /S --force-run`). Uninstalling removes only the files it put there, and keeps the sign-in.
+- `mac/dmg.sh` makes a disk image with the app and a link to Applications.
+- `linux/deb.sh` makes a package for Debian and Ubuntu, which looks up what it needs from the program itself.
+- `linux/appimage.sh` makes one file with GTK, GStreamer and the rest in it, for any desktop with a C library as new as Ubuntu 24.04's. Its FFmpeg is built by `linux/libav.sh` without the GPL parts, because of the RAR reader (see below).
+
+`windows/try-setup.ps1`, `linux/try-deb.sh` and `linux/try-appimage.sh` install, start, update and remove them in the checks. These are test builds with "Preview" in their name: they never replace the current apps, and they don't belong in a release yet, because the current app's update check takes any `.exe` with "setup" in its name.
+
 ## What's playing, outside the window
 
 Linux systems ask for it over MPRIS (`linux/src/files/outside.rs`), Windows has its media controls (`windows/Outside.cs`), and Android and Mac do it with their own players. Files in the vault show up there as "Private file", without a picture.
