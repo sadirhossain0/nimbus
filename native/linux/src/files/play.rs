@@ -86,6 +86,8 @@ impl Deck {
                     ClockLost(_) => { let _ = d.bin.set_state(gst::State::Paused); d.go() }
                     _ => {}
                 }
+                // Telling may have ended this one: it isn't taken apart inside its own message.
+                glib::idle_add_local_once(move || drop(d));
                 glib::ControlFlow::Continue
             }).unwrap();
             Deck { bin, _watch: watch, on: Cell::new(true), ready: Cell::new(false), filling: Cell::new(false), speed: Cell::new(speed), to: Cell::new((from > 0.0).then_some(from)), jumping: Cell::new(false), aim: Cell::new(0.0) }
