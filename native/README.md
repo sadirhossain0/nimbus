@@ -54,7 +54,7 @@ Ticked: in all four.
 - [x] Small pictures for files these apps upload; filters; what's in a file (details); earlier versions
 - [x] Sign in with a QR code; appearance and other settings; new-version check; what's new; report a problem
 - [x] More settings: files kept in Saved Messages, several uploads at once, how the first page looks
-- [ ] New versions that install themselves: written and tested against a stand-in for GitHub, but only builds made with `NIMBUS_RELEASE=1` do it, and there's no installer or AppImage of a native app yet
+- [x] New versions that install themselves: only builds made with `NIMBUS_RELEASE=1` do it, and it's tested against a stand-in for GitHub. The Windows setup, Mac disk image, .deb and AppImage are made and tried in the checks (see Installers)
 
 **Looking and playing**
 - [x] Photo viewer with rotate and edit; slideshow; memories
