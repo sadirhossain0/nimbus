@@ -3,6 +3,8 @@ package app.nimbus.preview
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.os.Build
 import android.util.LruCache
 import androidx.compose.runtime.Composable
@@ -36,6 +38,15 @@ object Pictures {
         return b.asImageBitmap()
     }
 
+    /** Android 8 leaves photos the way the camera was held. */
+    private fun upright(b: Bitmap, file: File): Bitmap {
+        val (by, mirrored) = when (runCatching { ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)) {
+            2 -> 0f to true; 3 -> 180f to false; 4 -> 180f to true; 5 -> 270f to true; 6 -> 90f to false; 7 -> 90f to true; 8 -> 270f to false; else -> return b
+        }
+        val m = Matrix().apply { if (mirrored) postScale(-1f, 1f); postRotate(by) }
+        return Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
+    }
+
     /** A whole photo, turned the right way and no larger than a screen can show. */
     suspend fun whole(file: File, most: Int = 2560): ImageBitmap? = withContext(Dispatchers.IO) {
         runCatching {
@@ -49,7 +60,7 @@ object Pictures {
                 BitmapFactory.decodeFile(file.path, o)
                 o.inSampleSize = (maxOf(o.outWidth, o.outHeight) / most).coerceAtLeast(1)
                 o.inJustDecodeBounds = false
-                BitmapFactory.decodeFile(file.path, o)
+                BitmapFactory.decodeFile(file.path, o)?.let { upright(it, file) }
             }
         }.getOrNull()?.asImageBitmap()
     }

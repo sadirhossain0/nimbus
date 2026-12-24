@@ -79,7 +79,8 @@ public sealed class Deck
     }
     public void Jump(double to)
     {
-        if (!Ready) return;
+        // Without a length it would start again from the beginning.
+        if (!Ready || Long <= 0) return;
         player.At = Math.Clamp(to, 0, Math.Max(0, Long - 0.1));
         News?.Invoke();
     }

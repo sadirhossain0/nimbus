@@ -665,8 +665,8 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
     fun read(f: Item) { if (!reader.open(f)) hand(f, After.Open) }
     /** A photo in the viewer, with the others from there to go on to. */
     fun look(f: Item, all: List<Item>) {
-        val photos = all.filter { it.kind == "photo" && it.complete }.ifEmpty { listOf(f) }
-        viewing = photos to photos.indexOfFirst { it.key == f.key }.coerceAtLeast(0)
+        val photos = all.filter { it.kind == "photo" && it.complete }.takeIf { l -> l.any { it.key == f.key } } ?: listOf(f)
+        viewing = photos to photos.indexOfFirst { it.key == f.key }
     }
     /** The viewer after a change: turned, renamed or starred ones stay, ones that are gone go. */
     private suspend fun follow() {

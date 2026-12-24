@@ -56,8 +56,8 @@ class MainActivity : ComponentActivity() {
         if (film.on) runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational((film.shape.coerceIn(.45f, 2.3f) * 1000).toInt(), 1000)).build()) }
     }
     override fun onPictureInPictureModeChanged(on: Boolean, c: Configuration) { super.onPictureInPictureModeChanged(on, c); tiny = on }
-    override fun onStop() { super.onStop(); model.films.deck?.player?.pause(); model.away(true); Going.screen(this, false) }
-    override fun onStart() { super.onStart(); model.away(false); Going.screen(this, true) }
+    override fun onStop() { super.onStop(); model.films.away = true; model.films.deck?.player?.pause(); model.away(true); Going.screen(this, false) }
+    override fun onStart() { super.onStart(); model.films.away = false; model.away(false); Going.screen(this, true) }
     /** Closed in the middle of something. */
     override fun onDestroy() {
         if (isFinishing && Going.mine() != null) Notices.finished(this, "Nimbus was closed", "What was still uploading or downloading has stopped. Open Nimbus to carry on.")

@@ -84,7 +84,8 @@ class Deck(app: Application, private val scope: CoroutineScope, film: Boolean, p
         long = player.duration.takeIf { it != C.TIME_UNSET }?.let { it / 1000.0 } ?: 0.0
     }
     fun toggle() { if (on) player.pause() else { if (player.playbackState == Player.STATE_ENDED) player.seekTo(0); player.play() } }
-    fun jump(to: Double) { player.seekTo((to.coerceIn(0.0, maxOf(0.0, long - 0.1)) * 1000).toLong()); look() }
+    /** Not before it says how long it is: it would start again from the beginning. */
+    fun jump(to: Double) { if (long <= 0) return; player.seekTo((to.coerceIn(0.0, maxOf(0.0, long - 0.1)) * 1000).toLong()); look() }
     /** Remembers where it is. */
     fun keep(at: Double = this.at, of: Double = long) {
         val mine = key ?: return
@@ -121,6 +122,7 @@ class Deck(app: Application, private val scope: CoroutineScope, film: Boolean, p
 data class Line(val from: Double, val to: Double, val text: String)
 
 /** Films: which one, and what's said in it. */
+@OptIn(UnstableApi::class)
 class Films(private val app: Application, private val scope: CoroutineScope, private val guarded: suspend (suspend () -> Unit) -> Boolean) {
     var list by mutableStateOf<List<Item>>(emptyList()); private set
     var at by mutableIntStateOf(0); private set
@@ -134,11 +136,16 @@ class Films(private val app: Application, private val scope: CoroutineScope, pri
     var using by mutableStateOf(""); private set
     var lines by mutableStateOf<List<Line>>(emptyList()); private set
     private var next = true
+    /** Headphones, the small window and "OK Google, pause". */
+    private var session: MediaSession? = null
+    /** Nimbus isn't on the screen: a film doesn't start then. */
+    var away = false
     private var turn = 0
 
     fun open(f: Item, all: List<Item>) {
         list = all.filter { it.kind == "video" && it.complete }.ifEmpty { listOf(f) }.let { l -> if (l.any { it.key == f.key }) l else listOf(f) }
-        deck = Deck(app, scope, true) { if (next) move(1) }
+        session?.release(); deck?.close()
+        deck = Deck(app, scope, true) { if (next) move(1) }.also { session = MediaSession.Builder(app, Steps(it.player, { !away }, ::move)).setId("film").build() }
         show(list.indexOfFirst { it.key == f.key })
     }
     fun move(by: Int) { if (at + by in list.indices) show(at + by) }
@@ -177,6 +184,7 @@ class Films(private val app: Application, private val scope: CoroutineScope, pri
     fun fast(r: Float) { speed = r; deck?.player?.setPlaybackSpeed(r); scope.launch { guarded { Engine.ask("settings", "set" to JSONObject().put("speed", r.toDouble())) } } }
     fun close() {
         turn++
+        session?.release(); session = null
         deck?.close()
         deck = null; list = emptyList(); at = 0; from = null; lines = emptyList()
     }
@@ -200,7 +208,7 @@ class Music(private val app: Application, private val scope: CoroutineScope, pri
     fun open(f: Item, all: List<Item>) {
         list = all.filter { it.kind == "audio" && it.complete }.let { l -> if (l.any { it.key == f.key }) l else listOf(f) }
         if (deck == null) deck = Deck(app, scope, false) { step("ended") }.also {
-            session = MediaSession.Builder(app, Steps(it.player)).setId("music").setSessionActivity(android.app.PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java), android.app.PendingIntent.FLAG_IMMUTABLE)).build()
+            session = MediaSession.Builder(app, Steps(it.player) { by -> step(if (by > 0) "next" else "back") }).setId("music").setSessionActivity(android.app.PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java), android.app.PendingIntent.FLAG_IMMUTABLE)).build()
             app.startService(Intent(app, MusicService::class.java))
         }
         play(list.indexOfFirst { it.key == f.key })
@@ -236,20 +244,24 @@ class Music(private val app: Application, private val scope: CoroutineScope, pri
         deck = null; list = emptyList(); at = 0; whole = false
     }
 
-    /** The buttons on the lock screen, headphones and in the notification: "next" is this queue's next. */
-    private inner class Steps(p: Player) : ForwardingPlayer(p) {
-        private val more = intArrayOf(COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-        override fun getAvailableCommands(): Player.Commands = super.getAvailableCommands().buildUpon().addAll(*more).build()
-        override fun isCommandAvailable(command: Int) = command in more || super.isCommandAvailable(command)
-        override fun seekToNext() = step("next")
-        override fun seekToNextMediaItem() = step("next")
-        override fun seekToPrevious() = step("back")
-        override fun seekToPreviousMediaItem() = step("back")
-    }
     companion object {
         /** The one for the service, which Android makes itself. */
         var session: MediaSession? = null
     }
+}
+
+/** The buttons on the lock screen, headphones and in the notification: "next" is the next in what's open here. */
+@OptIn(UnstableApi::class)
+private class Steps(p: Player, private val may: () -> Boolean = { true }, private val step: (Int) -> Unit) : ForwardingPlayer(p) {
+    private val more = intArrayOf(COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+    override fun getAvailableCommands(): Player.Commands = super.getAvailableCommands().buildUpon().addAll(*more).build()
+    override fun isCommandAvailable(command: Int) = command in more || super.isCommandAvailable(command)
+    override fun play() { if (may()) super.play() }
+    override fun setPlayWhenReady(on: Boolean) { if (!on || may()) super.setPlayWhenReady(on) }
+    override fun seekToNext() = step(1)
+    override fun seekToNextMediaItem() = step(1)
+    override fun seekToPrevious() = step(-1)
+    override fun seekToPreviousMediaItem() = step(-1)
 }
 
 /** Keeps the music on with another app in front, and shows it in the notifications. */

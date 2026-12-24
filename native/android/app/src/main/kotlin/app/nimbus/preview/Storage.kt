@@ -129,7 +129,7 @@ private fun LazyListScope.parts(title: String, all: List<Room.Part>, m: Model, n
     if (all.isEmpty()) return
     heading(title)
     val most = all.maxOf { it.bytes }.coerceAtLeast(1)
-    items(all, { "$title ${it.name}" }) { p ->
+    items(all, { "$title ${it.path} ${it.name}" }) { p ->
         PartBar(p, name(p), most, (p.path?.let { to -> Modifier.clickable(role = Role.Button) { m.go(Place("folder", to)) } } ?: Modifier).padding(16.dp, 10.dp))
     }
 }

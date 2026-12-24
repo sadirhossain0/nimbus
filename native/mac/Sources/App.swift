@@ -23,6 +23,7 @@ final class Starting: NSObject, NSApplicationDelegate {
 struct NimbusApp: App {
     @NSApplicationDelegateAdaptor(Starting.self) private var starting
     @StateObject private var model: Model
+    private let keys = BackKeys()
 
     init() {
         let model = Model(demo: ProcessInfo.processInfo.environment["NIMBUS_DEMO"] != nil)
@@ -38,6 +39,8 @@ struct NimbusApp: App {
                 .tint(model.wear.colour)
                 .background(Grip())
                 .task {
+                    // A photo, a film and what's asked have their own ways out.
+                    keys.start(may: { model.canGoBack && model.viewing.isEmpty && !model.film && !model.scanning && model.asking == nil && model.preview == nil }) { model.back() }
                     await model.start()
                     await Shots.takeIfAsked(model)
                 }

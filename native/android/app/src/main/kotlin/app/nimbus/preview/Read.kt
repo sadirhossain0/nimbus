@@ -131,7 +131,8 @@ class Reader(private val m: Model) {
             // It has a password, which this Android can't take.
             fd.close()
             null
-        } catch (e: IOException) {
+        } catch (e: Exception) {
+            // Also a page in the middle that can't be read.
             fd.close()
             throw Engine.Problem("This PDF is damaged, or of a kind this phone can't show.", "PDF", false)
         }

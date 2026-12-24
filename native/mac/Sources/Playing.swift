@@ -78,7 +78,9 @@ final class Deck: ObservableObject {
             player.play()
         }
     }
+    /// Not before it says how long it is: it would start again from the beginning.
     func jump(_ to: Double) {
+        guard long > 0 else { return }
         at = min(max(0, to), max(0, long - 0.1))
         player.seek(to: Self.time(at), toleranceBefore: .zero, toleranceAfter: .zero)
     }
