@@ -212,7 +212,8 @@ class Model(internal val app: Application) : AndroidViewModel(app) {
         // Before the first screen, so it doesn't change its colours a moment later.
         runCatching { wear = Wear(Engine.now("settings", "at" to File(app.filesDir, "settings.json").path) as JSONObject) }
         viewModelScope.launch {
-            val saved = if (demo) null else withContext(Dispatchers.IO) { keep.signIn }
+            var saved = if (demo) null else withContext(Dispatchers.IO) { keep.signIn }
+            if (saved == null && !demo) guarded { saved = withContext(Dispatchers.IO) { keep.takeOver(app.cacheDir.path) }; if (saved != null) wearAgain() }
             // An unreadable saved sign-in shouldn't stop a new one.
             CameraBackup.give()
             CameraBackup.demo = demo

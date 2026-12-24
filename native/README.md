@@ -92,6 +92,19 @@ Linux needs GStreamer with its "good" plugins and libav for playing, and libshum
 - Android TV and the TV app work fully with a remote.
 - Everything in the list above.
 
+## Taking over from the current app
+
+The current app writes a note beside its sign-in, in the system's protected store (`src/core/carryOver.ts`): the library it uses, the settings, the PIN's fingerprint, recent files, how far films were watched, camera backup and the drive's address. On the first start without a sign-in of its own, a native app asks the engine whether to look (`carryOver`), reads that store with the system's own key, and starts with the answer. Folder backups, the copy of the library and the tray choice are in files, which the engine reads itself (`core/src/client/carry.rs`).
+
+- It happens once. The settings aren't taken a second time, and after signing in or out the earlier app isn't looked for again.
+- Only in builds with `NIMBUS_RELEASE`, which take the current app's place. A test build runs beside it: two apps with one sign-in would sign each other out.
+- The earlier app's data is read and left as it is. While that app is open nothing is taken.
+- What can't be opened is left out. Without a key store (some Linux computers) the person signs in again.
+- On a Mac, macOS asks once whether Nimbus may use "Nimbus Safe Storage".
+- A copy on a second account, copies of chats, the photo search's findings and downloaded files are set up again.
+
+`smoke/earlier` keeps a made-up sign-in with the Electron the current app uses, and the checks open it with each app's own code.
+
 ## New versions
 
 `core/src/update.rs` finds the newest release on GitHub, fetches the file for this kind of app, and keeps it only if it matches the SHA-256 GitHub lists. The apps only say "go". As in the current app, the Windows installer and the Linux AppImage do this on their own and are used from the next start, and Android asks first. On a Mac and with the .deb, Nimbus opens the download page.

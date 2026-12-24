@@ -45,6 +45,9 @@ enum Call {
     /// `saved` is what an earlier answer gave to keep. `cache` is a folder of the app's own, emptied on sign-out.
     /// `known` in the answer: there's a file list from last time to show while refreshing. `api` is only for builds without a built-in one.
     Start { app: App, device: String, saved: Option<String>, cache: PathBuf, api: Option<ApiKey>, #[serde(default)] demo: bool },
+    /// Before `start`, when the app has no sign-in of its own: what the app it replaces kept (see `Earlier`), after `settings` had its `at`.
+    /// Answers with text for `start` (`saved`), or null. From `ready` on the app keeps the sign-in itself, and the earlier one isn't looked for again. Without `earlier` only whether it's worth looking for one, which it never is in a test version.
+    CarryOver { app: App, earlier: Option<crate::client::Earlier>, cache: Option<PathBuf> },
     SendCode { phone: String },
     Code { code: String },
     Password { password: String },
@@ -454,6 +457,8 @@ fn run(c: Call) -> Result<Value, Fail> {
         })?,
         Call::Report { note, system, language } => about::report(&note, &system, &language),
         Call::Start { app, device, saved, cache, api, demo } => start(app, device, saved, cache, api, demo)?,
+        Call::CarryOver { app, earlier: Some(e), cache: Some(cache) } => crate::client::take(app, e, &cache, option_env!("NIMBUS_API_ID").and_then(|i| i.trim().parse().ok()))?,
+        Call::CarryOver { .. } => (crate::update::released() && crate::client::wanted()).into(),
         Call::SendCode { phone } => wait(client()?.send_code(&phone))?,
         Call::Code { code } => wait(client()?.code(&code))?,
         Call::Password { password } => wait(client()?.password(&password))?,
@@ -465,6 +470,7 @@ fn run(c: Call) -> Result<Value, Fail> {
             set_client(None);
             about::forget_troubles();
             about::pin_forget();
+            let _ = crate::client::carried();
             r?
         }
         Call::Refresh { op } => wait(client()?.refresh(&OPS.begin(op).op))?,

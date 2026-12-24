@@ -37,6 +37,13 @@ pub fn begin() {
     }
 }
 
+/// They changed some other way.
+pub fn wear_again() {
+    if let Ok(s) = now(json!({ "call": "settings" })) {
+        wear(&s);
+    }
+}
+
 thread_local!(static COLOUR: gtk::CssProvider = {
     let p = gtk::CssProvider::new();
     gtk::style_context_add_provider_for_display(&gtk::gdk::Display::default().expect("no screen"), &p, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);

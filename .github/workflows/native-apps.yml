@@ -37,6 +37,15 @@ jobs:
           # A program that crashes leaves its memory where the walk looks for it.
           echo '/tmp/core.%e.%p' | sudo tee /proc/sys/kernel/core_pattern
           ./walk.sh target/debug/nimbus-linux ../../shots
+      # Last on the demo build: it makes a keyring of its own, in a folder of its own.
+      - name: Take over what the current app keeps on Linux
+        working-directory: native/linux
+        run: |
+          sudo apt-get install -y -qq gnome-keyring libsecret-1-0 libnss3 libasound2t64
+          mkdir -p "$RUNNER_TEMP/electron"
+          npm --prefix "$RUNNER_TEMP/electron" install --no-audit --no-fund "electron@$(node -p "require('../../desktop/package.json').devDependencies.electron")"
+          node "$RUNNER_TEMP/electron/node_modules/electron/install.js"
+          dbus-run-session -- ./try-earlier.sh "$RUNNER_TEMP/electron/node_modules/electron/dist/electron"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screens-linux, path: shots/*.png }

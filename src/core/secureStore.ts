@@ -64,6 +64,15 @@ export function writeSecret(name: string, value: string) {
   else localStorage.setItem(name, value);
 }
 
+/** Only into the protected store: false when there is none, and then it's kept nowhere. */
+export function writeProtected(name: string, value: string): boolean {
+  try {
+    return !!secure()?.set(name, value);
+  } catch {
+    return false;
+  }
+}
+
 export function removeSecret(name: string) {
   localStorage.removeItem(name);
   try {

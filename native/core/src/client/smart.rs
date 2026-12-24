@@ -10,8 +10,8 @@ use std::sync::atomic::AtomicUsize;
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 
-const CHOICES: &str = "on.json";
-const NAMES: &str = "names.json";
+pub(super) const CHOICES: &str = "on.json";
+pub(super) const NAMES: &str = "names.json";
 /// What was learned with other models doesn't fit these.
 const VERSION: &str = "clip-b32-q8/1 yunet-2023mar+sface-2021dec/1 ppocr-v6-tiny/1";
 const BIG_PHOTO: i64 = 25_000_000;
@@ -108,7 +108,7 @@ struct Words {
 /// What someone said about a person: a name (may be empty), hidden or not, faces that are and aren't them.
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
-struct Name {
+pub(super) struct Name {
     name: String,
     hidden: bool,
     yes: Vec<String>,

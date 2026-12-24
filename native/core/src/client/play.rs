@@ -5,7 +5,7 @@ use std::net::Ipv4Addr;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-const STOPPED: &str = "stopped.json";
+pub(super) const STOPPED: &str = "stopped.json";
 /// Pieces kept in memory: players read some places twice, and ask for the same bytes again after a jump.
 const PIECES: usize = 48;
 /// How far ahead of the player pieces are asked for.

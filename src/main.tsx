@@ -10,3 +10,6 @@ createRoot(document.getElementById("root")!).render(
     <App />
   </StrictMode>,
 );
+
+// For the native apps that will take this one's place. Not needed to show anything, so it comes later.
+setTimeout(() => void import("./core/carryOver").then((m) => m.installCarryOver()).catch(() => {}), 5000);

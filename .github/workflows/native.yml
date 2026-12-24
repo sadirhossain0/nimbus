@@ -4,7 +4,7 @@ name: Native engine
 
 on:
   pull_request:
-    paths: ["native/**", "src/core/meta.ts", "src/core/vaultCrypto.ts", ".github/workflows/native.yml"]
+    paths: ["native/**", "src/core/carryOver.ts", "src/core/secureStore.ts", "src/core/meta.ts", "src/core/vaultCrypto.ts", ".github/workflows/native.yml"]
   workflow_dispatch:
 
 permissions:
@@ -75,15 +75,27 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: native
         run: |
-          swiftc smoke/swift/main.swift -import-objc-header core/include/nimbus_core.h core/target/release/libnimbus_core.a -lc++ -o smoke-swift
+          swiftc smoke/swift/main.swift mac/Sources/Earlier.swift -import-objc-header core/include/nimbus_core.h core/target/release/libnimbus_core.a -lc++ -o smoke-swift
           ./smoke-swift
+      # The password is there before Electron looks for it, open to every program: here nobody can answer the Mac's question about it.
+      - name: Take over what the current app keeps on a Mac
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: |
+          ROOT="$PWD"
+          for n in Nimbus Electron; do security add-generic-password -A -a "$n Key" -s "$n Safe Storage" -w made-up-password; done
+          mkdir -p "$RUNNER_TEMP/electron" && cd "$RUNNER_TEMP/electron"
+          npm install --no-audit --no-fund "electron@$(node -p "require('$ROOT/desktop/package.json').devDependencies.electron")"
+          node node_modules/electron/install.js
+          node_modules/electron/dist/Electron.app/Contents/MacOS/Electron "$ROOT/native/smoke/earlier" --out="$HOME/Library/Application Support/Nimbus"
+          "$ROOT/native/smoke-swift" earlier
       - name: Build it for Apple-chip Macs
         if: runner.os == 'macOS'
         working-directory: native
         run: |
           rustup target add aarch64-apple-darwin
           cargo build --release --locked --target aarch64-apple-darwin --manifest-path core/Cargo.toml
-          swiftc -target arm64-apple-macos12 smoke/swift/main.swift -import-objc-header core/include/nimbus_core.h core/target/aarch64-apple-darwin/release/libnimbus_core.a -lc++ -o smoke-swift-arm
+          swiftc -target arm64-apple-macos12 smoke/swift/main.swift mac/Sources/Earlier.swift -import-objc-header core/include/nimbus_core.h core/target/aarch64-apple-darwin/release/libnimbus_core.a -lc++ -o smoke-swift-arm
           file smoke-swift-arm
       - name: Call it from C#
         if: runner.os == 'Windows'
@@ -92,6 +104,16 @@ jobs:
           dotnet build -c Release -o bin/smoke
           cp ../../core/target/release/nimbus_core.dll bin/smoke/
           bin/smoke/Smoke.exe
+      - name: Take over what the current app keeps on Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        run: |
+          ROOT="$(cygpath -m "$PWD")"
+          mkdir -p "$RUNNER_TEMP/electron" && cd "$RUNNER_TEMP/electron"
+          npm install --no-audit --no-fund "electron@$(node -p "require('$ROOT/desktop/package.json').devDependencies.electron")"
+          node node_modules/electron/install.js
+          node_modules/electron/dist/electron.exe "$ROOT/native/smoke/earlier" --out="$(cygpath -m "$APPDATA")/Nimbus"
+          "$ROOT/native/smoke/csharp/bin/smoke/Smoke.exe" earlier
       - name: Call it from Kotlin
         if: runner.os == 'Linux'
         working-directory: native

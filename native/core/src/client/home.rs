@@ -4,7 +4,7 @@
 use super::*;
 use chrono::{DateTime, Days, Local, Timelike};
 
-const OPENED_LAST: &str = "opened-last.json";
+pub(super) const OPENED_LAST: &str = "opened-last.json";
 
 /// Groups for "Browse by type": what's shown, two or three letters like on a file's icon, their colour, and the search that finds them.
 const TYPES: [[&str; 4]; 8] = [

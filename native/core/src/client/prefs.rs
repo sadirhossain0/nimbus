@@ -43,7 +43,7 @@ fn collect(app: App) -> Res<Value> {
     s.insert("accentName".into(), now["accent"].clone());
     Ok(json!({ "app": flavor(app), "ver": about::version(), "at": edit::now(), "dev": device(), "s": s, "l": { "rate": now["speed"].to_string() } }))
 }
-fn check(app: App, pf: &Value) -> Res<()> {
+pub(super) fn check(app: App, pf: &Value) -> Res<()> {
     if !pf["s"].is_object() {
         return Err(other("This isn't a settings backup."));
     }
@@ -54,7 +54,7 @@ fn check(app: App, pf: &Value) -> Res<()> {
     Ok(())
 }
 /// What a backup would change: known settings with accepted values. One from a newer version can hold others, which are left out.
-fn changes(pf: &Value) -> Res<Meta> {
+pub(super) fn changes(pf: &Value) -> Res<Meta> {
     let now = about::set(None, Meta::new()).map_err(Error::Other)?;
     let mut out = Meta::new();
     for (theirs, ours) in SAME {

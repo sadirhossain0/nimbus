@@ -2288,6 +2288,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha1 0.10.7",
  "sha2 0.10.9",
  "tokio",
  "unicode-normalization",
@@ -2302,6 +2303,7 @@ name = "nimbus-linux"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "dbus-secret-service",
  "gst-plugin-gtk4",
  "gstreamer",
  "gtk4",

@@ -20,9 +20,13 @@ pub enum Kind {
     Apk,
 }
 
+/// Whether this takes the place of the app people have now. Test versions run beside it and leave it alone.
+pub fn released() -> bool {
+    option_env!("NIMBUS_RELEASE").is_some_and(|r| !r.is_empty())
+}
 /// Only in what people install: test versions would put the real app in their place. `NIMBUS_RELEASE` is read while compiling.
 pub fn kind() -> Option<Kind> {
-    option_env!("NIMBUS_RELEASE").filter(|r| !r.is_empty())?;
+    released().then_some(())?;
     match std::env::consts::OS {
         "windows" => Some(Kind::Setup),
         "android" => Some(Kind::Apk),
