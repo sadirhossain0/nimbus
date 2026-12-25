@@ -26,7 +26,7 @@ env:
 jobs:
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-4-dev libadwaita-1-dev libshumate-dev adwaita-icon-theme xvfb xdotool imagemagick gdb dbus-x11 libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
@@ -70,6 +70,8 @@ jobs:
           ./try-appimage.sh ../../Nimbus-Preview-linux-x64.AppImage
       - uses: actions/upload-artifact@v4
         with: { name: Nimbus-Preview-Linux, path: Nimbus-Preview-linux-x64.* }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
       - name: In place of the current app on Ubuntu
         working-directory: native/linux
         env: { GH_TOKEN: "${{ github.token }}", NIMBUS_RELEASE: "1", PACKAGE: nimbus-desktop }
@@ -78,6 +80,11 @@ jobs:
           gh release download --repo ${{ github.repository }} -p "*-linux-amd64.deb" -O "$RUNNER_TEMP/old.deb"
           ./deb.sh target/release/nimbus-linux nimbus app.nimbus.cloud "Nimbus" 99.0.0 "Your Telegram as a personal cloud drive" "Utility;FileTools;GTK;" ../../public "$RUNNER_TEMP/new.deb"
           ./try-in-place.sh "$RUNNER_TEMP/old.deb" "$RUNNER_TEMP/new.deb" nimbus-desktop nimbus app.nimbus.cloud
+          # The current AppImage replaces itself, with its own updater.
+          sudo apt-get install -y -qq libfuse2t64
+          gh release download --repo ${{ github.repository }} -p "*-linux-x86_64.AppImage" -O "$RUNNER_TEMP/old.AppImage"
+          ./appimage.sh target/release/nimbus-linux nimbus app.nimbus.cloud "Nimbus" "Your Telegram as a personal cloud drive" "Utility;FileTools;GTK;" ../../public target/libav "$RUNNER_TEMP/new.AppImage"
+          xvfb-run -a dbus-run-session -- node try-replace.mjs "$RUNNER_TEMP/old.AppImage" "$RUNNER_TEMP/new.AppImage" ${{ github.repository }} nimbus
 
   windows:
     runs-on: windows-latest

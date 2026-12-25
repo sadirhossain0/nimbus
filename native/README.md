@@ -106,7 +106,7 @@ The current app writes a note beside its sign-in, in the system's protected stor
 Before the switch:
 
 - The version that writes the note has to be out for a while first. Without a note, someone who keeps files in Saved Messages would start in a new, empty channel.
-- On a Mac the update is a disk image, as now: the person drags the new Nimbus over the old one. That isn't tried yet, and neither is an AppImage that replaces itself with the native one. (Only that the native one starts with the libraries of the one before it in its way: `linux/try-appimage.sh`.)
+- On a Mac the update is a disk image, as now: the person drags the new Nimbus over the old one. That isn't tried yet. (An AppImage replaces itself with the native one: `linux/try-replace.mjs` has the current app do it with its own updater.)
 - On Windows the new app is always for one person. If the current one was installed for everyone, the installer asks for an administrator and removes it. Another person on that computer then installs their own; what they kept is still there.
 - On Linux a pinned icon has to be pinned again: the menu entry has another name.
 - An Android release needs engines for x86_64 too (and x86 for Nimbus TV): the current app runs on those.
