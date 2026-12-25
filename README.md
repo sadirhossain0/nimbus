@@ -16,7 +16,7 @@ Free and unlimited, with no server in between.
 
 <br>
 
-<img src="docs/screenshots/desktop.webp" alt="Nimbus on a computer: folders and recent photos">
+<img src="docs/screenshots/desktop.webp" alt="Nimbus on a computer: photos grouped by day">
 
 </div>
 
@@ -26,7 +26,8 @@ Free and unlimited, with no server in between.
 - **Photos and video.** A timeline, places on a map, on-device search by what's in a photo, and a player that streams without downloading first.
 - **Private vault.** Files encrypted on your device before upload, with a recovery key.
 - **Works offline.** Keep any file on the device; the app opens without internet.
-- **Backups.** Camera roll and folder backup, with version history for changed files.
+- **Backups.** Camera roll and folder backup with version history, and a second copy of everything on another Telegram account or an external drive.
+- **Scan and import.** Turn photos of pages into a PDF, or bring your library over from Google Photos.
 - **Shares and links.** Shared spaces, upload links and album links, all inside Telegram.
 
 ## Download

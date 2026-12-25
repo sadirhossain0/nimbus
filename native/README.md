@@ -5,8 +5,8 @@ in a release yet.** The apps people use are still the ones in `src/`, `desktop/`
 
 | Part | Language | State |
 | --- | --- | --- |
-| `core/` | Rust | file format, vault, sign-in, and storing and reading files in Telegram, and the calls for the first apps |
-| `android/` | Kotlin (Compose) | the parts ticked below. Not made for TVs yet |
+| `core/` | Rust | file format, vault, sign-in, storing and reading files in Telegram, and everything else that isn't a screen |
+| `android/` | Kotlin (Compose) | the parts ticked below |
 | `mac/` | Swift (SwiftUI) | the same |
 | `windows/` | C# (WPF) | the same |
 | `linux/` | Rust (GTK 4) | the same |
@@ -109,7 +109,7 @@ Before the switch:
 - On a Mac the update is a disk image, as now: the person drags the new Nimbus over the old one. That isn't tried yet. (An AppImage replaces itself with the native one: `linux/try-replace.mjs` has the current app do it with its own updater. Up to 1.12.0 "Restart" then only closes it, because what Electron starts again may not gain the rights an AppImage needs; the person opens it once more. The version after that starts it.)
 - On Windows the new app is always for one person. If the current one was installed for everyone, the installer asks for an administrator and removes it. Another person on that computer then installs their own; what they kept is still there.
 - On Linux a pinned icon has to be pinned again: the menu entry has another name.
-- An Android release needs engines for x86_64 too (and x86 for Nimbus TV): the current app runs on those.
+- An Android release needs engines for all four kinds of device (arm64-v8a, armeabi-v7a, x86 and x86_64): the current app runs on those. The in-place build has them.
 - The first release with the native apps needs the line `<!-- needs: glibc 2.39, macos 13 -->` in its text. The current app reads it (`src/core/updates.ts`) and doesn't offer that version to an older Linux or Mac, where it couldn't start. The app that reads the line also has to be out for a while first.
 - An AppImage of the current app that's left on the disk can still be opened beside the new one, with the same sign-in.
 

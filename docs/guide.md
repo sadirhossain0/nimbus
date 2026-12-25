@@ -70,6 +70,8 @@ Everything about installing and using Nimbus. For a short overview, see the [REA
   open on their section; arrow keys and Enter pick a result. Small typos are forgiven.
 - Favorites, Recent, Trash (restore or delete forever)
 - Multi-select (long-press): move, copy, cut/paste clipboard, download, delete, zip
+- On a computer: drag files onto a folder to move them, drag a box to select, paste a copied picture or
+  file to upload it, and press **?** for the keyboard shortcuts
 - **Rename many files at once:** name + number ("Trip 01.jpg", "Trip 02.jpg"…), replace text, or
   add text; extensions are kept and name clashes are caught first
 - **Backup & restore settings** (Settings → Backups → Backup & restore): theme, layout, upload and playback
@@ -121,6 +123,8 @@ Everything about installing and using Nimbus. For a short overview, see the [REA
 
 **Design**
 - Material design, dark and light mode, 5 accent colours, Android system font
+- The logo is light in the light theme and dark in the dark one. On Android 13 and newer, *Themed icons*
+  gives it your phone's colours
 
 ## Easiest: install the APK (Android)
 
@@ -138,8 +142,8 @@ Needs Android 7.0 or newer. Downloads are saved to **Downloads/Nimbus**. To Quic
 from another app, use **Share → Nimbus**.
 
 Good to know about the APK:
-- **Keep the app open during big uploads/downloads.** The screen stays on while files are
-  moving; if you switch away for long, Android may pause the app.
+- **Uploads, downloads and backups go on in the background**, with a notification showing how far
+  along they are. Swiping Nimbus away from the recent apps stops them.
 - On **Android 7–9**, downloads go to the app's own folder
   (`Android/data/app.nimbus.cloud/files/Download`), are removed if you uninstall the app, and
   can't be shared from the app.
