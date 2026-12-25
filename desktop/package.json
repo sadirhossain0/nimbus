@@ -26,6 +26,7 @@
       "preload.js",
       "engine.js",
       "ota.js",
+      "mac-update.js",
       "dav.js",
       "tray.js",
       "mirror.js",

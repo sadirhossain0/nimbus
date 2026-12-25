@@ -251,7 +251,11 @@ Settings → Updates & about → *What's new in …* shows it again any time. Th
 
 - **Android:** tap **Update**: the new APK downloads and Android's installer opens. The first time,
   Android asks you to allow Nimbus to install apps. You always confirm the install yourself.
-- **Windows / Mac:** **Update** downloads the new installer; run it.
+- **Windows, Mac and the Linux AppImage:** the new version downloads in the background and is checked. Restart
+  when Nimbus says it's ready, or it's there the next time you open it. A Mac app that can't be replaced where
+  it is (it was opened from the disk image, or an administrator installed it) opens the download in your
+  browser: drag the new one over the old one.
+- **Linux .deb:** **Update** opens the download in your browser; install it.
 - **Web app:** reloads into the newest version.
 
 ## Good to know

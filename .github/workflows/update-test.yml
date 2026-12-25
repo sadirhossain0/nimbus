@@ -3,12 +3,13 @@
 # (the same switches electron-builder's own updater uses). This installs the real last release,
 # starts it, runs a newly built installer that way and checks the new version is in the same folder
 # and running. Twice: installed in the usual place, and in a folder the person picked.
+# The Mac app does it itself, and has a check of its own below.
 # Runs on pull requests that touch the desktop shell, or by hand (Actions → Update test → Run workflow).
 name: Update test
 
 on:
   pull_request:
-    paths: ["desktop/main.js", "desktop/package.json", ".github/workflows/update-test.yml"]
+    paths: ["desktop/main.js", "desktop/mac-update.js", "desktop/mac-update-test.cjs", "desktop/adhoc-sign.cjs", "desktop/package.json", ".github/workflows/update-test.yml"]
   workflow_dispatch:
 
 permissions:
@@ -72,3 +73,46 @@ jobs:
           if (!$ok) { throw "the new version wasn't started" }
           "New version running"
           Get-Process Nimbus -ErrorAction SilentlyContinue | Stop-Process -Force
+
+  # A Mac puts the new app in the old one's place itself (desktop/mac-update.js). The last release is installed,
+  # then the app's own code updates it to a newly built one, from a stand-in for GitHub.
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - name: Install the last release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo ${{ github.repository }} -p 'Nimbus-*-mac-arm64.dmg' -D old
+          mkdir mount && hdiutil attach old/*.dmg -nobrowse -readonly -mountpoint "$PWD/mount"
+          ditto "mount/Nimbus.app" "/Applications/Nimbus.app"
+          hdiutil detach "$PWD/mount"
+      - name: Build a newer one
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm pkg set version=9.9.0
+          npm ci
+          cd desktop
+          npm ci
+          npm run prepare-web
+          node fetch-engine.cjs mac-arm64
+          npx electron-builder --mac --arm64
+      - name: Its icon has a light and a dark version
+        working-directory: desktop
+        run: |
+          app="release/mac-arm64/Nimbus.app"
+          test "$(plutil -extract CFBundleIconName raw "$app/Contents/Info.plist")" = AppIcon
+          xcrun assetutil --info "$app/Contents/Resources/Assets.car" > icon.txt
+          grep -E '"(Name|Appearance)"' icon.txt | sort | uniq -c
+          grep -q NSAppearanceNameDarkAqua icon.txt
+      - name: The app updates itself
+        working-directory: desktop
+        run: |
+          npm i --no-save playwright@1.63.0
+          npm pkg set version=1.0.0
+          node mac-update-test.cjs "/Applications/Nimbus.app" "$PWD/release/Nimbus-9.9.0-mac-arm64.dmg" 9.9.0

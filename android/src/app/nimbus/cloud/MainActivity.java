@@ -72,7 +72,7 @@ public class MainActivity extends Activity {
      * the same level never reaches them. A release whose level is above what an installed app has comes
      * as a new APK instead. Keep it in step with NATIVE_LEVEL in desktop/main.js.
      */
-    static final int NATIVE_LEVEL = 3;
+    static final int NATIVE_LEVEL = 4;
     /** New screens over the air (WebUpdate.java). */
     private WebUpdate screens;
     private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());

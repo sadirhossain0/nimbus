@@ -274,11 +274,15 @@ public sealed class FilmPage : Grid
             if (broken) Sorry("Windows can't play this video. It may be a kind it has no player parts for, or be damaged.");
             return;
         }
-        var at = was.Ready && was.At > 1 ? was.At : from;
+        var at = was.At > 1 ? was.At : from;
         was.Close();
         wait.Visibility = Visibility.Visible;
         Put(f, made, "", at);
+        if (was.Paused) Deck?.Play(false);
+        Mended = was.Why;
     }
+    /// <summary>Why the last film had to be opened another way.</summary>
+    public string? Mended { get; private set; }
     /// <summary>Another sound track of a converted film: made anew from where it is.</summary>
     public async Task Hear(int n)
     {

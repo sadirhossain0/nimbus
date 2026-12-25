@@ -21,24 +21,28 @@ public sealed class Deck
     private readonly bool film;
     private DateTime kept = DateTime.UtcNow;
     private double speed;
-    private bool closed;
+    private bool closed, gone;
+    /// <summary>Where it was last. A player that's opening or has failed says it's at the beginning.</summary>
+    private double last;
 
     /// <summary>The person wants it to play; it may still be waiting for more of the file.</summary>
     public bool On { get; private set; } = true;
+    /// <summary>They paused it: what plays on in its place waits, too.</summary>
+    public bool Paused { get; private set; }
     public bool Ready { get; private set; }
     public bool Filling { get; private set; }
     /// <summary>What a film is drawn with.</summary>
     public ImageSource? Picture => Ready ? player.Picture : null;
     /// <summary>It runs, but without the picture there should be: Windows can't show it.</summary>
     public bool Blind => film && Ready && !player.Seen;
-    /// <summary>What a converted film's player says is wrong.</summary>
-    public string? Why => (player as StreamReel)?.Trouble;
+    /// <summary>What the player says is wrong.</summary>
+    public string? Why => player.Trouble;
     public event Action? News, Ended, Broken;
 
     /// <param name="place">Is told where it is now and then, and that it's at 0 of 0 once it has ended.</param>
     public Deck(string url, bool film, double from, double speed, double loud, Action<double, double> place)
     {
-        (keep, this.film, this.speed) = (place, film, speed);
+        (keep, this.film, this.speed, last) = (place, film, speed, from);
         player = url.EndsWith(".m3u8") ? new StreamReel() : new PlainReel();
         player.Loud = loud;
         player.Opened = () =>
@@ -51,7 +55,7 @@ public sealed class Deck
         };
         player.Filling = on => { Filling = on; News?.Invoke(); };
         player.Ended = () => { On = false; Awake(false); Keep(0, 0); Ended?.Invoke(); };
-        player.Failed = () => { On = false; Awake(false); Broken?.Invoke(); };
+        player.Failed = () => { (On, gone) = (false, true); Awake(false); Broken?.Invoke(); };
         clock.Tick += (_, _) =>
         {
             if (On && Ready && DateTime.UtcNow - kept > TimeSpan.FromSeconds(5)) Keep();
@@ -63,14 +67,14 @@ public sealed class Deck
         Awake(true);
     }
     public double Long => player.Long;
-    public double At => player.At;
+    public double At => Ready && !gone ? last = player.At : last;
     public double Loud { set => player.Loud = value; }
     public double Speed { set { speed = value; if (Ready) player.Speed = value; } }
     public void Play(bool on)
     {
         // From its end it starts again.
         if (on && !On && Long > 0 && At >= Long - 0.3) Jump(0);
-        On = on;
+        (On, Paused) = (on, !on);
         player.Run(on);
         if (on && Ready) player.Speed = speed;
         Awake(on);
@@ -81,7 +85,7 @@ public sealed class Deck
     {
         // Without a length it would start again from the beginning.
         if (!Ready || Long <= 0) return;
-        player.At = Math.Clamp(to, 0, Math.Max(0, Long - 0.1));
+        player.At = last = Math.Clamp(to, 0, Math.Max(0, Long - 0.1));
         News?.Invoke();
     }
     /// <summary>Remembers where it is.</summary>
