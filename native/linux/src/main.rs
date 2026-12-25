@@ -6,11 +6,13 @@ mod deck;
 mod desk;
 mod earlier;
 mod engine;
+mod flight;
 mod files;
 mod items;
 mod moves;
 mod lock;
 mod logo;
+mod welcome;
 mod window;
 
 use adw::prelude::*;

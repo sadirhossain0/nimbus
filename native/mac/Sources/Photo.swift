@@ -38,8 +38,21 @@ extension Model {
     /// A photo in the viewer, with the others from there to go on to.
     func view(_ f: Item, in all: [Item]) {
         let photos = all.filter { $0.kind == "photo" && $0.complete }
+        // It grows out of its place among the others.
+        if viewing.isEmpty, !AirView.still, let air = AirView.now, let small = Pictures.known(f), let spot = FlightSpot.of(f.key, in: air.window) {
+            flying = true
+            air.go(small, from: air.convert(spot.bounds, from: spot), to: air.fitting(small.size), round: (10, 0), leaves: false) { [weak self] in self?.flying = false }
+        }
         viewing = photos.contains { $0.key == f.key } ? photos : [f]
         at = viewing.firstIndex { $0.key == f.key } ?? 0
+    }
+    /// It goes back into its place, if that's on screen.
+    func leavePhoto() {
+        let f = photo
+        viewing = []
+        guard let f, !AirView.still, let air = AirView.now, let small = Pictures.known(f), let spot = FlightSpot.of(f.key, in: air.window) else { return }
+        air.go(small, from: air.fitting(small.size), to: air.convert(spot.bounds, from: spot), round: (0, 10), leaves: true) { spot.away(false) }
+        spot.away(true)
     }
     func look(by step: Int) { if viewing.indices.contains(at + step) { at += step } }
 
@@ -129,13 +142,14 @@ struct PhotoPage: View {
     @State private var move = CGSize.zero
     @State private var was = CGSize.zero
     @State private var room = CGSize.zero
+    @State private var seen = false
 
     var body: some View {
         GeometryReader { g in
             ZStack {
                 Color.black
                 if let f = model.photo {
-                    PhotoView(file: f).id(f.key).scaleEffect(zoom).offset(move)
+                    PhotoView(file: f).id(f.key).opacity(model.flying ? 0 : 1).scaleEffect(zoom).offset(move)
                         .contextMenu { Choices(model: model, all: [.file(f)]) }
                 }
             }
@@ -162,6 +176,9 @@ struct PhotoPage: View {
             .onChange(of: g.size) { room = $0; whole() }
         }
         .clipped()
+        // The page fades in under the photo that comes.
+        .opacity(seen ? 1 : 0)
+        .onAppear { withAnimation(model.flying ? .easeOut(duration: 0.22) : nil) { seen = true } }
         .onAppear { keys = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { press($0) ? nil : $0 } }
         .onDisappear { if let k = keys { NSEvent.removeMonitor(k) } }
         .onChange(of: model.photo?.picture) { _ in whole() }

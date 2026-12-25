@@ -88,16 +88,17 @@ struct NimbusApp: App {
 
 struct Main: View {
     @ObservedObject var model: Model
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        Group {
+        ZStack {
             switch model.step {
-            case .loading: ProgressView()
-            case .files: Files(model: model)
-            case .lock: LockPage(model: model)
-            default: SignIn(model: model).id(model.step)
+            case .files: Files(model: model).transition(.arrives(still))
+            case .lock: LockPage(model: model).transition(.arrives(still))
+            default: SignIn(model: model).transition(.arrives(still))
             }
         }
+        .animation(.settles, value: model.step == .files || model.step == .lock)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // Hidden, minimised, covered, or behind the Mac's own lock.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeOcclusionStateNotification)) { _ in model.away(!NSApp.occlusionState.contains(.visible)) }
@@ -114,10 +115,14 @@ struct Main: View {
 struct SignIn: View {
     @ObservedObject var model: Model
     @State private var value = ""
+    /// What it shows: while this page goes, it stays as it was.
+    @State private var step = Model.Step.loading
+    @State private var late = false
     @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
 
     private var words: (title: String, about: String, field: String) {
-        switch model.step {
+        switch step {
         case .qr: return ("Sign in with your phone", "In Telegram on your phone, open Settings, Devices, Link Desktop Device, and point it at this code.", "")
         case .code: return ("Enter the code", "Telegram sent a code to your Telegram app.", "Code")
         case .password: return ("Enter your password", "Your account has two-step verification." + (model.hint.map { " Hint: \($0)" } ?? ""), "Telegram password")
@@ -126,32 +131,53 @@ struct SignIn: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 0) {
             LogoView().frame(width: 80, height: 80)
-            Text(words.title).font(.title2.bold())
-            Text(words.about).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            if model.step == .qr {
-                Dots(rows: model.dots)
-                Button("Use a Phone Number") { model.usePhone() }.controlSize(.large)
-            } else { typing }
+                // Only when it takes long, and over the page, so nothing makes room for it.
+                .overlay(alignment: .bottom) { if step == .loading { ProgressView().controlSize(.small).offset(y: 34).opacity(late ? 0.7 : 0).animation(.easeOut(duration: 0.4), value: late) } }
+            if step != .loading {
+                VStack(spacing: 14) {
+                    VStack(spacing: 14) {
+                        Text(words.title).font(.title2.bold())
+                        Text(words.about).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .id(step).transition(.turns)
+                    if step == .qr { Dots(rows: model.dots).transition(.turns) } else { typing.transition(.turns) }
+                    Button(step == .qr ? "Use a Phone Number" : step == .phone ? "Use a QR Code" : "Use Another Number") {
+                        if step == .phone { model.useQR() } else if step == .qr { model.usePhone() } else { model.step = .phone }
+                    }
+                    .controlSize(.large).disabled(model.busy)
+                }
+                .padding(.top, 14)
+                .transition(still ? .turns : .opacity.animation(.easeOut(duration: 0.3).delay(0.09)).combined(with: .offset(y: 26)))
+            }
         }
-        .disabled(model.busy)
         .frame(width: 320)
         .padding()
-        .onAppear { focused = true }
+        .onAppear { follow(model.step) }
+        .onChange(of: model.step) { now in withAnimation(still ? .easeOut(duration: 0.2) : .settles) { follow(now) } }
+        .task(id: step) {
+            late = false
+            if step == .loading { try? await Task.sleep(nanoseconds: 1_200_000_000); late = !Task.isCancelled }
+        }
     }
 
-    @ViewBuilder private var typing: some View {
-        Group {
-            if model.step == .password { SecureField(words.field, text: $value) } else { TextField(words.field, text: $value) }
+    private func follow(_ now: Model.Step) {
+        guard now != .files, now != .lock else { return }
+        if now != step { value = "" }
+        step = now
+        // The field is there first.
+        Task { @MainActor in focused = true }
+    }
+
+    private var typing: some View {
+        VStack(spacing: 14) {
+            Group {
+                if step == .password { SecureField(words.field, text: $value) } else { TextField(words.field, text: $value) }
+            }
+            .textFieldStyle(.roundedBorder).controlSize(.large).focused($focused).onSubmit(send).disabled(model.busy)
+            SendButton(words: step == .phone ? "Next" : "Sign In", busy: model.busy, able: !value.trimmingCharacters(in: .whitespaces).isEmpty, go: send)
         }
-        .textFieldStyle(.roundedBorder).controlSize(.large).focused($focused).onSubmit(send)
-        HStack {
-            if model.step == .phone { Button("Use a QR Code") { model.useQR() } } else { Button("Use Another Number") { model.step = .phone } }
-            Button(model.step == .phone ? "Next" : "Sign In", action: send).keyboardShortcut(.defaultAction).disabled(value.trimmingCharacters(in: .whitespaces).isEmpty)
-        }
-        .controlSize(.large)
-        ProgressView().controlSize(.small).opacity(model.busy ? 1 : 0)
     }
 
     private func send() {

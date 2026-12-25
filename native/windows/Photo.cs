@@ -65,6 +65,9 @@ public sealed class PhotoPage : Grid
     private FullScreen? screen;
     private bool Full => screen is { On: true };
 
+    /// <summary>What carries a photo here, and back.</summary>
+    public Flight Air { get; } = new();
+
     public FileEntry? Now => at < list.Count ? list[at] : null;
     public bool IsReady => wait.Visibility != Visibility.Visible;
     public bool Showing => slides.IsEnabled;
@@ -189,12 +192,25 @@ public sealed class PhotoPage : Grid
         if (!list.Any(x => x.Id == f.Id)) list = [f];
         at = list.FindIndex(x => x.Id == f.Id);
         picture.Source = null;
+        Air.Land();
+        // It grows out of its place among the others, and this page fades in under it.
+        var (spot, image) = (IsVisible || !SystemParameters.ClientAreaAnimation ? null : Thumb.Of(f, page), Thumb.Known(f));
+        var start = spot == null ? null : Flight.Place(spot, page);
         Visibility = Visibility.Visible;
         Show();
         space.Focus();
+        if (start is not Rect r || image == null) return;
+        picture.Opacity = 0;
+        BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
+        Air.Go(image, r, () => Room is Rect all ? Flight.Fitting(image, all) : null, (spot!.Radius, 0), false, () => { picture.Opacity = 1; BeginAnimation(OpacityProperty, null); });
     }
+    private Rect? Room => space.ActualWidth < 1 || !IsVisible ? null : space.TransformToAncestor(page).TransformBounds(new(space.RenderSize));
     public void Close()
     {
+        Air.Land();
+        var (f, room, full) = (Now, Room, Full);
+        // Its small picture is turned already.
+        var image = zoom.ScaleX <= 1 && Degrees == 0 && picture.Source is BitmapSource b ? b : f == null ? null : Thumb.Known(f);
         StopSlides();
         Fill(false);
         Stop();
@@ -202,6 +218,10 @@ public sealed class PhotoPage : Grid
         picture.Source = last.Source = null;
         Visibility = Visibility.Collapsed;
         page.PhotoClosed();
+        // It goes back into its place, if that's on screen. From a full screen everything moves already.
+        if (f == null || image == null || full || room is not Rect all || !SystemParameters.ClientAreaAnimation || Thumb.Of(f, page) is not Thumb spot) return;
+        spot.Opacity = 0;
+        Air.Go(image, Flight.Fitting(image, all), () => Flight.Place(spot, page), (0, spot.Radius), true, () => spot.Opacity = 1);
     }
     private void Stop()
     {

@@ -37,6 +37,7 @@ struct Preview: View {
     let file: Item
     var small = false
     @State private var image: NSImage?
+    @State private var away = false
 
     var body: some View {
         ZStack {
@@ -54,6 +55,8 @@ struct Preview: View {
                     .font(.caption2.monospacedDigit()).foregroundStyle(.white).padding(.horizontal, 6).padding(.vertical, 2).background(.black.opacity(0.65), in: Capsule()).padding(6)
             }
         }
+        .opacity(away ? 0 : 1)
+        .background { if file.kind == "photo" { SpotMark(key: file.key) { away = $0 } } }
         .task(id: file.picture) {
             image = Pictures.known(file)
             guard image == nil, file.hasThumb else { return }

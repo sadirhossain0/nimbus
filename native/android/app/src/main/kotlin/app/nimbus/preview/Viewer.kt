@@ -3,7 +3,7 @@ package app.nimbus.preview
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.*
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
@@ -25,7 +25,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
@@ -35,17 +37,20 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /** One photo at a time, over everything: swipe to the next, pinch or double-tap to look closer. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -56,7 +61,38 @@ fun Viewer(m: Model, photos: List<Item>, first: Int, snack: SnackbarHostState, m
     var close by remember { mutableStateOf(false) }
     var slides by remember { mutableStateOf(false) }
     val full = remember { mutableStateMapOf<String, Boolean>() }
-    BackHandler { if (slides) slides = false else m.viewing = null }
+    // It comes out of its place among the others, and goes back into the place of the one that's shown by then.
+    val scope = rememberCoroutineScope()
+    val start = remember { Spots.of(photos[first].key) }
+    var spot by remember { mutableStateOf(start) }
+    val part = remember { Animatable(if (start == null) .999f else 0f) }
+    var flying by remember { mutableStateOf(start != null) }
+    var leaving by remember { mutableStateOf(false) }
+    /** How far it was pulled down, or up. */
+    val pull = remember { Animatable(0f) }
+    var high by remember { mutableIntStateOf(1) }
+    fun gone() = (kotlin.math.abs(pull.value) / high).coerceIn(0f, 1f)
+    val now = photos[pager.currentPage.coerceAtMost(photos.lastIndex)]
+    val small by smallPicture(now)
+    LaunchedEffect(Unit) {
+        if (start != null) Spots.away = now.key
+        part.animateTo(1f, Flies)
+        flying = false
+    }
+    LaunchedEffect(now.key) { if (!leaving) Spots.away = now.key }
+    DisposableEffect(Unit) { onDispose { Spots.away = null } }
+    fun leave() {
+        if (leaving) return
+        leaving = true
+        scope.launch {
+            spot = Spots.of(now.key)
+            flying = spot != null && small != null
+            Spots.away = if (flying) now.key else null
+            part.animateTo(0f, if (flying) Flies else tween(160))
+            m.viewing = null
+        }
+    }
+    BackHandler { if (slides) slides = false else leave() }
     val view = LocalView.current
     // A slideshow has the whole screen, and it stays on.
     DisposableEffect(slides) {
@@ -79,20 +115,35 @@ fun Viewer(m: Model, photos: List<Item>, first: Int, snack: SnackbarHostState, m
             pager.animateScrollToPage((pager.currentPage + 1) % photos.size, animationSpec = tween(700))
         }
     }
-    Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {
+    Box(Modifier.fillMaxSize().onSizeChanged { high = it.height.coerceAtLeast(1) }.drawBehind { drawRect(Color.Black, alpha = part.value.coerceIn(0f, 1f) * (1 - gone())) }.pointerInput(Unit) {
         awaitEachGesture {
             // A touch ends the slideshow, and does nothing else.
             awaitFirstDown(false, PointerEventPass.Initial).let { if (slides) { it.consume(); slides = false } }
         }
     }) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), key = { photos[it].key }, pageSpacing = 16.dp, userScrollEnabled = !close) { i ->
+        val pulls = Modifier.draggable(
+            rememberDraggableState { scope.launch { pull.snapTo(pull.value + it) } }, Orientation.Vertical, enabled = !close && !slides && !leaving,
+            onDragStopped = { speed -> if (kotlin.math.abs(pull.value) > high / 7f || kotlin.math.abs(speed) > 1800) leave() else scope.launch { pull.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) } },
+        )
+        HorizontalPager(pager, Modifier.fillMaxSize().then(pulls).graphicsLayer {
+            alpha = if (flying && small != null) 0f else if (leaving) part.value else 1f
+            translationY = pull.value
+            scaleX = 1 - gone() * .3f; scaleY = scaleX
+        }, key = { photos[it].key }, pageSpacing = 16.dp, userScrollEnabled = !close) { i ->
             Photo(m, photos[i], here = pager.currentPage == i, { bars = !bars }, { full[photos[i].key] = true }) { close = it }
         }
-        val now = photos[pager.currentPage.coerceAtMost(photos.lastIndex)]
-        AnimatedVisibility(bars, enter = fadeIn(), exit = fadeOut()) {
+        val picture = small
+        val place = spot
+        if (flying && picture != null && place != null) Flying(picture, place, { all ->
+            val r = fitting(IntSize(picture.width, picture.height), all)
+            val k = 1 - gone() * .3f
+            Rect(Offset(all.width / 2 + (r.left - all.width / 2) * k, all.height / 2 + (r.top - all.height / 2) * k + pull.value), r.size * k)
+        }) { part.value }
+        val still = !flying && !leaving && pull.value == 0f
+        AnimatedVisibility(bars && still, enter = fadeIn(), exit = fadeOut()) {
             TopAppBar(
                 { Text(now.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
-                navigationIcon = { IconButton({ m.viewing = null }) { Icon(Icons.AutoMirrored.Default.ArrowBack, "Back") } },
+                navigationIcon = { IconButton({ leave() }) { Icon(Icons.AutoMirrored.Default.ArrowBack, "Back") } },
                 actions = {
                     if (!now.chat) IconButton({ m.favorite(listOf(now)) }) { if (now.favorite) Icon(Icons.Default.Star, "Remove from favorites") else Icon(painterResource(R.drawable.ic_star_border), "Add to favorites") }
                     if (photos.size > 1) IconButton({ slides = true }) { Icon(Icons.Default.PlayArrow, "Slideshow") }
@@ -103,7 +154,7 @@ fun Viewer(m: Model, photos: List<Item>, first: Int, snack: SnackbarHostState, m
         }
         Column(Modifier.align(Alignment.BottomCenter)) {
             SnackbarHost(snack)
-            AnimatedVisibility(bars, enter = fadeIn(), exit = fadeOut()) {
+            AnimatedVisibility(bars && still, enter = fadeIn(), exit = fadeOut()) {
                 Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .5f)).navigationBarsPadding(), Arrangement.SpaceEvenly) {
                     @Composable fun Act(words: String, icon: Painter, act: () -> Unit) = Column(
                         Modifier.weight(1f).clickable(role = Role.Button, onClick = act).padding(vertical = 10.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally,

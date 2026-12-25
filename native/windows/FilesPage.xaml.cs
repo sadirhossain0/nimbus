@@ -64,7 +64,7 @@ public partial class FilesPage : UserControl
         Grid.SetColumn(Music.Panel, 1);
         Music.Panel.HorizontalAlignment = HorizontalAlignment.Right;
         All.Children.Add(Music.Panel);
-        foreach (UIElement x in new UIElement[] { Photo, editor, Films, Read, Scan })
+        foreach (UIElement x in new UIElement[] { Photo, Photo.Air, editor, Films, Read, Scan })
         {
             Grid.SetColumnSpan(x, 2);
             Panel.SetZIndex(x, 1);
@@ -375,10 +375,12 @@ public partial class FilesPage : UserControl
         Lay(false);
     }
 
+    private int sideAt = -1;
     private void ShowSide(JsonNode over)
     {
         listingSide = true;
-        var (list, from) = (Side.ItemsSource, Side.SelectedIndex);
+        // A click has chosen it already, so where it was is kept.
+        var (list, from) = (Side.ItemsSource, sideAt);
         var now = over["counts"]!.ToJsonString() + over["files"] + over["folders"]!.ToJsonString();
         if (now != side)
         {
@@ -400,11 +402,14 @@ public partial class FilesPage : UserControl
         listingSide = false;
         // (A list that's new has nothing it came from.)
         if (list == Side.ItemsSource && from >= 0) Hopped(from);
+        sideAt = Side.SelectedIndex;
     }
     private void Hopped(int from)
     {
         if (Side.SelectedIndex < 0 || Side.SelectedIndex == from || Side.ItemContainerGenerator.ContainerFromIndex(Side.SelectedIndex) is not ListBoxItem item) return;
-        if (item.Template.FindName("Mark", item) is FrameworkElement mark && item.Template.FindName("Sign", item) is FrameworkElement sign) Moves.Hop(mark, sign, Side.SelectedIndex > from);
+// One that's scrolled far away isn't there to come from.
+        var far = Side.ItemContainerGenerator.ContainerFromIndex(from) is ListBoxItem { IsVisible: true } was ? was.TranslatePoint(new(), item).Y : Side.SelectedIndex > from ? -40 : 40;
+        if (item.Template.FindName("Pill", item) is FrameworkElement pill && item.Template.FindName("Mark", item) is FrameworkElement mark && item.Template.FindName("Sign", item) is FrameworkElement sign) Moves.Slide(pill, mark, sign, far);
     }
     private static string Words_(JsonNode over) => $"{Nimbus.Words.Size((long)over["bytes"]!)} · {Nimbus.Words.Count((int)over["files"]!)}";
 

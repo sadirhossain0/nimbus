@@ -3,9 +3,6 @@ package app.nimbus.preview
 import android.content.ClipData
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.core.content.IntentCompat
 import androidx.compose.foundation.Image
 import android.app.PictureInPictureParams
@@ -80,9 +77,8 @@ class MainActivity : ComponentActivity() {
             }
             MaterialTheme(model.wear.on(colors, dark)) {
                 Surface(Modifier.fillMaxSize()) {
-                    AnimatedContent(when (model.step) { Step.Loading -> 0; Step.Files -> 2; Step.Lock -> 3; else -> 1 }, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") {
+                    AnimatedContent(when (model.step) { Step.Files -> 2; Step.Lock -> 3; else -> 1 }, transitionSpec = { Arrives }, label = "screen") {
                         when (it) {
-                            0 -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                             1 -> SignIn(model)
                             3 -> LockPage(model)
                             else -> Files(model, tiny)
@@ -148,13 +144,17 @@ private fun SignIn(m: Model) {
     var phone by rememberSaveable { mutableStateOf("") }
     // Not saved: the system would write a password to disk.
     var secret by remember(m.step) { mutableStateOf("") }
-    val (title, text, label) = when (m.step) {
+    // While this page goes, it stays as it was.
+    var step by remember { mutableStateOf(Step.Phone) }
+    var open by remember { mutableStateOf(false) }
+    if (m.step != Step.Files && m.step != Step.Lock) { open = m.step != Step.Loading; if (open) step = m.step }
+    fun words(s: Step) = when (s) {
         Step.Qr -> Triple("Sign in with your phone", "In Telegram on your phone, open Settings, Devices, Link Desktop Device, and point it at this code.", "")
         Step.Code -> Triple("Enter the code", "Telegram sent a code to your Telegram app.", "Code")
         Step.Password -> Triple("Enter your password", "Your account has two-step verification." + (m.hint?.let { " Hint: $it" } ?: ""), "Telegram password")
         else -> Triple("Sign in to Nimbus", "Use the phone number of your Telegram account.", "Phone number, like +1 555 0100")
     }
-    val value = if (m.step == Step.Phone) phone else secret
+    val value = if (step == Step.Phone) phone else secret
     val next = {
         if (value.isNotBlank()) when (m.step) {
             Step.Phone -> m.sendCode(phone)
@@ -162,35 +162,44 @@ private fun SignIn(m: Model) {
             else -> m.password(secret)
         }
     }
-    BackHandler(m.step != Step.Phone) { m.otherNumber() }
+    BackHandler(open && step != Step.Phone) { m.otherNumber() }
     // Signed in: some keyboards stay over the files otherwise.
     val keyboard = LocalSoftwareKeyboardController.current
     DisposableEffect(keyboard) { onDispose { keyboard?.hide() } }
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
-        Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
-    ) {
-        Column(Modifier.widthIn(max = 420.dp), Arrangement.spacedBy(16.dp)) {
-            Logo(Modifier.size(96.dp).align(Alignment.CenterHorizontally))
-            Text(title, style = MaterialTheme.typography.headlineSmall)
-            Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (m.step == Step.Qr) {
-                // The screen stays on: whoever scans it doesn't touch this one.
-                val view = LocalView.current
-                DisposableEffect(view) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
-                Dots(m.dots, Modifier.widthIn(max = 280.dp).fillMaxWidth().align(Alignment.CenterHorizontally))
-                TextButton(m::otherNumber, Modifier.fillMaxWidth()) { Text("Use a phone number") }
-                return@Column
+    Box(Modifier.fillMaxSize().safeDrawingPadding(), Alignment.Center) {
+        if (!open) Waiting(Modifier.padding(top = 190.dp))
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+            Logo(Modifier.size(96.dp))
+            Folds(open, long = true) {
+                Column(Modifier.widthIn(max = 420.dp).padding(top = 16.dp)) {
+                    Turns(step) { s ->
+                        val (title, text) = words(s)
+                        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
+                            Text(title, style = MaterialTheme.typography.headlineSmall)
+                            Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Folds(step == Step.Qr) {
+                        // The screen stays on: whoever scans it doesn't touch this one.
+                        val view = LocalView.current
+                        DisposableEffect(view) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
+                        Dots(m.dots, Modifier.padding(top = 16.dp).widthIn(max = 280.dp).fillMaxWidth())
+                    }
+                    Folds(step != Step.Qr) {
+                        OutlinedTextField(
+                            value, { if (step == Step.Phone) phone = it else secret = it }, Modifier.fillMaxWidth().padding(top = 16.dp), readOnly = m.busy, singleLine = true, label = { Text(words(step).third) },
+                            visualTransformation = if (step == Step.Password) PasswordVisualTransformation() else VisualTransformation.None,
+                            keyboardOptions = KeyboardOptions(keyboardType = when (step) { Step.Phone -> KeyboardType.Phone; Step.Code -> KeyboardType.Number; else -> KeyboardType.Password }, imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { next() }),
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        SendButton(if (step == Step.Phone || step == Step.Qr) "Next" else "Sign in", m.busy, value.isNotBlank()) { next() }
+                    }
+                    TextButton(if (step == Step.Phone) m::useQr else m::otherNumber, Modifier.fillMaxWidth().padding(top = 8.dp), enabled = !m.busy || step == Step.Qr) {
+                        Text(when (step) { Step.Phone -> "Use a QR code"; Step.Qr -> "Use a phone number"; else -> "Use another number" })
+                    }
+                }
             }
-            OutlinedTextField(
-                value, { if (m.step == Step.Phone) phone = it else secret = it }, Modifier.fillMaxWidth(), readOnly = m.busy, singleLine = true, label = { Text(label) },
-                visualTransformation = if (m.step == Step.Password) PasswordVisualTransformation() else VisualTransformation.None,
-                keyboardOptions = KeyboardOptions(keyboardType = when (m.step) { Step.Phone -> KeyboardType.Phone; Step.Code -> KeyboardType.Number; else -> KeyboardType.Password }, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { next() }),
-            )
-            Button(next, Modifier.fillMaxWidth(), enabled = !m.busy && value.isNotBlank()) { Text(if (m.busy) "One moment…" else if (m.step == Step.Phone) "Next" else "Sign in") }
-            if (m.step == Step.Phone) TextButton(m::useQr, Modifier.fillMaxWidth(), enabled = !m.busy) { Text("Use a QR code") }
-            else TextButton(m::otherNumber, Modifier.fillMaxWidth(), enabled = !m.busy) { Text("Use another number") }
         }
     }
 }

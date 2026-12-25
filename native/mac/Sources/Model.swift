@@ -220,6 +220,8 @@ final class Model: ObservableObject {
     @Published var preview: URL?
     /// The photos in the viewer, and which one is on screen.
     @Published var viewing: [Item] = []
+    /// The photo is on its way to its page.
+    @Published var flying = false
     @Published var at = 0
     /// Whether there's a film on screen. The rest about it is in `films`.
     @Published var film = false
@@ -477,7 +479,7 @@ final class Model: ObservableObject {
     func back() {
         if film { films.close(); return }
         if reading { reader.back(); return }
-        if !viewing.isEmpty { viewing = []; return }
+        if !viewing.isEmpty { leavePhoto(); return }
         if !query.isEmpty || picks.any { (query, picks) = ("", Picks()); return }
         if let p = before.popLast() { move(p) }
     }

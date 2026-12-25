@@ -4,13 +4,14 @@ use gtk::glib;
 use std::time::Duration;
 
 pub const CSS: &str = "
-/* The mark beside the open place hops over from the one before. */
+/* The mark beside the open place slides over from the one before. The place itself has none until it arrives. */
 .places > row:selected { background-image: linear-gradient(@accent_bg_color, @accent_bg_color); background-repeat: no-repeat; background-position: 0 50%; background-size: 3px 55%; }
-@keyframes hop-on { from { background-position: 0 0; background-size: 3px 0; } 60% { background-size: 3px 85%; } to { background-position: 0 50%; background-size: 3px 55%; } }
-@keyframes hop-back { from { background-position: 0 100%; background-size: 3px 0; } 60% { background-size: 3px 85%; } to { background-position: 0 50%; background-size: 3px 55%; } }
 @keyframes hop-up { from { transform: none; } 45% { transform: translateY(-4px); } to { transform: none; } }
-.places > row.hop-on:selected { animation: hop-on 280ms ease-out; } .places > row.hop-back:selected { animation: hop-back 280ms ease-out; }
-.places > row.hop-on:selected image, .places > row.hop-back:selected image { animation: hop-up 280ms ease-out; }
+.places.sliding > row:selected { background-color: transparent; background-image: none; }
+.mark { color: @accent_bg_color; }
+.places.sliding > row:selected image { animation: hop-up 280ms ease-out; }
+/* A picture that took a moment comes up over what was there. */
+.picture > .comes { animation: comes 180ms ease-out; } @keyframes comes { from { opacity: 0; } }
 /* Letters roll over, one after the other. */
 .roll label { transition: transform 260ms cubic-bezier(.3,.7,.2,1); } .roll .under { transform: translateY(28px); }
 button:hover .roll .over, button:focus-visible .roll .over { transform: translateY(-28px); } button:hover .roll .under, button:focus-visible .roll .under { transform: none; }
@@ -92,13 +93,52 @@ pub fn pressed(w: &gtk::Widget) {
         if let Some(w) = w.upgrade() { w.remove_css_class("open") }
     });
 }
-/// Which place is open in the side list, and from which side the mark came.
+/// The side list, with room over it for the mark on its way from one place to the next.
+pub fn sliding(list: &gtk::ListBox) -> gtk::Overlay {
+    let all = gtk::Overlay::builder().child(list).build();
+    all.add_overlay(&gtk::DrawingArea::builder().can_target(false).css_classes(["mark"]).build());
+    all
+}
+thread_local!(static LAST: std::cell::RefCell<glib::WeakRef<gtk::ListBoxRow>> = std::cell::RefCell::default());
+/// Which place is open in the side list: the mark slides over to it.
 pub fn hop(list: &gtk::ListBox, to: Option<&gtk::ListBoxRow>) {
-    let from = list.selected_row();
-    if from.as_ref() == to { return }
-    if let (Some(a), Some(b)) = (&from, to) {
-        for c in ["hop-on", "hop-back"] { b.remove_css_class(c) }
-        b.add_css_class(if a.index() < b.index() { "hop-on" } else { "hop-back" });
-    }
+    // A click has chosen it already, so where it was is kept here.
+    let from = LAST.with_borrow_mut(|l| { let was = l.upgrade(); l.set(to); was }).filter(|r| r.parent().as_ref() == Some(list.upcast_ref()));
     list.select_row(to);
+    if from.as_ref() == to { return }
+    let (Some(a), Some(b), Some(over)) = (from, to.cloned(), list.next_sibling().and_downcast::<gtk::DrawingArea>()) else { return };
+    let (Some(a), Some(z)) = (a.compute_bounds(&over), b.compute_bounds(&over)) else { return };
+    if !list.is_mapped() || !adw::is_animations_enabled(list) { return }
+    // Not on the place: those are made again when their counts change.
+    list.add_css_class("sliding");
+    let far = std::rc::Rc::new(std::cell::Cell::new(0.0f64));
+    let at = far.clone();
+    let (fg, turns) = (list.color(), format!("mark {}", to.map_or(0, |b| b.index())));
+    over.set_widget_name(&turns);
+    over.set_draw_func(move |w, c, _, _| {
+        let mix = |a: f32, z: f32| a as f64 + (z - a) as f64 * at.get();
+        let (x, y, wide, high) = (mix(a.x(), z.x()), mix(a.y(), z.y()), mix(a.width(), z.width()), mix(a.height(), z.height()));
+        let (r, turn, mark) = (9.0, std::f64::consts::FRAC_PI_2, w.color());
+        c.new_sub_path();
+        for (n, (x, y)) in [(x + wide - r, y + r), (x + wide - r, y + high - r), (x + r, y + high - r), (x + r, y + r)].into_iter().enumerate() { c.arc(x, y, r, turn * (n as f64 - 1.0), turn * n as f64) }
+        c.close_path();
+        c.set_source_rgba(fg.red().into(), fg.green().into(), fg.blue().into(), 0.1);
+        let _ = c.fill();
+        // Longer while it goes.
+        let long = high * (0.5 + 0.35 * (at.get() * std::f64::consts::PI).sin());
+        c.rectangle(x, y + (high - long) / 2.0, 3.0, long);
+        c.set_source_rgba(mark.red().into(), mark.green().into(), mark.blue().into(), 1.0);
+        let _ = c.fill();
+    });
+    let o = over.clone();
+    let go = adw::TimedAnimation::builder().widget(&over).value_from(0.0).value_to(1.0).duration(260).easing(adw::Easing::EaseOutCubic).target(&adw::CallbackAnimationTarget::new(move |v| { far.set(v); o.queue_draw() })).build();
+    let list = list.clone();
+    go.connect_done(move |_| if over.widget_name() == turns { list.remove_css_class("sliding"); over.set_draw_func(|_, _, _, _| ()) });
+    go.play();
+}
+/// How far something is goes on evenly from where it was.
+pub fn fill(bar: &gtk::ProgressBar, to: f64) {
+    let from = bar.fraction();
+    if to < from || to - from < 0.001 { return bar.set_fraction(to) }
+    adw::TimedAnimation::builder().widget(bar).value_from(from).value_to(to).duration(190).easing(adw::Easing::Linear).target(&adw::PropertyAnimationTarget::new(bar, "fraction")).build().play();
 }

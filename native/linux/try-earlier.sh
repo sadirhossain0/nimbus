@@ -1,9 +1,11 @@
 #!/bin/bash
 # The real Electron keeps a made-up sign-in in a new keyring, then in a new KWallet; the app's own code has to open it.
-#   ./try-earlier.sh path/to/electron
+#   ./try-earlier.sh path/to/electron ["Nimbus TV" path/to/its/native/linux]
 set -euo pipefail
-cd "$(dirname "$0")"
-export ELECTRON="$(realpath "$1")"
+ELECTRON="$(realpath "$1")" NAME="${2:-Nimbus}" SMOKE="$(realpath "$(dirname "$0")/../smoke/earlier")"
+export ELECTRON NAME SMOKE
+[ "$NAME" != "Nimbus TV" ] || export NIMBUS_FLAVOR=tv
+cd "${3:-$(dirname "$0")}"
 
 cargo test --locked --features demo --no-run
 try() {
@@ -11,7 +13,7 @@ try() {
   export own XDG_CONFIG_HOME="$own/config" XDG_DATA_HOME="$own/data" XDG_CACHE_HOME="$own/cache"
   mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
   timeout 240 xvfb-run -a dbus-run-session -- bash -euo pipefail -c "$1"'
-    timeout 60 "$ELECTRON" --no-sandbox $STORE ../smoke/earlier "--out=$XDG_CONFIG_HOME/Nimbus" | tee "$own/kept"
+    timeout 60 "$ELECTRON" --no-sandbox $STORE "$SMOKE" "--out=$XDG_CONFIG_HOME/$NAME" | tee "$own/kept"
     grep -q "kept with $KEPT" "$own/kept"
     timeout 120 cargo test --locked --features demo takes_over -- --ignored --exact engine::tests::takes_over | tee "$own/said"
     grep -q "1 passed" "$own/said"'
