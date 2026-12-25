@@ -617,7 +617,7 @@ public partial class MainWindow : Window
             film.Press(Key.Space);
             await Task.Delay(400);
             await Shot("26-further");
-            Need(film.Said == "Birds in the distance", $"the subtitles say \"{film.Said}\"");
+            Need(film.Said == "Birds in the distance", $"the subtitles say \"{film.Said}\": ready {film.Deck?.Ready}, on {film.Deck?.On}, at {film.Deck?.At:0.0}, {film.Mended} {film.Deck?.Why}");
             film.Close();
             await FilesPage.Open(Files()[0]);
             await Playing(() => film.Deck, () => film.Deck is { Ready: true, At: > 20 }, "the video where it was stopped");

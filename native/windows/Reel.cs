@@ -22,6 +22,8 @@ public abstract class Reel
     /// <summary>There's a picture in it, and it's one Windows can show.</summary>
     public abstract bool Seen { get; }
     public abstract ImageSource? Picture { get; }
+    /// <summary>Why it failed, or why the last picture couldn't be taken.</summary>
+    public string? Trouble { get; protected set; }
     public abstract void Open(string url);
     public abstract void Run(bool on);
     public abstract void Close();
@@ -39,7 +41,7 @@ public sealed class PlainReel : Reel
         player.BufferingStarted += (_, _) => Filling?.Invoke(true);
         player.BufferingEnded += (_, _) => Filling?.Invoke(false);
         player.MediaEnded += (_, _) => { player.Pause(); Ended?.Invoke(); };
-        player.MediaFailed += (_, _) => Failed?.Invoke();
+        player.MediaFailed += (_, e) => { Trouble = e.ErrorException?.Message; Failed?.Invoke(); };
     }
     public override double Long => player.NaturalDuration.HasTimeSpan ? player.NaturalDuration.TimeSpan.TotalSeconds : 0;
     public override double At { get => player.Position.TotalSeconds; set => player.Position = TimeSpan.FromSeconds(value); }
@@ -71,7 +73,7 @@ public sealed class StreamReel : Reel
         void Tell(Action act) => draws.InvokeAsync(() => { if (!closed) act(); });
         player.MediaOpened += (_, _) => Tell(() => Opened?.Invoke());
         player.MediaEnded += (_, _) => Tell(() => Ended?.Invoke());
-        player.MediaFailed += (_, _) => Tell(() => Failed?.Invoke());
+        player.MediaFailed += (_, e) => { var why = $"{e.Error} {e.ErrorMessage}"; Tell(() => { Trouble = why; Failed?.Invoke(); }); };
         player.PlaybackSession.BufferingStarted += (_, _) => Tell(() => Filling?.Invoke(true));
         player.PlaybackSession.BufferingEnded += (_, _) => Tell(() => Filling?.Invoke(false));
         player.VideoFrameAvailable += (_, _) => Take();
@@ -149,6 +151,4 @@ public sealed class StreamReel : Reel
             }
         }
     }
-    /// <summary>Why the last picture couldn't be taken.</summary>
-    public string? Trouble { get; private set; }
 }
