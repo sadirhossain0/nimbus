@@ -6,14 +6,14 @@ use gtk::{gdk, glib};
 pub const CSS: &str = "
 @keyframes arrive { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
 .arrive { animation: arrive 460ms cubic-bezier(.2,.8,.2,1) both; }
-.arrive.a1 { animation-delay: 70ms; } .arrive.a2 { animation-delay: 140ms; } .arrive.a3 { animation-delay: 210ms; }
+.arrive.after1 { animation-delay: 70ms; } .arrive.after2 { animation-delay: 140ms; } .arrive.after3 { animation-delay: 210ms; }
 .enter { animation: arrive 380ms cubic-bezier(.2,.8,.2,1) both; }
 @keyframes wait { from { opacity: 0; } to { opacity: .7; } }
 /* The words from before are gone when the new ones come. */
 @keyframes leaves { from { opacity: 1; } to { opacity: 0; } } .leaves { animation: leaves 110ms ease-out both; }
 @keyframes comes { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } } .comes { animation: comes 260ms 100ms cubic-bezier(.2,.8,.2,1) both; }
 .folds { transition: opacity 240ms ease-in; } .folds.shut { opacity: 0; transition: opacity 110ms ease-out; }
-button.sends { transition: min-width 300ms cubic-bezier(.2,.8,.2,1), padding 300ms cubic-bezier(.2,.8,.2,1); min-width: 84px; } button.sends.busy { min-width: 0; padding-left: 9px; padding-right: 9px; }
+button.sends { transition: min-width 300ms cubic-bezier(.2,.8,.2,1), padding 300ms cubic-bezier(.2,.8,.2,1); min-width: 84px; } button.sends.busy { transition-delay: 60ms; min-width: 0; padding-left: 9px; padding-right: 9px; }
 .goes { opacity: 0; transform: scale(1.05); transition: opacity 130ms ease-out, transform 200ms ease-out; }
 .waits { animation: wait 400ms 1200ms ease-out both; }
 ";
@@ -45,7 +45,7 @@ pub struct Send {
 impl Send {
     pub fn new() -> Send {
         let (words, spinner) = (gtk::Label::new(None), gtk::Spinner::builder().width_request(18).height_request(18).halign(gtk::Align::Center).valign(gtk::Align::Center).build());
-        let inside = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).transition_duration(180).hhomogeneous(false).interpolate_size(true).build();
+        let inside = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).transition_duration(120).hhomogeneous(false).interpolate_size(true).build();
         inside.add_child(&words);
         inside.add_child(&spinner);
         let button = gtk::Button::builder().css_classes(["suggested-action", "pill", "sends"]).halign(gtk::Align::Center).child(&inside).build();
@@ -133,7 +133,7 @@ impl Welcome {
             return;
         }
         for (n, p) in self.parts.iter().enumerate() {
-            let class = format!("a{}", n.min(3));
+            let class = format!("after{}", n.min(3));
             p.add_css_class("arrive");
             p.add_css_class(&class);
             let p = p.downgrade();

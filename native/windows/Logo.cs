@@ -10,6 +10,8 @@ public static class Logo
     private static bool? worn;
     /// <summary>When it's the other one now.</summary>
     public static event Action? Changed;
+    /// <summary>The largest one of it.</summary>
+    public static BitmapFrame Picture => BitmapDecoder.Create(From(Theme.Dark), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames.MaxBy(f => f.PixelWidth)!;
     private static Uri From(bool dark) => new($"pack://application:,,,/nimbus-{(dark ? "dark" : "light")}.ico");
     public static void Follow()
     {

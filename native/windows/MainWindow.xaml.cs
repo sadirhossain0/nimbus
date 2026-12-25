@@ -36,6 +36,9 @@ public partial class MainWindow : Window
         InitializeComponent();
         Title = Me.Name;
         Application.Current.MainWindow = this;
+        at = SignInPage;
+        Wait();
+        Logo.Changed += () => Mark.Source = Logo.Picture;
         Logo.Follow();
         // What nobody thought of is said, and the app goes on. Over and over, it's better gone.
         var unexpected = 0;
@@ -82,7 +85,7 @@ public partial class MainWindow : Window
         if (saved == null && !demo) await Guarded(async () => saved = await TakeOver());
         // An unreadable saved sign-in shouldn't stop a new one.
         if (!await Begin(saved) && saved != null) await Begin(null);
-        if (Loading.Visibility == Visibility.Visible) ShowStep(Step.Phone);
+        if (at == SignInPage && !Rest.IsOpen) ShowStep(Step.Phone);
     }
 
     /// <summary>The sign-in, settings and the rest of the app this one replaces.</summary>
@@ -148,9 +151,20 @@ public partial class MainWindow : Window
         Tell(new Problem("Windows couldn't keep your sign-in, so you'll need to sign in again next time.", "KEEP"));
     }
 
-    private void Show(UIElement page)
+    private FrameworkElement at;
+    private void Show(FrameworkElement page)
     {
-        foreach (UIElement p in new UIElement[] { Loading, SignInPage, LockPage, FilesPage }) p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
+        if (page == at) return;
+        Opening.Waiting(Slow, false);
+        var before = at;
+        Opening.Swap(before, at = page);
+    }
+    /// <summary>Only the logo, and a bar if it takes a while.</summary>
+    private void Wait()
+    {
+        Rest.Open(false);
+        Show(SignInPage);
+        Opening.Waiting(Slow, true);
     }
 
     // ---- sign-in ---------------------------------------------------------------------------------
@@ -158,32 +172,42 @@ public partial class MainWindow : Window
     private void ShowStep(Step s, string? hint = null)
     {
         step = s;
-        (SignInTitle.Text, SignInText.Text, FieldLabel.Text) = s switch
+        var (title, about, field) = s switch
         {
             Step.Qr => ("Sign in with your phone", "In Telegram on your phone, open Settings, Devices, Link Desktop Device, and point it at this code.", ""),
             Step.Code => ("Enter the code", "Telegram sent a code to your Telegram app.", "Code"),
             Step.Password => ("Enter your password", "Your account has two-step verification." + (hint == null ? "" : $" Hint: {hint}"), "Telegram password"),
             _ => ("Sign in to Nimbus", "Use the phone number of your Telegram account.", "Phone number, like +1 555 0100"),
         };
+        Opening.Turn(Words, Rest.IsOpen, () => (SignInTitle.Text, SignInText.Text) = (title, about));
         Plain.Text = "";
         Secret.Password = "";
-        Code.Visibility = s == Step.Qr ? Visibility.Visible : Visibility.Collapsed;
-        FieldLabel.Visibility = Next.Visibility = s == Step.Qr ? Visibility.Collapsed : Visibility.Visible;
-        Other.Content = s switch { Step.Phone => "Use a QR code", Step.Qr => "Use a phone number", _ => "Use another number" };
         scan++;
-        CodeDots.Source = null;
-        Plain.Visibility = s is Step.Password or Step.Qr ? Visibility.Collapsed : Visibility.Visible;
-        Secret.Visibility = s == Step.Password ? Visibility.Visible : Visibility.Collapsed;
-        Next.Content = s == Step.Phone ? "Next" : "Sign in";
+        // What closes stays as it was.
+        if (s == Step.Qr) CodeDots.Source = null;
+        else
+        {
+            FieldLabel.Text = field;
+            Plain.Visibility = s == Step.Password ? Visibility.Collapsed : Visibility.Visible;
+            Secret.Visibility = s == Step.Password ? Visibility.Visible : Visibility.Collapsed;
+            if (!busy) Next.Content = Sends;
+        }
+        Code.Open(s == Step.Qr);
+        Typing.Open(s != Step.Qr);
+        Other.Content = s switch { Step.Phone => "Use a QR code", Step.Qr => "Use a phone number", _ => "Use another number" };
         Show(SignInPage);
+        Opening.Waiting(Slow, false);
+        Rest.Open(true, 460);
         if (s == Step.Password) Secret.Focus(); else if (s == Step.Qr) Other.Focus(); else Plain.Focus();
     }
 
+    private string Sends => step == Step.Phone ? "Next" : "Sign in";
     private async Task Submit(string value)
     {
         if (busy || string.IsNullOrWhiteSpace(value)) return;
         busy = true;
-        SignInPage.IsEnabled = false;
+        Typed.IsEnabled = Other.IsEnabled = false;
+        Opening.Busy(Next, true);
         await Guarded(async () =>
         {
             var a = step switch
@@ -195,8 +219,9 @@ public partial class MainWindow : Window
             NextStep(a!);
         });
         busy = false;
-        SignInPage.IsEnabled = true;
-        if (SignInPage.IsVisible && step != Step.Password) Plain.Focus();
+        Typed.IsEnabled = Other.IsEnabled = true;
+        Opening.Busy(Next, false, Sends);
+        if (at == SignInPage) (step == Step.Password ? (Control)Secret : Plain).Focus();
     }
 
     private void NextStep(JsonNode a)
@@ -251,7 +276,7 @@ public partial class MainWindow : Window
 
     public async Task SignOut()
     {
-        Show(Loading);
+        Wait();
         try { await Engine.Ask("signOut"); } catch (Problem) { }
         await SignedOut();
     }

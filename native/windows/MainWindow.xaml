@@ -1,20 +1,36 @@
 <Window x:Class="Nimbus.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Nimbus"
         Title="Nimbus" Width="1080" Height="720" MinWidth="640" MinHeight="420" WindowStartupLocation="CenterScreen">
     <Grid>
-        <ProgressBar x:Name="Loading" IsIndeterminate="True" Width="200" VerticalAlignment="Center" />
-
-        <StackPanel x:Name="SignInPage" Visibility="Collapsed" Width="340" VerticalAlignment="Center">
-            <TextBlock x:Name="SignInTitle" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <TextBlock x:Name="SignInText" Margin="0,8,0,16" TextWrapping="Wrap" Opacity="0.75" />
-            <Border x:Name="Code" Background="White" CornerRadius="8" Padding="16" HorizontalAlignment="Center" Visibility="Collapsed">
-                <Image x:Name="CodeDots" Width="200" Height="200" RenderOptions.EdgeMode="Aliased" AutomationProperties.Name="QR code" />
-            </Border>
-            <TextBlock x:Name="FieldLabel" Margin="0,0,0,6" />
-            <TextBox x:Name="Plain" KeyDown="OnFieldKey" AutomationProperties.LabeledBy="{Binding ElementName=FieldLabel}" />
-            <PasswordBox x:Name="Secret" KeyDown="OnFieldKey" AutomationProperties.LabeledBy="{Binding ElementName=FieldLabel}" />
-            <Button x:Name="Next" Style="{DynamicResource AccentButtonStyle}" Margin="0,16,0,0" HorizontalAlignment="Stretch" Click="OnNext" />
-            <Button x:Name="Other" Margin="0,8,0,0" HorizontalAlignment="Stretch" Click="OnOther" />
-        </StackPanel>
+        <Grid x:Name="SignInPage">
+            <StackPanel Width="340" VerticalAlignment="Center">
+                <Image x:Name="Mark" Width="88" Height="88" RenderOptions.BitmapScalingMode="HighQuality" />
+                <local:Fold x:Name="Rest">
+                    <StackPanel Margin="0,16,0,0">
+                        <StackPanel x:Name="Words">
+                            <TextBlock x:Name="SignInTitle" FontSize="24" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
+                            <TextBlock x:Name="SignInText" Margin="0,8,0,16" MinHeight="38" TextAlignment="Center" TextWrapping="Wrap" Opacity="0.75" />
+                        </StackPanel>
+                        <local:Fold x:Name="Code">
+                            <Border Background="White" CornerRadius="8" Padding="16" HorizontalAlignment="Center">
+                                <Image x:Name="CodeDots" Width="200" Height="200" RenderOptions.EdgeMode="Aliased" AutomationProperties.Name="QR code" />
+                            </Border>
+                        </local:Fold>
+                        <local:Fold x:Name="Typing">
+                            <StackPanel>
+                                <StackPanel x:Name="Typed">
+                                    <TextBlock x:Name="FieldLabel" Margin="0,0,0,6" />
+                                    <TextBox x:Name="Plain" KeyDown="OnFieldKey" AutomationProperties.LabeledBy="{Binding ElementName=FieldLabel}" />
+                                    <PasswordBox x:Name="Secret" KeyDown="OnFieldKey" AutomationProperties.LabeledBy="{Binding ElementName=FieldLabel}" />
+                                </StackPanel>
+                                <Button x:Name="Next" Style="{DynamicResource AccentButtonStyle}" Margin="0,16,0,0" HorizontalAlignment="Stretch" Click="OnNext" />
+                            </StackPanel>
+                        </local:Fold>
+                        <Button x:Name="Other" Margin="0,8,0,0" HorizontalAlignment="Stretch" Click="OnOther" />
+                    </StackPanel>
+                </local:Fold>
+            </StackPanel>
+            <ProgressBar x:Name="Slow" IsIndeterminate="True" Width="120" VerticalAlignment="Center" Margin="0,170,0,0" Visibility="Collapsed" />
+        </Grid>
 
         <ContentControl x:Name="LockPage" Visibility="Collapsed" Focusable="False" />
         <local:FilesPage x:Name="FilesPage" Visibility="Collapsed" />
