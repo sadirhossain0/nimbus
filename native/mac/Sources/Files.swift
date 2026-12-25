@@ -200,7 +200,7 @@ private struct Jobs: View {
                                 Text(j.title).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
                                 Text(j.about).font(.callout.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
                             }
-                            if !j.sent { ProgressView(value: j.part ?? 0) }
+                            if !j.sent { ProgressView(value: j.part ?? 0).animation(.linear(duration: 0.25), value: j.part) }
                         }
                         if j.sent { Arrived() } else { Button { model.cancel(j.id) } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary).help("Cancel").accessibilityLabel("Cancel") }
                     }

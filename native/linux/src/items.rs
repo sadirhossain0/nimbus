@@ -230,6 +230,7 @@ impl Preview {
         }
         let seen = SEEN.with_borrow(|s| s.0.get(&e.picture()).cloned());
         self.picture.set_paintable(seen.as_ref());
+        self.picture.remove_css_class("comes");
         self.picture.set_visible(seen.is_some());
         if !e.thumb || seen.is_some() {
             return;
@@ -267,6 +268,7 @@ impl Preview {
             });
             if *me.now.borrow() == id {
                 me.picture.set_paintable(Some(&t));
+                me.picture.add_css_class("comes");
                 me.picture.set_visible(true);
             }
         });

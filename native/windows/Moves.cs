@@ -149,17 +149,27 @@ public static class Moves
             try { await act(); } finally { To(t, RotateTransform.AngleProperty, b.IsMouseOver ? 90 : 0, 220); }
         };
     }
-    /// <summary>The mark beside the open place comes from the side of the one before, and the place's icon hops.</summary>
-    public static void Hop(FrameworkElement mark, FrameworkElement icon, bool down)
+    /// <summary>The mark of the open place slides over from the one before, and the place's icon hops.</summary>
+    public static void Slide(FrameworkElement pill, FrameworkElement mark, FrameworkElement icon, double far)
     {
         if (!On) return;
         var (s, t, up) = (new ScaleTransform(), new TranslateTransform(), new TranslateTransform());
-        (mark.RenderTransform, mark.RenderTransformOrigin, icon.RenderTransform) = (new TransformGroup { Children = { s, t } }, new(0.5, 0.5), up);
-        var time = TimeSpan.FromMilliseconds(280);
-        t.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(down ? -18 : 18, 0, time) { EasingFunction = Out });
-        s.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.2, 1, time) { EasingFunction = new BackEase { Amplitude = 0.5, EasingMode = EasingMode.EaseOut } });
+        (pill.RenderTransform, mark.RenderTransform, mark.RenderTransformOrigin, icon.RenderTransform) = (t, new TransformGroup { Children = { s, t } }, new(0.5, 0.5), up);
+        var time = TimeSpan.FromMilliseconds(260);
+        t.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(far, 0, time) { EasingFunction = Out });
+        // Longer while it goes.
+        s.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, 1.7, time / 2) { AutoReverse = true, EasingFunction = Out });
         up.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, -4, time / 2) { AutoReverse = true, EasingFunction = Out });
     }
+    /// <summary>How far something is goes on evenly from where it was.</summary>
+    public static readonly DependencyProperty PartProperty = DependencyProperty.RegisterAttached("Part", typeof(double), typeof(Moves), new PropertyMetadata(0.0, (o, e) =>
+    {
+        var bar = (ProgressBar)o;
+        var (from, to) = (bar.Value, (double)e.NewValue);
+        bar.BeginAnimation(System.Windows.Controls.Primitives.RangeBase.ValueProperty, On && to > from ? new DoubleAnimation(to, TimeSpan.FromMilliseconds(220)) : new DoubleAnimation(to, TimeSpan.Zero));
+    }));
+    public static double GetPart(DependencyObject o) => (double)o.GetValue(PartProperty);
+    public static void SetPart(DependencyObject o, double v) => o.SetValue(PartProperty, v);
     /// <summary>It's all in Telegram: a tick comes where it could be stopped.</summary>
     public static void Sent(FrameworkElement tick)
     {

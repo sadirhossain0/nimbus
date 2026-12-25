@@ -355,7 +355,10 @@ private fun Transfers(m: Model, last: Boolean) {
                             Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                             if (t.about.isNotEmpty()) Text(t.about, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             val part = t.part
-                            if (t.sent) Unit else if (part == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else LinearProgressIndicator({ part }, Modifier.fillMaxWidth())
+                            if (t.sent) Unit else if (part == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else {
+                                val far by androidx.compose.animation.core.animateFloatAsState(part, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.LinearEasing), label = "far")
+                                LinearProgressIndicator({ far }, Modifier.fillMaxWidth())
+                            }
                         }
                         if (t.sent) Arrived() else IconButton({ m.cancel(t) }) { Icon(Icons.Default.Close, "Cancel") }
                     }

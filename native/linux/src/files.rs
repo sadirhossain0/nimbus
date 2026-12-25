@@ -183,7 +183,7 @@ impl Files {
         let more = gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text("Menu").menu_model(&menu).primary(true).build();
         let side_bar = adw::HeaderBar::builder().title_widget(&account).build();
         side_bar.pack_end(&more);
-        let side_view = adw::ToolbarView::builder().content(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&side).build()).build();
+        let side_view = adw::ToolbarView::builder().content(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&crate::moves::sliding(&side)).build()).build();
         side_view.add_top_bar(&side_bar);
         side_view.add_bottom_bar(&foot);
 
@@ -1067,7 +1067,7 @@ impl Job {
                 if let Ok(p) = ask(json!({ "call": "progress", "op": id, "before": all.get().0, "whole": all.get().1 })).await {
                     if let Some(w) = p["words"].as_str() { about.set_label(w) }
                     if let (Some(d), Some(t)) = (p["done"].as_f64(), p["total"].as_f64().filter(|t| *t > 0.0)) {
-                        progress.set_fraction((d / t).min(1.0));
+                        crate::moves::fill(&progress, (d / t).min(1.0));
                     }
                 }
                 glib::timeout_future(Duration::from_millis(200)).await;
