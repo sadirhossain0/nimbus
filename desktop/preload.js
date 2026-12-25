@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld("NimbusDesktop", {
   appImage: process.argv.includes("--nimbus-appimage"),
   // What an update has to run on: the Mac's version, or the C library's on Linux.
   system: () => ipcRenderer.invoke("system"),
+  // Nimbus TV's player: the window stays over the others (where the system lets an app do that).
+  onTop: process.argv.includes("--nimbus-ontop") ? { set: (on) => ipcRenderer.send("on-top", !!on) } : undefined,
   openExternal: (url) => ipcRenderer.send("open-external", String(url)),
   // The Telegram login, encrypted by the system's key store (main.js: secureIpc). Synchronous.
   secure: {
@@ -18,7 +20,7 @@ contextBridge.exposeInMainWorld("NimbusDesktop", {
     set: (name, value) => ipcRenderer.sendSync("secure:set", String(name), String(value)) === true,
     remove: (name) => { ipcRenderer.sendSync("secure:remove", String(name)); },
   },
-  // Windows and the Linux AppImage: download, check and install the newest version (the main process
+  // Windows, Mac and the Linux AppImage: download, check and install the newest version (the main process
   // picks the file and checks it; the page only starts it and hears how far along it is).
   update: {
     can: () => ipcRenderer.invoke("update:can"),

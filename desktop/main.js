@@ -11,6 +11,7 @@ const fs = require("fs");
 const { spawn } = require("child_process");
 const { createEngine } = require("./engine");
 const { createOta } = require("./ota");
+const mac = require("./mac-update");
 const path = require("path");
 
 const FLAVOR = process.env.NIMBUS_FLAVOR || require("./package.json").nimbusFlavor || "nimbus";
@@ -30,7 +31,7 @@ const ORIGIN = "nimbus://app";
 // that people must get: after an update over the air the page reports the new version, so a shell
 // change that keeps the same level never reaches them. A release whose level is above what an
 // installed app has comes as a full update instead. Keep it in step with NATIVE_LEVEL in MainActivity.java.
-const NATIVE_LEVEL = 3;
+const NATIVE_LEVEL = 4;
 const MIME = {
   ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json",
   ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg",
@@ -55,14 +56,27 @@ function logo() {
 }
 let tray = null; // staying in the tray (tray.js), Nimbus only
 
+const MIN_SIZE = [MAC_INSET ? 1000 : 380, 600];
+// With Wayland only the person can do that, from the window's own menu.
+const CAN_STAY_ON_TOP = process.platform !== "linux" || (process.env.XDG_SESSION_TYPE !== "wayland" && !process.env.WAYLAND_DISPLAY);
+/** Nimbus TV's player: over the other windows, and it may be made smaller meanwhile. */
+function stayOnTop(on) {
+  if (!win || win.isDestroyed() || win.isAlwaysOnTop() === on) return;
+  win.setAlwaysOnTop(on);
+  if (on) return win.setMinimumSize(380, 260);
+  win.setMinimumSize(...MIN_SIZE);
+  const [w, h] = win.getSize();
+  if (!win.isFullScreen() && (w < MIN_SIZE[0] || h < MIN_SIZE[1])) win.setSize(Math.max(w, MIN_SIZE[0]), Math.max(h, MIN_SIZE[1]));
+}
+
 function createWindow(show = true) {
   win = new BrowserWindow({
     show,
     width: 1280,
     height: 860,
     // The Mac window always shows the computer layout, which has room for the window buttons.
-    minWidth: MAC_INSET ? 1000 : 380,
-    minHeight: 600,
+    minWidth: MIN_SIZE[0],
+    minHeight: MIN_SIZE[1],
     ...(MAC_INSET ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 18, y: 17 } } : {}),
     backgroundColor: TV ? "#0b0a10" : "#0f1318",
     title: TITLE,
@@ -70,13 +84,15 @@ function createWindow(show = true) {
     icon: logo(),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true,
-      additionalArguments: [...(MAC_INSET ? ["--nimbus-inset"] : []), ...(process.env.APPIMAGE ? ["--nimbus-appimage"] : []), ...(TV ? ["--nimbus-remote"] : ["--nimbus-backup"])],
+      additionalArguments: [...(MAC_INSET ? ["--nimbus-inset"] : []), ...(process.env.APPIMAGE ? ["--nimbus-appimage"] : []), ...(TV ? ["--nimbus-remote", ...(CAN_STAY_ON_TOP ? ["--nimbus-ontop"] : [])] : ["--nimbus-backup"])],
     },
   });
   // The phone remote talks to this window; it stops with it (the page starts it again when it loads).
   if (TV) win.on("closed", () => stopRemote());
   // The drive is answered by this window; it stops with it (the page starts it again when it loads).
   else win.on("closed", () => stopDrive());
+  // A page that starts again has no player open yet.
+  if (TV) win.webContents.on("did-start-navigation", (d) => d.isMainFrame && !d.isSameDocument && stayOnTop(false));
   tray?.guard(win);
   win.loadURL(`${ORIGIN}/index.html`);
   // Links to other sites (my.telegram.org, GitHub) open in the normal browser. Only https web
@@ -599,15 +615,19 @@ function driveIpc() {
   });
 }
 
-// ── Updates that install themselves (Windows installer, Linux AppImage) ──
+// ── Updates that install themselves (Windows installer, Linux AppImage, Mac app) ──
 // The main process does it all: it asks GitHub for the latest release of this app itself, takes the
 // file for this computer, checks its SHA-256 against the one GitHub lists, and only then runs it.
 // The page can only say "go" — it never passes a link or a file, so nothing it does can run a program.
-// Mac (unsigned) and the .deb keep opening the download in the browser.
+// The .deb, and a Mac app that can't be replaced where it is, keep opening the download in the browser.
 const UPDATE_REPO = TV ? "sadirhossain0/nimbus-tv" : "sadirhossain0/nimbus";
 // Tests only, never in the packaged app: a local stand-in for GitHub.
 const UPDATE_TEST = !app.isPackaged && process.env.NIMBUS_UPDATE_TEST ? process.env.NIMBUS_UPDATE_TEST.replace(/\/$/, "") : "";
 const UPDATE_KIND = process.env.NIMBUS_UPDATE_KIND || process.platform; // tests run the Windows path on Linux
+// The Mac app to replace; a test names another than the one it runs.
+const macApp = () => mac.installedApp((UPDATE_TEST && process.env.NIMBUS_UPDATE_APP) || app.getPath("exe"));
+// The version that couldn't be put in place, if one couldn't.
+const MAC_FAILED = () => path.join(app.getPath("userData"), "update-failed.txt");
 let updating = null; // the download under way
 let ready = null; // { kind, file, version } once verified
 
@@ -615,6 +635,7 @@ function updateKind() {
   if (!app.isPackaged && !UPDATE_TEST) return null;
   if (UPDATE_KIND === "win32") return "exe";
   if (UPDATE_KIND === "linux" && process.env.APPIMAGE) return "appimage";
+  if (UPDATE_KIND === "darwin" && macApp()) return "mac";
   return null;
 }
 
@@ -641,15 +662,18 @@ async function latestAsset(kind) {
   const r = await res.json();
   const version = String(r.tag_name || "").replace(/^v/, "");
   if (!newer(version, app.getVersion())) throw new Error("This is already the newest version.");
-  // "<!-- needs: glibc 2.39 -->" in its text (src/core/updates.ts): one that can't start mustn't take this one's place.
-  const least = kind === "appimage" && /<!--\s*needs:[^>]*?glibc\s+([\d.]+)/i.exec(r.body || "")?.[1];
-  if (least && newer(least, systemVersion() || "0")) throw new Error("This version needs a newer Linux.");
+  // "<!-- needs: glibc 2.39, macos 13 -->" in its text (src/core/updates.ts): one that can't start mustn't take this one's place.
+  const needs = kind === "appimage" ? /<!--\s*needs:[^>]*?glibc\s+([\d.]+)/i : kind === "mac" ? /<!--\s*needs:[^>]*?macos\s+([\d.]+)/i : null;
+  const least = needs?.exec(r.body || "")?.[1];
+  if (least && newer(least, systemVersion() || "0")) throw new Error(`This version needs a newer ${kind === "mac" ? "macOS" : "Linux"}.`);
   // One release can carry both apps (Nimbus-… and Nimbus-TV-… files): take this app's own.
   const tvFile = (n) => /(^|[-_ .])tv([-_ .]|$)/i.test(n);
   const assets = (r.assets || []).filter((a) => tvFile(a.name) === TV);
   const a = kind === "exe"
     ? assets.find((x) => /setup.*\.exe$/i.test(x.name)) || assets.find((x) => /\.exe$/i.test(x.name))
-    : assets.find((x) => /\.AppImage$/i.test(x.name) && /arm64|aarch64/i.test(x.name) === (process.arch === "arm64"));
+    : kind === "mac"
+      ? assets.find((x) => /\.dmg$/i.test(x.name) && /arm64/i.test(x.name) === (process.arch === "arm64" || !!app.runningUnderARM64Translation))
+      : assets.find((x) => /\.AppImage$/i.test(x.name) && /arm64|aarch64/i.test(x.name) === (process.arch === "arm64"));
   if (!a) throw new Error("This release has no file for this computer.");
   const sha = /^sha256:([0-9a-f]{64})$/i.exec(String(a.digest || ""))?.[1]?.toLowerCase();
   if (!sha) throw new Error("This release doesn't list a checksum, so it can't be checked.");
@@ -662,6 +686,7 @@ async function downloadUpdate(send) {
   if (!kind) throw new Error("Updates can't install themselves here.");
   const a = await latestAsset(kind);
   if (ready && ready.version === a.version) return ready;
+  if (kind === "mac" && (await fs.promises.readFile(MAC_FAILED(), "utf8").catch(() => "")) === a.version) throw new Error("The app couldn't be replaced last time.");
   // The AppImage is written next to the running one (same disk, so it can be swapped in one step).
   const dir = kind === "appimage" ? path.dirname(process.env.APPIMAGE) : path.join(app.getPath("temp"), `${TITLE.replace(/ /g, "-")}-update`);
   await fs.promises.mkdir(dir, { recursive: true });
@@ -690,6 +715,10 @@ async function downloadUpdate(send) {
     await fs.promises.rm(file, { force: true });
     throw e;
   }
+  if (kind === "mac") {
+    try { await mac.stage(file, macApp(), a.version, systemVersion()); }
+    finally { await fs.promises.rm(file, { force: true }); }
+  }
   send(1);
   if (kind === "appimage") {
     // Swap the new AppImage in under the same name, so shortcuts keep working; this one keeps running.
@@ -715,6 +744,11 @@ function runInstaller(restart) {
     p.unref();
   };
   go(ready.file, args);
+}
+
+/** The new Mac app takes this one's place once this one has closed. */
+function swapMacApp(open) {
+  mac.swapAfterExit({ app: macApp(), version: ready.version, note: MAC_FAILED(), open });
 }
 
 let installOnQuit = false;
@@ -743,6 +777,7 @@ function reopenAppImage(args) {
 /** Starts again on the newest version: a full update that's ready is installed first. */
 function restartApp() {
   if (ready?.kind === "exe") { installOnQuit = false; runInstaller(true); app.quit(); return; }
+  if (ready?.kind === "mac") { installOnQuit = false; swapMacApp(true); app.quit(); return; }
   // (With its window, also when this one was started hidden at login.)
   const args = process.argv.slice(1).filter((a) => a !== "--hidden");
   if (process.platform === "linux" && process.env.APPIMAGE) reopenAppImage(args);
@@ -764,15 +799,16 @@ function systemVersion() {
 function updateIpc() {
   ipcMain.handle("system", () => systemVersion());
   ipcMain.handle("update:can", () => !!updateKind());
+  if (updateKind() === "mac") mac.tidy(macApp()).catch(() => {});
   // Downloads and checks the full update in the background. Nothing interrupts: the page shows it's
-  // ready, and it's installed when the app closes (Windows) or used from the next start (AppImage).
+  // ready, and it's installed when the app closes (Windows, Mac) or used from the next start (AppImage).
   ipcMain.handle("update:install", async (e) => {
     if (!updateKind()) return { ok: false, error: "unsupported" };
     if (updating) return { ok: false, error: "busy" };
     try {
       updating = downloadUpdate((p) => !e.sender.isDestroyed() && e.sender.send("update-progress", p));
       const r = await updating;
-      if (r.kind === "exe") installOnQuit = true;
+      if (r.kind !== "appimage") installOnQuit = true;
       tray?.refresh();
       return { ok: true, version: r.version, restarting: false };
     } catch (err) {
@@ -783,7 +819,10 @@ function updateIpc() {
   });
   ipcMain.handle("update:restart", () => restartApp());
   app.on("will-quit", () => {
-    if (installOnQuit && ready?.kind === "exe") { installOnQuit = false; runInstaller(false); }
+    if (!installOnQuit || !ready) return;
+    installOnQuit = false;
+    if (ready.kind === "exe") runInstaller(false);
+    else swapMacApp(false);
   });
 
   ipcMain.handle("ota:state", () => ({ level: NATIVE_LEVEL, version: ota.version(), pending: ota.pending() }));
@@ -865,6 +904,7 @@ app.whenReady().then(() => {
   updateIpc();
   secureIpc();
   engine = createEngine({ app, ipcMain, getWindow: () => win });
+  if (TV) ipcMain.on("on-top", (_e, on) => stayOnTop(!!on));
   ipcMain.on("open-external", (_e, url) => openWeb(url));
 
   if (process.platform === "darwin") {
@@ -878,9 +918,12 @@ app.whenReady().then(() => {
       show: showWindow, restart: restartApp, updateReady: () => !!ready || !!ota.pending(),
     });
   }
-  // The logo is light or dark like the system. (The picture of the app where it's kept stays the same.)
+  // The logo is light or dark like the system. From macOS 26 on the Mac does it itself, with the icon built into
+  // the app (adhoc-sign.cjs). One set here would be gone the moment the app closes, and the Dock would flash.
+  // (Elsewhere the picture of the app where it's kept stays the same.)
+  const macDoesIt = process.platform === "darwin" && parseInt(process.getSystemVersion(), 10) >= 26 && fs.existsSync(path.join(process.resourcesPath, "Assets.car"));
   const relogo = () => {
-    if (process.platform === "darwin") app.dock?.setIcon(logo());
+    if (process.platform === "darwin") { if (!macDoesIt) app.dock?.setIcon(logo()); }
     else if (win && !win.isDestroyed()) win.setIcon(logo());
     tray?.relogo();
   };
