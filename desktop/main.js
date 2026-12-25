@@ -30,7 +30,7 @@ const ORIGIN = "nimbus://app";
 // that people must get: after an update over the air the page reports the new version, so a shell
 // change that keeps the same level never reaches them. A release whose level is above what an
 // installed app has comes as a full update instead. Keep it in step with NATIVE_LEVEL in MainActivity.java.
-const NATIVE_LEVEL = 2;
+const NATIVE_LEVEL = 3;
 const MIME = {
   ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json",
   ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg",
