@@ -30,6 +30,25 @@ export interface Release {
   macIntel?: string;
   linux?: string;
   linuxDeb?: string;
+  /** The oldest systems it runs on, if it says so. */
+  needs?: Needs;
+}
+
+/** "<!-- needs: glibc 2.39, macos 13 -->" in a release's text. What isn't named has no limit. */
+export type Needs = Partial<Record<"glibc" | "macos", string>>;
+export function readNeeds(body: string): Needs {
+  const all = /<!--\s*needs:([^>]*?)-->/i.exec(body)?.[1] ?? "";
+  return Object.fromEntries([...all.matchAll(/(glibc|macos)\s+(\d+(?:\.\d+)*)/gi)].map((m) => [m[1].toLowerCase(), m[2]]));
+}
+/**
+ * Whether this computer's system is new enough for it. "?": an app too old to say what it runs on. Then it isn't installed
+ * by itself, because one that can't start would take the place of one that does.
+ */
+export async function fits(needs: Needs = {}): Promise<boolean | "?"> {
+  const least = desktop?.platform === "linux" ? needs.glibc : desktop?.platform === "darwin" ? needs.macos : undefined;
+  if (!least) return true;
+  const here = await desktop!.system?.().catch(() => "");
+  return here ? compareVersions(here, least) >= 0 : "?";
 }
 
 interface UpdateState {
@@ -71,7 +90,7 @@ interface DesktopOta {
   booted(): void;
   onProgress(cb: (p: number) => void): void;
 }
-const desktop: { platform: string; arch: string; appImage?: boolean; openExternal(url: string): void; update?: DesktopUpdate; ota?: DesktopOta } | undefined = (window as any).NimbusDesktop;
+const desktop: { platform: string; arch: string; appImage?: boolean; /** The Mac's version, or the C library's on Linux. */ system?(): Promise<string>; openExternal(url: string): void; update?: DesktopUpdate; ota?: DesktopOta } | undefined = (window as any).NimbusDesktop;
 desktop?.update?.onProgress((p) => useUpdates.setState({ progress: p }));
 desktop?.ota?.onProgress((p) => useUpdates.setState({ progress: p }));
 
@@ -139,6 +158,7 @@ export async function fetchLatest(): Promise<Release | null> {
     macIntel: find(/x64.*\.dmg$/i) || find(/\.dmg$/i),
     linux: find(/\.AppImage$/i),
     linuxDeb: find(/\.deb$/i),
+    needs: readNeeds(r.body || ""),
   };
 }
 
@@ -164,7 +184,9 @@ export async function checkForUpdates(): Promise<Release | null> {
   useUpdates.setState({ checking: true, error: "" });
   try {
     const latest = await fetchLatest();
-    const available = !!latest && compareVersions(latest.version, APP_VERSION) > 0;
+    const newer = !!latest && compareVersions(latest.version, APP_VERSION) > 0;
+    const available = newer && (await fits(latest.needs)) !== false;
+    if (newer && !available) useUpdates.setState({ error: `${APP_NAME} ${latest.version} needs a newer ${desktop!.platform === "darwin" ? "macOS" : "Linux system"} than this one. The version you have keeps working.` });
     // Skipped a version or two? Show what's new in all of them, so it's clear what updating brings.
     if (latest && available) {
       const changes = await fetchChanges(APP_VERSION).catch(() => [] as Change[]);
@@ -211,7 +233,7 @@ export function updateTitle(u: Pick<UpdateState, "latest" | "ready">) {
  */
 export async function prepareUpdate(r: Release, quiet = false): Promise<string> {
   const st = useUpdates.getState();
-  if (st.ready || st.progress !== null) return "";
+  if (st.ready || st.progress !== null || (await fits(r.needs)) !== true) return "";
   useUpdates.setState({ progress: 0 });
   let failed = "";
   try {
@@ -266,6 +288,10 @@ async function fullUpdate(r: Release): Promise<string> {
     return "Downloading the update… Android will ask you to confirm the install.";
   }
   if (desktop) {
+    if ((await fits(r.needs)) !== true) {
+      desktop.openExternal(r.page);
+      return desktop.platform === "darwin" ? `Opened the release page. This version needs macOS ${r.needs!.macos} or newer.` : "Opened the release page. This version needs a newer Linux, like Ubuntu 24.04.";
+    }
     const url = desktop.platform === "darwin" ? (desktop.arch === "arm64" ? r.macArm || r.macIntel : r.macIntel || r.macArm) : desktop.platform === "win32" ? r.windows : desktop.platform === "linux" ? (desktop.appImage ? r.linux : r.linuxDeb || r.linux) : undefined;
     desktop.openExternal(url || r.page);
     return url ? "Downloading the installer in your browser. Run it to update." : "Opened the release page.";

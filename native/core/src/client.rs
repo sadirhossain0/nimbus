@@ -22,6 +22,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 mod albums;
 mod backup;
 mod camera;
+mod carry;
+pub use carry::{carried, take, unlock, wanted, Earlier, ALSO};
 mod chats;
 pub use frames::{Film, Look, Looks};
 pub use chats::{Copied, Placer, Turn};
@@ -177,9 +179,18 @@ struct Saved {
     /// This account's own, while a copy of another library is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     before: Option<Channel>,
+    /// A key of the person's own, which the sign-in was made with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    api: Option<Key>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+struct Key {
+    id: i32,
+    hash: String,
 }
 
 pub struct Client {
+    own: Option<Key>,
     tg: Telegram,
     app: App,
     signed_in: AtomicBool,
@@ -241,7 +252,10 @@ impl Client {
         let saved = saved.filter(|s| !s.is_empty()).map(|s| serde_json::from_str::<Saved>(s).map_err(|_| other("The saved sign-in isn't readable."))).transpose()?;
         let data = saved.as_ref().map(|s| session::import(&s.session).map_err(other)).transpose()?;
         let signed_in = data.is_some();
-        let c = Self::over(app, Telegram::new(app, api, data.unwrap_or_default()), cache);
+        let own = saved.as_ref().and_then(|s| s.api.clone());
+        let api = match own.clone() { Some(k) => Api { id: k.id, hash: k.hash, ..api }, None => api };
+        let mut c = Self::over(app, Telegram::new(app, api, data.unwrap_or_default()), cache);
+        c.own = own;
         c.signed_in.store(signed_in, Relaxed);
         *lock(&c.before) = saved.as_ref().and_then(|s| s.before.clone());
         if let Some(channel) = saved.and_then(|s| s.channel) {
@@ -291,7 +305,7 @@ impl Client {
         let mirror = Mutex::new(library_copy::Mirror::at(home.join("library-copy.json")));
         let second = Mutex::new(second::Second::at(home.join("second-copy.json")));
         let chats = Mutex::new(chats::Chats::at(home.join("chat-copies.json")));
-        Client { news: Default::default(), shared: Default::default(), spaces: Mutex::new(spaces::Spaces::at(home.join("spaces.json"))), links: Mutex::new(links::Links::new(Arc::new(links::Web))), chats, smart: Mutex::new(smart::Smart::at(home.join("smart"))), grouping: Mutex::default(), takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), checked: AtomicU64::new(0), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
+        Client { own: None, news: Default::default(), shared: Default::default(), spaces: Mutex::new(spaces::Spaces::at(home.join("spaces.json"))), links: Mutex::new(links::Links::new(Arc::new(links::Web))), chats, smart: Mutex::new(smart::Smart::at(home.join("smart"))), grouping: Mutex::default(), takeout: Mutex::default(), second, before: Mutex::default(), mirror, drive: Mutex::new(drive::Drive::at(home.join("drive.json"))), camera: Mutex::new(camera::Camera::at(&home.join("backup"))), whose: Mutex::default(), changes: AtomicU64::new(0), offline, backups, fresh: AtomicBool::new(false), checked: AtomicU64::new(0), tg, app, cache: cache.into(), known: AtomicBool::new(false), unfinished: Mutex::default(), pictures: tokio::sync::Semaphore::new(6), fetching: Mutex::default(), easel: Mutex::default(), desk: Default::default(), archive: Mutex::default(), turning: Default::default(), streams: Mutex::default(), vault: Mutex::default(), signed_in: AtomicBool::new(false), channel: Mutex::default(), sent: Mutex::default(), items: Mutex::default(), since: Mutex::default(), editing: Default::default(), library: Mutex::default() }
     }
 
     #[doc(hidden)]
@@ -305,7 +319,7 @@ impl Client {
 
     fn saved(&self) -> Res<String> {
         let session = self.tg.session().ok_or_else(|| other("The sign-in isn't complete."))?;
-        Ok(json!(Saved { session, channel: lock(&self.channel).clone(), before: lock(&self.before).clone() }).to_string())
+        Ok(json!(Saved { session, channel: lock(&self.channel).clone(), before: lock(&self.before).clone(), api: self.own.clone() }).to_string())
     }
 
     // ---- sign-in -----------------------------------------------------------------------------
@@ -355,7 +369,10 @@ impl Client {
         }
         // As the current app writes it, so both know a copy of the library as this account's.
         *lock(&self.whose) = lock(&self.channel).as_ref().map(|c| if c.id == crate::telegram::SAVED { format!("telegram:{}:saved", account.id) } else { format!("telegram:{}:channel-{}", account.id, c.id) });
-        Ok(json!({ "account": account, "saved": self.saved()? }))
+        let saved = self.saved()?;
+        // The app keeps it from here on.
+        let _ = carried();
+        Ok(json!({ "account": account, "saved": saved }))
     }
 
     pub async fn sign_out(&self) -> Res<Value> {

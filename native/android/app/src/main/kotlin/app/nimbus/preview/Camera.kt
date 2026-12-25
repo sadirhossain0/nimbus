@@ -279,9 +279,9 @@ object CameraBackup {
     }
     private suspend fun open(app: Application): Boolean {
         val keep = Keep(app)
-        val saved = keep.signIn ?: return false
         return runCatching {
             Engine.ask("settings", "at" to File(app.filesDir, "settings.json").path)
+            val saved = keep.signIn ?: keep.takeOver(app.cacheDir.path) ?: return false
             val a = Engine.ask("start", "app" to "nimbus", "device" to device(), "saved" to saved, "cache" to app.cacheDir.path, "demo" to false) as JSONObject
             if (!a.getBoolean("signedIn")) return false
             look(app)

@@ -76,14 +76,27 @@ public sealed class StreamReel : Reel
         player.PlaybackSession.BufferingEnded += (_, _) => Tell(() => Filling?.Invoke(false));
         player.VideoFrameAvailable += (_, _) => Take();
     }
-    public override double Long => player.PlaybackSession.NaturalDuration is { TotalDays: < 30 } d ? d.TotalSeconds : 0;
-    public override double At { get => player.PlaybackSession.Position.TotalSeconds; set => player.PlaybackSession.Position = TimeSpan.FromSeconds(value); }
-    public override double Loud { set => player.Volume = value; }
-    public override double Speed { set => player.PlaybackSession.PlaybackRate = value; }
+    /// <summary>Windows can stop its player at any moment, and then it answers nothing any more: that's a film that can't be played, not the end of the app.</summary>
+    private T Ask<T>(Func<T> what, T last)
+    {
+        if (closed) return last;
+        try { var a = what(); lost = 0; return a; }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or ObjectDisposedException or InvalidCastException or OperationCanceledException)
+        {
+            if (++lost == 4) draws.InvokeAsync(() => { if (!closed) Failed?.Invoke(); });
+            return last;
+        }
+    }
+    private int lost;
+    private double length, at;
+    public override double Long => length = Ask(() => player.PlaybackSession.NaturalDuration is { TotalDays: < 30 } d ? d.TotalSeconds : 0, length);
+    public override double At { get => at = Ask(() => player.PlaybackSession.Position.TotalSeconds, at); set => Ask(() => player.PlaybackSession.Position = TimeSpan.FromSeconds(value), default); }
+    public override double Loud { set => Ask(() => player.Volume = value, 0); }
+    public override double Speed { set => Ask(() => player.PlaybackSession.PlaybackRate = value, 0); }
     public override bool Seen => true;
     public override ImageSource? Picture => picture;
     public override void Open(string url) => player.Source = MediaSource.CreateFromUri(new Uri(url));
-    public override void Run(bool on) { if (on) player.Play(); else player.Pause(); }
+    public override void Run(bool on) => Ask(() => { if (on) player.Play(); else player.Pause(); return on; }, on);
     public override void Close()
     {
         closed = true;

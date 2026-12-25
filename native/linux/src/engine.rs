@@ -78,3 +78,19 @@ impl Likes {
         let _ = std::fs::create_dir_all(self.1.parent().unwrap()).and_then(|()| std::fs::write(&self.1, self.0.to_data().as_str()));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the real Electron kept (native/smoke/earlier), read by the app's own code. Run where the apps are built.
+    #[test]
+    #[ignore]
+    fn takes_over() {
+        let at = std::env::temp_dir().join(format!("nimbus-smoke-{}", std::process::id()));
+        now(json!({ "call": "settings", "at": at.join("settings.json") })).ok().expect("settings");
+        let saved = now(json!({ "call": "carryOver", "app": "nimbus", "earlier": crate::earlier::find("Nimbus"), "cache": at.join("cache") })).ok().expect("an answer");
+        assert!(saved.as_str().is_some_and(|s| s.contains("Nimbus Cloud")), "the earlier app's sign-in couldn't be opened");
+        assert_eq!(now(json!({ "call": "settings" })).ok().expect("settings")["theme"], "light");
+    }
+}

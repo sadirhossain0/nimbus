@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld("NimbusDesktop", {
   inset: process.argv.includes("--nimbus-inset"),
   // Linux: running as an AppImage (updates come as an AppImage), else installed from the .deb.
   appImage: process.argv.includes("--nimbus-appimage"),
+  // What an update has to run on: the Mac's version, or the C library's on Linux.
+  system: () => ipcRenderer.invoke("system"),
   openExternal: (url) => ipcRenderer.send("open-external", String(url)),
   // The Telegram login, encrypted by the system's key store (main.js: secureIpc). Synchronous.
   secure: {

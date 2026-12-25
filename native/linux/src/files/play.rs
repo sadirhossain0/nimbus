@@ -232,7 +232,11 @@ impl Film {
             self.small.words.set_label(&said);
         }
         self.small.words.set_visible(!said.is_empty() && !self.small.tools.reveals_child());
-        if d.on.get() && !d.waiting() && self.used.get().elapsed() > Duration::from_secs(3) && !self.fast.is_active() && !self.subs.is_active() && !self.loud.is_active() {
+        // Closing a menu isn't leaving: the buttons stay a moment longer.
+        if self.fast.is_active() || self.subs.is_active() || self.loud.is_active() {
+            self.used.set(Instant::now());
+        }
+        if d.on.get() && !d.waiting() && self.used.get().elapsed() > Duration::from_secs(3) {
             self.bars(false);
         }
         if d.on.get() && self.kept.get().elapsed() > Duration::from_secs(5) {
@@ -640,6 +644,11 @@ impl Ui {
             }
         });
         v.all.add_controller(motion);
+        // So does a click, also where a button was that's gone.
+        let any = gtk::GestureClick::builder().propagation_phase(gtk::PropagationPhase::Capture).build();
+        let ui = Rc::downgrade(self);
+        any.connect_pressed(move |_, _, _, _| if let Some(ui) = ui.upgrade() { ui.files.film.used() });
+        v.all.add_controller(any);
         let click = gtk::GestureClick::new();
         let ui = Rc::downgrade(self);
         click.connect_pressed(move |_, n, _, _| if let Some(ui) = ui.upgrade() {

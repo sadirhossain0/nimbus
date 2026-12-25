@@ -288,10 +288,20 @@ final class Model: ObservableObject {
     }
 
     func start() async {
-        let saved = demo ? nil : await Task.detached { Keep.read() }.value
+        var saved = demo ? nil : await Task.detached { Keep.read() }.value
+        if saved == nil, !demo { await guarded { saved = try await self.takeOver() } }
         // An unreadable saved sign-in shouldn't stop a new one.
         if await !begin(saved), saved != nil { _ = await begin(nil) }
         if step == .loading { step = .phone }
+    }
+
+    /// The sign-in, settings and the rest of the app this one replaces.
+    private func takeOver() async throws -> String? {
+        guard try await Engine.ask("carryOver", ["app": "nimbus"]) as? Bool == true else { return nil }
+        guard let earlier = await Task.detached(operation: { Earlier.find("Nimbus") }).value else { return nil }
+        let s = try await Engine.ask("carryOver", ["app": "nimbus", "earlier": earlier, "cache": Self.cache.path]) as? String
+        await wearAgain()
+        return s
     }
 
     private func begin(_ saved: String?) async -> Bool {

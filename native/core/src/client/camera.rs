@@ -8,6 +8,7 @@ use std::time::Instant;
 
 /// What the files are called where a path is needed. Such an upload goes on by itself.
 const PATH: &str = "camera:";
+const BEFORE: &str = "camera-before.json";
 pub const FOLDER: &str = "/Camera backup";
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -65,6 +66,8 @@ pub struct Camera {
     run: Option<Run>,
     todo: HashMap<i64, Todo>,
     done: Option<Done>,
+    /// What the earlier app had stored, by its number alone: only until each was seen once.
+    before: Option<HashSet<i64>>,
     /// When `done` was last written.
     written: Option<Instant>,
     stored: u64,
@@ -73,7 +76,7 @@ impl Camera {
     pub fn at(folder: &Path) -> Camera {
         let at = folder.join("camera.json");
         let chosen = std::fs::read(&at).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        Camera { at, chosen, now: Now::default(), run: None, todo: HashMap::new(), done: None, written: None, stored: 0 }
+        Camera { at, chosen, now: Now::default(), run: None, todo: HashMap::new(), done: None, before: None, written: None, stored: 0 }
     }
     fn write(&self) -> std::io::Result<()> {
         private_folder(self.at.parent().unwrap_or(Path::new("")))?;
@@ -95,7 +98,15 @@ impl Camera {
         self.written = Some(Instant::now());
     }
     fn is_done(&mut self, s: &Shot) -> bool {
-        self.done().get(&s.id) == Some(&(s.size, s.taken))
+        if self.done().get(&s.id) == Some(&(s.size, s.taken)) {
+            return true;
+        }
+        let at = self.at.with_file_name(BEFORE);
+        let known = self.before.get_or_insert_with(|| std::fs::read(at).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()).remove(&s.id);
+        if known {
+            self.done().insert(s.id, (s.size, s.taken));
+        }
+        known
     }
     fn halt(&mut self) {
         self.now.stop = true;
@@ -148,6 +159,17 @@ impl<'a> There<'a> {
 }
 fn month_folder(folder: &str, s: &Shot) -> String {
     meta::norm_path(&format!("{folder}/{}", s.month))
+}
+
+/// Camera backup goes on where the earlier app was. `c` is how that one wrote it.
+pub(super) fn from_before(folder: &Path, c: &Value) -> std::io::Result<()> {
+    let on = |k: &str, or: bool| c[k].as_bool().unwrap_or(or);
+    let mut kept = Backup::new("camera".into(), PathBuf::new(), c["cloud"].as_str().map(meta::norm_path).filter(|f| f != "/").unwrap_or_else(|| FOLDER.into()));
+    (kept.paused, kept.added) = (on("paused", false), c["added"].as_i64().filter(|a| *a > 0).unwrap_or(kept.added));
+    let new = Camera { chosen: Chosen { on: true, videos: on("videos", true), screenshots: on("screenshots", false), wifi_only: on("wifiOnly", true), from: c["from"].as_i64().unwrap_or(0), kept }, ..Camera::at(folder) };
+    new.write()?;
+    let done: Vec<i64> = c["done"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
+    std::fs::write(folder.join(BEFORE), json!(done).to_string())
 }
 
 impl Client {
@@ -353,8 +375,9 @@ impl Client {
     pub(super) fn forget_camera(&self) {
         let mut c = lock(&self.camera);
         c.halt();
-        let _ = std::fs::remove_file(c.done_at());
-        let _ = std::fs::remove_file(&c.at);
+        for f in [c.done_at(), c.at.with_file_name(BEFORE), c.at.clone()] {
+            let _ = std::fs::remove_file(f);
+        }
         *c = Camera::at(c.at.parent().unwrap_or(Path::new("")));
     }
     pub(super) fn is_camera(&self, path: &Path) -> bool {

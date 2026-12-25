@@ -35,9 +35,10 @@ export function splitNotes(md: string, app: string): NoteSection[] {
 
 /** What a GitHub release says about its own version: its section if it holds several, without the commit list. */
 export function releaseText(body: string, app: string, version: string): string {
-  const own = splitNotes(body || "", app).find((s) => s.version === version);
+  body = (body || "").replace(/<!--[\s\S]*?-->/g, ""); // notes to the apps, not to people (updates.ts: needs)
+  const own = splitNotes(body, app).find((s) => s.version === version);
   if (own) return own.text;
-  return (body || "").replace(/\r/g, "").split(/\n(?=#+ What's Changed|\*\*Full Changelog\*\*)/)[0].trim();
+  return body.replace(/\r/g, "").split(/\n(?=#+ What's Changed|\*\*Full Changelog\*\*)/)[0].trim();
 }
 
 export interface Inline {

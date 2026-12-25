@@ -64,6 +64,20 @@ export function writeSecret(name: string, value: string) {
   else localStorage.setItem(name, value);
 }
 
+/**
+ * Only into the protected store: false when there is none, and then it's kept nowhere. `beside`: a
+ * secret that has to be readable first. The desktop app keeps all in one file, and starts a new one
+ * when it can't read it, which would lose the other.
+ */
+export function writeProtected(name: string, value: string, beside: string): boolean {
+  try {
+    const s = secure();
+    return !!s && s.get(beside) !== null && s.set(name, value);
+  } catch {
+    return false;
+  }
+}
+
 export function removeSecret(name: string) {
   localStorage.removeItem(name);
   try {

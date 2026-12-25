@@ -167,6 +167,14 @@ impl Ui {
         let ui = self.clone();
         glib::spawn_future_local(async move {
             let saved = if ui.demo { None } else { gio::spawn_blocking(keep::read).await.ok().flatten() };
+            let saved = match saved {
+                None if !ui.demo => ui.take_over().await.unwrap_or_else(|p| {
+                    ui.show_step(Step::Phone, None);
+                    ui.trouble(p);
+                    None
+                }),
+                s => s,
+            };
             let had = saved.is_some();
             let mut r = ui.begin(saved).await;
             if r.is_err() && had {
@@ -182,6 +190,20 @@ impl Ui {
                 }
             }
         });
+    }
+
+    /// The sign-in, settings and the rest of the app this one replaces.
+    async fn take_over(&self) -> Result<Option<String>, Problem> {
+        if ask(json!({ "call": "carryOver", "app": "nimbus" })).await? != true {
+            return Ok(None);
+        }
+        let earlier = gio::spawn_blocking(|| crate::earlier::find("Nimbus")).await.unwrap_or_default();
+        if earlier.is_null() {
+            return Ok(None);
+        }
+        let s = ask(json!({ "call": "carryOver", "app": "nimbus", "earlier": earlier, "cache": cache() })).await?;
+        crate::about::wear_again();
+        Ok(s.as_str().map(Into::into))
     }
 
     /// Whether someone is signed in, and whether there's a file list from last time.
