@@ -21,7 +21,7 @@
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
 
     <application
-        android:label="Nimbus Preview"
+        android:label="${label}"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/AppTheme"
         android:networkSecurityConfig="@xml/network"
@@ -34,10 +34,6 @@
             android:supportsPictureInPicture="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <!-- "Share" in other apps: uploads to Nimbus -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -46,8 +42,18 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
-        <!-- On the home screen -->
-        <receiver android:name=".Widget" android:exported="false" android:label="Nimbus Preview">
+        <!-- What people open: the name it has in the app this one replaces, so its place on the home screen stays. -->
+        <activity-alias
+            android:name="app.nimbus.cloud.MainActivity"
+            android:targetActivity=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <!-- On the home screen: also by its earlier name, or the ones people placed would go -->
+        <receiver android:name="app.nimbus.cloud.NimbusWidget" android:exported="false" android:label="${label}">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
         </receiver>

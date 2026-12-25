@@ -106,10 +106,14 @@ The current app writes a note beside its sign-in, in the system's protected stor
 Before the switch:
 
 - The version that writes the note has to be out for a while first. Without a note, someone who keeps files in Saved Messages would start in a new, empty channel.
-- Android's part has to be tried by installing over the current app on the emulator. It needs the same package name and signing key.
+- Windows, Mac and Linux need the same: a build with the current app's name and place, tried over it.
+- An Android release needs engines for x86_64 too (and x86 for Nimbus TV): the current app runs on those.
+- On a computer the earlier app's downloads stay on the disk. Something has to clear them.
 - KWallet isn't tried yet. If the password can't be read there, the person signs in once more.
 - The first release with the native apps needs the line `<!-- needs: glibc 2.39, macos 13 -->` in its text. The current app reads it (`src/core/updates.ts`) and doesn't offer that version to an older Linux or Mac, where it couldn't start. The app that reads the line also has to be out for a while first.
 - An AppImage of the current app that's left on the disk can still be opened beside the new one, with the same sign-in.
+
+On Android, `-PinPlace=1.13.0` builds that version of the current app: the same package name, signing key, name on the home screen and placed widgets, and Android 7 as the oldest. The engine in it needs `NIMBUS_RELEASE=1`. `android/in-place.mjs` installs it over the current app on an emulator in the checks. Once the sign-in works, the next start clears what the earlier app left. Never put such a build in a release before the switch: the current app installs any APK it finds in the newest one.
 
 `smoke/earlier` keeps a made-up sign-in with the Electron the current app uses, and the checks open it with each app's own code.
 

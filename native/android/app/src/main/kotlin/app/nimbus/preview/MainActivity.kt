@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val film = model.films.deck ?: return
-        if (film.on) runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational((film.shape.coerceIn(.45f, 2.3f) * 1000).toInt(), 1000)).build()) }
+        if (film.on) runCatching { if (Build.VERSION.SDK_INT >= 26) enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational((film.shape.coerceIn(.45f, 2.3f) * 1000).toInt(), 1000)).build()) }
     }
     override fun onPictureInPictureModeChanged(on: Boolean, c: Configuration) { super.onPictureInPictureModeChanged(on, c); tiny = on }
     override fun onStop() { super.onStop(); model.films.away = true; model.films.deck?.player?.pause(); model.away(true); Going.screen(this, false) }

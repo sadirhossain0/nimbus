@@ -25,7 +25,7 @@ down() { for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do P=$(where "$1"); [ -n "$P" ] &&
 
 adb install -r "$1" >/dev/null
 adb logcat -c || true
-adb shell am start -W -n "$ID/app.nimbus.preview.MainActivity" --ez demo true
+adb shell am start -W -n "$ID/app.nimbus.cloud.MainActivity" --ez demo true
 see "Sign in to Nimbus"; shot 1-sign-in
 tap "Use a QR code"; see "QR code"; shot 1b-qr; tap "Use a phone number"
 tap "Phone number"; adb shell input text "+15550100"; adb shell input keyevent ENTER
@@ -75,7 +75,7 @@ see "This archive needs a password"; tap 'Password"'; adb shell input text red; 
 tap 'Password"'; adb shell input text blue; sleep 1; tap 'Open"'; see "Page 1"; sleep 2; shot 8i-unlocked
 # The first page once more, in the dark.
 adb shell cmd uimode night yes; adb shell am force-stop "$ID"
-adb shell am start -W -n "$ID/app.nimbus.preview.MainActivity" --ez demo true
+adb shell am start -W -n "$ID/app.nimbus.cloud.MainActivity" --ez demo true
 see "Sign in to Nimbus"; tap "Phone number"; adb shell input text "+15550100"; adb shell input keyevent ENTER
 see "Enter the code"; tap "Code"; adb shell input text 12345; adb shell input keyevent ENTER
 see "Camera"; shot 9-home-dark
@@ -161,7 +161,7 @@ for _ in 1 2 3 4 5; do adb shell input keyevent DEL; done; adb shell input text 
 tap "Home"; tap "Menu"; tap "Settings"; down "PIN, app lock"; see "The PIN protects"; tap "Set a PIN"; see "Choose a PIN"; adb shell input text 2580; adb shell input keyevent ENTER; sleep 1; adb shell input text 2580; adb shell input keyevent ENTER; see "Change"; shot 57-protection
 pin() { for d in 2 5 8 0; do tap "$d\""; done; }
 tap "Ask for the PIN when"; see "Enter your PIN"; pin; shot 58-pin; tap 'OK"'; sleep 1
-adb shell am force-stop "$ID"; adb shell am start -W -n "$ID/app.nimbus.preview.MainActivity" --ez demo true
+adb shell am force-stop "$ID"; adb shell am start -W -n "$ID/app.nimbus.cloud.MainActivity" --ez demo true
 see "Sign in to Nimbus"; tap "Phone number"; adb shell input text "+15550100"; adb shell input keyevent ENTER
 see "Enter the code"; tap "Code"; adb shell input text 12345; adb shell input keyevent ENTER
 see "Nimbus is locked"; shot 59-locked; tap '1"'; tap '1"'; tap '1"'; tap '1"'; tap 'Unlock"'; sleep 2; shot 60-wrong-pin; pin; tap 'Unlock"'; see "Camera"
@@ -191,7 +191,7 @@ adb shell input swipe 150 500 150 100 300; sleep 1; shot 66-camera-options; tap 
 [ -z "$(adb shell ls /sdcard/DCIM/Camera | grep png)" ] || fail "the photos are still on the phone"
 adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; see "Camera backup"; shot 70-home-camera
 # What the widget's buttons do.
-open_at() { adb shell am start -n "$ID/app.nimbus.preview.MainActivity" --es open "$1" >/dev/null; }
+open_at() { adb shell am start -n "$ID/app.nimbus.cloud.MainActivity" --es open "$1" >/dev/null; }
 open_at search; see "Close search"; open_at photos; sleep 1; [ -z "$(where "Close search")" ] || fail "still searching"; see "Photos"; shot 71-widget-photos
 # Google Photos, a copy on a second account, and the settings kept in Telegram.
 tap "Home"; tap "Menu"; tap "Settings"; see "Appearance"; down "Copies and import"; see "Set up a copy"; shot 72-copies

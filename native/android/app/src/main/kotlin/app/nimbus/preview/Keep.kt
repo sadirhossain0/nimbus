@@ -6,6 +6,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import app.nimbus.core.Engine
 import org.json.JSONObject
+import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -51,6 +52,14 @@ class Keep(private val context: Context) {
     suspend fun takeOver(cache: String): String? {
         if (Engine.ask("carryOver", "app" to "nimbus") != true) return null
         return Engine.ask("carryOver", "app" to "nimbus", "earlier" to (earlier("nimbus") ?: return null), "cache" to cache) as? String
+    }
+
+    /** What the earlier app left, its downloads too, once this one has all it takes from there. A later start, so nothing's lost if the first one stopped. */
+    suspend fun clearEarlier() {
+        val left = listOf(File(context.dataDir, "app_webview"), File(context.filesDir, "screens-update")).filter(File::exists)
+        if (left.isEmpty() || Engine.ask("carryOver", "app" to "nimbus") == true) return
+        left.forEach(File::deleteRecursively)
+        context.getSharedPreferences("nimbus_secure", Context.MODE_PRIVATE).edit().clear().apply()
     }
 
     private companion object {
