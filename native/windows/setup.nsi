@@ -111,7 +111,7 @@ Section
     ; It ends every program that runs from the folder, so it's started from another one, or it would end itself.
     InitPluginsDir
     CopyFiles /SILENT "$Old\Uninstall ${NAME}.exe" "$PLUGINSDIR\earlier.exe"
-    ExecWait '"$PLUGINSDIR\earlier.exe" /S /KEEP_APP_DATA --updated /currentuser _?=$Old' $R4
+    ExecWait '"$PLUGINSDIR\earlier.exe" /S /KEEP_APP_DATA --updated /currentuser --keep-shortcuts _?=$Old' $R4
     ${If} ${FileExists} "$Old\resources\app.asar"
       SetErrorLevel 2
       Abort "The earlier ${NAME} couldn't be removed."
