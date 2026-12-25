@@ -155,6 +155,7 @@ pub fn style() {
     }
     css += "progressbar.tint-8a8f98 progress { background: #8a8f98; }";
     css += crate::moves::CSS;
+    css += crate::welcome::CSS;
     css += &crate::moves::after();
     let p = gtk::CssProvider::new();
     p.load_from_string(&css);

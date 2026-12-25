@@ -3,6 +3,7 @@ use crate::logo;
 use crate::engine::{ask, cache, keep, simple, text, Problem};
 use crate::files::Files;
 use crate::items;
+use crate::welcome::{self, Welcome};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use serde_json::json;
@@ -22,10 +23,13 @@ pub struct Ui {
     pub pages: gtk::Stack,
     pub gate: crate::lock::Gate,
     form: gtk::ListBox,
-    form_page: adw::StatusPage,
+    welcome: Welcome,
+    /// What's typed and sent, or the code to scan.
+    typing: welcome::Fold,
+    scanning: welcome::Fold,
     plain: adw::EntryRow,
     secret: adw::PasswordEntryRow,
-    next: gtk::Button,
+    next: welcome::Send,
     other: gtk::Button,
     step: Cell<Step>,
     pub files: Files,
@@ -78,22 +82,22 @@ impl Ui {
         let form = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).build();
         form.append(&plain);
         form.append(&secret);
-        let next = gtk::Button::builder().css_classes(["suggested-action", "pill"]).halign(gtk::Align::Center).build();
+        let next = welcome::Send::new();
         let other = gtk::Button::builder().css_classes(["flat"]).halign(gtk::Align::Center).build();
-        let column = gtk::Box::new(gtk::Orientation::Vertical, 18);
         let (code, dots) = qr_code();
-        for w in [code.upcast_ref::<gtk::Widget>(), form.upcast_ref(), next.upcast_ref(), other.upcast_ref()] {
-            column.append(w);
-        }
-        let form_page = adw::StatusPage::builder().child(&adw::Clamp::builder().maximum_size(420).child(&column).build()).build();
+        code.set_margin_top(18);
+        let fields = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(18).margin_top(6).build();
+        fields.append(&form);
+        fields.append(&next.button);
+        let (typing, scanning) = (welcome::Fold::new(&fields), welcome::Fold::new(&code));
+        other.set_margin_top(12);
         // The app's own icon, from the program itself: this version isn't installed anywhere the system would find it.
-        form_page.set_paintable(logo::picture(logo::dark()).as_ref());
-        let sign_in = adw::ToolbarView::builder().content(&form_page).build();
+        let welcome = Welcome::new(logo::picture(logo::dark()), &[typing.0.upcast_ref(), scanning.0.upcast_ref(), other.upcast_ref()]);
+        let sign_in = adw::ToolbarView::builder().content(&welcome.all).build();
         sign_in.add_top_bar(&adw::HeaderBar::builder().show_title(false).build());
 
         let files = Files::new();
-        let pages = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).build();
-        pages.add_named(&spinner(), Some("loading"));
+        let pages = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).transition_duration(260).build();
         pages.add_named(&sign_in, Some("sign-in"));
         let gate = crate::lock::Gate::new();
         pages.add_named(&gate.all, Some("locked"));
@@ -101,8 +105,8 @@ impl Ui {
         let window = adw::ApplicationWindow::builder().application(app).title(crate::engine::NAME).default_width(1080).default_height(720).width_request(360).height_request(300).content(&pages).build();
         files.fold_when_narrow(&window);
 
-        let ui = Rc::new(Ui { window, pages, gate, form, form_page, plain, secret, next, other, step: Cell::new(Step::Phone), files, demo, newer: RefCell::default(), fetched: RefCell::default(), code, dots, scan: Cell::new(0), told_keyring: Cell::new(false), telling: Rc::default(), desk: Default::default() });
-        ui.on(&ui.next, |ui| ui.submit());
+        let ui = Rc::new(Ui { window, pages, gate, form, welcome, typing, scanning, plain, secret, next, other, step: Cell::new(Step::Phone), files, demo, newer: RefCell::default(), fetched: RefCell::default(), code, dots, scan: Cell::new(0), told_keyring: Cell::new(false), telling: Rc::default(), desk: Default::default() });
+        ui.on(&ui.next.button, |ui| ui.submit());
         ui.on(&ui.other, |ui| ui.show_step(if ui.step.get() == Step::Phone { Step::Qr } else { Step::Phone }, None));
         let weak = Rc::downgrade(&ui);
         ui.plain.connect_entry_activated(move |_| if let Some(ui) = weak.upgrade() { ui.submit() });
@@ -118,7 +122,7 @@ impl Ui {
         let me = Rc::downgrade(&ui);
         adw::StyleManager::default().connect_dark_notify(move |_| if let Some(ui) = me.upgrade() {
             logo::wear(&ui.window, logo::dark());
-            ui.form_page.set_paintable(logo::picture(logo::dark()).as_ref());
+            ui.welcome.wear(logo::picture(logo::dark()));
             ui.relogo();
         });
         ui
@@ -163,7 +167,7 @@ impl Ui {
     }
 
     pub fn start(self: &Rc<Self>) {
-        self.pages.set_visible_child_name("loading");
+        self.welcome.wait();
         let ui = self.clone();
         glib::spawn_future_local(async move {
             let saved = if ui.demo { None } else { gio::spawn_blocking(keep::read).await.ok().flatten() };
@@ -215,6 +219,7 @@ impl Ui {
 
     pub fn enter(self: &Rc<Self>, known: bool) {
         self.pages.set_visible_child_name("files");
+        welcome::enter(&self.files.all, &self.welcome.all);
         self.open_library(known);
         self.opened();
     }
@@ -253,13 +258,11 @@ impl Ui {
             Step::Code => ("Enter the code", "Telegram sent a code to your Telegram app.".into(), "Code"),
             Step::Password => ("Enter your password", format!("Your account has two-step verification.{}", hint.map(|h| format!(" Hint: {h}")).unwrap_or_default()), ""),
         };
-        self.form_page.set_title(title);
-        self.form_page.set_description(Some(&glib::markup_escape_text(&about)));
-        self.next.set_label(if step == Step::Phone { "Next" } else { "Sign in" });
+        self.welcome.say(title, &about);
+        self.next.say(if matches!(step, Step::Phone | Step::Qr) { "Next" } else { "Sign in" });
         self.other.set_label(match step { Step::Phone => "Use a QR code", Step::Qr => "Use a phone number", _ => "Use another number" });
-        self.form.set_visible(step != Step::Qr);
-        self.next.set_visible(step != Step::Qr);
-        self.code.set_visible(step == Step::Qr);
+        self.typing.open(step != Step::Qr);
+        self.scanning.open(step == Step::Qr);
         self.scan.set(self.scan.get() + 1);
         if step == Step::Qr {
             self.dots.borrow_mut().clear();
@@ -319,7 +322,7 @@ impl Ui {
     fn submit(self: &Rc<Self>) {
         let step = self.step.get();
         let value = if step == Step::Password { self.secret.text() } else { self.plain.text() };
-        if step == Step::Qr || value.trim().is_empty() || !self.next.is_sensitive() {
+        if step == Step::Qr || value.trim().is_empty() || !self.other.is_sensitive() {
             return;
         }
         let request = match step {
@@ -341,14 +344,9 @@ impl Ui {
     }
 
     fn busy(&self, on: bool) {
-        self.next.set_sensitive(!on);
+        self.next.busy(on);
         self.other.set_sensitive(!on);
         self.form.set_sensitive(!on);
-        if on {
-            self.next.set_label("One moment…");
-        } else {
-            self.next.set_label(if self.step.get() == Step::Phone { "Next" } else { "Sign in" });
-        }
     }
 
     pub fn confirm_sign_out(self: &Rc<Self>) {
@@ -362,7 +360,8 @@ impl Ui {
         let ui = self.clone();
         d.connect_response(Some("out"), move |_, _| {
             let ui = ui.clone();
-            ui.pages.set_visible_child_name("loading");
+            ui.welcome.wait();
+            ui.pages.set_visible_child_name("sign-in");
             glib::spawn_future_local(async move {
                 let _ = simple("signOut").await;
                 ui.signed_out();

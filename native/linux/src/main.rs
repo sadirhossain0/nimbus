@@ -11,6 +11,7 @@ mod items;
 mod moves;
 mod lock;
 mod logo;
+mod welcome;
 mod window;
 
 use adw::prelude::*;
