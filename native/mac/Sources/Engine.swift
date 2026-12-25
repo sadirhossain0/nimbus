@@ -45,10 +45,17 @@ enum Engine {
     }
 }
 
+/// Made to take the current app's place, or a Preview that runs beside it (build.sh). Its folders are never the current app's.
+enum Me {
+    static let inPlace = Bundle.main.bundleIdentifier == "app.nimbus.desktop"
+    static let id = inPlace ? "app.nimbus.cloud" : "app.nimbus.cloud.preview"
+    static let name = inPlace ? "Nimbus" : "Nimbus Preview"
+}
+
 /// The sign-in, in the Mac's Keychain.
 enum Keep {
     private static let item: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.nimbus.cloud.preview", kSecAttrAccount as String: "sign-in",
+        kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Me.id, kSecAttrAccount as String: "sign-in",
     ]
 
     static func read() -> String? {

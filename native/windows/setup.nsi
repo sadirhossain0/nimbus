@@ -32,6 +32,10 @@ VIAddVersionKey "LegalCopyright" "Nimbus"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+!ifdef OLD
+Var Old
+Var All
+!endif
 Var Updated
 Var Again
 Function .onInit
@@ -46,6 +50,24 @@ Function .onInit
   ${IfNot} ${Errors}
     StrCpy $Again 1
   ${EndIf}
+!ifdef OLD
+  ; The app this one replaces: in its folder, unless someone chose another one.
+  ReadRegStr $Old HKCU "Software\${OLD}" "InstallLocation"
+  ${IfNot} ${FileExists} "$Old\Uninstall ${NAME}.exe"
+    StrCpy $Old ""
+  ${EndIf}
+  ${If} $Old != ""
+  ${AndIf} $INSTDIR == "$LOCALAPPDATA\Programs\${NAME}"
+    StrCpy $INSTDIR $Old
+  ${EndIf}
+  ; Or installed for everyone on this computer.
+  SetRegView 64
+  ReadRegStr $All HKLM "Software\${OLD}" "InstallLocation"
+  SetRegView lastused
+  ${IfNot} ${FileExists} "$All\Uninstall ${NAME}.exe"
+    StrCpy $All ""
+  ${EndIf}
+!endif
   ClearErrors
 FunctionEnd
 
@@ -83,6 +105,42 @@ FunctionEnd
 
 Section
   Call Closed
+!ifdef OLD
+  ${If} $Old != ""
+    ; Its own uninstaller, as its updates run it: what the app kept stays, and so do the shortcuts.
+    ; It ends every program that runs from the folder, so it's started from another one, or it would end itself.
+    InitPluginsDir
+    CopyFiles /SILENT "$Old\Uninstall ${NAME}.exe" "$PLUGINSDIR\earlier.exe"
+    ExecWait '"$PLUGINSDIR\earlier.exe" /S /KEEP_APP_DATA --updated /currentuser --keep-shortcuts _?=$Old' $R4
+    ${If} ${FileExists} "$Old\resources\app.asar"
+      SetErrorLevel 2
+      Abort "The earlier ${NAME} couldn't be removed."
+    ${EndIf}
+    Delete "$Old\Uninstall ${NAME}.exe"
+    RMDir "$Old"
+    ClearErrors
+  ${EndIf}
+  ${If} $All != ""
+    ; Windows asks for an administrator, as it did for that one's updates. Someone who says no keeps what they have. Its shortcuts go with it.
+    ClearErrors
+    ExecShellWait "runas" "$All\Uninstall ${NAME}.exe" "/S /KEEP_APP_DATA /allusers" SW_HIDE
+    ${IfNot} ${Errors}
+      ; It goes on from another place, and has 60 seconds for it.
+      ${For} $R4 1 120
+        ${IfNot} ${FileExists} "$All\resources\app.asar"
+          ${ExitFor}
+        ${EndIf}
+        Sleep 500
+      ${Next}
+    ${EndIf}
+    ${If} ${FileExists} "$All\resources\app.asar"
+      SetErrorLevel 2
+      Abort "The earlier ${NAME} couldn't be removed."
+    ${EndIf}
+    StrCpy $Updated ""
+    ClearErrors
+  ${EndIf}
+!endif
   SetOutPath "$INSTDIR"
   File /r "${FILES}\*.*"
   ${If} ${Errors}

@@ -722,12 +722,30 @@ let engine = null; // the built-in video engine (engine.js)
 let ota = null; // over-the-air updates of the screens (ota.js)
 let watchdog = null;
 
+/**
+ * Opens the AppImage once this one has ended. Not with app.relaunch: what that starts may never gain
+ * rights, and an AppImage has to (fusermount), or it can't open itself.
+ */
+function reopenAppImage(args) {
+  const env = { ...process.env };
+  // Without this one's own folder, which is gone by then.
+  for (const k of ["PATH", "LD_LIBRARY_PATH", "XDG_DATA_DIRS", "GSETTINGS_SCHEMA_DIR"]) {
+    if (!env[k] || !env.APPDIR) continue;
+    env[k] = env[k].split(":").filter((d) => d && !d.startsWith(env.APPDIR)).join(":");
+    if (!env[k]) delete env[k];
+  }
+  for (const k of ["APPDIR", "APPIMAGE", "ARGV0"]) delete env[k];
+  // (3 to 9: one of them is what keeps this one's file open as long as anyone has it.)
+  const script = 'exec 3<&- 4<&- 5<&- 6<&- 7<&- 8<&- 9<&-; while kill -0 "$0" 2>/dev/null; do sleep 0.1; done; exec "$@"';
+  spawn("/bin/sh", ["-c", script, String(process.pid), process.env.APPIMAGE, ...args], { detached: true, stdio: "ignore", cwd: app.getPath("home"), env }).unref();
+}
+
 /** Starts again on the newest version: a full update that's ready is installed first. */
 function restartApp() {
   if (ready?.kind === "exe") { installOnQuit = false; runInstaller(true); app.quit(); return; }
   // (With its window, also when this one was started hidden at login.)
   const args = process.argv.slice(1).filter((a) => a !== "--hidden");
-  if (ready?.kind === "appimage") app.relaunch({ execPath: process.env.APPIMAGE, args });
+  if (process.platform === "linux" && process.env.APPIMAGE) reopenAppImage(args);
   else app.relaunch({ args });
   app.quit();
 }

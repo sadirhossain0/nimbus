@@ -1,6 +1,6 @@
 //! Taking over from the app before this one, which this one replaces on the device: the sign-in, how the person likes the app,
-//! its PIN, and what it was busy with (folder and camera backup, the drive, the copy of the library). Nothing of the earlier app
-//! is changed or removed, so going back to it still works.
+//! its PIN, and what it was busy with (folder and camera backup, the drive, the copy of the library). Its sign-in and lists stay
+//! as they are, so going back to it still works. The films and files it downloaded go after two weeks on a computer (`tidy`).
 //!
 //! It kept the sign-in in the system's protected store and, since version 1.13, a note beside it with the rest
 //! (src/core/carryOver.ts). Android hands over both as text. On a computer they're in `secure.json`, locked by Electron.
@@ -99,19 +99,47 @@ fn write(to: &Path, v: &Value) -> Res<()> {
 fn marks(home: &Path) -> Value {
     json_at(&home.join(MARK)).filter(Value::is_object).unwrap_or_else(|| json!({}))
 }
-fn mark(home: &Path, what: &str) -> Res<()> {
+fn mark(home: &Path, what: &str, v: Value) -> Res<()> {
     let mut m = marks(home);
-    m[what] = true.into();
+    m[what] = v;
     write(&home.join(MARK), &m)
 }
 
 /// The app keeps the sign-in itself now, or the person signed out: the earlier app isn't asked again.
 pub fn carried() -> Res<()> {
-    about::home().map_or(Ok(()), |h| mark(&h, "signIn"))
+    about::home().map_or(Ok(()), |h| mark(&h, "signIn", true.into()))
 }
 /// Whether it's worth looking for the earlier app at all.
 pub fn wanted() -> bool {
     about::home().is_some_and(|h| marks(&h)["signIn"] != true)
+}
+
+/// What a web app in Electron downloads and remembers: films and files kept on the device are in the first two.
+const HEAVY: [&str; 9] = ["File System", "IndexedDB", "Service Worker", "Cache", "Code Cache", "GPUCache", "blob_storage", "WebStorage", "Shared Dictionary"];
+const TWO_WEEKS: i64 = 14 * 24 * 60 * 60 * 1000;
+
+/// Frees what the earlier app downloaded, two weeks after this one took over from it. By then it's clear this one works here.
+pub fn tidy(now: i64) {
+    let Some(home) = about::home() else { return };
+    let m = marks(&home);
+    let (Some(folder), Some(at)) = (m["from"]["folder"].as_str().map(PathBuf::from), m["from"]["at"].as_i64()) else { return };
+    // Only a folder that's still what it was, with nothing of this app in it, and not while the earlier app is in use there.
+    if m["signIn"] != true || now - at < TWO_WEEKS || !folder.join("secure.json").is_file() || home.starts_with(&folder) || is_open(&folder) {
+        return;
+    }
+    // It writes this file whenever it runs. Someone who opened it again after moving over still uses it: two weeks more, from then.
+    let used = std::fs::metadata(folder.join("Local State")).and_then(|f| f.modified()).ok()
+        .and_then(|t| i64::try_from(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis()).ok()).unwrap_or(0);
+    if used > at + 60 * 60 * 1000 {
+        let _ = mark(&home, "from", json!({ "folder": folder, "at": used }));
+        return;
+    }
+    for name in HEAVY {
+        let _ = std::fs::remove_dir_all(folder.join(name));
+    }
+    if !HEAVY.iter().any(|n| folder.join(n).exists()) {
+        let _ = mark(&home, "from", Value::Null);
+    }
 }
 
 /// Text to start with (as `saved`), or null when there's nothing to take over. `own` is the key in this build.
@@ -139,7 +167,10 @@ pub fn take(app: App, from: Earlier, cache: &Path, own: Option<i64>) -> Res<Valu
     let note = note.filter(|n| n.len() < MOST).and_then(|n| serde_json::from_str::<Value>(&n).ok()).filter(|n| n["v"] == 1).unwrap_or_default();
     if marks(&home)["rest"] != true {
         rest(app, &note, from.folder.as_deref(), &home, cache);
-        mark(&home, "rest")?;
+        mark(&home, "rest", true.into())?;
+        if let Some(f) = &from.folder {
+            mark(&home, "from", json!({ "folder": f, "at": edit::now() }))?;
+        }
     }
     let place = |v: &Value| if v["dest"] == "saved" {
         Some(Channel { id: crate::telegram::SAVED.into(), hash: String::new(), title: "Saved Messages".into() })

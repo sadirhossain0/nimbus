@@ -23,7 +23,7 @@ public partial class App : Application
     {
         base.OnStartup(e);
         // The demo account runs beside the real one.
-        var name = e.Args.Contains("--demo") ? "Nimbus Preview demo" : "Nimbus Preview";
+        var name = e.Args.Contains("--demo") ? Me.Name + " demo" : Me.Name;
         only = new(true, name, out var first);
         var show = new EventWaitHandle(false, EventResetMode.AutoReset, name + " show");
         if (!first)
@@ -63,7 +63,7 @@ public partial class App : Application
 /// <summary>What Nimbus does besides its window: an icon by the clock that keeps it running with the window closed, and starting when someone logs in.</summary>
 public sealed class Desk
 {
-    private const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run", Name = "Nimbus Preview";
+    private const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run", Name = Me.Name;
     private const int Pressed = 0x8001;
     private readonly MainWindow main;
     private readonly int again = RegisterWindowMessage("TaskbarCreated");
@@ -79,6 +79,9 @@ public sealed class Desk
     public Desk(MainWindow main)
     {
         this.main = main;
+#if IN_PLACE
+        try { FromEarlier(); } catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or IOException) { }
+#endif
         Keep(FilesPage.Setting("keepRunning"));
         main.Closing += (_, e) =>
         {
@@ -217,6 +220,21 @@ public sealed class Desk
             if (value) k.SetValue(Name, $"\"{Environment.ProcessPath}\" {App.Hidden}"); else k.DeleteValue(Name, false);
         }
     }
+
+#if IN_PLACE
+    /// <summary>The app before this one has its own entry for starting at login: it becomes this one's, or "Start when I log in" couldn't turn it off.</summary>
+    private static void FromEarlier()
+    {
+        using var k = Registry.CurrentUser.CreateSubKey(Run);
+        foreach (var other in k.GetValueNames().Where(n => n != Name && k.GetValue(n) is string s && s.EndsWith($"\\{Name}.exe\" {App.Hidden}", StringComparison.OrdinalIgnoreCase)))
+        {
+            // Turned off in Windows's own list, it stays off: the first byte is odd then.
+            using var said = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
+            if (said?.GetValue(other) is not byte[] { Length: > 0 } b || b[0] % 2 == 0) AtLogin = true;
+            k.DeleteValue(other, false);
+        }
+    }
+#endif
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct Data

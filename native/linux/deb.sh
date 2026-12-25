@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Makes the package for Debian and Ubuntu, of Nimbus and of Nimbus TV:
 #   deb.sh PROGRAM COMMAND ID NAME VERSION "WHAT IT IS" CATEGORIES PICTURES OUT.deb
-# PICTURES is the folder with icon-light.svg and icon-light.png.
+# PACKAGE is its name for the system, if that isn't COMMAND. PICTURES is the folder with icon-light.svg and icon-light.png.
 set -euo pipefail
 program="$1" command="$2" id="$3" name="$4" version="$5" about="$6" categories="$7" pictures="$8" out="$9"
 at="$(mktemp -d)"; trap 'rm -rf "$at"' EXIT
@@ -27,7 +27,7 @@ echo "Source: $command" > "$at/debian/control"
 needs="$(cd "$at" && dpkg-shlibdeps --ignore-missing-info -O "$command/usr/bin/$command" 2>/dev/null | sed -n 's/^shlibs:Depends=//p')"
 [ -n "$needs" ] || { echo "Couldn't find out what it needs"; exit 1; }
 cat > "$root/DEBIAN/control" <<D
-Package: $command
+Package: ${PACKAGE:-$command}
 Version: $version
 Architecture: $(dpkg --print-architecture)
 Maintainer: Nimbus <noreply@users.noreply.github.com>

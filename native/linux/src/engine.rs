@@ -3,8 +3,13 @@ use gtk::{gio, glib};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-/// Not the current app's: this one runs beside it.
-pub const ID: &str = "app.nimbus.cloud.Preview";
+/// Made to take the current app's place, or a Preview that runs beside it.
+pub const IN_PLACE: bool = match option_env!("NIMBUS_RELEASE") {
+    Some(r) => !r.is_empty(),
+    None => false,
+};
+pub const ID: &str = if IN_PLACE { "app.nimbus.cloud" } else { "app.nimbus.cloud.Preview" };
+pub const NAME: &str = if IN_PLACE { "Nimbus" } else { "Nimbus Preview" };
 
 pub struct Problem {
     pub text: String,
@@ -92,5 +97,10 @@ mod tests {
         let saved = now(json!({ "call": "carryOver", "app": "nimbus", "earlier": crate::earlier::find("Nimbus"), "cache": at.join("cache") })).ok().expect("an answer");
         assert!(saved.as_str().is_some_and(|s| s.contains("Nimbus Cloud")), "the earlier app's sign-in couldn't be opened");
         assert_eq!(now(json!({ "call": "settings" })).ok().expect("settings")["theme"], "light");
+        // And its own is kept in the same place.
+        assert!(keep::write("made-up"));
+        assert_eq!(keep::read().as_deref(), Some("made-up"));
+        keep::clear();
+        assert_eq!(keep::read(), None);
     }
 }

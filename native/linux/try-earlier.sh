@@ -1,15 +1,28 @@
 #!/bin/bash
-# The real Electron keeps a made-up sign-in in a new keyring; the app's own code has to open it.
-#   dbus-run-session -- ./try-earlier.sh path/to/electron
+# The real Electron keeps a made-up sign-in in a new keyring, then in a new KWallet; the app's own code has to open it.
+#   ./try-earlier.sh path/to/electron
 set -euo pipefail
 cd "$(dirname "$0")"
+export ELECTRON="$(realpath "$1")"
 
 cargo test --locked --features demo --no-run
-own="$(mktemp -d)"
-trap 'rm -rf "$own"' EXIT
-export XDG_CONFIG_HOME="$own/config" XDG_DATA_HOME="$own/data" XDG_CACHE_HOME="$own/cache" XDG_CURRENT_DESKTOP=GNOME
-mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
-echo -n made-up | gnome-keyring-daemon --unlock --components=secrets >/dev/null
-timeout 60 xvfb-run -a "$1" --no-sandbox --password-store=gnome-libsecret ../smoke/earlier "--out=$XDG_CONFIG_HOME/Nimbus"
-timeout 120 cargo test --locked --features demo takes_over -- --ignored --exact engine::tests::takes_over | tee "$own/said"
-grep -q "1 passed" "$own/said"
+try() {
+  own="$(mktemp -d)"
+  export own XDG_CONFIG_HOME="$own/config" XDG_DATA_HOME="$own/data" XDG_CACHE_HOME="$own/cache"
+  mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
+  timeout 240 xvfb-run -a dbus-run-session -- bash -euo pipefail -c "$1"'
+    timeout 60 "$ELECTRON" --no-sandbox $STORE ../smoke/earlier "--out=$XDG_CONFIG_HOME/Nimbus" | tee "$own/kept"
+    grep -q "kept with $KEPT" "$own/kept"
+    timeout 120 cargo test --locked --features demo takes_over -- --ignored --exact engine::tests::takes_over | tee "$own/said"
+    grep -q "1 passed" "$own/said"'
+  rm -rf "$own"
+}
+export XDG_CURRENT_DESKTOP=GNOME STORE=--password-store=gnome-libsecret KEPT=gnome_libsecret
+try 'echo -n made-up | gnome-keyring-daemon --unlock --components=secrets > /dev/null'
+export XDG_CURRENT_DESKTOP=KDE KDE_SESSION_VERSION=5 STORE= KEPT=kwallet5
+# Opened the way signing in to the computer does it, with 56 bytes made of the password: otherwise it asks on the screen.
+try '
+    printf "[Wallet]\nEnabled=true\nFirst Use=false\nPrompt on Open=false\nDefault Wallet=kdewallet\n" > "$XDG_CONFIG_HOME/kwalletrc"
+    kwalletd5 2> /dev/null &
+    for _ in $(seq 20); do gdbus introspect --session -d org.kde.kwalletd5 -o /modules/kwalletd5 > /dev/null 2>&1 && break; sleep 0.5; done
+    gdbus call --session -d org.kde.kwalletd5 -o /modules/kwalletd5 -m org.kde.KWallet.pamOpen kdewallet "[byte 7$(printf ", 7%.0s" $(seq 55))]" 0'

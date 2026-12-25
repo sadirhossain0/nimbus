@@ -7,8 +7,10 @@ try() {
     eval "$GET" > /dev/null 2>&1
     useradd -m someone
     code=0
+    # As the app before this one starts it, with its own libraries first: these cannot be used, so the new one has to leave them alone.
+    old=/tmp/.mount_Nimbus/usr/lib; mkdir -p $old; for l in libgtk-4.so.1 libglib-2.0.so.0 libadwaita-1.so.0; do echo no > $old/$l; done; chmod -R a+rX /tmp/.mount_Nimbus
     # A container has no FUSE, so it unpacks itself first.
-    su someone -c "cd; APPIMAGE_EXTRACT_AND_RUN=1 timeout 25 dbus-run-session -- xvfb-run -a /app.AppImage" > /tmp/out.txt 2>&1 || code=$?
+    su someone -c "cd; APPIMAGE_EXTRACT_AND_RUN=1 timeout 25 dbus-run-session -- xvfb-run -a env LD_LIBRARY_PATH=$old: APPDIR=/tmp/.mount_Nimbus /app.AppImage --no-sandbox" > /tmp/out.txt 2>&1 || code=$?
     grep -v "^$" /tmp/out.txt | head -20 || true
     if [ $code != 124 ]; then echo "It ended by itself, with $code"; exit 1; fi
     if grep -iE "error while loading|cannot open shared|undefined symbol|failed to load (module|icon)|critical" /tmp/out.txt; then exit 1; fi

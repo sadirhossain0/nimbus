@@ -274,7 +274,7 @@ final class Model: ObservableObject {
     }
 
     static var cache: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("app.nimbus.cloud.preview", isDirectory: true)
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(Me.id, isDirectory: true)
     }
     var ready: Bool { step == .files }
     var canGoBack: Bool { ready && (film || reading || !viewing.isEmpty || !query.isEmpty || picks.any || !before.isEmpty) }
@@ -324,7 +324,7 @@ final class Model: ObservableObject {
             if p.signedOut { await signedOut() }
             if p.code != "CANCELLED" {
                 let v = ProcessInfo.processInfo.operatingSystemVersion
-                trouble = Trouble(text: p.text, details: "Nimbus Preview (macOS \(v.majorVersion).\(v.minorVersion)): \(p.code)")
+                trouble = Trouble(text: p.text, details: "\(Me.name) (macOS \(v.majorVersion).\(v.minorVersion)): \(p.code)")
             }
             return false
         }
