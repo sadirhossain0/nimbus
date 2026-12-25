@@ -65,12 +65,22 @@ try {
   if (got.version !== "99.0.0" || !given || sha(app) !== sha(fresh)) throw new Error("the new one isn't in its place");
   console.log("The current app fetched the new one and put it in its place");
   void run("window.NimbusDesktop.update.restart()");
-  const [now] = await until("the new one didn't start", 60, async () => native().length && native());
+  let [now] = await until("", 30, async () => native().length && native()).catch(() => []);
+  if (!now) {
+    // Up to 1.12.0 it can't start an AppImage again, whichever it is: then the person opens it.
+    const was = execFileSync(old, ["--appimage-extract", "resources/app.asar"], { cwd: home }) && fs.readFileSync(`${home}/squashfs-root/resources/app.asar`, "latin1");
+    if (was.includes("function reopenAppImage")) throw new Error("the new one didn't start");
+    if (running().length) throw new Error("the current app didn't end");
+    console.log("It ended, and didn't start the new one: opened by hand");
+    spawn(app, ["--no-sandbox"], { env, detached: true, stdio: "ignore" });
+    [now] = await until("the new one doesn't start by hand either", 60, async () => native().length && native());
+  }
   await wait(10000);
   const left = running().filter((x) => !native().some((y) => y.pid === x.pid));
   if (!native().some((x) => x.pid === now.pid)) throw new Error("the new one ended by itself");
   if (left.some((x) => new RegExp(`/${command}$`).test(x.exe))) throw new Error(`the current app is still running: ${left.map((x) => x.exe).join(", ")}`);
-  console.log(`And started it: ${now.exe}`);
+  if (running().some((x) => x.exe.endsWith("(deleted)"))) throw new Error("the file from before is still open");
+  console.log(`The new one runs: ${now.exe}`);
 } catch (e) {
   console.log(said.slice(-6000));
   console.log(running());
