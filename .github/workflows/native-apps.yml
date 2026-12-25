@@ -254,9 +254,16 @@ jobs:
           android/build-apk.sh
           cd native/android
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
-          ./engine.sh -- x86_64
+          ./engine.sh
           # Nothing that Android 7 doesn't have, which the current app still runs on.
           gradle -q --no-daemon -PinPlace=99.0.0 :app:lintDebug :app:assembleDebug
+          # Every kind of device the current app runs on gets all of it: with a part missing, the app wouldn't start there.
+          unzip -Z1 app/build/outputs/apk/debug/app-debug.apk 'lib/*' | sort > "$RUNNER_TEMP/libs"; cat "$RUNNER_TEMP/libs"
+          for so in libnimbus_core.so $(cut -d/ -f3 "$RUNNER_TEMP/libs" | sort -u); do
+            for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+              grep -qx "lib/$abi/$so" "$RUNNER_TEMP/libs" || { echo "::error::missing lib/$abi/$so"; exit 1; }
+            done
+          done
           test -z "$(git status --porcelain --untracked-files=normal -- . ../../android)"
       - name: Let the emulator use KVM
         run: |
