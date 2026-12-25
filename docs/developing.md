@@ -37,6 +37,9 @@ public/sw.js       service worker: streaming, downloads, offline shell, share ta
 
 1. Raise `"version"` in `package.json` (e.g. `1.3.0`), write what's new under a `**Nimbus <version>**`
    heading in `RELEASE_NOTES.md` (the release text and the app's *What's new* come from it) and commit.
+   If anything in `desktop/` or the Android app or its icons changed since the last release, raise the native
+   level too (`nativeLevel` in `package.json`, `NATIVE_LEVEL` in `main.js` and `MainActivity.java`, all the same).
+   Otherwise installed apps fetch only the new screens and never get that change.
 2. Push the commit (or merge it into `main`).
 3. The **Release** workflow notices the new version, builds Windows, Mac and Linux installers and, if the Android signing secrets
    are set, the APK, then publishes them as release `v1.3.0`. All installed apps then see it.
