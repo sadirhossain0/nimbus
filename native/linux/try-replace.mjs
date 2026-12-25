@@ -12,6 +12,8 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), "replace-"));
 const app = path.join(home, `${command}.AppImage`);
 fs.copyFileSync(old, app);
 fs.chmodSync(app, 0o755);
+execFileSync(app, ["--appimage-extract", "resources/app.asar"], { cwd: home });
+const starts = fs.readFileSync(`${home}/squashfs-root/resources/app.asar`, "latin1").includes("function reopenAppImage");
 const sha = (f) => createHash("sha256").update(fs.readFileSync(f)).digest("hex");
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(what, seconds, ask) {
@@ -68,8 +70,7 @@ try {
   let [now] = await until("", 30, async () => native().length && native()).catch(() => []);
   if (!now) {
     // Up to 1.12.0 it can't start an AppImage again, whichever it is: then the person opens it.
-    const was = execFileSync(old, ["--appimage-extract", "resources/app.asar"], { cwd: home }) && fs.readFileSync(`${home}/squashfs-root/resources/app.asar`, "latin1");
-    if (was.includes("function reopenAppImage")) throw new Error("the new one didn't start");
+    if (starts) throw new Error("the new one didn't start");
     if (running().length) throw new Error("the current app didn't end");
     console.log("It ended, and didn't start the new one: opened by hand");
     spawn(app, ["--no-sandbox"], { env, detached: true, stdio: "ignore" });
