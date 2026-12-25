@@ -1,5 +1,9 @@
 package app.nimbus.preview
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import android.net.Uri
 import android.text.format.DateUtils
 import android.text.format.Formatter
@@ -96,7 +100,7 @@ fun Files(m: Model, tiny: Boolean = false) {
     val wide = LocalConfiguration.current.screenWidthDp >= 600
     val at = tabs.indexOfFirst { it.to.view == m.place.view }.takeIf { it >= 0 } ?: 0
 
-    Row(Modifier.fillMaxSize()) {
+    Row(Modifier.fillMaxSize().pointerInput(Unit) { awaitEachGesture { Spots.touched = awaitFirstDown(false, PointerEventPass.Initial).position } }) {
         if (wide) NavigationRail {
             tabs.forEachIndexed { i, t -> NavigationRailItem(i == at, { m.tab(t.to) }, { Icon(t.icon(), null, Modifier.hops(i == at)) }, label = { Text(t.name) }) }
         }
@@ -545,7 +549,7 @@ private fun ColumnScope.TileWords(f: Item, touch: Touch, on: Boolean) {
 
 /** The file's picture, or an icon for its kind. */
 @Composable
-fun Picture(f: Item, modifier: Modifier, small: Boolean = false) = Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh), Alignment.Center) {
+fun Picture(f: Item, modifier: Modifier, small: Boolean = false) = Box((if (f.kind == "photo") Modifier.spot(f.key) else Modifier).then(modifier).background(MaterialTheme.colorScheme.surfaceContainerHigh), Alignment.Center) {
     val picture by smallPicture(f)
     val icon = when (f.kind) { "photo" -> R.drawable.ic_photo; "video" -> R.drawable.ic_video; "audio" -> R.drawable.ic_audio; "document" -> R.drawable.ic_document; else -> R.drawable.ic_file }
     if (picture == null) Icon(painterResource(icon), null, Modifier.size(if (small) 24.dp else 36.dp), MaterialTheme.colorScheme.onSurfaceVariant)

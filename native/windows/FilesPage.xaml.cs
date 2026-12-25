@@ -64,7 +64,7 @@ public partial class FilesPage : UserControl
         Grid.SetColumn(Music.Panel, 1);
         Music.Panel.HorizontalAlignment = HorizontalAlignment.Right;
         All.Children.Add(Music.Panel);
-        foreach (UIElement x in new UIElement[] { Photo, editor, Films, Read, Scan })
+        foreach (UIElement x in new UIElement[] { Photo, Photo.Air, editor, Films, Read, Scan })
         {
             Grid.SetColumnSpan(x, 2);
             Panel.SetZIndex(x, 1);

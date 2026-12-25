@@ -203,7 +203,13 @@ public sealed class Thumb : Grid
         badge = new() { Child = length, Background = new SolidColorBrush(Color.FromArgb(170, 0, 0, 0)), CornerRadius = new(9), Padding = new(7, 1, 7, 2), Margin = new(6), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
         foreach (UIElement x in new UIElement[] { back, sign, picture, badge }) Children.Add(x);
         IsVisibleChanged += (_, _) => { if (IsVisible && skipped) Load(); };
+        Loaded += (_, _) => There.Add(this);
+        Unloaded += (_, _) => There.Remove(this);
     }
+
+    private static readonly HashSet<Thumb> There = [];
+    /// <summary>Where this one's picture is on screen.</summary>
+    public static Thumb? Of(FileEntry f, Visual inside) => Flight.Pick(There.Where(t => t.File?.Id == f.Id), inside);
 
     // ---- pictures already seen: the oldest go first ----
     private static readonly ConcurrentDictionary<string, BitmapSource> Seen = new();

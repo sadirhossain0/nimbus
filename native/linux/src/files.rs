@@ -79,6 +79,7 @@ pub struct Files {
     /// The files, or a viewer over them.
     over: gtk::Stack,
     pub photo: photo::Viewer,
+    flight: crate::flight::Flight,
     pub film: play::Film,
     pub music: play::Music,
     atlas: map::Atlas,
@@ -301,7 +302,7 @@ impl Files {
         let split = adw::OverlaySplitView::builder().sidebar(&side_view).content(&main).min_sidebar_width(200.0).max_sidebar_width(260.0).build();
         split.bind_property("collapsed", &show_side, "visible").sync_create().build();
         split.bind_property("show-sidebar", &show_side, "active").bidirectional().sync_create().build();
-        let (photo, film) = (photo::Viewer::new(), play::Film::new());
+        let (photo, film, flight) = (photo::Viewer::new(), play::Film::new(), crate::flight::Flight::new());
         let over = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).transition_duration(150).build();
         over.add_named(&split, Some("files"));
         over.add_named(&photo.all, Some("photo"));
@@ -310,7 +311,7 @@ impl Files {
         let scanner = scan::Scanner::new();
         over.add_named(&scanner.all, Some("scan"));
         Files {
-            all: { let t = adw::ToastOverlay::new(); t.set_child(Some(&over)); t }, over, photo, film, music, outside: Default::default(), atlas, scanner, door, people, storage, chats, spaces, copies_note, sorter: sort, lock, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), long: Cell::new(None), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
+            all: { let t = adw::ToastOverlay::new(); let both = gtk::Overlay::builder().child(&over).build(); both.add_overlay(&flight); t.set_child(Some(&both)); t }, over, flight, photo, film, music, outside: Default::default(), atlas, scanner, door, people, storage, chats, spaces, copies_note, sorter: sort, lock, split, side, side_places: RefCell::default(), account, total, busy, title, back, search, search_bar, search_box, picks: RefCell::default(), filter, chips, chips_at, look, upload, left, newer, sending: Cell::new(0), long: Cell::new(None), new_folder, trash_note, chosen_at, chosen_words, chosen_acts, selection, offline, content, nothing, again,
             home, store, grid, lines, grid_at, lines_at, places, jobs, jobs_at, drop_area: main.upcast(), place: RefCell::new(Place::view("home")), before: RefCell::default(), likes: Likes::read(), shown: RefCell::default(), loaded: Cell::new(false),
             refreshing: Cell::new(false), turn: Cell::new(0), next_job: Cell::new(0), enter: Cell::new(false), menu,
         }

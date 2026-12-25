@@ -30,6 +30,7 @@ struct Files: View {
             }
             .accessibilityHidden(model.film || model.reading || !model.viewing.isEmpty)
             .overlay { if !model.viewing.isEmpty { PhotoPage(model: model) } else if model.film { FilmPage(films: model.films) } else if model.reading { ReadPage(reader: model.reader) } }
+            .overlay { Air().allowsHitTesting(false).accessibilityHidden(true) }
             .overlay(alignment: .bottom) { SaidView(model: model).padding(.bottom, model.picked.isEmpty || !model.viewing.isEmpty ? 0 : 40).animation(.easeOut(duration: 0.15), value: model.said?.id) }
             .overlay { if dropping { RoundedRectangle(cornerRadius: 8).strokeBorder(model.wear.colour, lineWidth: 3).padding(4).allowsHitTesting(false) } }
             .onDrop(of: [.fileURL], isTargeted: $dropping) { items in

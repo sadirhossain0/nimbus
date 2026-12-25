@@ -162,13 +162,25 @@ pub fn style() {
     gtk::style_context_add_provider_for_display(&gdk::Display::default().expect("no screen"), &p, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
 }
 
+type Place = (glib::WeakRef<gtk::Overlay>, std::rc::Weak<RefCell<String>>);
 thread_local! {
+    /// Every picture there is, and of which file it is now.
+    static PLACES: RefCell<Vec<Place>> = RefCell::default();
     /// Small pictures already read, so scrolling back shows them at once.
     static SEEN: RefCell<(HashMap<String, gdk::Texture>, VecDeque<String>)> = RefCell::default();
 }
 /// The small picture of this one, when it was on screen before.
 pub fn seen(e: &Entry) -> Option<gdk::Texture> {
     SEEN.with_borrow(|s| s.0.get(&e.picture()).cloned())
+}
+/// Where this one's picture is on screen: the one that has the focus, if it's there more than once.
+pub fn place(e: &Entry, focus: Option<&gtk::Widget>) -> Option<gtk::Overlay> {
+    let id = e.picture();
+    let all: Vec<gtk::Overlay> = PLACES.with_borrow_mut(|p| {
+        p.retain(|(w, _)| w.upgrade().is_some());
+        p.iter().filter(|(_, now)| now.upgrade().is_some_and(|n| *n.borrow() == id)).filter_map(|(w, _)| w.upgrade()).filter(|w| w.is_mapped()).collect()
+    });
+    all.iter().find(|w| focus.is_some_and(|f| w.is_ancestor(f))).or(all.first()).cloned()
 }
 pub fn forget_pictures() {
     SEEN.take();
@@ -203,7 +215,9 @@ impl Preview {
         let all = gtk::Overlay::builder().child(&icon).overflow(gtk::Overflow::Hidden).width_request(width).height_request(height).css_classes(["picture"]).build();
         all.add_overlay(&picture);
         all.add_overlay(&badge);
-        Preview { all, icon, picture, badge, now: Rc::default(), small: width < 100 }
+        let now: Rc<RefCell<String>> = Rc::default();
+        PLACES.with_borrow_mut(|p| p.push((all.downgrade(), Rc::downgrade(&now))));
+        Preview { all, icon, picture, badge, now, small: width < 100 }
     }
 
     pub fn set(&self, e: &Shared) {

@@ -188,6 +188,8 @@ elif [ $HALF = 11 ]; then
 # Settings, Drive: what a file manager gets there. It goes on with the window closed, and a second start brings that back.
 key ctrl+comma; xdotool mousemove 730 63 click 1; shot 130-drive
 xdotool mousemove 736 120 click 1; sleep 1.5; shot 131-drive-on
+# On a busy computer it takes a moment longer until it's there.
+for _ in $(seq 40); do [ -s "$XDG_CACHE_HOME/app.nimbus.cloud.Preview/drive.json" ] && break; sleep 0.25; done
 DRIVE=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("http://127.0.0.1:%s/%s/" % (d["port"], d["token"]))' "$XDG_CACHE_HOME/app.nimbus.cloud.Preview/drive.json")
 reads() { curl -s --noproxy '*' -m 10 "${DRIVE}Welcome.txt" | grep -q "demo account" || { shot failed; echo "The drive doesn't answer ($1)"; exit 1; }; }
 reads "window open"; key Escape; key ctrl+w; sleep 1

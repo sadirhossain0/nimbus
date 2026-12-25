@@ -1,5 +1,6 @@
 //! Photos, one at a time over everything: looking closer, turning, a slideshow, and editing.
 use super::*;
+use crate::flight;
 pub(super) use gtk::subclass::prelude::*;
 
 /// What the engine calls a crop: parts of the picture.
@@ -20,6 +21,8 @@ mod canvas {
         pub zoom: Cell<f64>,
         pub moved: Cell<(f64, f64)>,
         pub crop: Cell<Option<Crop>>,
+        /// The picture is on its way here, or on its way back: it isn't drawn here.
+        pub away: Cell<bool>,
         /// The corners of a page being scanned, and the one that's chosen.
         pub quad: Cell<Option<(super::super::scan::Quad, Option<usize>)>>,
     }
@@ -49,7 +52,7 @@ mod canvas {
             if let (Some((t, turn)), true) = (&*self.before.borrow(), fade > 0.0) {
                 draw(t, *turn, 1.0, (0.0, 0.0));
             }
-            if let Some(t) = &*self.picture.borrow() {
+            if let (Some(t), false) = (&*self.picture.borrow(), self.away.get()) {
                 s.push_opacity(1.0 - fade);
                 draw(t, self.turn.get(), self.zoom.get().max(1.0), self.moved.get());
                 s.pop();
@@ -128,6 +131,13 @@ impl Canvas {
     pub(super) fn bounds_of_picture(&self) -> Option<(f64, f64, f64, f64)> {
         let (w, h) = self.size_of_picture()?;
         Some(((f64::from(self.width()) - w) / 2.0, (f64::from(self.height()) - h) / 2.0, w, h))
+    }
+    /// Where a picture this size fits in here, in there. None: it isn't laid out yet.
+    fn place_of(&self, (tw, th): (i32, i32), all: &impl IsA<gtk::Widget>) -> Option<gtk::graphene::Rect> {
+        let b = self.compute_bounds(all).filter(|b| b.width() > 1.0 && b.height() > 1.0)?;
+        let k = (b.width() / tw as f32).min(b.height() / th as f32);
+        let (w, h) = (tw as f32 * k, th as f32 * k);
+        Some(gtk::graphene::Rect::new(b.x() + (b.width() - w) / 2.0, b.y() + (b.height() - h) / 2.0, w, h))
     }
     pub(super) fn show(&self, t: Option<gdk::Texture>, turn: i64) {
         self.imp().turn.set(turn);
@@ -390,19 +400,51 @@ impl Ui {
         v.at.set(list.iter().position(|x| x.id == e.id).unwrap_or(0));
         *v.list.borrow_mut() = list;
         v.canvas.show(None, 0);
+        // It grows out of its place among the others.
+        let f = &self.files;
+        f.flight.land();
+        let focus = gtk::prelude::GtkWindowExt::focus(&self.window);
+        let from = items::place(e, focus.as_ref()).and_then(|w| flight::place_in(&w, &f.over)).zip(items::seen(e)).filter(|_| self.showing_files());
+        // As it was drawn last: a change now would leave nothing to show.
+        let from = from.map(|(r, t)| (r, t, flight::picture_of(&f.over)));
+        // The page fades in under the picture: without a fade GTK stops drawing the window here.
         self.files.over.set_visible_child_name("photo");
         self.show_photo();
         v.canvas.grab_focus();
+        if let Some((r, t, under)) = from {
+            v.canvas.imp().away.set(true);
+            let (canvas, over, size, landed) = (v.canvas.clone(), f.over.clone(), (t.width(), t.height()), v.canvas.clone());
+            f.flight.go(Some(under), t, r, (12.0, 0.0), move || canvas.place_of(size, &over), move || { landed.imp().away.set(false); landed.queue_draw() });
+        }
     }
     pub(super) fn close_photo(self: &Rc<Self>) {
         let v = &self.files.photo;
         self.stop_slideshow();
         self.stop_loading();
+        let f = &self.files;
+        f.flight.land();
+        // It goes back into its place, if that's on screen. From a whole screen everything moves already.
+        let whole = v.canvas.imp().turn.get() == 0 && v.canvas.imp().zoom.get() <= 1.0;
+        let back = v.now().filter(|_| !self.window.is_fullscreen()).and_then(|e| {
+            let t = v.canvas.imp().picture.borrow().clone().filter(|_| whole).or_else(|| items::seen(&e))?;
+            let r = v.canvas.place_of((t.width(), t.height()), &f.over)?;
+            Some((e, t, r))
+        });
         self.window.set_fullscreened(false);
         self.files.over.set_visible_child_name("files");
         v.list.take();
         self.title();
         self.focus_files();
+        if let Some((e, t, r)) = back {
+            let focus = gtk::prelude::GtkWindowExt::focus(&self.window);
+            let Some(w) = items::place(&e, focus.as_ref()).filter(|w| flight::place_in(w, &f.over).is_some()) else { return };
+            w.set_opacity(0.0);
+            // It's in the air: the page it left fades without it.
+            v.canvas.imp().away.set(true);
+            v.canvas.queue_draw();
+            let (over, place, canvas) = (f.over.clone(), w.clone(), v.canvas.clone());
+            f.flight.go(None, t, r, (0.0, 12.0), move || flight::place_in(&place, &over), move || { w.set_opacity(1.0); canvas.imp().away.set(false) });
+        }
     }
     fn stop_loading(&self) {
         let v = &self.files.photo;
