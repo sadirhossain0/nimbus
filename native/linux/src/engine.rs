@@ -97,5 +97,10 @@ mod tests {
         let saved = now(json!({ "call": "carryOver", "app": "nimbus", "earlier": crate::earlier::find("Nimbus"), "cache": at.join("cache") })).ok().expect("an answer");
         assert!(saved.as_str().is_some_and(|s| s.contains("Nimbus Cloud")), "the earlier app's sign-in couldn't be opened");
         assert_eq!(now(json!({ "call": "settings" })).ok().expect("settings")["theme"], "light");
+        // And its own is kept in the same place.
+        assert!(keep::write("made-up"));
+        assert_eq!(keep::read().as_deref(), Some("made-up"));
+        keep::clear();
+        assert_eq!(keep::read(), None);
     }
 }
