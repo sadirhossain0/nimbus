@@ -7,7 +7,8 @@ cp "$1" "$at/old"; chmod +x "$at/old"
 (cd "$at" && ./old --appimage-extract > /dev/null)
 asar() { npx --yes @electron/asar@4 "$@"; }
 asar extract "$at/squashfs-root/resources/app.asar" "$at/app"
-for f in "$shell"/*.js; do [ ! -f "$at/app/$(basename "$f")" ] || cp "$f" "$at/app/"; done
+# Also the files that are new since then, by the app's own list.
+for f in "$shell"/*.js; do n="$(basename "$f")"; if [ -f "$at/app/$n" ] || grep -q "^ *\"$n\",\?$" "$shell/package.json"; then cp "$f" "$at/app/"; fi; done
 asar pack "$at/app" "$at/squashfs-root/resources/app.asar"
 head -c "$("$at/old" --appimage-offset)" "$at/old" > "$2"
 # (The part that starts it reads only this kind.)
