@@ -7,6 +7,9 @@ using System.Windows.Media.Imaging;
 
 namespace Nimbus;
 
+/// <summary>Whether it stays itself, turns into what's there already, or comes out of it.</summary>
+public enum Melts { No, Into, OutOf }
+
 /// <summary>A picture on its way between its place among the others and a page of its own, over both.
 /// It's drawn in one go, so nothing is laid out again while it moves. Windows' own switch for animations turns it off.</summary>
 public sealed class Flight : FrameworkElement
@@ -17,18 +20,20 @@ public sealed class Flight : FrameworkElement
     private Func<Rect?>? to;
     private (double Start, double End) round;
     private bool black;
+    private Melts melts;
+    private Rect? last;
     private Action? then;
     private int turn;
 
     public Flight() { IsHitTestVisible = false; Visibility = Visibility.Collapsed; }
 
     /// <summary>`black`: it leaves a black page, which fades. `done` runs when it's there, also when something else comes in between.</summary>
-    public void Go(BitmapSource image, Rect start, Func<Rect?> end, (double, double) corners, bool leaves, Action done)
+    public void Go(BitmapSource image, Rect start, Func<Rect?> end, (double, double) corners, bool leaves, Action done, Melts how = Melts.No)
     {
         Land();
         // What doesn't fit its shape is cut off, less and less.
         picture = new(image) { Stretch = Stretch.UniformToFill };
-        (from, to, round, black, then) = (start, end, corners, leaves, done);
+        (from, to, round, black, then, melts, last) = (start, end, corners, leaves, done, how, null);
         Visibility = Visibility.Visible;
         var mine = ++turn;
         var a = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(340)) { EasingFunction = new QuarticEase { EasingMode = EasingMode.EaseOut } };
@@ -58,10 +63,13 @@ public sealed class Flight : FrameworkElement
             d.Pop();
         }
         // Not laid out yet: it's still where it was.
-        var end = to?.Invoke() ?? from;
+        last = to?.Invoke() ?? last;
+        var end = last ?? from;
         double At(double a, double b) => a + (b - a) * part;
         var r = At(round.Start, round.End);
+        d.PushOpacity(melts switch { Melts.Into => Math.Min(1, (1 - part) / 0.45), Melts.OutOf => Math.Min(1, part / 0.6), _ => 1 });
         d.DrawRoundedRectangle(picture, null, new(At(from.X, end.X), At(from.Y, end.Y), At(from.Width, end.Width), At(from.Height, end.Height)), r, r);
+        d.Pop();
     }
 
     /// <summary>All of a picture, as large as it fits in there.</summary>

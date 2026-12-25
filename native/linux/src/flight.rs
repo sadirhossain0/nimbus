@@ -4,13 +4,20 @@ use adw::subclass::prelude::*;
 use gtk::{gdk, glib, graphene, gsk};
 use std::cell::{Cell, RefCell};
 
+/// What's fading under it.
+pub enum Under { Nothing, Black, Picture(gdk::Paintable) }
+/// Whether it stays itself, or turns into what's there already, or comes out of it.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Melts { No, Into, OutOf }
 type Where = Box<dyn Fn() -> Option<graphene::Rect>>;
 struct Going {
-    /// How it looked before. None: black.
-    under: Option<gdk::Paintable>,
+    under: Under,
+    melts: Melts,
     picture: gdk::Texture,
     from: graphene::Rect,
     to: Where,
+    /// Where that was last: what it goes to may be gone meanwhile.
+    last: Cell<Option<graphene::Rect>>,
     /// How round the corners are at each end.
     round: (f32, f32),
 }
@@ -38,18 +45,25 @@ mod imp {
             let Some(g) = &*going else { return };
             let (w, h, part) = (f64::from(self.obj().width()), f64::from(self.obj().height()), self.part.get());
             s.push_opacity((1.0 - part * 1.4).max(0.0));
-            match &g.under { Some(u) => u.snapshot(s, w, h), None => s.append_color(&gdk::RGBA::BLACK, &graphene::Rect::new(0.0, 0.0, w as f32, h as f32)) }
+            match &g.under {
+                Under::Nothing => (),
+                Under::Black => s.append_color(&gdk::RGBA::BLACK, &graphene::Rect::new(0.0, 0.0, w as f32, h as f32)),
+                Under::Picture(u) => u.snapshot(s, w, h),
+            }
             s.pop();
             // Not laid out yet: it's still where it was.
-            let to = (g.to)().unwrap_or(g.from);
+            if let Some(r) = (g.to)() { g.last.set(Some(r)) }
+            let to = g.last.get().unwrap_or(g.from);
             let r = g.from.interpolate(&to, part);
             let round = g.round.0 + (g.round.1 - g.round.0) * part as f32;
             let (tw, th) = (g.picture.width() as f32, g.picture.height() as f32);
             let k = (r.width() / tw).max(r.height() / th);
+            s.push_opacity(match g.melts { Melts::No => 1.0, Melts::Into => ((1.0 - part) / 0.45).min(1.0), Melts::OutOf => (part / 0.6).min(1.0) });
             s.push_rounded_clip(&gsk::RoundedRect::from_rect(r, round));
             // What doesn't fit its shape is cut off, less and less.
             let all = graphene::Rect::new(r.x() + (r.width() - tw * k) / 2.0, r.y() + (r.height() - th * k) / 2.0, tw * k, th * k);
             s.append_scaled_texture(&g.picture, gsk::ScalingFilter::Linear, &all);
+            s.pop();
             s.pop();
         }
     }
@@ -61,13 +75,13 @@ impl Flight {
     pub fn new() -> Flight {
         glib::Object::builder().property("can-target", false).property("can-focus", false).property("visible", false).build()
     }
-    /// `under` is how it looked before; `then` runs when it's there, also when something else comes in between.
-    pub fn go(&self, under: Option<gdk::Paintable>, picture: gdk::Texture, from: graphene::Rect, round: (f32, f32), to: impl Fn() -> Option<graphene::Rect> + 'static, then: impl FnOnce() + 'static) {
+    /// `then` runs when it's there, also when something else comes in between.
+    pub fn go(&self, under: Under, melts: Melts, picture: gdk::Texture, from: graphene::Rect, round: (f32, f32), to: impl Fn() -> Option<graphene::Rect> + 'static, then: impl FnOnce() + 'static) {
         self.land();
         let i = self.imp();
         let turn = i.turn.get() + 1;
         i.turn.set(turn);
-        i.going.replace(Some(Going { under, picture, from, to: Box::new(to), round }));
+        i.going.replace(Some(Going { under, melts, picture, from, to: Box::new(to), last: Cell::new(None), round }));
         i.then.replace(Some(Box::new(then)));
         i.part.set(0.0);
         self.set_visible(true);

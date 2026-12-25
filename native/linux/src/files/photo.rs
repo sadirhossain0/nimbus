@@ -414,7 +414,7 @@ impl Ui {
         if let Some((r, t, under)) = from {
             v.canvas.imp().away.set(true);
             let (canvas, over, size, landed) = (v.canvas.clone(), f.over.clone(), (t.width(), t.height()), v.canvas.clone());
-            f.flight.go(Some(under), t, r, (12.0, 0.0), move || canvas.place_of(size, &over), move || { landed.imp().away.set(false); landed.queue_draw() });
+            f.flight.go(flight::Under::Picture(under), flight::Melts::No, t, r, (12.0, 0.0), move || canvas.place_of(size, &over), move || { landed.imp().away.set(false); landed.queue_draw() });
         }
     }
     pub(super) fn close_photo(self: &Rc<Self>) {
@@ -443,7 +443,7 @@ impl Ui {
             v.canvas.imp().away.set(true);
             v.canvas.queue_draw();
             let (over, place, canvas) = (f.over.clone(), w.clone(), v.canvas.clone());
-            f.flight.go(None, t, r, (0.0, 12.0), move || flight::place_in(&place, &over), move || { w.set_opacity(1.0); canvas.imp().away.set(false) });
+            f.flight.go(flight::Under::Black, flight::Melts::No, t, r, (0.0, 12.0), move || flight::place_in(&place, &over), move || { w.set_opacity(1.0); canvas.imp().away.set(false) });
         }
     }
     fn stop_loading(&self) {

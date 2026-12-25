@@ -4,13 +4,17 @@ import SwiftUI
 /// Where a picture is on screen. A larger one grows out of it, and goes back into it.
 struct SpotMark: NSViewRepresentable {
     let key: String
+    /// The picture as it's there now, for one that travels on from here.
+    var image: NSImage? = nil
     /// It's in the air: it isn't in its place meanwhile.
     let away: (Bool) -> Void
     func makeNSView(context: Context) -> FlightSpot { let s = FlightSpot(); updateNSView(s, context: context); return s }
-    func updateNSView(_ s: FlightSpot, context: Context) { (s.key, s.away) = (key, away) }
+    func updateNSView(_ s: FlightSpot, context: Context) { (s.key, s.image, s.away) = (key, image, away) }
 }
 final class FlightSpot: NSView {
-    var key = "", away: (Bool) -> Void = { _ in }
+    var key = "", image: NSImage?, away: (Bool) -> Void = { _ in }
+    /// On screen, and not mostly scrolled away.
+    var there: Bool { window != nil && !isHiddenOrHasHiddenAncestor && bounds.width > 1 && visibleRect.width * visibleRect.height > bounds.width * bounds.height * 0.6 }
     private static let all = NSHashTable<FlightSpot>.weakObjects()
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { Self.all.remove(self) } else { Self.all.add(self) } }
     /// Clicks are for what's drawn over it.
@@ -19,13 +23,13 @@ final class FlightSpot: NSView {
     private var underMouse: Bool { window.map { bounds.contains(convert($0.mouseLocationOutsideOfEventStream, from: nil)) } ?? false }
     /// Not one that's mostly scrolled away. The one under the mouse, if there's more than one of the same.
     static func of(_ key: String, in w: NSWindow?) -> FlightSpot? {
-        let there = all.allObjects.filter { s in
-            let (seen, whole) = (s.visibleRect, s.bounds)
-            return s.key == key && s.window != nil && s.window === w && !s.isHiddenOrHasHiddenAncestor && whole.width > 1 && seen.width * seen.height > whole.width * whole.height * 0.6
-        }
+        let there = all.allObjects.filter { $0.key == key && $0.window === w && $0.there }
         return there.first(where: \.underMouse) ?? there.first
     }
 }
+
+/// Whether it stays itself, turns into what's there already, or comes out of it.
+enum Melts { case no, into, outOf }
 
 /// Over the pages: the picture on its way between them. The system moves it by itself, so it stays smooth while the page is made.
 struct Air: NSViewRepresentable {
@@ -60,7 +64,7 @@ final class AirView: NSView {
         return CGRect(x: bounds.midX - w / 2, y: bounds.midY - h / 2, width: w, height: h)
     }
     /// - leaves: it comes from a black page, which fades. `done` runs when it's there, also when something else comes in between.
-    func go(_ image: NSImage, from: CGRect, to: CGRect, round: (CGFloat, CGFloat), leaves: Bool, done: @escaping () -> Void) {
+    func go(_ image: NSImage, from: CGRect, to: CGRect, round: (CGFloat, CGFloat), leaves: Bool, melts: Melts = .no, done: @escaping () -> Void) {
         land()
         turn += 1
         let mine = turn
@@ -68,7 +72,7 @@ final class AirView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         picture.contents = image.layerContents(forContentsScale: window?.backingScaleFactor ?? 2)
-        (picture.frame, picture.cornerRadius) = (to, round.1)
+        (picture.frame, picture.cornerRadius, picture.opacity) = (to, round.1, melts == .into ? 0 : 1)
         if leaves { (black.frame, black.opacity) = (bounds, 0); layer?.addSublayer(black) }
         layer?.addSublayer(picture)
         CATransaction.setCompletionBlock { [weak self] in if self?.turn == mine { self?.land() } }
@@ -81,6 +85,8 @@ final class AirView: NSView {
         move(picture, "position", NSValue(point: CGPoint(x: from.midX, y: from.midY)), NSValue(point: CGPoint(x: to.midX, y: to.midY)))
         move(picture, "bounds.size", NSValue(size: from.size), NSValue(size: to.size))
         move(picture, "cornerRadius", round.0, round.1)
+        if melts == .into { move(picture, "opacity", 1, 0, 0.28) }
+        if melts == .outOf { move(picture, "opacity", 0, 1, 0.12) }
         if leaves { move(black, "opacity", 1, 0, 0.26) }
         CATransaction.commit()
     }
