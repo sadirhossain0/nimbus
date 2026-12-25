@@ -1,4 +1,5 @@
 // The AppImage people use now replaces itself with the native one, with its own updater: it's told GitHub is on this computer.
+// NEW can be one of the current app too (next-appimage.sh).
 //   xvfb-run dbus-run-session -- node try-replace.mjs OLD.AppImage NEW.AppImage owner/repo COMMAND
 import { spawn, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -45,13 +46,16 @@ const running = () => fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p)).fla
     return [{ pid: +p, exe: fs.readlinkSync(`/proc/${p}/exe`) }];
   } catch { return []; }
 });
-const native = () => running().filter((p) => p.exe.endsWith(`/usr/bin/${command}`));
+// Electron hides its processes from the person it runs for, but not the one that keeps its AppImage open.
+let first = [];
+const fromNew = () => running().filter((p) => p.exe.endsWith(`/usr/bin/${command}`) || (p.exe === app && !first.includes(p.pid)));
 let said = "", why = "";
 try {
   const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: `${home}/config`, XDG_DATA_HOME: `${home}/data`, XDG_CACHE_HOME: `${home}/cache` };
   const p = spawn(app, ["--no-sandbox", "--password-store=basic", "--remote-debugging-port=0", "--no-proxy-server", "--ignore-certificate-errors", `--host-resolver-rules=MAP * 127.0.0.1:${github.address().port}`], { env, detached: true });
   for (const s of [p.stdout, p.stderr]) s.on("data", (d) => (said += d));
   const port = await until("the current app didn't start", 90, async () => /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(said)?.[1]);
+  first = running().map((p) => p.pid);
   const page = await until("the current app shows no page", 60, async () => (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === "page" && !/^(devtools|about):/.test(t.url)));
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((r, j) => { ws.onopen = r; ws.onerror = () => j(new Error("the current app's page can't be reached")); });
@@ -67,19 +71,19 @@ try {
   if (got.version !== "99.0.0" || !given || sha(app) !== sha(fresh)) throw new Error("the new one isn't in its place");
   console.log("The current app fetched the new one and put it in its place");
   void run("window.NimbusDesktop.update.restart()");
-  let [now] = await until("", 30, async () => native().length && native()).catch(() => []);
+  let [now] = await until("", 30, async () => fromNew().length && fromNew()).catch(() => []);
   if (!now) {
     // Up to 1.12.0 it can't start an AppImage again, whichever it is: then the person opens it.
     if (starts) throw new Error("the new one didn't start");
     if (running().length) throw new Error("the current app didn't end");
     console.log("It ended, and didn't start the new one: opened by hand");
     spawn(app, ["--no-sandbox"], { env, detached: true, stdio: "ignore" });
-    [now] = await until("the new one doesn't start by hand either", 60, async () => native().length && native());
+    [now] = await until("the new one doesn't start by hand either", 60, async () => fromNew().length && fromNew());
   }
   await wait(10000);
-  const left = running().filter((x) => !native().some((y) => y.pid === x.pid));
-  if (!native().some((x) => x.pid === now.pid)) throw new Error("the new one ended by itself");
-  if (left.some((x) => new RegExp(`/${command}$`).test(x.exe))) throw new Error(`the current app is still running: ${left.map((x) => x.exe).join(", ")}`);
+  const left = running().filter((x) => !fromNew().some((y) => y.pid === x.pid));
+  if (!fromNew().length) throw new Error("the new one ended by itself");
+  if (left.some((x) => first.includes(x.pid))) throw new Error(`the current app is still running: ${left.map((x) => x.exe).join(", ")}`);
   if (running().some((x) => x.exe.endsWith("(deleted)"))) throw new Error("the file from before is still open");
   console.log(`The new one runs: ${now.exe}`);
 } catch (e) {

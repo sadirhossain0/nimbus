@@ -85,6 +85,10 @@ jobs:
           gh release download --repo ${{ github.repository }} -p "*-linux-x86_64.AppImage" -O "$RUNNER_TEMP/old.AppImage"
           ./appimage.sh target/release/nimbus-linux nimbus app.nimbus.cloud "Nimbus" "Your Telegram as a personal cloud drive" "Utility;FileTools;GTK;" ../../public target/libav "$RUNNER_TEMP/new.AppImage"
           xvfb-run -a dbus-run-session -- node try-replace.mjs "$RUNNER_TEMP/old.AppImage" "$RUNNER_TEMP/new.AppImage" ${{ github.repository }} nimbus
+          # Its next version starts again by itself, in the native one and in one of its own kind.
+          sudo apt-get install -y -qq squashfs-tools
+          ./next-appimage.sh "$RUNNER_TEMP/old.AppImage" "$RUNNER_TEMP/next.AppImage"
+          for NEW in new next; do xvfb-run -a dbus-run-session -- node try-replace.mjs "$RUNNER_TEMP/next.AppImage" "$RUNNER_TEMP/$NEW.AppImage" ${{ github.repository }} nimbus; done
 
   windows:
     runs-on: windows-latest
@@ -180,7 +184,8 @@ jobs:
           [ "$(plutil -extract CFBundleIdentifier raw "build/Nimbus.app/Contents/Info.plist")" = app.nimbus.desktop ]
           "build/Nimbus.app/Contents/MacOS/Nimbus" & APP=$!
           sleep 15; kill $APP; wait $APP || [ $? = 143 ]
-          test -d "$HOME/Library/Application Support/app.nimbus.cloud"
+          # The current app's folder isn't its own.
+          [ ! -e "$HOME/Library/Application Support/Nimbus" ]
 
   android:
     runs-on: ubuntu-24.04
