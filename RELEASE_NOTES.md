@@ -1,3 +1,7 @@
+**Nimbus 1.14.0**
+- **Mac updates install themselves:** full updates used to open your browser. From the next one on, Nimbus downloads and checks a full update itself, and swaps it in when you restart or close the app. **On a Mac, install this version by hand one last time:** download it, open it, and drag Nimbus to Applications, replacing the old one.
+- **Fixed on Mac:** in dark mode the logo in the Dock turned light for a moment when Nimbus closed. (On macOS 26 and newer.)
+
 **Nimbus 1.13.1**
 - **For everyone updating from 1.12.0:** 1.13.0 only brought the new screens to apps that were already installed. This one is the full update, a bit bigger than usual, and brings the rest:
   - The logo in the taskbar, Dock and tray follows your system's light and dark mode.
