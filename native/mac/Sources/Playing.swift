@@ -88,14 +88,20 @@ final class Deck: ObservableObject {
         chase()
     }
     /// One jump at a time: a second one while the first is under way can get lost. When it's there, on to the last place asked for.
-    private func chase() {
+    /// The player sometimes says it's there and plays on from where it was: then it's asked again, a few times at most.
+    private func chase(_ tries: Int = 5) {
         guard !closed, !jumping, let to = aim else { return }
         jumping = true
         player.seek(to: Self.time(to), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
                 self.jumping = false
-                if self.aim == to { self.aim = nil; self.look() } else { self.chase() }
+                if self.aim != to { return self.chase() }
+                // It may have played on a little since.
+                let t = self.player.currentTime().seconds
+                if t < to - 1 || t > to + 5, tries > 1 { return self.chase(tries - 1) }
+                self.aim = nil
+                self.look()
             }
         }
     }
