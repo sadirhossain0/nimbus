@@ -133,7 +133,7 @@ export function TilePicture({ file, height, radius = 12, sharpPx }: { file: Clou
   const { fg, bg } = catColors(file.category, dark);
   const Icon = CAT_ICON[file.category];
   return (
-    <div ref={ref} className="fc-pic" style={{ height, borderRadius: radius, background: url ? undefined : bg }}>
+    <div ref={ref} className="fc-pic" data-pic={file.key} style={{ height, borderRadius: radius, background: url ? undefined : bg }}>
       {url ? <img {...FADE} src={url} alt="" draggable={false} /> : <Icon sx={{ fontSize: 40, color: fg, opacity: 0.95 }} />}
       {file.category === "video" && <DurationBadge sec={file.media?.dur || 0} />}
     </div>
@@ -196,7 +196,7 @@ export function MiniThumb({ file, size = 30, radius = 7 }: { file: CloudFile; si
   const { fg, bg } = catColors(file.category, dark);
   const Icon = CAT_ICON[file.category];
   return (
-    <Box ref={ref} sx={{ width: size, height: size, borderRadius: `${radius}px`, overflow: "hidden", flexShrink: 0, bgcolor: url ? "action.hover" : bg, display: "grid", placeItems: "center" }}>
+    <Box ref={ref} data-pic={file.key} sx={{ width: size, height: size, borderRadius: `${radius}px`, overflow: "hidden", flexShrink: 0, bgcolor: url ? "action.hover" : bg, display: "grid", placeItems: "center" }}>
       {url ? <Box component="img" src={url} alt="" draggable={false} sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <Icon sx={{ fontSize: size * 0.56, color: fg }} />}
     </Box>
   );

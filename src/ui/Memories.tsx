@@ -12,7 +12,7 @@ function MemoryCard({ items, label, sub, big }: { items: CloudFile[]; label: str
   const cover = items.find((f) => f.category === "photo") || items[0];
   const url = useThumb(cover);
   return (
-    <Box component="button" onClick={(e) => { e.stopPropagation(); openFile(cover, items); }} data-testid="memory-card"
+    <Box component="button" onClick={(e) => { e.stopPropagation(); openFile(cover, items); }} data-testid="memory-card" data-pic={cover.key}
       sx={{ all: "unset", cursor: "pointer", position: "relative", flex: "0 0 auto", width: big ? 300 : 220, height: big ? 190 : 150, borderRadius: "16px", overflow: "hidden", bgcolor: "action.hover",
         "&:hover img": { transform: "scale(1.04)" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } }}>
       {url && <Box component="img" src={url} alt="" sx={{ width: "100%", height: "100%", objectFit: "cover", transition: "transform .4s" }} />}

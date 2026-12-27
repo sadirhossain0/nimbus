@@ -10,10 +10,12 @@ import { streamingAvailable, streamUrl } from "../../core/stream";
 import type { CloudFile } from "../../core/types";
 import { notify, setUI } from "../store";
 import { playQueue } from "./audio";
+import { rememberTap } from "./flight";
 
 export const TEXT_EXT = ["txt", "md", "json", "csv", "log", "srt", "vtt", "xml", "html", "htm", "js", "ts", "css", "py", "ini", "yml", "yaml", "conf", "sh"];
 
 export function openFile(file: CloudFile, list?: CloudFile[]) {
+  rememberTap();
   if (isNetworkOff() && !isOffline(file.key)) {
     notify(NOT_OFFLINE);
     return;

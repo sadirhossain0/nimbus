@@ -39,5 +39,15 @@ export const TILE_CSS = `
 .fc-name{margin-top:10px;font-size:14px;font-weight:600}
 .fc-sub{margin-top:2px;font-size:12.5px;color:var(--nb-dim)}
 .fc[aria-selected=true] .fc-name span{display:inline-block;box-sizing:border-box;max-width:100%;padding:0 6px;margin-left:-2px;border-radius:12px;background:var(--nb-primary);color:var(--nb-on-primary);overflow:hidden;text-overflow:ellipsis;vertical-align:top}
-@media (prefers-reduced-motion:reduce){.pt-in,.pt-chk,.fc-top{transition:none}.nb-check.on{animation:none}.fc:active .fc-top{transform:none}}
+.pv-back,.pv-stage,.pv-track,.pv-slide{position:absolute;inset:0}
+.pv-back{background:#000}
+.pv-stage{touch-action:none}
+.pv-slide{display:grid;place-items:center}
+.pv-frame{position:absolute;overflow:visible}
+.pv-thumb{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.pv-thumb.done{visibility:hidden;transition:visibility 0s .2s}
+.pv-full{position:absolute;object-fit:contain;opacity:0;transition:opacity .18s ease-out,transform .22s cubic-bezier(.3,.7,.2,1)}
+.pv-full.on{opacity:1}
+.pv-wait{position:absolute;animation:nbTabIn .2s .4s both}
+@media (prefers-reduced-motion:reduce){.pt-in,.pt-chk,.fc-top{transition:none}.pv-full{transition:opacity .18s}.nb-check.on{animation:none}.fc:active .fc-top{transform:none}}
 `;

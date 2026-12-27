@@ -183,7 +183,7 @@ export function useThumb(file: CloudFile | null | undefined) {
 export function FileThumb({ file, size = 44, radius = 12 }: { file: CloudFile; size?: number; radius?: number }) {
   const url = useThumb(file);
   if (url) {
-    return <Box component="img" {...FADE} src={url} alt="" loading="lazy" sx={{ width: size, height: size, borderRadius: `${radius}px`, objectFit: "cover", flexShrink: 0, bgcolor: "action.hover" }} />;
+    return <Box component="img" data-pic={file.key} {...FADE} src={url} alt="" loading="lazy" sx={{ width: size, height: size, borderRadius: `${radius}px`, objectFit: "cover", flexShrink: 0, bgcolor: "action.hover" }} />;
   }
   return <CategoryIcon cat={file.category} size={size} radius={radius} />;
 }
@@ -275,7 +275,7 @@ export function FileTile({ file, onOpen, onMore, selecting, selected, onLongPres
     <Box onClick={onOpen} {...lp} data-testid="file-tile"
       sx={{ cursor: "pointer", borderRadius: "16px", overflow: "hidden", border: 1, borderColor: selected ? "primary.main" : "divider", bgcolor: "background.paper", position: "relative" }}>
       <Box sx={{ aspectRatio: "1", display: "grid", placeItems: "center", bgcolor: "action.hover" }}>
-        {url ? <Box component="img" {...FADE} src={url} alt="" loading="lazy" sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <CategoryIcon cat={file.category} size={56} radius={16} />}
+        {url ? <Box component="img" data-pic={file.key} {...FADE} src={url} alt="" loading="lazy" sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <CategoryIcon cat={file.category} size={56} radius={16} />}
       </Box>
       <Box sx={{ p: 1, pr: onMore ? 4 : 1 }}>
         <Typography variant="body2" noWrap fontWeight={600}>{file.name}</Typography>

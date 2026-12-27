@@ -85,7 +85,7 @@ const Tile = memo(function Tile({ file, w, h, selected, onClick, onCheck }: {
   return (
     <div ref={ref} className="pt" data-testid="photo-tile" data-key={file.key} aria-selected={selected} onClick={(e) => onClick(e, file)} onContextMenu={(e) => openContext(e, file)}
       style={{ width: w, height: h, "--in": 1 - 20 / Math.max(w, h, 60) } as React.CSSProperties}>
-      <div className="pt-in" style={url ? undefined : { background: bg }}>
+      <div className="pt-in" data-pic={file.key} style={url ? undefined : { background: bg }}>
         {url ? (
           <img {...FADE} src={url} alt={file.name} draggable={false}
             onLoad={(e) => { const i = e.currentTarget; fadeOnLoad(e); if (!file.media?.w && !known && i.naturalWidth) learnAspect(aspectKey(file), i.naturalWidth / i.naturalHeight); }} />

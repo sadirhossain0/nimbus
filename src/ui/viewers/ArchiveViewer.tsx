@@ -107,7 +107,7 @@ export function ArchiveViewer({ file }: { file: CloudFile }) {
   const total = s?.entries.filter((e) => !e.dir).length || 0;
 
   return (
-    <Box sx={{ position: "fixed", inset: 0, zIndex: 1300, bgcolor: "background.default", display: "flex", flexDirection: "column" }} data-testid="archive-viewer">
+    <Box className="nb-view" sx={{ position: "fixed", inset: 0, zIndex: 1300, bgcolor: "background.default", display: "flex", flexDirection: "column" }} data-testid="archive-viewer">
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, p: 1, pt: "max(8px, var(--top-inset))", borderBottom: 1, borderColor: "divider" }}>
         <IconButton onClick={() => (dir ? setDir(dirOf(dir)) : setUI({ viewer: null }))} aria-label="Back"><ArrowBackRounded /></IconButton>
         <Box sx={{ flex: 1, minWidth: 0 }}>

@@ -80,7 +80,7 @@ function FileTile({ file, sub, highlight }: { file: CloudFile; sub: string; high
       sx={{ all: "unset", boxSizing: "border-box", cursor: "pointer", minWidth: 0, borderRadius: "14px", overflow: "hidden", bgcolor: s.card, border: 1, borderColor: highlight ? "primary.main" : s.line, transition: "transform .18s ease, box-shadow .18s ease",
         "&:hover": { transform: "translateY(-2px)", boxShadow: dark ? "0 6px 18px rgba(0,0,0,.35)" : "0 6px 18px rgba(20,30,60,.08)" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 } }}>
       <Box ref={ref} sx={{ height: s.desk ? 104 : 92, display: "grid", placeItems: "center", position: "relative", bgcolor: dark ? "rgba(255,255,255,.04)" : "rgba(20,30,60,.035)" }}>
-        {url ? <Box component="img" src={url} alt="" sx={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} /> : visual ? <MiniThumb file={file} size={46} radius={11} /> : <TypeBadge text={badgeFor(file)} tone={toneFor(file)} size={44} />}
+        {url ? <Box component="img" data-pic={file.key} src={url} alt="" sx={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} /> : visual ? <MiniThumb file={file} size={46} radius={11} /> : <TypeBadge text={badgeFor(file)} tone={toneFor(file)} size={44} />}
         {file.category === "video" && url && (
           <Box sx={{ position: "absolute", width: 34, height: 34, borderRadius: "50%", bgcolor: "rgba(0,0,0,.5)", color: "#fff", display: "grid", placeItems: "center" }}><PlayArrowRounded /></Box>
         )}

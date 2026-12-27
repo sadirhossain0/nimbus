@@ -86,7 +86,7 @@ const NAV_POP_CSS = `
 img.nb-fade{opacity:0;transition:opacity .28s ease}
 img.nb-fade.on{opacity:1}
 @keyframes nbTabIn{from{opacity:0}to{opacity:1}}
-.nb-tab{animation:nbTabIn .18s ease-out both}
+.nb-tab,.nb-view{animation:nbTabIn .18s ease-out both}
 @media (prefers-reduced-motion:reduce){img.nb-fade{transition:none}.nb-tab{animation:none}}
 `;
 
