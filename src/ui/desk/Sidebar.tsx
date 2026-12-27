@@ -10,9 +10,10 @@ import {
 } from "@mui/icons-material";
 import { Box, CircularProgress, IconButton, ListItemIcon, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import { Logo } from "../Logo";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { APP_NAME } from "../../config";
+import { EASE_OUT, still } from "../../core/motion";
 import { createFolder, useLibrary } from "../../core/library";
 import { baseName, isUnder, joinPath } from "../../core/meta";
 import { useTransfers } from "../../core/transfers";
@@ -28,18 +29,31 @@ import { folderDrop } from "./dragMove";
 
 export const SIDEBAR_W = 252;
 
+/** Where the highlight was a moment ago: it slides from there to the item pressed. */
+let highlightWas: number | null = null;
+
 function NavItem({ icon, label, count, active, onClick, testid, end, onContextMenu, drop }: {
   icon: React.ReactNode; label: string; count?: number | string; active?: boolean; onClick: (e: React.MouseEvent<HTMLElement>) => void; testid?: string; end?: React.ReactNode;
   onContextMenu?: (e: React.MouseEvent) => void;
   /** Files dragged here move to this folder. */
   drop?: string;
 }) {
+  const mark = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = mark.current;
+    if (!active || !el) return;
+    const item = el.parentElement!, by = highlightWas === null ? 0 : highlightWas - item.getBoundingClientRect().top;
+    highlightWas = null;
+    if (by && !still()) el.animate?.([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: 300, easing: EASE_OUT });
+    return () => { highlightWas = item.isConnected ? item.getBoundingClientRect().top : null; };
+  }, [active]);
   return (
     <Box component="button" {...(drop !== undefined ? folderDrop(drop) : {})} onClick={onClick} onContextMenu={onContextMenu} data-testid={testid} aria-current={active ? "page" : undefined}
-      sx={{ all: "unset", boxSizing: "border-box", width: "100%", display: "flex", alignItems: "center", gap: 1.25, height: 34, px: 1.25, borderRadius: "9px", cursor: "pointer",
-        color: "text.primary", bgcolor: active ? "action.selected" : "transparent", fontWeight: active ? 650 : 500, fontSize: 14,
-        "&:hover": { bgcolor: active ? "action.selected" : "action.hover" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" },
+      sx={{ all: "unset", position: "relative", boxSizing: "border-box", width: "100%", display: "flex", alignItems: "center", gap: 1.25, height: 34, px: 1.25, borderRadius: "9px", cursor: "pointer",
+        color: "text.primary", bgcolor: "transparent", fontWeight: active ? 650 : 500, fontSize: 14,
+        "&:hover": { bgcolor: active ? "transparent" : "action.hover" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" },
         "& .ico": { color: active ? "primary.main" : "text.secondary", display: "grid", placeItems: "center", width: 22, flexShrink: 0, "& svg": { fontSize: 19 } } }}>
+      {active && <Box component="span" ref={mark} sx={{ position: "absolute", inset: 0, zIndex: -1, borderRadius: "9px", bgcolor: "action.selected" }} />}
       <span className="ico">{icon}</span>
       <Box component="span" sx={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</Box>
       {end}
@@ -136,7 +150,7 @@ function Frame({ children, footer }: { children: React.ReactNode; footer: React.
   const d = useDesk();
   return (
     <Box component="nav" aria-label="Places" data-testid="desk-sidebar"
-      sx={{ width: SIDEBAR_W, flexShrink: 0, height: "100dvh", display: "flex", flexDirection: "column", bgcolor: d.side, borderRight: 1, borderColor: d.line }}>
+      sx={{ width: SIDEBAR_W, flexShrink: 0, height: "100dvh", display: "flex", flexDirection: "column", isolation: "isolate", bgcolor: d.side, borderRight: 1, borderColor: d.line }}>
       <Box sx={{ px: 1.25 }}><Brand /></Box>
       <Box sx={{ flex: 1, overflowY: "auto", px: 1.25, pb: 1.5, scrollbarWidth: "thin" }}>{children}</Box>
       <Box sx={{ px: 1.25, pb: 1.5, pt: 1, borderTop: 1, borderColor: d.line }}>{footer}</Box>

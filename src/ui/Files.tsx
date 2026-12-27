@@ -11,6 +11,7 @@ import {
   Alert, Badge, Box, Breadcrumbs, Button, Chip, Divider, IconButton, InputBase, Link, List, ListItemButton, ListItemIcon,
   ListItemText, ListSubheader, Menu, MenuItem, Paper, Typography,
 } from "@mui/material";
+import { Glide } from "./Glide";
 import { Chunks } from "./Chunks";
 import { useMemo, useRef, useState } from "react";
 import { addRecentSearch, clearRecentSearches, recentKeys, recentSearches } from "../core/history";
@@ -331,7 +332,7 @@ function FileBrowser() {
     return view === "grid" ? <FileTile key={f.key} {...props} /> : <FileRow key={f.key} {...props} />;
   };
   const container = (items: CloudFile[]) =>
-    view === "grid" ? (
+    <Glide items={items}>{view === "grid" ? (
       <Box sx={{ px: 0.5 }}>
         <Chunks items={items} guess={70} cols={(w) => Math.floor((w + 10) / 150)} render={(part) => (
           <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 1.25, pb: 1.25 }}>{part.map(renderFile)}</Box>
@@ -339,7 +340,7 @@ function FileBrowser() {
       </Box>
     ) : (
       <Chunks items={items} guess={72} render={(part) => <List disablePadding>{part.map(renderFile)}</List>} />
-    );
+    )}</Glide>;
   const activeChips = [
     ...parsed.parts.map((p) => ({ key: `p${p.start}`, label: p.label, del: () => setUI({ query: removePart(query, p) }) })),
     ...structuredChips(sheetFilters).map((c) => ({ key: `s${c.label}`, label: c.label, del: () => setUI({ filters: { ...sheetFilters, ...c.clear } }) })),

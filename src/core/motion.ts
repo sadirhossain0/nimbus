@@ -50,3 +50,19 @@ export function whenDone(a: Animation | undefined, ms: number, done: () => void)
   if (a) a.onfinish = a.oncancel = end;
   else end();
 }
+
+/** How many pictures a second the app really draws on this screen (60, 90, 120…), measured over a moment. */
+export function drawRate(): Promise<number> {
+  return new Promise((done) => {
+    const gaps: number[] = [];
+    let last = 0;
+    const step = (t: number) => {
+      if (last) gaps.push(t - last);
+      last = t;
+      if (gaps.length < 40) return void requestAnimationFrame(step);
+      gaps.sort((a, b) => a - b);
+      done(Math.round(1000 / gaps[20]));
+    };
+    requestAnimationFrame(step);
+  });
+}

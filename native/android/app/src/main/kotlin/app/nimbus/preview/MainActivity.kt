@@ -68,6 +68,8 @@ class MainActivity : ComponentActivity() {
         model.start(demo = intent.getBooleanExtra("demo", false))
         if (state == null) { takeShared(intent); openPage(intent) }
         setContent {
+            val film = model.films.deck?.on == true
+            LaunchedEffect(film) { smooth(film) }
             val dark = when (model.wear.theme) { "light" -> false; "dark" -> true; else -> isSystemInDarkTheme() }
             // The clock and the battery on top have to be readable on the chosen theme too.
             LaunchedEffect(dark) { SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }.let { enableEdgeToEdge(it, it) } }

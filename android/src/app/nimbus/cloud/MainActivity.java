@@ -72,7 +72,7 @@ public class MainActivity extends Activity {
      * the same level never reaches them. A release whose level is above what an installed app has comes
      * as a new APK instead. Keep it in step with NATIVE_LEVEL in desktop/main.js.
      */
-    static final int NATIVE_LEVEL = 4;
+    static final int NATIVE_LEVEL = 5;
     /** New screens over the air (WebUpdate.java). */
     private WebUpdate screens;
     private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -292,6 +292,7 @@ public class MainActivity extends Activity {
             orientationBefore = getRequestedOrientation();
             root.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             web.setVisibility(View.GONE);
+            Smooth.video(MainActivity.this, true);
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                     | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
@@ -310,6 +311,7 @@ public class MainActivity extends Activity {
         root.removeView(customView);
         customView = null;
         web.setVisibility(View.VISIBLE);
+        Smooth.video(this, false);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         applyBars();
         setRequestedOrientation(orientationBefore);
@@ -866,6 +868,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         onScreen = true;
+        Smooth.apply(this); // also after a foldable was opened or another rate chosen in the settings
         KeepGoing.stop();
         // Access may have been changed in Android's settings meanwhile.
         if (camera != null) camera.result();

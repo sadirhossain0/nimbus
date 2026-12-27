@@ -28,6 +28,7 @@ import { FileCard, FolderCard, MiniThumb, useDesk } from "./parts";
 import { fileDrag } from "./dragMove";
 import { clearSelection, coarse, openContext, selectClick, setVisible } from "./select";
 import { openFolderMenu } from "./Details";
+import { Glide } from "../Glide";
 import { Chunks } from "../Chunks";
 
 const GRID = "repeat(auto-fill, minmax(176px, 1fr))";
@@ -46,6 +47,7 @@ export function FileArea({ files, flat, trash, sub }: { files: CloudFile[]; flat
   if (view === "list") return <ListTable files={files} flat={flat} trash={trash} onClick={click} onOpen={open} />;
   return (
     <Box data-testid="file-grid">
+      <Glide items={files}>
       <Chunks items={files} guess={60} cols={(w) => Math.floor((w + 20) / 196)} render={(part) => (
         <Box sx={{ display: "grid", gridTemplateColumns: GRID, gap: 2.5, rowGap: 3, pb: 3 }}>
           {part.map((f) => (
@@ -54,6 +56,7 @@ export function FileArea({ files, flat, trash, sub }: { files: CloudFile[]; flat
           ))}
         </Box>
       )} />
+      </Glide>
     </Box>
   );
 }
@@ -85,6 +88,7 @@ function ListTable({ files, flat, trash, onClick, onOpen }: {
         <SortHead k="size" label="Size" align="right" width={90} />
         <SortHead k="date" label={trash ? "Deleted" : "Uploaded"} width={120} />
       </Box>
+      <Glide items={files}>
       <Chunks items={files} guess={46} render={(part) => part.map((f) => {
         const on = selected.includes(f.key);
         return (
@@ -105,6 +109,7 @@ function ListTable({ files, flat, trash, onClick, onOpen }: {
           </Box>
         );
       })} />
+      </Glide>
     </Box>
   );
 }

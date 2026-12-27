@@ -5,6 +5,7 @@ import { BugReportRounded, CheckRounded, CloseRounded, ContentCopyRounded, OpenI
 import { Box, Button, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Paper, Slide, TextField, Typography } from "@mui/material";
 import { Component, useEffect, useMemo, useState, type ReactNode } from "react";
 import { APP_NAME } from "../config";
+import { drawRate } from "../core/motion";
 import { buildReport, closeReport, copyReport, dismissToast, openExternal, openReport, recordProblem, useProblems } from "../core/problems";
 
 /** The report dialog. `renderQr` lets the TV app show a code to scan with a phone instead of opening a browser. */
@@ -14,10 +15,14 @@ export function ReportDialog({ renderQr, tv = false, canOpen = !tv }: { renderQr
   const [copied, setCopied] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [pasteNote, setPasteNote] = useState(false);
+  const [rate, setRate] = useState(0);
+  useEffect(() => {
+    if (open) drawRate().then(setRate);
+  }, [open]);
   useEffect(() => {
     if (open) { setNote(""); setCopied(false); setShowDetails(false); setPasteNote(false); }
   }, [open]);
-  const report = useMemo(() => (open ? buildReport(note, seed, list) : null), [open, note, seed, list]);
+  const report = useMemo(() => (open ? buildReport(note, seed, list, rate) : null), [open, note, seed, list, rate]);
   if (!open || !report) return null;
   const copy = async () => {
     setCopied(await copyReport(report));

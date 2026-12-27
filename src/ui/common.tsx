@@ -230,7 +230,7 @@ export function FileRow({ file, onOpen, onMore, onStar, selecting, selected, onL
     file.missing.length > 0 && s.transfers.some((t) => t.kind === "upload" && t.name === file.name && t.status !== "done"),
   );
   return (
-    <ListItemButton onClick={onOpen} {...lp} selected={selected} sx={{ py: 1, px: 1.5, gap: 1.5 }} data-testid="file-row">
+    <ListItemButton onClick={onOpen} {...lp} selected={selected} sx={{ py: 1, px: 1.5, gap: 1.5 }} data-testid="file-row" data-key={file.key}>
       {selecting && (selected ? <CheckCircleRounded color="primary" /> : <RadioButtonUncheckedRounded color="disabled" />)}
       <FileThumb file={file} />
       <ListItemText
@@ -272,7 +272,7 @@ export function FileTile({ file, onOpen, onMore, selecting, selected, onLongPres
   const lp = useLongPress(onLongPress);
   const url = useThumb(file);
   return (
-    <Box onClick={onOpen} {...lp} data-testid="file-tile"
+    <Box onClick={onOpen} {...lp} data-testid="file-tile" data-key={file.key}
       sx={{ cursor: "pointer", borderRadius: "16px", overflow: "hidden", border: 1, borderColor: selected ? "primary.main" : "divider", bgcolor: "background.paper", position: "relative" }}>
       <Box sx={{ aspectRatio: "1", display: "grid", placeItems: "center", bgcolor: "action.hover" }}>
         {url ? <Box component="img" data-pic={file.key} {...FADE} src={url} alt="" loading="lazy" sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <CategoryIcon cat={file.category} size={56} radius={16} />}
