@@ -6,7 +6,7 @@ import { CloseRounded, PhotoLibraryRounded, PhotoSizeSelectSmallRounded, SearchR
 import { Box, Button, Chip, CircularProgress, IconButton, InputBase, Slider, Tooltip, Typography } from "@mui/material";
 import { Chunks } from "../Chunks";
 import { useLibrary } from "../../core/library";
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MemoriesRow } from "../Memories";
 import { PeoplePage } from "../People";
 import { MapBoundary } from "../MapBoundary";
@@ -18,7 +18,7 @@ import { matches, parseQuery } from "../../core/search";
 import { useSettings } from "../../core/settings";
 import type { CloudFile } from "../../core/types";
 import { Empty, FADE, fadeOnLoad, SkeletonGrid, FailedEmpty, useSyncFailedEmpty } from "../common";
-import { pickUpload, setUI, useUI } from "../store";
+import { pickUpload, setUI, ui, useUI } from "../store";
 import { openFile } from "../viewers/open";
 import { isMedia, isScreenshot, macInset, useLive, whenOf } from "./data";
 import { Check, DurationBadge, catColors, useDesk, useNearScreen, useSharp, CAT_ICON } from "./parts";
@@ -72,8 +72,8 @@ function dayLabel(t: number) {
   return formatDate(d, undefined, d.getFullYear() === now.getFullYear() ? { weekday: "long", day: "numeric", month: "long" } : { day: "numeric", month: "long", year: "numeric" });
 }
 
-function Tile({ file, w, h, selected, selecting, onClick, onCheck }: {
-  file: CloudFile; w: number; h: number; selected: boolean; selecting: boolean; onClick: (e: React.MouseEvent) => void; onCheck: (e: React.MouseEvent) => void;
+const Tile = memo(function Tile({ file, w, h, selected, onClick, onCheck }: {
+  file: CloudFile; w: number; h: number; selected: boolean; onClick: (e: React.MouseEvent, f: CloudFile) => void; onCheck: (e: React.MouseEvent, f: CloudFile) => void;
 }) {
   const [ref, near, now] = useNearScreen<HTMLDivElement>();
   const url = useSharp(file, near, Math.max(w, h), now);
@@ -81,76 +81,78 @@ function Tile({ file, w, h, selected, selecting, onClick, onCheck }: {
   const known = useAspects((s) => s[aspectKey(file)]);
   const { fg, bg } = catColors(file.category, dark);
   const Icon = CAT_ICON[file.category];
+  // Styles: tileCss.ts. A selected picture shrinks by 10px on its long sides.
   return (
-    <Box ref={ref} data-testid="photo-tile" data-key={file.key} aria-selected={selected} onClick={onClick} onContextMenu={(e) => openContext(e, file)}
-      sx={{ position: "relative", width: w, height: h, flexShrink: 0, cursor: "pointer", userSelect: "none", bgcolor: selected ? "action.selected" : "transparent", borderRadius: "6px",
-        "&:hover .chk, &:focus-within .chk": { opacity: 1 }, "&:hover .shade": { opacity: 1 } }}>
-      <Box sx={{ position: "absolute", inset: selected ? 10 : 0, borderRadius: selected ? "10px" : "6px", overflow: "hidden", transition: "inset .14s ease, border-radius .14s ease", bgcolor: url ? (dark ? "#2a2b30" : "#e9e9ee") : bg, display: "grid", placeItems: "center",
-        outline: selected ? "3px solid" : "none", outlineColor: "primary.main" }}>
+    <div ref={ref} className="pt" data-testid="photo-tile" data-key={file.key} aria-selected={selected} onClick={(e) => onClick(e, file)} onContextMenu={(e) => openContext(e, file)}
+      style={{ width: w, height: h, "--in": 1 - 20 / Math.max(w, h, 60) } as React.CSSProperties}>
+      <div className="pt-in" style={url ? undefined : { background: bg }}>
         {url ? (
-          <Box component="img" {...FADE} src={url} alt={file.name} draggable={false}
-            onLoad={(e) => { const i = e.currentTarget; fadeOnLoad(e); if (!file.media?.w && !known && i.naturalWidth) learnAspect(aspectKey(file), i.naturalWidth / i.naturalHeight); }}
-            sx={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+          <img {...FADE} src={url} alt={file.name} draggable={false}
+            onLoad={(e) => { const i = e.currentTarget; fadeOnLoad(e); if (!file.media?.w && !known && i.naturalWidth) learnAspect(aspectKey(file), i.naturalWidth / i.naturalHeight); }} />
         ) : (
           <Icon sx={{ fontSize: 36, color: fg }} />
         )}
-        <Box className="shade" sx={{ position: "absolute", inset: 0, opacity: selecting ? 1 : 0, transition: "opacity .15s", background: "linear-gradient(180deg, rgba(0,0,0,.38) 0%, rgba(0,0,0,0) 32%)", pointerEvents: "none" }} />
+        <div className="pt-shade" />
         {file.fav && <StarRounded sx={{ position: "absolute", left: 8, bottom: 8, fontSize: 19, color: "#ffd25e", filter: "drop-shadow(0 1px 2px #0009)" }} aria-label="Favorite" />}
         {file.category === "video" && <DurationBadge sec={file.media?.dur || 0} small={h < 160} />}
-      </Box>
-      <Box className="chk" role="checkbox" aria-checked={selected} aria-label={`Select ${file.name}`} tabIndex={0} onClick={onCheck}
-        onKeyDown={(e) => (e.key === " " || e.key === "Enter") && (e.preventDefault(), onCheck(e as any))}
-        sx={{ position: "absolute", top: selected ? 2 : 10, left: selected ? 2 : 10, opacity: selected || selecting ? 1 : 0, transition: "opacity .12s", zIndex: 2 }}>
+      </div>
+      <div className="pt-chk" role="checkbox" aria-checked={selected} aria-label={`Select ${file.name}`} tabIndex={0} onClick={(e) => onCheck(e, file)}
+        onKeyDown={(e) => (e.key === " " || e.key === "Enter") && (e.preventDefault(), onCheck(e as any, file))}>
         <Check on={selected} />
-      </Box>
-    </Box>
+      </div>
+    </div>
   );
+});
+
+type Shapes = Record<string, number>;
+/** Pictures in rows that fill the width. */
+function justify(items: CloudFile[], width: number, height: number, learnt: Shapes) {
+  const out: { items: CloudFile[]; h: number }[] = [];
+  let cur: CloudFile[] = [];
+  let sum = 0;
+  for (const f of items) {
+    cur.push(f);
+    sum += aspectOf(f, learnt);
+    if (sum * height + GAP * (cur.length - 1) >= width) {
+      out.push({ items: cur, h: (width - GAP * (cur.length - 1)) / sum });
+      cur = [];
+      sum = 0;
+    }
+  }
+  if (cur.length) out.push({ items: cur, h: height });
+  return out;
 }
+
+const DAY_HEAD = 37, DAY_GAP = 24;
+/** About how tall a day is, for the days that aren't drawn yet. */
+const dayHeight = (items: CloudFile[], width: number, height: number, learnt: Shapes) =>
+  DAY_HEAD + DAY_GAP + justify(items, width, height, learnt).reduce((s, r) => s + Math.floor(r.h) + GAP, 0);
 
 function Rows({ items, width, height, list }: { items: CloudFile[]; width: number; height: number; list: CloudFile[] }) {
   const learnt = useAspects();
   const selectedList = useUI((s) => s.selected);
   const selected = useMemo(() => new Set(selectedList), [selectedList]);
-  const selecting = selected.size > 0;
-  const rows = useMemo(() => {
-    const out: { items: CloudFile[]; h: number }[] = [];
-    let cur: CloudFile[] = [];
-    let sum = 0;
-    for (const f of items) {
-      cur.push(f);
-      sum += aspectOf(f, learnt);
-      if (sum * height + GAP * (cur.length - 1) >= width) {
-        out.push({ items: cur, h: (width - GAP * (cur.length - 1)) / sum });
-        cur = [];
-        sum = 0;
-      }
-    }
-    if (cur.length) out.push({ items: cur, h: height });
-    return out;
-  }, [items, width, height, learnt]);
-  const click = (e: React.MouseEvent, f: CloudFile) => {
+  const rows = useMemo(() => justify(items, width, height, learnt), [items, width, height, learnt]);
+  const all = useRef(list);
+  all.current = list;
+  const click = useCallback((e: React.MouseEvent, f: CloudFile) => {
     e.stopPropagation();
-    if (e.shiftKey || e.metaKey || e.ctrlKey) return selectClick(e, f, list);
-    if (selecting) return selectClick(e, f, list, true);
-    openFile(f, list);
-  };
-  const check = (e: React.MouseEvent, f: CloudFile) => {
+    if (e.shiftKey || e.metaKey || e.ctrlKey) return selectClick(e, f, all.current);
+    if (ui().selected.length) return selectClick(e, f, all.current, true);
+    openFile(f, all.current);
+  }, []);
+  const check = useCallback((e: React.MouseEvent, f: CloudFile) => {
     e.stopPropagation();
-    selectClick(e, f, list, !e.shiftKey);
-  };
+    selectClick(e, f, all.current, !e.shiftKey);
+  }, []);
   return (
-    <Chunks items={rows} size={10} guess={height + GAP} render={(part) => (
-      <Box sx={{ display: "flex", flexDirection: "column", gap: `${GAP}px`, pb: `${GAP}px` }}>
-        {part.map((r, i) => (
-          <Box key={i} sx={{ display: "flex", gap: `${GAP}px` }}>
-            {r.items.map((f) => (
-              <Tile key={f.key} file={f} w={Math.floor(aspectOf(f, learnt) * r.h)} h={Math.floor(r.h)} selected={selected.has(f.key)} selecting={selecting}
-                onClick={(e) => click(e, f)} onCheck={(e) => check(e, f)} />
-            ))}
-          </Box>
+    <Chunks items={rows} size={10} guess={height + GAP} render={(part) => part.map((r, i) => (
+      <div key={i} style={{ display: "flex", gap: GAP, paddingBottom: GAP }}>
+        {r.items.map((f) => (
+          <Tile key={f.key} file={f} w={Math.floor(aspectOf(f, learnt) * r.h)} h={Math.floor(r.h)} selected={selected.has(f.key)} onClick={click} onCheck={check} />
         ))}
-      </Box>
-    )} />
+      </div>
+    ))} />
   );
 }
 
@@ -198,6 +200,8 @@ function MediaGrid({ withTitle }: { withTitle: boolean }) {
   const zoom = useSettings((s) => s.lbZoom);
   const syncing = useLibrary((s) => s.syncing);
   const set = useSettings((s) => s.set);
+  const selecting = useUI((s) => s.selected.length > 0);
+  const learnt = useAspects();
   const [q, setQ] = useState("");
   const [searching, setSearching] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -266,7 +270,7 @@ function MediaGrid({ withTitle }: { withTitle: boolean }) {
   ];
   const title = lbTitle(lb.scope, lb.folder);
   return (
-    <Box onClick={clearSelection} sx={{ minHeight: "100%" }} data-testid="media-view">
+    <Box onClick={clearSelection} sx={{ minHeight: "100%" }} data-testid="media-view" data-selecting={selecting || undefined}>
       <Box sx={{ position: "sticky", top: 0, zIndex: 5, mx: -4, px: 4, pt: withTitle ? 3 : 1.5, pb: 1.75, mb: 0.5, bgcolor: `${d.main}e6`, backdropFilter: "saturate(1.4) blur(14px)", WebkitAppRegion: macInset() && withTitle ? "drag" : undefined } as any}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 2, flexWrap: "wrap" }}>
           {withTitle && <Typography component="h1" sx={{ fontSize: 30, fontWeight: 800, letterSpacing: "-.02em", mr: 1 }} data-testid="place-title">{title}</Typography>}
@@ -307,7 +311,7 @@ function MediaGrid({ withTitle }: { withTitle: boolean }) {
         {lb.scope === "all" && kind === "all" && !q.trim() && <MemoriesRow big />}
         {photoWords && kind !== "video" && <Box sx={{ mx: -1, mb: 1 }}><TextMatches words={photoWords} pool={photoPool} /></Box>}
         {photoWords && kind !== "video" && <Box sx={{ mx: -1, mb: 2 }}><PhotoMatches words={photoWords} pool={photoPool} /></Box>}
-        {groups.map((g) => (
+        <Chunks items={groups} rev={`${width}:${zoom}`} size={3} guess={600} height={(days) => days.reduce((s, g) => s + dayHeight(g.items, width, zoom, learnt), 0)} render={(days) => days.map((g) => (
           <Box key={g.key} component="section" sx={{ mb: 3 }} data-testid="lb-day">
             <Box sx={{ display: "flex", alignItems: "baseline", gap: 1.25, mb: 1.25 }}>
               <Typography fontSize={18} fontWeight={700}>{g.label}</Typography>
@@ -318,7 +322,7 @@ function MediaGrid({ withTitle }: { withTitle: boolean }) {
             </Box>
             <Rows items={g.items} width={width} height={zoom} list={shown} />
           </Box>
-        ))}
+        ))} />
         {!shown.length && syncing && !live.length ? (
           <Box data-testid="lb-loading" sx={{ pt: 1 }}>
             <SkeletonGrid n={18} cols="repeat(auto-fill, minmax(180px, 1fr))" ratio="4/3" radius={6} gap={0.5} />

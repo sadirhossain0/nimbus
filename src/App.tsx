@@ -71,6 +71,7 @@ import { toggle as toggleAudio, useAudio } from "./ui/viewers/audio";
 import { Viewer } from "./ui/viewers/Viewer";
 import { useState } from "react";
 import { APP_NAME, NS } from "./config";
+import { TILE_CSS, tileVars } from "./ui/tileCss";
 import { DeskShell } from "./ui/desk/DeskShell";
 import { macInset } from "./ui/desk/data";
 
@@ -504,6 +505,8 @@ export function App() {
       <CssBaseline enableColorScheme />
       <GlobalStyles styles={TOP_INSET_CSS} />
       <GlobalStyles styles={NAV_POP_CSS} />
+      <GlobalStyles styles={tileVars} />
+      <GlobalStyles styles={TILE_CSS} />
       {macInset() && <GlobalStyles styles={MAC_DRAG_CSS} />}
       <AppBoundary>
       {booting ? (

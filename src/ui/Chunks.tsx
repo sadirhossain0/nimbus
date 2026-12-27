@@ -64,13 +64,18 @@ export function useWidth(ref: React.RefObject<HTMLElement | null>) {
 /**
  * `items` in slices of about `size`; `render` draws one slice (a list, or a grid of its own). For a
  * grid, `cols` gives the number of columns at a width, so slices are whole rows. `guess` is the height
- * of one item (a grid row divided by its columns) until a slice has been measured. Lists that fit in
- * the first two slices are drawn in full straight away.
+ * of one item (a grid row divided by its columns) until a slice has been measured; `height` gives a
+ * whole slice's instead, for slices that differ a lot. Lists that fit in the first two slices are
+ * drawn in full straight away.
  */
-export function Chunks<T>({ items, size = 120, guess, cols, render }: {
+export function Chunks<T>({ items, size = 48, guess, height, rev, cols, render }: {
   items: T[];
   size?: number;
   guess: number;
+  /** How tall a slice is before it's measured, when `guess` per item says too little. */
+  height?: (part: T[]) => number;
+  /** Measured heights are forgotten when this changes (another width or picture size). */
+  rev?: string;
   /** Columns at a width (measured here), or a number the caller already knows. */
   cols?: number | ((width: number) => number);
   render: (part: T[], start: number) => ReactNode;
@@ -91,9 +96,9 @@ export function Chunks<T>({ items, size = 120, guess, cols, render }: {
   }, [measure]);
   const n = typeof cols === "number" ? Math.max(1, cols) : cols && width ? Math.max(1, cols(width)) : 1;
   const step = cols ? Math.max(n, Math.round(size / n) * n) : size;
-  const widthKey = useRef(n);
-  if (widthKey.current !== n) {
-    widthKey.current = n;
+  const widthKey = useRef("");
+  if (widthKey.current !== `${n}:${rev}`) {
+    widthKey.current = `${n}:${rev}`;
     heights.current = new Map();
   }
   const slices: number[] = [];
@@ -102,7 +107,7 @@ export function Chunks<T>({ items, size = 120, guess, cols, render }: {
     <div ref={box} data-testid="chunks">
       {slices.map((start, i) => {
         const part = items.slice(start, start + step);
-        const h = heights.current.get(start) ?? Math.ceil(part.length / n) * n * per.current;
+        const h = heights.current.get(start) ?? height?.(part) ?? Math.ceil(part.length / n) * n * per.current;
         return (
           <Slice key={`${step}:${start}`} eager={i < 2} height={h} render={() => render(part, start)}
             onSize={(px) => {
