@@ -18,7 +18,13 @@ function scrollRoot(el: HTMLElement): Element | null {
   return null;
 }
 
-function Slice({ height, eager, onSize, render }: { height: number; eager: boolean; onSize: (h: number) => void; render: () => ReactNode }) {
+/**
+ * What one item measured the last time a list like this was shown at this window size: coming back to
+ * it, the page is as long as it was, so its place in the page is still the same place in the list.
+ */
+const known = new Map<string, number>();
+
+function Slice({ height, eager, onSize, render }: { height: () => number; eager: boolean; onSize: (h: number) => void; render: () => ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [on, setOn] = useState(eager);
   const size = useRef(onSize);
@@ -44,7 +50,7 @@ function Slice({ height, eager, onSize, render }: { height: number; eager: boole
     ro.observe(el);
     return () => ro.disconnect();
   }, [on]);
-  return <div ref={ref} style={on ? undefined : { height }} data-slice={on ? "on" : "off"}>{on ? render() : null}</div>;
+  return <div ref={ref} style={on ? undefined : { height: height() }} data-slice={on ? "on" : "off"}>{on ? render() : null}</div>;
 }
 
 /** The width of an element, kept up to date. */
@@ -84,6 +90,8 @@ export function Chunks<T>({ items, size = 48, guess, height, rev, cols, render }
   const [width, setWidth] = useState(0);
   // What one item measured, and each slice's measured height (valid for this width).
   const per = useRef(guess);
+  const measured = useRef(false);
+  const [, redraw] = useState(0);
   const heights = useRef(new Map<number, number>());
   const measure = typeof cols === "function";
   useLayoutEffect(() => {
@@ -100,6 +108,9 @@ export function Chunks<T>({ items, size = 48, guess, height, rev, cols, render }
   if (widthKey.current !== `${n}:${rev}`) {
     widthKey.current = `${n}:${rev}`;
     heights.current = new Map();
+    const before = known.get(`${guess}:${n}:${innerWidth}`);
+    if (before) per.current = before;
+    measured.current = false;
   }
   const slices: number[] = [];
   for (let i = 0; i < items.length; i += step) slices.push(i);
@@ -107,12 +118,18 @@ export function Chunks<T>({ items, size = 48, guess, height, rev, cols, render }
     <div ref={box} data-testid="chunks">
       {slices.map((start, i) => {
         const part = items.slice(start, start + step);
-        const h = heights.current.get(start) ?? height?.(part) ?? Math.ceil(part.length / n) * n * per.current;
+        const h = () => heights.current.get(start) ?? height?.(part) ?? Math.ceil(part.length / n) * n * per.current;
         return (
           <Slice key={`${step}:${start}`} eager={i < 2} height={h} render={() => render(part, start)}
             onSize={(px) => {
               heights.current.set(start, px);
-              per.current = px / (Math.ceil(part.length / n) * n);
+              const one = px / (Math.ceil(part.length / n) * n), off = Math.abs(one - per.current) > 0.5;
+              per.current = one;
+              if (height) return;
+              known.set(`${guess}:${n}:${innerWidth}`, one);
+              // The first real size: the parts not drawn yet get it too, before anyone scrolls down to them.
+              if (!measured.current && off) redraw((x) => x + 1);
+              measured.current = true;
             }} />
         );
       })}
