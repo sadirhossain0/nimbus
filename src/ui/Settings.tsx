@@ -414,7 +414,7 @@ export function Settings() {
   );
   const pin = pinSetup && <PinSetup onClose={(ok) => { setPinSetup(false); if (ok) notify("PIN saved"); }} />;
   const groupPage = current && (
-    <Box key={current.key} sx={{ animation: "setIn .22s ease both", "@media (prefers-reduced-motion: reduce)": { animation: "none" } }} data-testid={`settings-group-${current.key}`}>
+    <Box key={current.key} sx={{ animation: "setIn var(--go-mid) both", "@media (prefers-reduced-motion: reduce)": { animation: "none" } }} data-testid={`settings-group-${current.key}`}>
       <Shown.Provider value={current}>{body}</Shown.Provider>
     </Box>
   );
@@ -430,7 +430,7 @@ export function Settings() {
             return (
               <Box key={g.key} component="button" onClick={() => setUI({ settingsGroup: g.key })} aria-current={on ? "page" : undefined} data-testid={`settings-nav-${g.key}`}
                 sx={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "center", gap: 1.25, px: 1.25, height: 38, borderRadius: "9px", fontSize: 14, fontWeight: on ? 650 : 500,
-                  color: on ? "text.primary" : "text.secondary", bgcolor: on ? "action.selected" : "transparent", transition: "background-color .15s, color .15s",
+                  color: on ? "text.primary" : "text.secondary", bgcolor: on ? "action.selected" : "transparent", transition: "background-color var(--go-fast), color var(--go-fast)",
                   "&:hover": { bgcolor: on ? "action.selected" : "action.hover", color: "text.primary" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" }, "& svg": { fontSize: 19 } }}>
                 {GROUP_ICONS[g.key]}{g.title}
               </Box>
@@ -458,7 +458,7 @@ export function Settings() {
           {groupPage}
         </>
       ) : (
-        <Box sx={{ animation: "setIn .22s ease both" }}>
+        <Box sx={{ animation: "setIn var(--go-mid) both" }}>
           <Typography component="h2" variant="h6" fontWeight={700} sx={{ py: 1 }}>Settings</Typography>
           <Card component="button" onClick={() => setUI({ settingsGroup: "account" })} data-testid="settings-account-card"
             sx={{ all: "unset", boxSizing: "border-box", width: "100%", display: "flex", alignItems: "center", gap: 1.75, p: 2, mb: 2, cursor: "pointer", borderRadius: "16px", bgcolor: "background.paper" }}>

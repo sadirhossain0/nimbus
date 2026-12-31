@@ -181,7 +181,7 @@ export function FolderCard({ path, name, count, size, main, quick, selected, onO
   const d = useDesk();
   return (
     <Box data-testid="folder-card" data-path={path} role="button" tabIndex={0} {...folderDrop(path)} onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()} onContextMenu={onContextMenu}
-      sx={{ cursor: "pointer", userSelect: "none", p: 2, pt: 1.5, borderRadius: "14px", bgcolor: d.card, border: 1, borderColor: selected ? "primary.main" : d.line, transition: "background-color .15s, transform .15s",
+      sx={{ cursor: "pointer", userSelect: "none", p: 2, pt: 1.5, borderRadius: "14px", bgcolor: d.card, border: 1, borderColor: selected ? "primary.main" : d.line, transition: "background-color var(--go-fast), transform var(--go-fast)",
         "&:hover": { bgcolor: d.cardHover }, "&:active": { transform: "scale(.985)" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } }}>
       <Box sx={{ ml: -0.5, mb: 0.5 }}><FolderGlyph path={path} quick={quick} /></Box>
       <Typography noWrap fontWeight={700} fontSize={15}>{name}</Typography>

@@ -89,7 +89,7 @@ export function LayoutPicker() {
           const on = layout === l.key;
           return (
             <Box key={l.key} component="button" role="radio" aria-checked={on} data-testid={`layout-${l.key}`} onClick={() => set({ layout: l.key })}
-              sx={{ all: "unset", cursor: "pointer", p: 1.25, borderRadius: "14px", border: 2, borderColor: on ? "primary.main" : d.line, bgcolor: on ? "action.hover" : "transparent", transition: "border-color .15s, background-color .15s",
+              sx={{ all: "unset", cursor: "pointer", p: 1.25, borderRadius: "14px", border: 2, borderColor: on ? "primary.main" : d.line, bgcolor: on ? "action.hover" : "transparent", transition: "border-color var(--go-fast), background-color var(--go-fast)",
                 "&:hover": { borderColor: on ? "primary.main" : "text.secondary" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 } }}>
               <Drawing kind={l.key} />
               <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mt: 1.25 }}>

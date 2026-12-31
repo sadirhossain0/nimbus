@@ -59,7 +59,7 @@ function installSwipe(back: () => boolean) {
         position: "fixed", left: "0", top: "50%", width: "44px", height: "44px", marginTop: "-22px", borderRadius: "50%",
         display: "grid", placeItems: "center", zIndex: "2147483000", pointerEvents: "none",
         background: "rgba(40,40,48,0.92)", color: "#fff", boxShadow: "0 4px 18px rgba(0,0,0,0.45)",
-        transition: reduce() ? "none" : "background-color .15s ease, color .15s ease",
+        transition: reduce() ? "none" : "background-color var(--go-fast), color var(--go-fast)",
       });
       document.body.appendChild(arrow);
     }

@@ -51,7 +51,9 @@ Everything about installing and using Nimbus. For a short overview, see the [REA
 **Media**
 - Video player: streams without downloading first, seek anywhere, playback speed,
   **subtitles** (.srt / .vtt, picked up automatically when names match), full screen,
-  **continue watching**, next video
+  **continue watching**, next video, picture in picture. On computers the controls float over the picture: Space
+  plays and pauses, ←/→ go 10 seconds, ↑/↓ change the volume, M mutes, F fills the screen. On phones, tap twice
+  on the left or right for 10 seconds
 - **Import from Google Photos:** choose the ZIP files of a Google Takeout export; photos and videos come
   in with their dates, places, albums, favorites and descriptions
 - Audio player: background playback with lock-screen controls, queue, play all, shuffle,
@@ -65,6 +67,8 @@ Everything about installing and using Nimbus. For a short overview, see the [REA
 **File manager**
 - All / Photos / Videos / Audio / Documents / Archives / Other
 - Search, sort (date, name, size, type), grid and list views
+- On phones, pull down on Home, Files or Media to check Telegram for changes. Android phones give a
+  light tap when you pick, move or delete something (it follows the phone's touch feedback setting)
 - **One search for everything:** files, folders and #tags, plus settings ("dark mode", "PIN"),
   things to do ("empty trash", "storage insights", "new folder") and your Telegram chats. Settings
   open on their section; arrow keys and Enter pick a result. Small typos are forgiven.

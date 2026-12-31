@@ -77,7 +77,7 @@ function FileTile({ file, sub, highlight }: { file: CloudFile; sub: string; high
   const dark = useTheme().palette.mode === "dark";
   return (
     <Box component="button" onClick={() => openFile(file)} onContextMenu={s.desk ? (e: React.MouseEvent) => fileMenu(e, file) : undefined} data-testid="home-file-tile" title={file.name}
-      sx={{ all: "unset", boxSizing: "border-box", cursor: "pointer", minWidth: 0, borderRadius: "14px", overflow: "hidden", bgcolor: s.card, border: 1, borderColor: highlight ? "primary.main" : s.line, transition: "transform .18s ease, box-shadow .18s ease",
+      sx={{ all: "unset", boxSizing: "border-box", cursor: "pointer", minWidth: 0, borderRadius: "14px", overflow: "hidden", bgcolor: s.card, border: 1, borderColor: highlight ? "primary.main" : s.line, transition: "transform var(--go-fast), box-shadow var(--go-fast)",
         "&:hover": { transform: "translateY(-2px)", boxShadow: dark ? "0 6px 18px rgba(0,0,0,.35)" : "0 6px 18px rgba(20,30,60,.08)" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 } }}>
       <Box ref={ref} sx={{ height: s.desk ? 104 : 92, display: "grid", placeItems: "center", position: "relative", bgcolor: dark ? "rgba(255,255,255,.04)" : "rgba(20,30,60,.035)" }}>
         {url ? <Box component="img" data-pic={file.key} src={url} alt="" sx={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} /> : visual ? <MiniThumb file={file} size={46} radius={11} /> : <TypeBadge text={badgeFor(file)} tone={toneFor(file)} size={44} />}
@@ -98,7 +98,7 @@ function FileLine({ file, sub }: { file: CloudFile; sub: string }) {
   const s = useSurf();
   return (
     <Box component="button" onClick={() => openFile(file)} onContextMenu={s.desk ? (e: React.MouseEvent) => fileMenu(e, file) : undefined} data-testid="home-file-row"
-      sx={{ all: "unset", boxSizing: "border-box", cursor: "pointer", display: "flex", alignItems: "center", gap: 1.5, px: 1, py: 0.9, mx: -1, borderRadius: "10px", minWidth: 0, transition: "background-color .15s", "&:hover": { bgcolor: s.hover }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } }}>
+      sx={{ all: "unset", boxSizing: "border-box", cursor: "pointer", display: "flex", alignItems: "center", gap: 1.5, px: 1, py: 0.9, mx: -1, borderRadius: "10px", minWidth: 0, transition: "background-color var(--go-fast)", "&:hover": { bgcolor: s.hover }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } }}>
       <FileIcon file={file} size={32} />
       <Box sx={{ minWidth: 0, flex: 1 }}>
         <Typography noWrap fontWeight={600} fontSize={14}>{file.name}</Typography>
@@ -125,7 +125,7 @@ function Panel({ children, onClick, label, testid, sx }: { children: React.React
   return (
     <Box component={onClick ? "button" : "section"} onClick={onClick} aria-label={label} data-testid={testid}
       sx={{ all: onClick ? "unset" : undefined, boxSizing: "border-box", display: "block", minWidth: 0, p: 2, borderRadius: "16px", bgcolor: s.card, border: 1, borderColor: s.line, cursor: onClick ? "pointer" : "default",
-        transition: "background-color .15s", ...(onClick ? { "&:hover": { bgcolor: s.hover }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } } : {}), ...sx }}>
+        transition: "background-color var(--go-fast)", ...(onClick ? { "&:hover": { bgcolor: s.hover }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } } : {}), ...sx }}>
       {children}
     </Box>
   );
@@ -140,7 +140,7 @@ function FolderChip({ path, count, onMenu }: { path: string; count?: number; onM
   return (
     <Box component="button" onClick={() => openFolder(path)} onContextMenu={onMenu} data-testid="folder-card" title={path}
       sx={{ all: "unset", boxSizing: "border-box", cursor: "pointer", display: "flex", alignItems: "center", gap: 1.25, minWidth: 0, px: 1.5, py: count === undefined ? 1.1 : 1.25, borderRadius: "14px", bgcolor: s.card, border: 1, borderColor: s.line,
-        transition: "background-color .15s, transform .15s", "&:hover": { bgcolor: s.hover }, "&:active": { transform: "scale(.985)" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } }}>
+        transition: "background-color var(--go-fast), transform var(--go-fast)", "&:hover": { bgcolor: s.hover }, "&:active": { transform: "scale(.985)" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } }}>
       <Icon sx={{ fontSize: 30, color: quick ? theme.palette.primary.main : folderTint(path), flexShrink: 0 }} />
       <Box sx={{ minWidth: 0 }}>
         <Typography noWrap fontWeight={650} fontSize={14}>{quick ? "Quick Save" : baseName(path)}</Typography>
@@ -159,7 +159,7 @@ function HomeSearch({ big, placeholder }: { big?: boolean; placeholder: string }
   return (
     <Box component="form" role="search" onSubmit={(e: React.FormEvent) => { e.preventDefault(); go(); }}
       sx={{ display: "flex", alignItems: "center", gap: 1.25, px: big ? 2.25 : 1.75, height: big ? 60 : 48, borderRadius: big ? "18px" : "999px", bgcolor: big ? s.card : s.field, border: big ? 2 : 0, borderColor: "text.primary",
-        boxShadow: big ? "0 8px 28px rgba(0,0,0,.08)" : "none", transition: "box-shadow .2s, border-color .2s", "&:focus-within": { borderColor: "primary.main", boxShadow: big ? "0 10px 32px rgba(0,0,0,.12)" : "none" } }}>
+        boxShadow: big ? "0 8px 28px rgba(0,0,0,.08)" : "none", transition: "box-shadow var(--go-fast), border-color var(--go-fast)", "&:focus-within": { borderColor: "primary.main", boxShadow: big ? "0 10px 32px rgba(0,0,0,.12)" : "none" } }}>
       <SearchRounded sx={{ color: "text.secondary", fontSize: big ? 26 : 22 }} />
       <InputBase inputRef={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} fullWidth inputProps={{ "aria-label": placeholder, "data-testid": "home-search-input", enterKeyHint: "search" }}
         sx={{ fontSize: big ? 18 : 15.5 }} />
@@ -277,7 +277,7 @@ function DriveHome() {
                 </Box>
                 {sugg.map(({ file, why }) => (
                   <Box key={file.key} role="row" tabIndex={0} data-testid="suggested-row" onClick={() => openFile(file)} onKeyDown={(e) => e.key === "Enter" && openFile(file)} onContextMenu={(e) => fileMenu(e, file)}
-                    sx={{ display: "contents", cursor: "pointer", "& > *": { py: 1.1, px: 1.5, borderBottom: 1, borderColor: s.line, display: "flex", alignItems: "center", minWidth: 0, fontSize: 14, transition: "background-color .12s" },
+                    sx={{ display: "contents", cursor: "pointer", "& > *": { py: 1.1, px: 1.5, borderBottom: 1, borderColor: s.line, display: "flex", alignItems: "center", minWidth: 0, fontSize: 14, transition: "background-color var(--go-fast)" },
                       "&:hover > *": { bgcolor: s.hover }, "&:focus-visible > *": { bgcolor: "action.selected" }, "&:focus-visible": { outline: "none" } }}>
                     <Box role="cell" sx={{ gap: 1.5 }}><FileIcon file={file} size={28} /><Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 550 }}>{file.name}</Box></Box>
                     <Box role="cell" sx={{ color: "text.secondary" }}><Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{why}</Box></Box>
@@ -324,7 +324,7 @@ function QuickAction({ icon, label, onClick, main, testid }: { icon: React.React
       sx={{ all: "unset", boxSizing: "border-box", cursor: "pointer", display: "flex", flexDirection: s.desk ? "row" : "column", alignItems: "center", justifyContent: s.desk ? "flex-start" : "center", gap: s.desk ? 1.25 : 0.5,
         px: s.desk ? 2 : 1, py: s.desk ? 1.6 : 1.25, borderRadius: "14px", fontWeight: 650, fontSize: s.desk ? 14.5 : 12.5, minWidth: 0,
         bgcolor: main ? "primary.main" : s.card, color: main ? "primary.contrastText" : "text.primary", border: 1, borderColor: main ? "primary.main" : s.line,
-        transition: "transform .15s, filter .15s, background-color .15s", "&:hover": main ? { filter: "brightness(1.07)" } : { bgcolor: s.hover }, "&:active": { transform: "scale(.97)" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 },
+        transition: "transform var(--go-fast), filter var(--go-fast), background-color var(--go-fast)", "&:hover": main ? { filter: "brightness(1.07)" } : { bgcolor: s.hover }, "&:active": { transform: "scale(.97)" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 },
         "& svg": { fontSize: 21, color: main ? "inherit" : "primary.main" } }}>
       {icon}
       <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>{label}</Box>
@@ -456,7 +456,7 @@ function TypesHome() {
         {(s.desk ? cards : cards.slice(0, dup.count ? 1 : 0)).map((c) => (
           <Box key={c.key} component="button" onClick={c.run} data-testid={`home-${c.key}`}
             sx={{ all: "unset", boxSizing: "border-box", cursor: "pointer", display: "flex", alignItems: "center", gap: 1.5, p: 2, borderRadius: "16px", bgcolor: soft(c.color), border: 1, borderColor: "transparent",
-              transition: "transform .15s, border-color .15s", "&:hover": { borderColor: c.color }, "&:active": { transform: "scale(.985)" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" }, "& svg": { color: c.color, fontSize: 26 } }}>
+              transition: "transform var(--go-fast), border-color var(--go-fast)", "&:hover": { borderColor: c.color }, "&:active": { transform: "scale(.985)" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" }, "& svg": { color: c.color, fontSize: 26 } }}>
             {c.icon}
             <Box sx={{ minWidth: 0 }}>
               <Typography fontWeight={750} fontSize={16}>{c.title}</Typography>
@@ -470,7 +470,7 @@ function TypesHome() {
         {TYPE_GROUPS.map((g) => (
           <Box key={g.key} component="button" onClick={() => searchFor("", { filters: typeFilters(g) })} data-testid={`type-${g.key}`} aria-label={`${g.label}, ${counts[g.key]}`}
             sx={{ all: "unset", boxSizing: "border-box", cursor: "pointer", display: "flex", alignItems: "center", gap: 1.5, p: s.desk ? 1.75 : 1.25, borderRadius: "14px", bgcolor: s.card, border: 1, borderColor: s.line, minWidth: 0, opacity: counts[g.key] ? 1 : 0.6,
-              transition: "background-color .15s, transform .15s", "&:hover": { bgcolor: s.hover }, "&:active": { transform: "scale(.985)" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } }}>
+              transition: "background-color var(--go-fast), transform var(--go-fast)", "&:hover": { bgcolor: s.hover }, "&:active": { transform: "scale(.985)" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } }}>
             <TypeBadge text={g.badge} tone={GROUP_TONE[g.key]} size={s.desk ? 40 : 34} />
             <Box sx={{ minWidth: 0 }}>
               <Typography fontWeight={650} fontSize={s.desk ? 15.5 : 14} noWrap>{g.label}</Typography>
@@ -509,7 +509,7 @@ function SearchHome() {
         <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: s.desk ? "center" : "flex-start", gap: 1, mt: 2 }}>
           {list.map((c) => (
             <Box key={c.label} component="button" onClick={() => searchFor(c.query)} data-testid="search-chip"
-              sx={{ all: "unset", cursor: "pointer", px: 1.75, py: 0.75, borderRadius: "999px", fontSize: 14, fontWeight: 550, bgcolor: s.field, transition: "background-color .15s", "&:hover": { bgcolor: "action.selected" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } }}>
+              sx={{ all: "unset", cursor: "pointer", px: 1.75, py: 0.75, borderRadius: "999px", fontSize: 14, fontWeight: 550, bgcolor: s.field, transition: "background-color var(--go-fast)", "&:hover": { bgcolor: "action.selected" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } }}>
               {c.label}
             </Box>
           ))}
@@ -546,7 +546,7 @@ export function HomeScreen({ notices }: { notices?: React.ReactNode }) {
   const Body = HOMES[layout] || DriveHome;
   return (
     <Box key={layout} data-testid="home" data-layout={layout}
-      sx={{ ...(desk ? { maxWidth: 1180, mx: "auto" } : { px: 2, pb: 18, pt: "max(8px, env(safe-area-inset-top))", maxWidth: 720, mx: "auto" }), animation: "homeIn .28s ease both", "@media (prefers-reduced-motion: reduce)": { animation: "none" } }}
+      sx={{ ...(desk ? { maxWidth: 1180, mx: "auto" } : { px: 2, pb: 18, pt: "max(8px, env(safe-area-inset-top))", maxWidth: 720, mx: "auto" }), animation: "homeIn var(--go-mid) both", "@media (prefers-reduced-motion: reduce)": { animation: "none" } }}
       onClick={desk ? (e) => e.target === e.currentTarget && setUI({ selected: [] }) : undefined}>
       <style>{"@keyframes homeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}"}</style>
       {!desk && <PhoneHeader title={layout === "search" ? <Box sx={{ flex: 1 }}><Typography fontWeight={800} fontSize={20}>Nimbus</Typography></Box> : undefined} />}

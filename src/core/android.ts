@@ -10,6 +10,8 @@ interface NativeBridge {
   downloadsLocation(): string;
   share(uri: string, mime: string): void;
   toast(message: string): void;
+  /** The system's own light touch feedback ("tap", "hold" or "done"); follows the phone's setting. */
+  haptic?(kind: string): void;
   setBars(color: string, light: boolean): void;
   setFullscreenOrientation(orientation: "landscape" | "portrait"): void;
   keepAwake?(on: boolean): void;

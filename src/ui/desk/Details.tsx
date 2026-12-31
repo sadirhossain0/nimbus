@@ -21,7 +21,6 @@ import { joinPath } from "../../core/meta";
 import { fileActions } from "../FileSheet";
 import { fmtDate, fmtSize, fmtTime } from "../common";
 import { busy, openFolder, prompt, setUI, useUI } from "../store";
-import { EASE_OUT } from "../../core/motion";
 import { openFile } from "../viewers/open";
 import { deviceWord } from "./data";
 import { CAT_ICON, MiniThumb, catColors, typeName, useDesk, useNearScreen, useSharp, useTight } from "./parts";
@@ -205,7 +204,7 @@ export function DetailsPane({ over }: { /** Over the files, in a narrow window. 
   return (
     <Box component="aside" aria-label="Details" data-testid="details-pane"
       sx={{ width: DETAILS_W, flexShrink: 0, height: "100%", overflowY: "auto", bgcolor: d.pane, borderLeft: 1, borderColor: d.line, p: 2.5, scrollbarWidth: "thin",
-        ...(over && { position: "absolute", top: 0, right: 0, zIndex: 8, maxWidth: "100%", boxShadow: "-12px 0 32px rgba(0,0,0,.28)", animation: `paneIn .24s ${EASE_OUT} both`,
+        ...(over && { position: "absolute", top: 0, right: 0, zIndex: 8, maxWidth: "100%", boxShadow: "-12px 0 32px rgba(0,0,0,.28)", animation: "paneIn var(--go-mid) both",
           "@keyframes paneIn": { from: { transform: "translateX(40px)", opacity: 0 }, to: { transform: "none", opacity: 1 } }, "@media (prefers-reduced-motion: reduce)": { animation: "none" } }) }}>
       {files.length === 1 ? <One file={files[0]} /> : files.length > 1 ? <Many files={files} /> : <Nothing />}
     </Box>

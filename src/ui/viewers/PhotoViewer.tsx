@@ -2,7 +2,7 @@ import { ArrowBackRounded, ChevronLeftRounded, ChevronRightRounded, DeleteRounde
 import { Box, CircularProgress, IconButton, Typography } from "@mui/material";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLibrary } from "../../core/library";
-import { EASE_MOVE, EASE_OUT, boxOf, coverOf, fitBox, still, whenDone } from "../../core/motion";
+import { EASE_MOVE, EASE_OUT, FAST, MID, SLOW, boxOf, coverOf, fitBox, still, whenDone } from "../../core/motion";
 import { cachedPreview } from "../../core/thumbs";
 import type { CloudFile } from "../../core/types";
 import { actDelete, actDownload, actFavorite, actRotate, actShare } from "../actions";
@@ -134,15 +134,15 @@ export function PhotoViewer({ file, list, fly, leaving, onGone }: { file: CloudF
 
   useLayoutEffect(() => {
     if (!fly || !cur) return;
-    const el = frame(), soft = { duration: 220, easing: "ease-out" };
+    const el = frame(), soft = { duration: MID, easing: EASE_OUT };
     back.current?.animate?.([{ opacity: 0 }, { opacity: 1 }], soft);
     root.current?.querySelectorAll(".pv-bar").forEach((b) => b.animate?.([{ opacity: 0 }, { opacity: 1 }], soft));
     if (!el) return;
-    if (!from || still()) return void el.animate?.([{ opacity: 0, transform: still() ? "none" : "scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: EASE_OUT });
+    if (!from || still()) return void el.animate?.([{ opacity: 0, transform: still() ? "none" : "scale(.96)" }, { opacity: 1, transform: "none" }], { duration: MID, easing: EASE_OUT });
     const to = coverOf(boxOf(el), boxOf(from), cornerOf(from));
     lift(from);
-    const a = el.animate?.([to, { transform: "none", clipPath: "inset(0px 0px round 0px)" }], { duration: 320, easing: EASE_OUT });
-    whenDone(a, 320, () => alive.current && hidden.current === from && lift(null));
+    const a = el.animate?.([to, { transform: "none", clipPath: "inset(0px 0px round 0px)" }], { duration: SLOW, easing: EASE_OUT });
+    whenDone(a, SLOW, () => alive.current && hidden.current === from && lift(null));
   }, []);
   const alive = useRef(true);
   useEffect(() => {
@@ -156,10 +156,10 @@ export function PhotoViewer({ file, list, fly, leaving, onGone }: { file: CloudF
     const el = frame();
     if (!el || !cur) return onGone?.();
     const to = still() ? null : thumbnailOf(cur.key, cur.key !== file.key);
-    const ms = to ? 260 : 150, soft = { duration: to ? 220 : ms, easing: "ease-out", fill: "forwards" as const };
+    const ms = to ? MID : FAST, soft = { duration: ms, easing: EASE_OUT, fill: "forwards" as const };
     const b = back.current;
     b?.animate?.([{ opacity: getComputedStyle(b).opacity }, { opacity: 0 }], soft);
-    root.current?.querySelectorAll(".pv-bar").forEach((x) => x.animate?.([{ opacity: getComputedStyle(x).opacity }, { opacity: 0 }], { duration: 100, fill: "forwards" }));
+    root.current?.querySelectorAll(".pv-bar").forEach((x) => x.animate?.([{ opacity: getComputedStyle(x).opacity }, { opacity: 0 }], { duration: FAST, fill: "forwards" }));
     const now = getComputedStyle(el);
     const was = { transform: now.transform, clipPath: now.clipPath === "none" ? "inset(0px 0px round 0px)" : now.clipPath, opacity: 1 };
     let end: Keyframe = { ...was, opacity: 0 };
@@ -171,7 +171,7 @@ export function PhotoViewer({ file, list, fly, leaving, onGone }: { file: CloudF
       if (drag.current) slide(0, ms);
       lift(to);
     }
-    const a = el.animate?.([was, end], { duration: ms, easing: to ? EASE_MOVE : "ease-out", fill: "forwards" });
+    const a = el.animate?.([was, end], { duration: ms, easing: to ? EASE_MOVE : EASE_OUT, fill: "forwards" });
     whenDone(a, ms, () => { if (alive.current) { lift(null); onGone?.(); } });
   }, [leaving]);
 
@@ -188,7 +188,7 @@ export function PhotoViewer({ file, list, fly, leaving, onGone }: { file: CloudF
     const moved = slide(0);
     if (by && !still()) {
       const x = clamp(moved + by, -step, step);
-      track.current!.animate?.([{ transform: `translateX(${x}px)` }, { transform: "none" }], { duration: 300, easing: EASE_OUT });
+      track.current!.animate?.([{ transform: `translateX(${x}px)` }, { transform: "none" }], { duration: SLOW, easing: EASE_OUT });
     }
   }, [cur?.key]);
 
@@ -280,20 +280,20 @@ export function PhotoViewer({ file, list, fly, leaving, onGone }: { file: CloudF
     }
     start.current = null;
     if (!st) return;
-    if (st.pinch || st.way === "pan") return show(inside(view.current.s > 5 ? around(view.current, 5, screen.w / 2, screen.h / 2) : view.current), 240);
+    if (st.pinch || st.way === "pan") return show(inside(view.current.s > 5 ? around(view.current, 5, screen.w / 2, screen.h / 2) : view.current), MID);
     const first = st.last[0], gone = e.type === "pointercancel";
     const speed = (k: "x" | "y") => (first && e.timeStamp > first.t ? ((k === "x" ? e.clientX : e.clientY) - first[k]) / (e.timeStamp - first.t) : 0);
     if (st.way === "down") {
       if (!gone && speed("y") > -0.1 && (view.current.y > screen.h * 0.16 || speed("y") > 0.6)) return close();
-      show(HOME, 260);
+      show(HOME, MID);
       const was = back.current!.style.opacity;
       back.current!.style.opacity = "";
-      back.current!.animate?.([{ opacity: was || 1 }, { opacity: 1 }], { duration: 200 });
+      back.current!.animate?.([{ opacity: was || 1 }, { opacity: 1 }], { duration: MID, easing: EASE_OUT });
     } else if (st.way === "x") {
       const v = speed("x"), x = drag.current, d = x < 0 ? 1 : -1;
       const next = !gone && !!photos[at + d] && (Math.abs(x) > screen.w * 0.35 || Math.abs(x) > 70 && Math.sign(v) !== -Math.sign(x) || Math.abs(v) > 0.4 && Math.sign(v) === Math.sign(x));
       if (next) go(d);
-      else slide(0, 260);
+      else slide(0, MID);
     } else {
       if (drag.current) slide(0, 200);
       if (!gone && !st.again && Date.now() - st.at < 300) setChrome((c) => !c);
@@ -301,7 +301,7 @@ export function PhotoViewer({ file, list, fly, leaving, onGone }: { file: CloudF
   };
   const zoomAt = (e: React.MouseEvent) => show(view.current.s > 1 ? HOME : inside(around(HOME, 2.5, e.clientX, e.clientY)), 260);
 
-  const bar = { position: "absolute", left: 0, right: 0, display: "flex", alignItems: "center", gap: 1, px: 1, py: 1, color: "#fff", zIndex: 2, transition: "opacity .2s", opacity: chrome ? 1 : 0, pointerEvents: chrome ? "auto" : "none" } as const;
+  const bar = { position: "absolute", left: 0, right: 0, display: "flex", alignItems: "center", gap: 1, px: 1, py: 1, color: "#fff", zIndex: 2, transition: "opacity var(--go-fast)", opacity: chrome ? 1 : 0, pointerEvents: chrome ? "auto" : "none" } as const;
   return (
     <Box ref={root} sx={{ position: "fixed", inset: 0, zIndex: 1300, overflow: "hidden", touchAction: "none", userSelect: "none", ...(leaving && { pointerEvents: "none", "& *": { pointerEvents: "none !important" } }) }} data-testid={leaving ? undefined : "photo-viewer"} aria-hidden={leaving}>
       <div ref={back} className="pv-back" />

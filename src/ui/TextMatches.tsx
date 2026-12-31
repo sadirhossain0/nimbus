@@ -14,7 +14,7 @@ function Row({ hit, list }: { hit: TextHit; list: CloudFile[] }) {
   const [before, word, after] = hit.snippet;
   return (
     <ButtonBase onClick={() => openFile(f, list)} data-testid="text-match" data-name={f.name}
-      sx={{ width: "100%", justifyContent: "flex-start", gap: 1.5, px: 1, py: 0.75, borderRadius: 2, textAlign: "left", transition: "background-color .15s", "&:hover, &:focus-visible": { bgcolor: "action.hover" } }}>
+      sx={{ width: "100%", justifyContent: "flex-start", gap: 1.5, px: 1, py: 0.75, borderRadius: 2, textAlign: "left", transition: "background-color var(--go-fast)", "&:hover, &:focus-visible": { bgcolor: "action.hover" } }}>
       <Box data-pic={f.key} sx={{ width: 44, height: 44, flex: "none", borderRadius: 1.5, overflow: "hidden", display: "grid", placeItems: "center", bgcolor: "action.hover" }}>
         {url ? <Box component="img" src={url} alt="" loading="lazy" sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <CategoryIcon cat={f.category} size={44} />}
       </Box>

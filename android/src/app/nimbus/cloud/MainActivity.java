@@ -21,6 +21,7 @@ import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.util.Log;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -77,7 +78,7 @@ public class MainActivity extends Activity {
      * the same level never reaches them. A release whose level is above what an installed app has comes
      * as a new APK instead. Keep it in step with NATIVE_LEVEL in desktop/main.js.
      */
-    static final int NATIVE_LEVEL = 5;
+    static final int NATIVE_LEVEL = 6;
     /** New screens over the air (WebUpdate.java). */
     private WebUpdate screens;
     private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -697,6 +698,17 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void toast(final String message) {
             runOnUiThread(() -> Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show());
+        }
+
+        /** The system's own light touch feedback. Needs no permission, follows the phone's setting, and is nothing on a TV. */
+        @JavascriptInterface
+        public void haptic(final String kind) {
+            runOnUiThread(() -> {
+                int what = HapticFeedbackConstants.KEYBOARD_TAP;
+                if ("hold".equals(kind)) what = HapticFeedbackConstants.LONG_PRESS;
+                else if ("done".equals(kind)) what = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY;
+                web.performHapticFeedback(what);
+            });
         }
 
         @JavascriptInterface

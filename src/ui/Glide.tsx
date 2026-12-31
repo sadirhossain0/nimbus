@@ -1,5 +1,5 @@
 import { Component, createRef, type ReactNode } from "react";
-import { EASE_OUT, still } from "../core/motion";
+import { EASE_OUT, MID, still } from "../core/motion";
 
 type Places = Map<string, { x: number; y: number }>;
 
@@ -32,13 +32,13 @@ export class Glide extends Component<{ items: unknown; children: ReactNode }> {
     now.forEach((_, k) => { if (was.has(k)) same++; });
     if (!now.size) return;
     // Something else altogether (another folder): it arrives as one.
-    if (!same) return void box.animate([{ opacity: 0.2, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: EASE_OUT });
+    if (!same) return void box.animate([{ opacity: 0.2, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: MID, easing: EASE_OUT });
     for (const el of box.querySelectorAll<HTMLElement>("[data-key]")) {
       const to = now.get(el.dataset.key!), from = was.get(el.dataset.key!);
       if (!to) continue;
-      if (!from) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
+      if (!from) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MID, easing: EASE_OUT });
       else if (Math.abs(from.x - to.x) > 1 || Math.abs(from.y - to.y) > 1)
-        el.animate([{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px)` }, { transform: "none" }], { duration: 280, easing: EASE_OUT });
+        el.animate([{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px)` }, { transform: "none" }], { duration: MID, easing: EASE_OUT });
     }
   }
 
