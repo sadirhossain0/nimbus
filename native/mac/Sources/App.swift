@@ -35,7 +35,7 @@ struct NimbusApp: App {
     var body: some Scene {
         Window("Nimbus", id: "main") {
             Main(model: model)
-                .frame(minWidth: 640, minHeight: 420)
+                .frame(minWidth: 600, minHeight: 420)
                 .tint(model.wear.colour)
                 .modifier(LogoInDialogs())
                 .background(Grip())

@@ -3,7 +3,8 @@ import {
   ArchiveRounded, AudioFileRounded, BookmarkRounded, CheckRounded, DescriptionRounded, FolderRounded, ImageRounded,
   InsertDriveFileRounded, OfflinePinRounded, PlayArrowRounded, StarRounded, VideoFileRounded, WarningAmberRounded,
 } from "@mui/icons-material";
-import { Box, Typography, useTheme } from "@mui/material";
+import { Box, Typography, useMediaQuery, useTheme } from "@mui/material";
+import { TIGHT_QUERY } from "../store";
 import { useEffect, useRef, useState } from "react";
 import { extOf } from "../../core/meta";
 import { cachedPreview, cachedThumb, canPreview, previewUrl, thumbUrl } from "../../core/thumbs";
@@ -21,6 +22,9 @@ export const CAT_ICON: Record<Category, any> = {
 export function useDesk() {
   return useTheme().palette.mode === "dark" ? DESK.dark : DESK.light;
 }
+
+/** A narrow computer window, like half of a laptop's screen. */
+export const useTight = () => useMediaQuery(TIGHT_QUERY, { noSsr: true });
 
 export function catColors(cat: Category, dark: boolean) {
   const c = CATEGORY_COLORS[cat];

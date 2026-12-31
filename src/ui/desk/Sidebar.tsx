@@ -19,7 +19,7 @@ import { baseName, isUnder, joinPath } from "../../core/meta";
 import { useTransfers } from "../../core/transfers";
 import { ActivityLine } from "../Activity";
 import { CATEGORIES, fmtSize } from "../common";
-import { busy, go, openFolder, prompt, setUI, useUI, type LbScope } from "../store";
+import { TIGHT, busy, go, openFolder, prompt, setUI, useUI, type LbScope } from "../store";
 import { chatsAvailable } from "../../core/chats";
 import { QUICK_SAVE, folderTint, macInset, useCounts, useTopFolders } from "./data";
 import { catColors, useDesk } from "./parts";
@@ -28,6 +28,7 @@ import { useTheme } from "@mui/material";
 import { folderDrop } from "./dragMove";
 
 export const SIDEBAR_W = 252;
+const TIGHT_W = 196;
 
 /** Where the highlight was a moment ago: it slides from there to the item pressed. */
 let highlightWas: number | null = null;
@@ -114,7 +115,7 @@ function StorageCard() {
 }
 
 function TransfersItem() {
-  const tab = useUI((s) => s.tab);
+  const tab = useUI((s) => (s.page ? null : s.tab));
   const active = useTransfers(useShallow((s) => s.transfers.filter((t) => t.status === "running" || t.status === "queued")));
   const pct = active.length ? active.reduce((s, t) => s + (t.size ? t.done / t.size : 0), 0) / active.length : 0;
   return (
@@ -150,10 +151,10 @@ function Frame({ children, footer }: { children: React.ReactNode; footer: React.
   const d = useDesk();
   return (
     <Box component="nav" aria-label="Places" data-testid="desk-sidebar"
-      sx={{ width: SIDEBAR_W, flexShrink: 0, height: "100dvh", display: "flex", flexDirection: "column", isolation: "isolate", bgcolor: d.side, borderRight: 1, borderColor: d.line }}>
-      <Box sx={{ px: 1.25 }}><Brand /></Box>
-      <Box sx={{ flex: 1, overflowY: "auto", px: 1.25, pb: 1.5, scrollbarWidth: "thin" }}>{children}</Box>
-      <Box sx={{ px: 1.25, pb: 1.5, pt: 1, borderTop: 1, borderColor: d.line }}>{footer}</Box>
+      sx={{ width: SIDEBAR_W, [TIGHT]: { width: TIGHT_W }, flexShrink: 0, height: "100dvh", display: "flex", flexDirection: "column", isolation: "isolate", bgcolor: d.side, borderRight: 1, borderColor: d.line }}>
+      <Box sx={{ px: 1.25, [TIGHT]: { px: 0.75 } }}><Brand /></Box>
+      <Box sx={{ flex: 1, overflowY: "auto", px: 1.25, [TIGHT]: { px: 0.75 }, pb: 1.5, scrollbarWidth: "thin" }}>{children}</Box>
+      <Box sx={{ px: 1.25, [TIGHT]: { px: 0.75 }, pb: 1.5, pt: 1, borderTop: 1, borderColor: d.line }}>{footer}</Box>
     </Box>
   );
 }
@@ -169,9 +170,11 @@ async function newTopFolder() {
 
 function useWhere() {
   const s = useUI();
+  // A page over the tabs is where you are, not the tab under it.
+  const tab = s.page ? null : s.tab;
   return {
-    tab: s.tab, mode: s.mode, folder: s.folder, category: s.category, lb: s.lb, lbKind: s.lbKind, page: s.page,
-    files: (m: string, cat = "all") => s.tab === "files" && s.mode === m && s.category === cat && !s.query,
+    tab, mode: s.mode, folder: s.folder, category: s.category, lb: s.lb, lbKind: s.lbKind, page: s.page,
+    files: (m: string, cat = "all") => tab === "files" && s.mode === m && s.category === cat && !s.query,
   };
 }
 

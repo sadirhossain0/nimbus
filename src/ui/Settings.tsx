@@ -28,7 +28,7 @@ import { ACCENTS } from "../theme";
 import { exportIndex } from "./actions";
 import { fmtDate, fmtSize } from "./common";
 import { PinSetup } from "./Security";
-import { busy, confirm, go, notify, notifyError, setUI, ui, useUI } from "./store";
+import { TIGHT, busy, confirm, go, notify, notifyError, setUI, ui, useUI } from "./store";
 import { LayoutPicker } from "./homes/LayoutPicker";
 import { BackupSettings } from "./BackupSettings";
 import { TakeoutSettings } from "./TakeoutSettings";
@@ -422,9 +422,9 @@ export function Settings() {
 
   if (desk) {
     return (
-      <Box sx={{ display: "grid", gridTemplateColumns: "210px minmax(0, 1fr)", gap: 4, alignItems: "start" }}>
+      <Box sx={{ display: "grid", gridTemplateColumns: "210px minmax(0, 1fr)", gap: 4, alignItems: "start", [TIGHT]: { gridTemplateColumns: "minmax(0, 1fr)", gap: 2.5 } }}>
         {anim}
-        <Box component="nav" aria-label="Settings" sx={{ position: "sticky", top: 0, display: "grid", gap: 0.25 }} data-testid="settings-nav">
+        <Box component="nav" aria-label="Settings" sx={{ position: "sticky", top: 0, display: "grid", gap: 0.25, [TIGHT]: { position: "static", display: "flex", flexWrap: "wrap", gap: 0.5 } }} data-testid="settings-nav">
           {groups.map((g) => {
             const on = g.key === current!.key;
             return (

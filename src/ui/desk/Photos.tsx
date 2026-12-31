@@ -18,7 +18,7 @@ import { matches, parseQuery } from "../../core/search";
 import { useSettings } from "../../core/settings";
 import type { CloudFile } from "../../core/types";
 import { Empty, FADE, fadeOnLoad, SkeletonGrid, FailedEmpty, useSyncFailedEmpty } from "../common";
-import { pickUpload, setUI, ui, useUI } from "../store";
+import { TIGHT, pickUpload, setUI, ui, useUI } from "../store";
 import { openFile } from "../viewers/open";
 import { isMedia, isScreenshot, macInset, useLive, whenOf } from "./data";
 import { Check, DurationBadge, catColors, useDesk, useNearScreen, useSharp, CAT_ICON } from "./parts";
@@ -271,7 +271,7 @@ function MediaGrid({ withTitle }: { withTitle: boolean }) {
   const title = lbTitle(lb.scope, lb.folder);
   return (
     <Box onClick={clearSelection} sx={{ minHeight: "100%" }} data-testid="media-view" data-selecting={selecting || undefined}>
-      <Box sx={{ position: "sticky", top: 0, zIndex: 5, mx: -4, px: 4, pt: withTitle ? 3 : 1.5, pb: 1.75, mb: 0.5, bgcolor: `${d.main}e6`, backdropFilter: "saturate(1.4) blur(14px)", WebkitAppRegion: macInset() && withTitle ? "drag" : undefined } as any}>
+      <Box sx={{ position: "sticky", top: 0, zIndex: 5, mx: -4, px: 4, [TIGHT]: { mx: -2, px: 2 }, pt: withTitle ? 3 : 1.5, pb: 1.75, mb: 0.5, bgcolor: `${d.main}e6`, backdropFilter: "saturate(1.4) blur(14px)", WebkitAppRegion: macInset() && withTitle ? "drag" : undefined } as any}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 2, flexWrap: "wrap" }}>
           {withTitle && <Typography component="h1" sx={{ fontSize: 30, fontWeight: 800, letterSpacing: "-.02em", mr: 1 }} data-testid="place-title">{title}</Typography>}
           <Box sx={{ display: "flex", gap: 1, WebkitAppRegion: "no-drag" } as any}>

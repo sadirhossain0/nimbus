@@ -22,9 +22,9 @@ import { actEmptyTrash, actPaste } from "../actions";
 import { Empty, fmtDate, fmtSize, fmtTime, SkeletonGrid, SkeletonRows, SyncAlert, useFirstLoad, useSyncFailedEmpty, FailedEmpty } from "../common";
 import { removePart } from "../../core/search";
 import { structuredChips, useBrowseData } from "../Files";
-import { go, notify, openFolder, setUI, useUI } from "../store";
+import { TIGHT, go, notify, openFolder, setUI, useUI } from "../store";
 import { openFile } from "../viewers/open";
-import { FileCard, FolderCard, MiniThumb, useDesk } from "./parts";
+import { FileCard, FolderCard, MiniThumb, useDesk, useTight } from "./parts";
 import { fileDrag } from "./dragMove";
 import { clearSelection, coarse, openContext, selectClick, setVisible } from "./select";
 import { openFolderMenu } from "./Details";
@@ -32,12 +32,15 @@ import { Glide } from "../Glide";
 import { Chunks } from "../Chunks";
 
 const GRID = "repeat(auto-fill, minmax(176px, 1fr))";
+// Two next to each other in a narrow window.
+const TIGHT_GRID = "repeat(auto-fill, minmax(150px, 1fr))";
 
 export function FileArea({ files, flat, trash, sub }: { files: CloudFile[]; flat?: boolean; trash?: boolean; sub?: (f: CloudFile) => string | undefined }) {
   const view = useSettings((s) => s.deskView);
   const selectedList = useUI((s) => s.selected);
   const selected = useMemo(() => new Set(selectedList), [selectedList]);
   const offline = useOffline((s) => s.keys);
+  const tight = useTight();
   const open = (f: CloudFile) => (trash ? undefined : openFile(f, files));
   const click = (e: React.MouseEvent, f: CloudFile) => {
     e.stopPropagation();
@@ -48,8 +51,8 @@ export function FileArea({ files, flat, trash, sub }: { files: CloudFile[]; flat
   return (
     <Box data-testid="file-grid">
       <Glide items={files}>
-      <Chunks items={files} guess={60} cols={(w) => Math.floor((w + 20) / 196)} render={(part) => (
-        <Box sx={{ display: "grid", gridTemplateColumns: GRID, gap: 2.5, rowGap: 3, pb: 3 }}>
+      <Chunks items={files} guess={60} cols={(w) => Math.floor((w + 20) / (tight ? 170 : 196))} render={(part) => (
+        <Box sx={{ display: "grid", gridTemplateColumns: tight ? TIGHT_GRID : GRID, gap: 2.5, rowGap: 3, pb: 3 }}>
           {part.map((f) => (
             <FileCard key={f.key} file={f} selected={selected.has(f.key)} offline={offline.has(f.key)} sub={sub?.(f)}
               onClick={(e) => click(e, f)} onDoubleClick={() => open(f)} onContextMenu={(e) => openContext(e, f)} />
@@ -77,6 +80,7 @@ function ListTable({ files, flat, trash, onClick, onOpen }: {
   files: CloudFile[]; flat?: boolean; trash?: boolean; onClick: (e: React.MouseEvent, f: CloudFile) => void; onOpen: (f: CloudFile) => void;
 }) {
   const d = useDesk();
+  const tight = useTight();
   const selected = useUI((s) => s.selected);
   const offline = useOffline((s) => s.keys);
   const uploading = useTransfers(useShallow((s) => s.transfers.filter((t) => t.kind === "upload" && t.status !== "done").map((t) => t.name)));
@@ -84,9 +88,9 @@ function ListTable({ files, flat, trash, onClick, onOpen }: {
     <Box role="table" aria-label="Files" data-testid="file-table">
       <Box role="row" sx={{ display: "flex", alignItems: "center", gap: 2, px: 1.5, height: 34, borderBottom: 1, borderColor: d.line, position: "sticky", top: 0, bgcolor: d.main, zIndex: 2 }}>
         <SortHead k="name" label="Name" />
-        {flat && <Box sx={{ width: 200, fontSize: 12.5, fontWeight: 600, color: "text.secondary" }}>Folder</Box>}
-        <SortHead k="size" label="Size" align="right" width={90} />
-        <SortHead k="date" label={trash ? "Deleted" : "Uploaded"} width={120} />
+        {flat && !tight && <Box sx={{ width: 200, fontSize: 12.5, fontWeight: 600, color: "text.secondary" }}>Folder</Box>}
+        <SortHead k="size" label="Size" align="right" width={tight ? 70 : 90} />
+        <SortHead k="date" label={trash ? "Deleted" : "Uploaded"} width={tight ? 92 : 120} />
       </Box>
       <Glide items={files}>
       <Chunks items={files} guess={46} render={(part) => part.map((f) => {
@@ -103,9 +107,9 @@ function ListTable({ files, flat, trash, onClick, onOpen }: {
               {f.missing.length > 0 && !uploading.includes(f.name) && <WarningAmberRounded sx={{ fontSize: 16, color: "warning.main", flexShrink: 0 }} aria-label="Parts missing" />}
               {f.category === "video" && !!f.media?.dur && <Typography fontSize={12} color="text.secondary" sx={{ flexShrink: 0 }}>{fmtTime(f.media.dur)}</Typography>}
             </Box>
-            {flat && <Typography noWrap fontSize={13} color="text.secondary" sx={{ width: 200 }}>{f.vault ? "Private vault" : f.folder === "/" ? "All files" : f.folder.slice(1)}</Typography>}
-            <Typography fontSize={13} color="text.secondary" sx={{ width: 90, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{fmtSize(f.size)}</Typography>
-            <Typography fontSize={13} color="text.secondary" sx={{ width: 120 }}>{fmtDate(trash && f.trashed ? f.trashed : f.date)}</Typography>
+            {flat && !tight && <Typography noWrap fontSize={13} color="text.secondary" sx={{ width: 200 }}>{f.vault ? "Private vault" : f.folder === "/" ? "All files" : f.folder.slice(1)}</Typography>}
+            <Typography fontSize={13} color="text.secondary" sx={{ width: tight ? 70 : 90, flexShrink: 0, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{fmtSize(f.size)}</Typography>
+            <Typography fontSize={13} color="text.secondary" noWrap sx={{ width: tight ? 92 : 120, flexShrink: 0 }}>{fmtDate(trash && f.trashed ? f.trashed : f.date)}</Typography>
           </Box>
         );
       })} />
@@ -204,7 +208,7 @@ export function DeskBrowser() {
       {subfolders.length > 0 && (
         <Box sx={{ mb: 3.5 }}>
           <Typography fontSize={13} fontWeight={600} color="text.secondary" sx={{ mb: 1.25 }}>Folders</Typography>
-          <Box sx={{ display: "grid", gridTemplateColumns: GRID, gap: 2 }}>
+          <Box sx={{ display: "grid", gridTemplateColumns: GRID, [TIGHT]: { gridTemplateColumns: TIGHT_GRID }, gap: 2 }}>
             {subfolders.map((p) => {
               const sum = sizes.get(p);
               const main = sum ? ([...sum.byCat.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] as any) || null : null;

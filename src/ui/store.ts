@@ -79,7 +79,10 @@ interface UIState {
 export type LbScope = { scope: "all" | "fav" | "added" | "video" | "offline" | "album" | "places" | "people"; folder?: string; /** People: the person shown. */ person?: string };
 
 /** Wide enough for a sidebar, and used with a mouse or trackpad: the desktop layouts. */
-export const DESK_QUERY = "(min-width: 1000px) and (pointer: fine)";
+export const DESK_QUERY = "(min-width: 600px) and (pointer: fine)";
+/** A narrow computer window, like half of a laptop's screen: the same layout with everything a bit tighter (useTight). */
+export const TIGHT_QUERY = "(max-width: 999.95px)";
+export const TIGHT = `@media ${TIGHT_QUERY}`;
 const deskAtStart = typeof matchMedia === "function" && !isAndroidApp && matchMedia(DESK_QUERY).matches;
 
 export const useUI = create<UIState>(() => ({
@@ -122,7 +125,8 @@ export const ui = () => useUI.getState();
 export const setUI = (p: Partial<UIState>) => useUI.setState(p);
 
 export function go(tab: Tab, patch: Partial<UIState> = {}) {
-  setUI({ tab, selected: [], ...patch });
+  // A page over the tabs (chats, spaces, library health) would hide where you went.
+  setUI({ tab, selected: [], page: null, ...patch });
 }
 
 export function openFolder(folder: string) {

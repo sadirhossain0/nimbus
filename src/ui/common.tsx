@@ -16,7 +16,7 @@ import { cachedThumb, thumbUrl } from "../core/thumbs";
 import type { Category, CloudFile } from "../core/types";
 import { CATEGORY_COLORS } from "../theme";
 import { useTransfers } from "../core/transfers";
-import { busy, setUI, useUI } from "./store";
+import { TIGHT, busy, setUI, useUI } from "./store";
 
 // ---- loading -----------------------------------------------------------------
 
@@ -436,7 +436,7 @@ export function GlobalDialogs() {
       <Snackbar key={snack?.id} open={!!snack} autoHideDuration={snack?.persist ? null : snack?.until ? Math.max(4500, snack.until - Date.now() + 4000) : snack && snack.msg.length > 90 ? 8000 : 4500}
         onClose={(_, r) => r !== "clickaway" && setUI({ snack: null })}
         message={snack?.until ? <WaitText msg={snack.msg} until={snack.until} /> : snack?.msg} anchorOrigin={desk ? { vertical: "bottom", horizontal: "left" } : undefined}
-        sx={desk ? { "&.MuiSnackbar-root": { left: 276, bottom: 24 } } : { bottom: { xs: 168, sm: 100 } }}
+        sx={desk ? { "&.MuiSnackbar-root": { left: 276, bottom: 24, [TIGHT]: { left: 212 } } } : { bottom: { xs: 168, sm: 100 } }}
         action={snack?.action && <Button color="primary" size="small" onClick={() => { snack.action!.run(); setUI({ snack: null }); }}>{snack.action.label}</Button>} />
       <Backdrop open={!!busyMsg} sx={{ zIndex: 2000, color: "#fff", flexDirection: "column", gap: 2 }}>
         <CircularProgress color="inherit" />

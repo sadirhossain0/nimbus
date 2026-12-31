@@ -16,7 +16,7 @@ import { MODE_TITLES, Suggestions, structuredChips, useBrowseData } from "../Fil
 import { busy, openFolder, pickUpload, prompt, setUI, ui, useUI } from "../store";
 import { macInset, modKey, QUICK_SAVE } from "./data";
 import { navBack, navForward, useNav } from "./nav";
-import { useDesk } from "./parts";
+import { useDesk, useTight } from "./parts";
 import { clearActive, suggestionKeys } from "../finder";
 import { folderDrop } from "./dragMove";
 
@@ -70,8 +70,10 @@ function Crumbs() {
   );
 }
 
-export function SearchBox() {
+/** `small`: only the magnifier, until it's used; then it goes over the whole bar. */
+export function SearchBox({ small }: { small?: boolean }) {
   const d = useDesk();
+  const tight = useTight();
   const query = useUI((s) => s.query);
   const live = useLibrary((s) => s.files).filter((f) => !f.trashed);
   const folders = useLibrary((s) => s.folders);
@@ -103,11 +105,13 @@ export function SearchBox() {
     setQuery(q);
     input.current?.focus();
   };
+  const icon = small && !focused && !query;
   return (
-    <Box sx={{ position: "relative", width: "clamp(240px, 32vw, 440px)", WebkitAppRegion: "no-drag" } as any}>
-      <Box sx={{ display: "flex", alignItems: "center", gap: 1, height: 38, px: 1.5, borderRadius: "11px", bgcolor: d.field, border: 1, borderColor: focused ? "primary.main" : "transparent", transition: "border-color .15s" }}>
+    <Box sx={{ position: "relative", width: tight ? "clamp(100px, calc(100vw - 500px), 260px)" : "clamp(240px, 32vw, 440px)", WebkitAppRegion: "no-drag",
+      ...(small && (icon ? { width: 38, flexShrink: 0 } : { position: "absolute", left: 10, right: 10, width: "auto", zIndex: 9, borderRadius: "11px", bgcolor: d.main })) } as any}>
+      <Box onClick={icon ? () => input.current?.focus() : undefined} sx={{ display: "flex", alignItems: "center", gap: 1, height: 38, px: icon ? 1.125 : 1.5, overflow: icon ? "hidden" : undefined, cursor: icon ? "pointer" : undefined, borderRadius: "11px", bgcolor: icon ? "transparent" : d.field, "&:hover": icon ? { bgcolor: "action.hover" } : undefined, border: 1, borderColor: focused ? "primary.main" : "transparent", transition: "border-color .15s" }}>
         <SearchRounded sx={{ fontSize: 20, color: "text.secondary" }} />
-        <InputBase inputRef={input} fullWidth value={query} placeholder="Search files, settings, chats…"
+        <InputBase inputRef={input} fullWidth value={query} placeholder={tight && !small ? "Search" : "Search files, settings, chats…"}
           onChange={(e) => { clearActive(sugg.current); setQuery(e.target.value); }} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
           onKeyDown={(e) => {
             if (suggestionKeys(e, sugg.current)) return;
@@ -120,7 +124,7 @@ export function SearchBox() {
           sx={{ fontSize: 14 }} inputProps={{ "aria-label": "Search", "data-testid": "search-input", enterKeyHint: "search" }} />
         {query ? (
           <IconButton size="small" onClick={() => { setUI({ query: "", searchOpen: false }); input.current?.focus(); }} aria-label="Clear search" sx={{ p: 0.25 }}><CloseRounded sx={{ fontSize: 18 }} /></IconButton>
-        ) : (
+        ) : !tight && (
           <Box sx={{ fontSize: 11.5, fontWeight: 600, color: "text.secondary", border: 1, borderColor: d.line, borderRadius: 1.25, px: 0.75, py: 0.125, whiteSpace: "nowrap" }}>{modKey()}K</Box>
         )}
       </Box>
@@ -133,7 +137,7 @@ export function SearchBox() {
   );
 }
 
-export function NewButton({ compact }: { compact?: boolean }) {
+export function NewButton({ compact, plus }: { compact?: boolean; /** Only the plus. */ plus?: boolean }) {
   const [el, setEl] = useState<HTMLElement | null>(null);
   const mode = useUI((s) => s.mode);
   const tab = useUI((s) => s.tab);
@@ -148,8 +152,8 @@ export function NewButton({ compact }: { compact?: boolean }) {
   const close = () => setEl(null);
   return (
     <>
-      <Button variant="contained" startIcon={<AddRounded />} onClick={(e) => setEl(e.currentTarget)} data-testid="upload-fab" aria-label="New"
-        sx={{ px: compact ? 1.5 : 2, WebkitAppRegion: "no-drag" } as any}>New</Button>
+      <Button variant="contained" startIcon={<AddRounded />} onClick={(e) => setEl(e.currentTarget)} data-testid="upload-fab" aria-label="New" title={plus ? "New" : undefined}
+        sx={{ px: compact ? 1.5 : 2, flexShrink: 0, ...(plus && { minWidth: 38, px: 1, "& .MuiButton-startIcon": { m: 0 } }), WebkitAppRegion: "no-drag" } as any}>{plus ? null : "New"}</Button>
       <Menu anchorEl={el} open={!!el} onClose={close} anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }} slotProps={{ paper: { sx: { mt: 0.75, minWidth: 260 } } }}>
         <MenuItem onClick={() => { close(); pickUpload(folder); }}>
           <ListItemIcon><UploadFileRounded fontSize="small" /></ListItemIcon>
@@ -186,14 +190,15 @@ function NavButtons() {
   const canBack = useNav((n) => n.past.length > 0);
   const canFwd = useNav((n) => n.future.length > 0);
   return (
-    <Box sx={{ display: "flex", gap: 0.25, WebkitAppRegion: "no-drag" } as any}>
+    <Box sx={{ display: "flex", flexShrink: 0, gap: 0.25, WebkitAppRegion: "no-drag" } as any}>
       <Tooltip title="Back"><span><IconButton size="small" disabled={!canBack} onClick={navBack} aria-label="Back"><ChevronLeftRounded /></IconButton></span></Tooltip>
       <Tooltip title="Forward"><span><IconButton size="small" disabled={!canFwd} onClick={navForward} aria-label="Forward"><ChevronRightRounded /></IconButton></span></Tooltip>
     </Box>
   );
 }
 
-export function TopBar({ details }: { details: boolean }) {
+export function TopBar({ details, overDetails }: { details: boolean; /** The details over the files, in a narrow window. */ overDetails?: { on: boolean; set: (on: boolean) => void } }) {
+  const tight = useTight();
   const d = useDesk();
   const s = useUI();
   const { deskView: view, sort, sortDesc, detailsPane, layout, set } = useSettings();
@@ -206,15 +211,27 @@ export function TopBar({ details }: { details: boolean }) {
   const fileView = browsing;
   // Search first has its own big search box on Home.
   const homeSearch = s.tab === "home" && layout === "search";
+  // In a narrow window the files' buttons need the room: the search is a magnifier, the folders get a line of their own.
+  const small = tight && fileView;
+  const paneOn = overDetails ? overDetails.on : detailsPane;
+  const other = view === "grid" ? "list" : "grid";
   return (
+    <>
     <Box component="header" data-testid="desk-topbar"
-      sx={{ height: TOPBAR_H, flexShrink: 0, display: "flex", alignItems: "center", gap: 1.5, px: 2.5, borderBottom: 1, borderColor: d.line, WebkitAppRegion: macInset() ? "drag" : undefined } as any}>
+      sx={{ position: "relative", height: TOPBAR_H, flexShrink: 0, display: "flex", alignItems: "center", gap: small ? 0.5 : 1.5, px: tight ? 1.25 : 2.5, borderBottom: 1, borderColor: d.line, WebkitAppRegion: macInset() ? "drag" : undefined } as any}>
       <NavButtons />
       <Box sx={{ flex: 1, minWidth: 0 }}>
-        {showCrumbs ? <Crumbs /> : <Typography noWrap fontSize={17} fontWeight={700} data-testid="place-title">{s.query ? `Results for “${s.query.trim()}”` : placeTitle(s)}</Typography>}
+        {showCrumbs && !tight ? <Crumbs /> : <Typography noWrap fontSize={17} fontWeight={700} data-testid="place-title">{s.query ? `Results for “${s.query.trim()}”` : placeTitle(s)}</Typography>}
       </Box>
-      {!homeSearch && <SearchBox />}
-      {fileView && (
+      {!homeSearch && <SearchBox small={small} />}
+      {small && (
+        <Tooltip title={other === "grid" ? "Grid" : "List"}>
+          <IconButton onClick={() => set({ deskView: other })} aria-label={other === "grid" ? "Grid view" : "List view"} sx={{ WebkitAppRegion: "no-drag" } as any}>
+            {other === "grid" ? <GridViewRounded sx={{ fontSize: 20 }} /> : <ViewListRounded sx={{ fontSize: 21 }} />}
+          </IconButton>
+        </Tooltip>
+      )}
+      {fileView && !tight && (
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.25, p: 0.375, borderRadius: "10px", bgcolor: d.field, WebkitAppRegion: "no-drag" } as any}>
           {(["grid", "list"] as const).map((v) => (
             <Tooltip key={v} title={v === "grid" ? "Grid" : "List"}>
@@ -227,16 +244,17 @@ export function TopBar({ details }: { details: boolean }) {
         </Box>
       )}
       {browsing && (
-        <Box sx={{ display: "flex", gap: 0.25, WebkitAppRegion: "no-drag" } as any}>
+        <Box sx={{ display: "flex", flexShrink: 0, gap: 0.25, WebkitAppRegion: "no-drag" } as any}>
           <Tooltip title="Filters"><IconButton onClick={() => setFilters(true)} aria-label="Filters" data-testid="filters-button"><Badge color="primary" badgeContent={sheetCount}><TuneRounded sx={{ fontSize: 21 }} /></Badge></IconButton></Tooltip>
           <Tooltip title="Sort"><IconButton onClick={(e) => setSortEl(e.currentTarget)} aria-label="Sort"><SortRounded sx={{ fontSize: 21 }} /></IconButton></Tooltip>
         </Box>
       )}
-      <Tooltip title="Upload files"><IconButton onClick={() => (s.mode === "vault" && s.tab === "files" ? pickUpload("/", "main", false, true) : pickUpload(uploadFolder()))} aria-label="Upload files" sx={{ WebkitAppRegion: "no-drag" } as any} disabled={s.tab === "files" && s.mode === "vault" && useLibrary.getState().vaultStatus !== "unlocked"}><FileUploadOutlined sx={{ fontSize: 22 }} /></IconButton></Tooltip>
-      <NewButton />
+      {/* New has it too, where there's no room. */}
+      {!tight && <Tooltip title="Upload files"><IconButton onClick={() => (s.mode === "vault" && s.tab === "files" ? pickUpload("/", "main", false, true) : pickUpload(uploadFolder()))} aria-label="Upload files" sx={{ WebkitAppRegion: "no-drag" } as any} disabled={s.tab === "files" && s.mode === "vault" && useLibrary.getState().vaultStatus !== "unlocked"}><FileUploadOutlined sx={{ fontSize: 22 }} /></IconButton></Tooltip>}
+      <NewButton plus={small} />
       {details && (
-        <Tooltip title={detailsPane ? "Hide details" : "Show details"}>
-          <IconButton onClick={() => set({ detailsPane: !detailsPane })} aria-label="Details pane" aria-pressed={detailsPane} sx={{ color: detailsPane ? "primary.main" : "text.secondary", WebkitAppRegion: "no-drag" } as any}><InfoOutlined /></IconButton>
+        <Tooltip title={paneOn ? "Hide details" : "Show details"}>
+          <IconButton onClick={() => (overDetails ? overDetails.set(!paneOn) : set({ detailsPane: !detailsPane }))} aria-label="Details pane" aria-pressed={paneOn} sx={{ color: paneOn ? "primary.main" : "text.secondary", WebkitAppRegion: "no-drag" } as any}><InfoOutlined /></IconButton>
         </Tooltip>
       )}
       <FilterSheet open={filters} onClose={() => setFilters(false)} results={list.length} />
@@ -248,5 +266,7 @@ export function TopBar({ details }: { details: boolean }) {
         ))}
       </Menu>
     </Box>
+    {showCrumbs && tight && <Box sx={{ flexShrink: 0, display: "flex", alignItems: "center", height: 38, px: 2, borderBottom: 1, borderColor: d.line, whiteSpace: "nowrap" }}><Crumbs /></Box>}
+    </>
   );
 }

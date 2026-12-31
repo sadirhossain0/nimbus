@@ -26,7 +26,7 @@ import { QUICK_SAVE, folderTint, modKey, useLive, useTopFolders } from "../desk/
 import { catColors, MiniThumb, useDesk, useSharp, useNearScreen } from "../desk/parts";
 import { setVisible } from "../desk/select";
 import { MemoriesRow } from "../Memories";
-import { busy, go, openFolder, pickUpload, prompt, searchFor, setUI, useUI } from "../store";
+import { TIGHT, busy, go, openFolder, pickUpload, prompt, searchFor, setUI, useUI } from "../store";
 import { openFile } from "../viewers/open";
 
 const TONES: Record<Tone, string> = {
@@ -261,7 +261,7 @@ function DriveHome() {
       {s.desk ? (
         <>
           <SectionTitle action={<SeeAll label="All files" onClick={() => openFolder("/")} />}>Suggested folders</SectionTitle>
-          <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 1.5 }}>
+          <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", [TIGHT]: { gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))" }, gap: 1.5 }}>
             {shown.map((f) => <FolderChip key={f.path} path={f.path} count={f.count} />)}
             {quick > 0 && <FolderChip path={QUICK_SAVE} count={quick} />}
             {!shown.length && !quick && <Button variant="outlined" startIcon={<CreateNewFolderRounded />} onClick={newFolder} sx={{ justifySelf: "start" }}>New folder</Button>}
@@ -269,7 +269,9 @@ function DriveHome() {
           {sugg.length > 0 && (
             <>
               <SectionTitle action={<SeeAll onClick={openRecent} />}>Suggested files</SectionTitle>
-              <Box role="table" aria-label="Suggested files" sx={{ display: "grid", gridTemplateColumns: "minmax(0, 2.4fr) minmax(0, 1.4fr) minmax(70px, .7fr) minmax(0, 1fr)" }}>
+              <Box role="table" aria-label="Suggested files" sx={{ display: "grid", gridTemplateColumns: "minmax(0, 2.4fr) minmax(0, 1.4fr) minmax(70px, .7fr) minmax(0, 1fr)",
+                // The name and why it's here fit in a narrow window.
+                [TIGHT]: { gridTemplateColumns: "minmax(0, 1.5fr) minmax(0, 1fr)", "& [role=row] > :nth-of-type(n + 3)": { display: "none" } } }}>
                 <Box role="row" sx={{ display: "contents", "& > *": { fontSize: 12.5, color: "text.secondary", pb: 1, borderBottom: 1, borderColor: s.line, px: 1.5 } }}>
                   <Box role="columnheader">Name</Box><Box role="columnheader">Why it's here</Box><Box role="columnheader">Size</Box><Box role="columnheader">Location</Box>
                 </Box>

@@ -15,9 +15,12 @@ import { chromium } from "playwright";
 // ---- This app ------------------------------------------------------------------------------
 const NS = "nimbus";
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+const COMPUTER = ["home", "chats", "spaces", "recent", "starred", "files", "photos", "videos", "people", "music", "documents", "offline", "transfers", "trash", "settings"];
 const SIZES = {
   phone: { ctx: PHONE, screens: ["home", "files", "media", "transfers", "settings"] },
-  computer: { ctx: { viewport: { width: 1440, height: 900 } }, screens: ["home", "recent", "starred", "files", "photos", "videos", "people", "music", "documents", "offline", "transfers", "trash", "settings"] },
+  computer: { ctx: { viewport: { width: 1440, height: 900 } }, screens: COMPUTER },
+  // Half of a small laptop's screen.
+  half: { ctx: { viewport: { width: 640, height: 800 } }, screens: COMPUTER },
 };
 /** Where a huge library must show its files. */
 const FULL = { screen: "files", things: "[data-testid=file-card], [data-testid=file-row], [data-testid=folder-card], [data-testid=folder-row]" };
@@ -64,7 +67,7 @@ async function open(page, screen) {
 }
 
 /** What's wrong with the screen right now (nothing: it's fine). */
-const look = (page, want) => page.evaluate(({ width, text, things }) => {
+const look = (page, want) => page.evaluate(({ width, text, things, screen }) => {
   const seen = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
   // Against the real screen: a phone browser zooms out to fit a page that's too wide.
   const wide = Math.max(document.documentElement.scrollWidth, innerWidth) - width;
@@ -72,6 +75,7 @@ const look = (page, want) => page.evaluate(({ width, text, things }) => {
   return [
     document.body.innerText.trim().length < 20 && "blank screen",
     wide > 1 && `${wide}px wider than the window`,
+    [...document.querySelectorAll("[data-testid=chats], [data-testid=spaces]")].some((e) => seen(e) && e.dataset.testid !== screen) && "hidden behind the page opened before it",
     spin && "a spinner that doesn't stop",
     text && !document.body.innerText.includes(text) && `"${text}" isn't shown`,
     things && ![...document.querySelectorAll(things)].some(seen) && "no files or titles shown",
@@ -106,7 +110,7 @@ async function walk(browser, size, name) {
     await page.waitForFunction(() => [...document.querySelectorAll("[data-testid=nav-home]")].some((e) => e.getClientRects().length), null, { timeout: 30000 });
     for (const screen of SIZES[size].screens) {
       if (!(await open(page, screen))) { problems.push(`${screen}: no button for it`); continue; }
-      const want = { width: SIZES[size].ctx.viewport.width, text: sit.expect?.screen === screen ? sit.expect.text : "", things: sit.seed && FULL.screen === screen ? FULL.things : "" };
+      const want = { screen, width: SIZES[size].ctx.viewport.width, text: sit.expect?.screen === screen ? sit.expect.text : "", things: sit.seed && FULL.screen === screen ? FULL.things : "" };
       // Give it time to settle: a slow computer isn't a bug, a screen that never comes right is.
       let bad = [];
       for (let left = 20; left; left--) {

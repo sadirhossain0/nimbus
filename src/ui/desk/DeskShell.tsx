@@ -11,7 +11,7 @@ import { Insights } from "../Insights";
 import { Chats } from "../Chats";
 import { Spaces } from "../Spaces";
 import { Settings } from "../Settings";
-import { setUI, ui, useUI } from "../store";
+import { TIGHT, setUI, ui, useUI } from "../store";
 import { Transfers } from "../Transfers";
 import { openFile } from "../viewers/open";
 import { DeskBrowser, Notices } from "./Browser";
@@ -22,7 +22,7 @@ import { MediaView } from "./Photos";
 import { ScreenHeading } from "../common";
 import { APP_NAME } from "../../config";
 import { navBack, navForward, startNavHistory } from "./nav";
-import { useDesk } from "./parts";
+import { useDesk, useTight } from "./parts";
 import { useBoxSelect } from "./boxSelect";
 import { clearSelection, getVisible } from "./select";
 import { Sidebar } from "./Sidebar";
@@ -149,14 +149,17 @@ export function DeskShell() {
   }, [tab, mode, folder, category, lb, layout]);
 
   const filePage = tab === "files" && mode !== "vault";
-  const showDetails = filePage && detailsPane && !page;
-  const pad = { px: 4, py: tab === "media" ? 0 : 3 };
+  // In a narrow window the details come over the files, and only when asked for.
+  const tight = useTight();
+  const [over, setOver] = useState(false);
+  const showDetails = filePage && (tight ? over : detailsPane) && !page;
+  const pad = { px: 4, [TIGHT]: { px: 2 }, py: tab === "media" ? 0 : 3 };
   return (
     <Box sx={{ display: "flex", height: "100dvh", overflow: "hidden", bgcolor: d.main }} data-testid="desk" data-layout={layout}>
       <GlobalStyles styles={(t) => ({ [`.${DROP_CLASS}`]: { outline: `2px solid ${t.palette.primary.main} !important`, outlineOffset: "-2px", backgroundColor: `${alpha(t.palette.primary.main, 0.14)} !important`, color: `${t.palette.text.primary} !important` } })} />
       <Sidebar />
       <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", position: "relative" }}>
-        <TopBar details={filePage} />
+        <TopBar details={filePage} overDetails={tight ? { on: over, set: setOver } : undefined} />
         <Box sx={{ flex: 1, minHeight: 0, display: "flex", position: "relative" }}>
           {syncing && <LinearProgress aria-label="Syncing" data-testid="sync-bar" sx={{ position: "absolute", top: 0, left: 0, right: 0, height: 2, borderRadius: 0, zIndex: 6 }} />}
           <Box component="main" ref={main} sx={{ flex: 1, minWidth: 0, overflowY: lb.scope === "places" && tab === "media" ? "hidden" : "auto", position: "relative", ...pad, pb: lb.scope === "places" && tab === "media" ? 0 : 12, scrollbarGutter: "stable" }} data-testid="desk-main">
@@ -166,7 +169,7 @@ export function DeskShell() {
               <Content />
             </Box>
           </Box>
-          {showDetails && <DetailsPane />}
+          {showDetails && <DetailsPane over={tight} />}
         </Box>
         {page === "insights" && <Insights />}
         {page === "chats" && <Chats />}
