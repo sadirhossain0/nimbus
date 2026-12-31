@@ -14,6 +14,7 @@ import type { ChatMediaKind, ChatRef, ChatTopic } from "../core/types";
 import { CopyAllDialog, CopyJobCards } from "./CopyJobs";
 import { Empty, FileRow, FileTile, fileSecondary } from "./common";
 import { notify, pickFolder, setUI, useUI } from "./store";
+import { useTight } from "./desk/parts";
 import { openFile } from "./viewers/open";
 
 const KINDS: { key: ChatMediaKind; label: string }[] = [
@@ -30,6 +31,8 @@ const errText = (e: any) => plainText(e);
 /** Telegram chats: browse any group, channel or chat's media; open, download or copy into Nimbus. */
 export function Chats() {
   const desk = useUI((s) => s.desk);
+  // The list next to the chat, where there's room for both.
+  const both = !useTight() && desk;
   const [chats, setChats] = useState<ChatRef[] | null>(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("");
@@ -93,13 +96,13 @@ export function Chats() {
   return (
     <Box sx={{ position: desk ? "absolute" : "fixed", inset: 0, zIndex: desk ? 30 : 1200, bgcolor: "background.default", display: "flex", flexDirection: "column" }} data-testid="chats">
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, px: 1, py: 1, pt: "max(8px, env(safe-area-inset-top))", flex: "0 0 auto" }}>
-        <IconButton onClick={() => (!desk && open ? setOpen(null) : close())} aria-label={!desk && open ? "Back to chats" : "Close"}><ArrowBackRounded /></IconButton>
-        <Typography variant="h6" fontWeight={800} noWrap sx={{ flex: 1 }}>{!desk && open ? open.title : "Telegram chats"}</Typography>
+        <IconButton onClick={() => (!both && open ? setOpen(null) : close())} aria-label={!both && open ? "Back to chats" : "Close"}><ArrowBackRounded /></IconButton>
+        <Typography variant="h6" fontWeight={800} noWrap sx={{ flex: 1 }}>{!both && open ? open.title : "Telegram chats"}</Typography>
       </Box>
       <Box sx={{ flex: 1, minHeight: 0, display: "flex" }}>
-        {(desk || !open) && <Box sx={{ width: desk ? 320 : "100%", flex: "0 0 auto", borderRight: desk ? 1 : 0, borderColor: "divider", minHeight: 0 }}>{chatList}</Box>}
-        {open && <ChatMedia key={open.id} chat={open} desk={desk} />}
-        {desk && !open && (
+        {(both || !open) && <Box sx={{ width: both ? 320 : "100%", flex: "0 0 auto", borderRight: both ? 1 : 0, borderColor: "divider", minHeight: 0 }}>{chatList}</Box>}
+        {open && <ChatMedia key={open.id} chat={open} desk={desk} named={both} />}
+        {both && !open && (
           <Box sx={{ flex: 1, display: "grid", placeItems: "center", p: 4 }}>
             <Empty icon={<ForumRounded />} title="Pick a group or channel" text="See its videos, photos and files, open them here, or copy them into Nimbus without uploading again." />
           </Box>
@@ -109,7 +112,7 @@ export function Chats() {
   );
 }
 
-function ChatMedia({ chat, desk }: { chat: ChatRef; desk: boolean }) {
+function ChatMedia({ chat, desk, named }: { chat: ChatRef; desk: boolean; /** Says which chat it is. */ named: boolean }) {
   const [kind, setKind] = useState<ChatMediaKind>("all");
   const [query, setQuery] = useState("");
   const [asked, setAsked] = useState("");
@@ -179,7 +182,7 @@ function ChatMedia({ chat, desk }: { chat: ChatRef; desk: boolean }) {
   return (
     <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", minHeight: 0, position: "relative" }} data-testid="chat-media">
       <Box sx={{ px: 2, pt: desk ? 0.5 : 0, display: "flex", flexDirection: "column", gap: 1 }}>
-        {desk && <Typography variant="h6" fontWeight={800} noWrap>{chat.title}</Typography>}
+        {named && <Typography variant="h6" fontWeight={800} noWrap>{chat.title}</Typography>}
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
           <Tabs value={kind} onChange={(_, v) => setKind(v)} variant="scrollable" scrollButtons={false} sx={{ minHeight: 40, flex: "1 1 320px" }}>
             {KINDS.map((k) => <Tab key={k.key} value={k.key} label={k.label} data-testid={`chat-kind-${k.key}`} sx={{ minHeight: 40, textTransform: "none", fontWeight: 700 }} />)}

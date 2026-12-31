@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLibrary } from "../core/library";
 import { SCAN_BYTES, placeOf, scanPlaces, stopPlaces, usePlaces } from "../core/places";
 import { Button } from "@mui/material";
+import { TIGHT } from "./store";
 import { fmtSize } from "./common";
 import { cachedThumb, thumbUrl } from "../core/thumbs";
 import type { CloudFile } from "../core/types";
@@ -179,7 +180,7 @@ function TheMap({ files }: { files: CloudFile[] }) {
         </Box>
       )}
       {waiting > 0 && !scanning && (
-        <Box sx={{ position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 5, bgcolor: "background.paper", borderRadius: "12px", px: 2, py: 1.5, boxShadow: 6, maxWidth: 440, display: "flex", gap: 2, alignItems: "center" }} data-testid="places-ask">
+        <Box sx={{ position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 5, bgcolor: "background.paper", borderRadius: "12px", px: 2, py: 1.5, boxShadow: 6, maxWidth: 440, display: "flex", gap: 2, alignItems: "center", [TIGHT]: { flexWrap: "wrap", width: "calc(100% - 112px)", gap: 1 } }} data-testid="places-ask">
           <Typography fontSize={13.5}>{waiting} older photos may have a location. Finding it reads the start of each one (about {fmtSize(waiting * SCAN_BYTES)}).</Typography>
           <Button variant="contained" size="small" sx={{ flexShrink: 0 }} onClick={() => scanPlaces(photos, true)} data-testid="places-find">Find places</Button>
         </Box>
@@ -193,7 +194,7 @@ function TheMap({ files }: { files: CloudFile[] }) {
           </Box>
         </Box>
       )}
-      <Typography sx={{ position: "absolute", left: 10, bottom: 8, zIndex: 3, fontSize: 11, color: "text.secondary", bgcolor: "background.paper", px: 1, py: 0.25, borderRadius: 1, opacity: 0.9, maxWidth: "60%" }}>
+      <Typography sx={{ position: "absolute", left: 10, bottom: 8, zIndex: 3, fontSize: 11, color: "text.secondary", bgcolor: "background.paper", px: 1, py: 0.25, borderRadius: 1, opacity: 0.9, maxWidth: "60%", [TIGHT]: { bottom: 66, maxWidth: "calc(100% - 20px)" } }}>
         Map from OpenFreeMap, which sees the area you look at, never your photos.
       </Typography>
     </Box>

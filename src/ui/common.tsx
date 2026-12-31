@@ -16,7 +16,7 @@ import { cachedThumb, thumbUrl } from "../core/thumbs";
 import type { Category, CloudFile } from "../core/types";
 import { CATEGORY_COLORS } from "../theme";
 import { useTransfers } from "../core/transfers";
-import { busy, setUI, useUI } from "./store";
+import { TIGHT, busy, setUI, useUI } from "./store";
 
 // ---- loading -----------------------------------------------------------------
 
@@ -183,7 +183,7 @@ export function useThumb(file: CloudFile | null | undefined) {
 export function FileThumb({ file, size = 44, radius = 12 }: { file: CloudFile; size?: number; radius?: number }) {
   const url = useThumb(file);
   if (url) {
-    return <Box component="img" {...FADE} src={url} alt="" loading="lazy" sx={{ width: size, height: size, borderRadius: `${radius}px`, objectFit: "cover", flexShrink: 0, bgcolor: "action.hover" }} />;
+    return <Box component="img" data-pic={file.key} {...FADE} src={url} alt="" loading="lazy" sx={{ width: size, height: size, borderRadius: `${radius}px`, objectFit: "cover", flexShrink: 0, bgcolor: "action.hover" }} />;
   }
   return <CategoryIcon cat={file.category} size={size} radius={radius} />;
 }
@@ -230,7 +230,7 @@ export function FileRow({ file, onOpen, onMore, onStar, selecting, selected, onL
     file.missing.length > 0 && s.transfers.some((t) => t.kind === "upload" && t.name === file.name && t.status !== "done"),
   );
   return (
-    <ListItemButton onClick={onOpen} {...lp} selected={selected} sx={{ py: 1, px: 1.5, gap: 1.5 }} data-testid="file-row">
+    <ListItemButton onClick={onOpen} {...lp} selected={selected} sx={{ py: 1, px: 1.5, gap: 1.5 }} data-testid="file-row" data-key={file.key}>
       {selecting && (selected ? <CheckCircleRounded color="primary" /> : <RadioButtonUncheckedRounded color="disabled" />)}
       <FileThumb file={file} />
       <ListItemText
@@ -272,10 +272,10 @@ export function FileTile({ file, onOpen, onMore, selecting, selected, onLongPres
   const lp = useLongPress(onLongPress);
   const url = useThumb(file);
   return (
-    <Box onClick={onOpen} {...lp} data-testid="file-tile"
+    <Box onClick={onOpen} {...lp} data-testid="file-tile" data-key={file.key}
       sx={{ cursor: "pointer", borderRadius: "16px", overflow: "hidden", border: 1, borderColor: selected ? "primary.main" : "divider", bgcolor: "background.paper", position: "relative" }}>
       <Box sx={{ aspectRatio: "1", display: "grid", placeItems: "center", bgcolor: "action.hover" }}>
-        {url ? <Box component="img" {...FADE} src={url} alt="" loading="lazy" sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <CategoryIcon cat={file.category} size={56} radius={16} />}
+        {url ? <Box component="img" data-pic={file.key} {...FADE} src={url} alt="" loading="lazy" sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <CategoryIcon cat={file.category} size={56} radius={16} />}
       </Box>
       <Box sx={{ p: 1, pr: onMore ? 4 : 1 }}>
         <Typography variant="body2" noWrap fontWeight={600}>{file.name}</Typography>
@@ -436,7 +436,7 @@ export function GlobalDialogs() {
       <Snackbar key={snack?.id} open={!!snack} autoHideDuration={snack?.persist ? null : snack?.until ? Math.max(4500, snack.until - Date.now() + 4000) : snack && snack.msg.length > 90 ? 8000 : 4500}
         onClose={(_, r) => r !== "clickaway" && setUI({ snack: null })}
         message={snack?.until ? <WaitText msg={snack.msg} until={snack.until} /> : snack?.msg} anchorOrigin={desk ? { vertical: "bottom", horizontal: "left" } : undefined}
-        sx={desk ? { "&.MuiSnackbar-root": { left: 276, bottom: 24 } } : { bottom: { xs: 168, sm: 100 } }}
+        sx={desk ? { "&.MuiSnackbar-root": { left: 276, bottom: 24, [TIGHT]: { left: 212 } } } : { bottom: { xs: 168, sm: 100 } }}
         action={snack?.action && <Button color="primary" size="small" onClick={() => { snack.action!.run(); setUI({ snack: null }); }}>{snack.action.label}</Button>} />
       <Backdrop open={!!busyMsg} sx={{ zIndex: 2000, color: "#fff", flexDirection: "column", gap: 2 }}>
         <CircularProgress color="inherit" />

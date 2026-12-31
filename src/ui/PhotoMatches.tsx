@@ -11,7 +11,7 @@ import { openFile } from "./viewers/open";
 function Cell({ file, list, score }: { file: CloudFile; list: CloudFile[]; score?: number }) {
   const url = useThumb(file);
   return (
-    <Box component="button" onClick={() => openFile(file, list)} data-testid="photo-match" data-name={file.name} data-score={score?.toFixed(3)} aria-label={file.name}
+    <Box component="button" onClick={() => openFile(file, list)} data-testid="photo-match" data-pic={file.key} data-name={file.name} data-score={score?.toFixed(3)} aria-label={file.name}
       sx={{ p: 0, border: 0, aspectRatio: "1", bgcolor: "action.hover", cursor: "pointer", overflow: "hidden", borderRadius: 1.5, display: "grid", placeItems: "center", "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } }}>
       {url ? <Box component="img" src={url} alt="" loading="lazy" sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <CategoryIcon cat="photo" size={32} />}
     </Box>

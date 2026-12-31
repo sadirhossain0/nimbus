@@ -31,7 +31,7 @@ const ORIGIN = "nimbus://app";
 // that people must get: after an update over the air the page reports the new version, so a shell
 // change that keeps the same level never reaches them. A release whose level is above what an
 // installed app has comes as a full update instead. Keep it in step with NATIVE_LEVEL in MainActivity.java.
-const NATIVE_LEVEL = 4;
+const NATIVE_LEVEL = 5;
 const MIME = {
   ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json",
   ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg",
@@ -56,7 +56,9 @@ function logo() {
 }
 let tray = null; // staying in the tray (tray.js), Nimbus only
 
-const MIN_SIZE = [MAC_INSET ? 1000 : 380, 600];
+// Small enough for half of any Mac's screen (macOS won't put a window there that can't be that narrow),
+// wide enough for the computer layout, which Nimbus always has on a Mac (DESK_QUERY in the app).
+const MIN_SIZE = [MAC_INSET ? 600 : 380, 500];
 // With Wayland only the person can do that, from the window's own menu.
 const CAN_STAY_ON_TOP = process.platform !== "linux" || (process.env.XDG_SESSION_TYPE !== "wayland" && !process.env.WAYLAND_DISPLAY);
 /** Nimbus TV's player: over the other windows, and it may be made smaller meanwhile. */

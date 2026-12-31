@@ -264,7 +264,7 @@ const fmt = (t: number) => new Date(t).toISOString().replace("T", " ").slice(0, 
 export type Report = { title: string; body: string; url: string; short: string; trimmed: boolean };
 
 /** What the person will see on GitHub. `note` is their own description, which they typed and can read. */
-export function buildReport(note: string, seed: Problem | null, list = useProblems.getState().list): Report {
+export function buildReport(note: string, seed: Problem | null, list = useProblems.getState().list, rate = 0): Report {
   const main = seed || list[0] || null;
   const others = list.filter((p) => p !== main).slice(0, 3);
   const firstLine = main ? main.message.split("\n")[0].slice(0, 90) : "";
@@ -273,7 +273,7 @@ export function buildReport(note: string, seed: Problem | null, list = useProble
     `- App: ${APP_NAME} ${APP_VERSION}`,
     `- Platform: ${platform()}`,
     `- System: ${system()}`,
-    `- Screen: ${screen.width}×${screen.height}, window ${innerWidth}×${innerHeight}`,
+    `- Screen: ${screen.width}×${screen.height}, window ${innerWidth}×${innerHeight}${rate ? `, drawing ${rate} times a second` : ""}`,
     `- Language: ${navigator.language}`,
   ].join("\n");
   const err = (p: Problem) =>

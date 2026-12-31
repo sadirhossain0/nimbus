@@ -116,7 +116,7 @@ export function PeopleGrid({ open, compact }: { open: (pid: string) => void; com
 function PhotoTile({ file, list, picking, picked, onPick }: { file: CloudFile; list: CloudFile[]; picking: boolean; picked: boolean; onPick: () => void }) {
   const url = useThumb(file);
   return (
-    <Box onClick={() => (picking ? onPick() : openFile(file, list))} data-testid="person-photo"
+    <Box onClick={() => (picking ? onPick() : openFile(file, list))} data-testid="person-photo" data-pic={file.key}
       sx={{ aspectRatio: "1", bgcolor: "action.hover", cursor: "pointer", overflow: "hidden", borderRadius: 1.5, position: "relative", outline: picked ? "3px solid" : "none", outlineColor: "primary.main", outlineOffset: -3 }}>
       {url && <Box component="img" src={url} alt={file.name} loading="lazy" sx={{ width: "100%", height: "100%", objectFit: "cover", opacity: picking && !picked ? 0.75 : 1 }} />}
       {picked && <CheckCircleRounded color="primary" sx={{ position: "absolute", top: 6, right: 6, bgcolor: "background.paper", borderRadius: "50%" }} />}

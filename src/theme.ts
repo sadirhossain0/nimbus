@@ -61,7 +61,7 @@ export function makeTheme(mode: "light" | "dark", accent: string, desk = false) 
       MuiBottomNavigation: { styleOverrides: { root: { height: 72, backgroundColor: dark ? "#161a20" : "#eef2f7" } } },
       MuiBottomNavigationAction: {
         styleOverrides: {
-          root: { minWidth: 0, paddingTop: 6, "&.Mui-selected .nav-pill": { backgroundColor: alpha(primary, dark ? 0.22 : 0.16) } },
+          root: { minWidth: 0, paddingTop: 6, "& .nav-pill": { position: "relative", isolation: "isolate" }, "&.Mui-selected .nav-pill::before": { content: '""', position: "absolute", inset: 0, zIndex: -1, borderRadius: "inherit", backgroundColor: alpha(primary, dark ? 0.22 : 0.16), animation: "navGrow .26s cubic-bezier(.2,.8,.2,1)" } },
           label: { fontSize: "0.75rem", "&.Mui-selected": { fontSize: "0.75rem", fontWeight: 700 } },
         },
       },

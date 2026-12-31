@@ -21,9 +21,10 @@ import { joinPath } from "../../core/meta";
 import { fileActions } from "../FileSheet";
 import { fmtDate, fmtSize, fmtTime } from "../common";
 import { busy, openFolder, prompt, setUI, useUI } from "../store";
+import { EASE_OUT } from "../../core/motion";
 import { openFile } from "../viewers/open";
 import { deviceWord } from "./data";
-import { CAT_ICON, MiniThumb, catColors, typeName, useDesk, useNearScreen, useSharp } from "./parts";
+import { CAT_ICON, MiniThumb, catColors, typeName, useDesk, useNearScreen, useSharp, useTight } from "./parts";
 import { useTheme } from "@mui/material";
 import { placeTitle } from "./TopBar";
 
@@ -198,12 +199,14 @@ function Nothing() {
   );
 }
 
-export function DetailsPane() {
+export function DetailsPane({ over }: { /** Over the files, in a narrow window. */ over?: boolean }) {
   const d = useDesk();
   const files = useSelectedFiles();
   return (
     <Box component="aside" aria-label="Details" data-testid="details-pane"
-      sx={{ width: DETAILS_W, flexShrink: 0, height: "100%", overflowY: "auto", bgcolor: d.pane, borderLeft: 1, borderColor: d.line, p: 2.5, scrollbarWidth: "thin" }}>
+      sx={{ width: DETAILS_W, flexShrink: 0, height: "100%", overflowY: "auto", bgcolor: d.pane, borderLeft: 1, borderColor: d.line, p: 2.5, scrollbarWidth: "thin",
+        ...(over && { position: "absolute", top: 0, right: 0, zIndex: 8, maxWidth: "100%", boxShadow: "-12px 0 32px rgba(0,0,0,.28)", animation: `paneIn .24s ${EASE_OUT} both`,
+          "@keyframes paneIn": { from: { transform: "translateX(40px)", opacity: 0 }, to: { transform: "none", opacity: 1 } }, "@media (prefers-reduced-motion: reduce)": { animation: "none" } }) }}>
       {files.length === 1 ? <One file={files[0]} /> : files.length > 1 ? <Many files={files} /> : <Nothing />}
     </Box>
   );
@@ -303,10 +306,12 @@ export function FolderMenu() {
 export function SelectionBar() {
   const files = useSelectedFiles();
   const [more, setMore] = useState<HTMLElement | null>(null);
+  const tight = useTight();
   if (!files.length) return null;
   const trash = files.every((f) => f.trashed);
   const isVault = files.some((f) => f.vault);
-  const btn = { color: "text.primary", px: 1.5, minHeight: 38, fontWeight: 600 } as const;
+  // Only the icons in a narrow window: the names stay for screen readers and as tooltips.
+  const btn = { color: "text.primary", px: 1.5, minHeight: 38, fontWeight: 600, ...(tight && { minWidth: 40, px: 1, fontSize: 0, "& .MuiButton-startIcon": { m: 0 }, "& svg": { fontSize: "22px !important" } }) };
   return (
     <Box data-testid="selection-bar" onClick={(e) => e.stopPropagation()}
       sx={{ position: "absolute", left: "50%", bottom: 24, transform: "translateX(-50%)", zIndex: 20, display: "flex", alignItems: "center", gap: 0.5, pl: 1, pr: 0.75, py: 0.75, borderRadius: "16px", bgcolor: "background.paper", border: 1, borderColor: "divider", boxShadow: "0 12px 40px rgba(0,0,0,.35)", whiteSpace: "nowrap" }}>
@@ -319,12 +324,12 @@ export function SelectionBar() {
         </>
       ) : (
         <>
-          <Button sx={btn} startIcon={<DownloadRounded />} onClick={() => actDownload(files)}>Download</Button>
-          {files.length === 1 && <Button sx={btn} startIcon={<ShareRounded />} onClick={() => actShare(files[0])}>Share</Button>}
-          {!isVault && <Button sx={btn} startIcon={<DriveFileMoveRounded />} onClick={() => actMove(files)}>Move</Button>}
+          <Button sx={btn} title={tight ? "Download" : undefined} startIcon={<DownloadRounded />} onClick={() => actDownload(files)}>Download</Button>
+          {files.length === 1 && <Button sx={btn} title={tight ? "Share" : undefined} startIcon={<ShareRounded />} onClick={() => actShare(files[0])}>Share</Button>}
+          {!isVault && <Button sx={btn} title={tight ? "Move" : undefined} startIcon={<DriveFileMoveRounded />} onClick={() => actMove(files)}>Move</Button>}
           <Tooltip title="More"><IconButton onClick={(e) => setMore(e.currentTarget)} aria-label="More actions"><MoreHorizRounded /></IconButton></Tooltip>
           <Tooltip title={isVault ? "Delete forever" : "Move to trash"}><IconButton onClick={() => (isVault ? actDeleteForever(files) : actDelete(files))} aria-label="Delete"><DeleteRounded /></IconButton></Tooltip>
-          {!isVault && <Button variant="contained" startIcon={<SendRounded />} onClick={() => setUI({ sendTarget: files })} sx={{ ml: 0.5 }}>Send to chat</Button>}
+          {!isVault && <Button variant="contained" title={tight ? "Send to chat" : undefined} startIcon={<SendRounded />} onClick={() => setUI({ sendTarget: files })} sx={{ ...(tight && { ...btn, color: undefined }), ml: 0.5 }}>Send to chat</Button>}
         </>
       )}
       <Menu anchorEl={more} open={!!more} onClose={() => setMore(null)} anchorOrigin={{ vertical: "top", horizontal: "center" }} transformOrigin={{ vertical: "bottom", horizontal: "center" }}>

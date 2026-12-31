@@ -3,7 +3,8 @@ import {
   ArchiveRounded, AudioFileRounded, BookmarkRounded, CheckRounded, DescriptionRounded, FolderRounded, ImageRounded,
   InsertDriveFileRounded, OfflinePinRounded, PlayArrowRounded, StarRounded, VideoFileRounded, WarningAmberRounded,
 } from "@mui/icons-material";
-import { Box, Typography, useTheme } from "@mui/material";
+import { Box, Typography, useMediaQuery, useTheme } from "@mui/material";
+import { TIGHT_QUERY } from "../store";
 import { useEffect, useRef, useState } from "react";
 import { extOf } from "../../core/meta";
 import { cachedPreview, cachedThumb, canPreview, previewUrl, thumbUrl } from "../../core/thumbs";
@@ -22,9 +23,27 @@ export function useDesk() {
   return useTheme().palette.mode === "dark" ? DESK.dark : DESK.light;
 }
 
+/** A narrow computer window, like half of a laptop's screen. */
+export const useTight = () => useMediaQuery(TIGHT_QUERY, { noSsr: true });
+
 export function catColors(cat: Category, dark: boolean) {
   const c = CATEGORY_COLORS[cat];
   return { fg: dark ? c.bar : c.light[0], bg: dark ? c.dark[1] : c.light[1], bar: c.bar };
+}
+
+// One watcher per margin for all pictures: a watcher each adds up with hundreds on screen.
+const watchers = new Map<string, { io: IntersectionObserver; on: WeakMap<Element, (near: boolean) => void> }>();
+function watchNear(el: Element, margin: string, cb: (near: boolean) => void) {
+  let w = watchers.get(margin);
+  if (!w) {
+    const on = new WeakMap<Element, (near: boolean) => void>();
+    w = { on, io: new IntersectionObserver((es) => { for (const e of es) on.get(e.target)?.(e.isIntersecting); }, { rootMargin: margin }) };
+    watchers.set(margin, w);
+  }
+  const { io, on } = w;
+  on.set(el, cb);
+  io.observe(el);
+  return () => { io.unobserve(el); on.delete(el); };
 }
 
 /** Starts loading once the element is near the screen; `now` says whether it still is. */
@@ -40,12 +59,10 @@ export function useNearScreen<T extends Element>(margin = "600px") {
       setNear(true);
       return;
     }
-    const io = new IntersectionObserver((e) => {
-      now.current = e[e.length - 1].isIntersecting;
-      if (now.current) setNear(true);
-    }, { rootMargin: margin });
-    io.observe(el);
-    return () => io.disconnect();
+    return watchNear(el, margin, (is) => {
+      now.current = is;
+      if (is) setNear(true);
+    });
   }, []);
   return [ref, near, now] as const;
 }
@@ -120,14 +137,10 @@ export function TilePicture({ file, height, radius = 12, sharpPx }: { file: Clou
   const { fg, bg } = catColors(file.category, dark);
   const Icon = CAT_ICON[file.category];
   return (
-    <Box ref={ref} sx={{ position: "relative", height, borderRadius: `${radius}px`, overflow: "hidden", bgcolor: url ? (dark ? "#2a2b30" : "#ececf0") : bg, display: "grid", placeItems: "center" }}>
-      {url ? (
-        <Box component="img" {...FADE} src={url} alt="" draggable={false} sx={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-      ) : (
-        <Icon sx={{ fontSize: 40, color: fg, opacity: 0.95 }} />
-      )}
+    <div ref={ref} className="fc-pic" data-pic={file.key} style={{ height, borderRadius: radius, background: url ? undefined : bg }}>
+      {url ? <img {...FADE} src={url} alt="" draggable={false} /> : <Icon sx={{ fontSize: 40, color: fg, opacity: 0.95 }} />}
       {file.category === "video" && <DurationBadge sec={file.media?.dur || 0} />}
-    </Box>
+    </div>
   );
 }
 
@@ -144,9 +157,8 @@ interface CardProps {
 /** File card: picture on top, name and details below. */
 export function FileCard({ file, selected, offline, sub, onClick, onDoubleClick, onContextMenu }: CardProps) {
   return (
-    <Box data-testid="file-card" data-key={file.key} aria-selected={selected} {...fileDrag(file)} onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu}
-      sx={{ cursor: "default", userSelect: "none", borderRadius: "14px", p: 0.75, m: -0.75, "&:hover .pic": { filter: "brightness(1.06)" } }}>
-      <Box className="pic" sx={{ position: "relative", borderRadius: "13px", outline: selected ? "2.5px solid" : "none", outlineColor: "primary.main", outlineOffset: 2, transition: "filter .15s" }}>
+    <div data-testid="file-card" data-key={file.key} aria-selected={selected} {...fileDrag(file)} className="fc" onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu}>
+      <div className="fc-top">
         <TilePicture file={file} height={148} sharpPx={240} />
         {(offline || file.fav) && (
           <Box sx={{ position: "absolute", top: 8, left: 8, display: "flex", gap: 0.5 }}>
@@ -155,16 +167,10 @@ export function FileCard({ file, selected, offline, sub, onClick, onDoubleClick,
           </Box>
         )}
         {file.missing.length > 0 && <WarningAmberRounded sx={{ position: "absolute", top: 8, right: 8, fontSize: 18, color: "warning.main" }} aria-label="Parts missing" />}
-      </Box>
-      <Box sx={{ mt: 1.25, px: 0.25 }}>
-        <Typography noWrap fontWeight={600} fontSize={14} sx={selected ? { display: "inline-block", maxWidth: "100%", px: 0.75, mx: -0.75, borderRadius: 1.5, bgcolor: "primary.main", color: "primary.contrastText" } : undefined}>
-          {file.name}
-        </Typography>
-        <Typography noWrap fontSize={12.5} color="text.secondary" sx={{ mt: 0.25 }}>
-          {file.missing.length ? `${file.missing.length} of ${file.partCount} parts missing` : sub ?? `${fmtSize(file.size)} · ${shortWhen(file.date)}`}
-        </Typography>
-      </Box>
-    </Box>
+      </div>
+      <p className="fc-name"><span>{file.name}</span></p>
+      <p className="fc-sub">{file.missing.length ? `${file.missing.length} of ${file.partCount} parts missing` : sub ?? `${fmtSize(file.size)} · ${shortWhen(file.date)}`}</p>
+    </div>
   );
 }
 
@@ -194,7 +200,7 @@ export function MiniThumb({ file, size = 30, radius = 7 }: { file: CloudFile; si
   const { fg, bg } = catColors(file.category, dark);
   const Icon = CAT_ICON[file.category];
   return (
-    <Box ref={ref} sx={{ width: size, height: size, borderRadius: `${radius}px`, overflow: "hidden", flexShrink: 0, bgcolor: url ? "action.hover" : bg, display: "grid", placeItems: "center" }}>
+    <Box ref={ref} data-pic={file.key} sx={{ width: size, height: size, borderRadius: `${radius}px`, overflow: "hidden", flexShrink: 0, bgcolor: url ? "action.hover" : bg, display: "grid", placeItems: "center" }}>
       {url ? <Box component="img" src={url} alt="" draggable={false} sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <Icon sx={{ fontSize: size * 0.56, color: fg }} />}
     </Box>
   );
@@ -202,8 +208,6 @@ export function MiniThumb({ file, size = 30, radius = 7 }: { file: CloudFile; si
 
 export function Check({ on }: { on: boolean }) {
   return (
-    <Box sx={{ width: 22, height: 22, borderRadius: "50%", display: "grid", placeItems: "center", border: on ? "none" : "2px solid rgba(255,255,255,.9)", bgcolor: on ? "primary.main" : "rgba(0,0,0,.18)", color: "primary.contrastText", boxShadow: "0 1px 3px rgba(0,0,0,.35)" }}>
-      {on && <CheckRounded sx={{ fontSize: 16 }} />}
-    </Box>
+    <div className={on ? "nb-check on" : "nb-check"}>{on && <CheckRounded sx={{ fontSize: 16 }} />}</div>
   );
 }

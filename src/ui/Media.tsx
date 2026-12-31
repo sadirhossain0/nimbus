@@ -19,7 +19,7 @@ import { openFile } from "./viewers/open";
 function PhotoCell({ file, list }: { file: CloudFile; list: CloudFile[] }) {
   const url = useThumb(file);
   return (
-    <Box onClick={() => openFile(file, list)} data-testid="photo-cell" sx={{ aspectRatio: "1", bgcolor: "action.hover", cursor: "pointer", overflow: "hidden", borderRadius: 1.5, display: "grid", placeItems: "center" }}>
+    <Box onClick={() => openFile(file, list)} data-testid="photo-cell" data-pic={file.key} sx={{ aspectRatio: "1", bgcolor: "action.hover", cursor: "pointer", overflow: "hidden", borderRadius: 1.5, display: "grid", placeItems: "center" }}>
       {url ? <Box component="img" {...FADE} src={url} alt={file.name} loading="lazy" sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <CategoryIcon cat="photo" size={40} />}
     </Box>
   );

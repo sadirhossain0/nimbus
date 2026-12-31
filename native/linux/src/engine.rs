@@ -56,14 +56,30 @@ pub mod keep {
     fn entry() -> keyring::Result<keyring::Entry> {
         keyring::Entry::new(super::ID, "sign-in")
     }
+    /// Each time has a key of its own to talk with, and with KWallet about 1 in 256 of those doesn't work.
+    /// Without another try, the person would seem signed out.
+    fn again<T>(what: impl Fn() -> keyring::Result<T>) -> keyring::Result<T> {
+        let mut last = what();
+        for _ in 0..3 {
+            match last {
+                Err(keyring::Error::PlatformFailure(_)) => last = what(),
+                _ => break,
+            }
+        }
+        #[cfg(test)]
+        if let Err(e) = &last {
+            println!("the wallet: {e:?}");
+        }
+        last
+    }
     pub fn read() -> Option<String> {
-        entry().and_then(|e| e.get_password()).ok()
+        again(|| entry()?.get_password()).ok()
     }
     pub fn write(v: &str) -> bool {
-        entry().and_then(|e| e.set_password(v)).is_ok()
+        again(|| entry()?.set_password(v)).is_ok()
     }
     pub fn clear() {
-        let _ = entry().and_then(|e| e.delete_credential());
+        let _ = again(|| entry()?.delete_credential());
     }
 }
 

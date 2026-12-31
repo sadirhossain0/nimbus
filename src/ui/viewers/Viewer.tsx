@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { useUI } from "../store";
 import { ArchiveViewer } from "./ArchiveViewer";
 import { InfoView } from "./InfoView";
@@ -8,11 +9,22 @@ import { TextViewer } from "./TextViewer";
 import { VideoPlayer } from "./VideoPlayer";
 
 export function Viewer() {
-  const v = useUI((s) => s.viewer);
+  const now = useUI((s) => s.viewer);
+  // A closed photo stays a moment, on its way back to its thumbnail (the app itself already counts it as closed).
+  const [last, setLast] = useState(now);
+  const before = useRef(now);
+  const opened = useRef(0);
+  const fly = !before.current;
+  if (now && fly) opened.current++;
+  before.current = now;
+  useEffect(() => {
+    if (now) setLast(now);
+  }, [now]);
+  const v = now || (last?.kind === "photo" ? last : null);
   if (!v) return null;
   switch (v.kind) {
     case "photo":
-      return <PhotoViewer key={v.file.key} file={v.file} list={v.list || [v.file]} />;
+      return <PhotoViewer key={`${v.file.key}:${opened.current}`} file={v.file} list={v.list || [v.file]} fly={fly} leaving={!now} onGone={() => setLast(null)} />;
     case "edit":
       return <PhotoEditor key={v.file.key} file={v.file} list={v.list} />;
     case "video":

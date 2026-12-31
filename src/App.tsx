@@ -71,6 +71,7 @@ import { toggle as toggleAudio, useAudio } from "./ui/viewers/audio";
 import { Viewer } from "./ui/viewers/Viewer";
 import { useState } from "react";
 import { APP_NAME, NS } from "./config";
+import { TILE_CSS, tileVars } from "./ui/tileCss";
 import { DeskShell } from "./ui/desk/DeskShell";
 import { macInset } from "./ui/desk/data";
 
@@ -81,11 +82,12 @@ const NAV_POP_CSS = `
 .Mui-selected .nav-pill svg,[aria-current=page] .ico svg{animation:navPop .38s cubic-bezier(.3,.7,.4,1)}
 .nav-pill svg,.ico svg{transition:transform .12s ease}
 .MuiBottomNavigationAction-root:active .nav-pill svg,button:active>.ico svg{transform:scale(.88)}
-@media (prefers-reduced-motion:reduce){.Mui-selected .nav-pill svg,[aria-current=page] .ico svg{animation:none}}
+@keyframes navGrow{from{transform:scaleX(.45);opacity:0}}
+@media (prefers-reduced-motion:reduce){.Mui-selected .nav-pill svg,.Mui-selected .nav-pill::before,[aria-current=page] .ico svg{animation:none!important}}
 img.nb-fade{opacity:0;transition:opacity .28s ease}
 img.nb-fade.on{opacity:1}
 @keyframes nbTabIn{from{opacity:0}to{opacity:1}}
-.nb-tab{animation:nbTabIn .18s ease-out both}
+.nb-tab,.nb-view{animation:nbTabIn .18s ease-out both}
 @media (prefers-reduced-motion:reduce){img.nb-fade{transition:none}.nb-tab{animation:none}}
 `;
 
@@ -504,6 +506,8 @@ export function App() {
       <CssBaseline enableColorScheme />
       <GlobalStyles styles={TOP_INSET_CSS} />
       <GlobalStyles styles={NAV_POP_CSS} />
+      <GlobalStyles styles={tileVars} />
+      <GlobalStyles styles={TILE_CSS} />
       {macInset() && <GlobalStyles styles={MAC_DRAG_CSS} />}
       <AppBoundary>
       {booting ? (
