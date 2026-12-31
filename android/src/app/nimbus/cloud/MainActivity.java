@@ -16,13 +16,16 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Environment;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ServiceWorkerClient;
 import android.webkit.ServiceWorkerController;
 import android.webkit.ValueCallback;
@@ -62,6 +65,8 @@ import java.util.UUID;
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String HOME = "https://" + HOST + "/index.html";
+    /** When the page's process last ended by itself (see onRenderProcessGone); it outlives this screen. */
+    private static long pageGoneAt;
     private static final String SHARED_PREFIX = "/__android_shared/";
     private static final int PICK_FILES = 1;
     private static final int SNAP = 31;
@@ -149,6 +154,19 @@ public class MainActivity extends Activity {
                     startActivity(new Intent(Intent.ACTION_VIEW, u)); // e.g. my.telegram.org opens in the browser
                 } catch (Exception ignored) {
                 }
+                return true;
+            }
+
+            /** The page's own process ended: it crashed, or Android needed its memory. Without this the whole app closes. */
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                long now = SystemClock.elapsedRealtime();
+                boolean again = pageGoneAt != 0 && now - pageGoneAt < 20000;
+                Log.w("Nimbus", "The page's process ended (" + (detail.didCrash() ? "crash" : "memory") + ")" + (again ? " again" : ""));
+                pageGoneAt = now;
+                // One that keeps ending can't be helped by starting it over and over.
+                if (again) return false;
+                if (view == web && !isFinishing()) recreate();
                 return true;
             }
         });
