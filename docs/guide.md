@@ -51,7 +51,9 @@ Everything about installing and using Nimbus. For a short overview, see the [REA
 **Media**
 - Video player: streams without downloading first, seek anywhere, playback speed,
   **subtitles** (.srt / .vtt, picked up automatically when names match), full screen,
-  **continue watching**, next video
+  **continue watching**, next video, picture in picture. On computers the controls float over the picture: Space
+  plays and pauses, ←/→ go 10 seconds, ↑/↓ change the volume, M mutes, F fills the screen. On phones, tap twice
+  on the left or right for 10 seconds
 - **Import from Google Photos:** choose the ZIP files of a Google Takeout export; photos and videos come
   in with their dates, places, albums, favorites and descriptions
 - Audio player: background playback with lock-screen controls, queue, play all, shuffle,

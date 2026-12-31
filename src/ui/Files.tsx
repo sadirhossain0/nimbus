@@ -348,7 +348,7 @@ function FileBrowser() {
   ];
 
   return (
-    <Box sx={{ pb: 16, maxWidth: 900, mx: "auto" }}>
+    <Box sx={{ pb: 21, maxWidth: 900, mx: "auto" }}>
       <Box sx={{ position: "sticky", top: 0, zIndex: 10, bgcolor: "background.default", px: 1, pt: "max(4px, env(safe-area-inset-top))" }}>
         {header}
         {searchOpen && focused && (
