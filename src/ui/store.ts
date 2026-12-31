@@ -80,8 +80,8 @@ export type LbScope = { scope: "all" | "fav" | "added" | "video" | "offline" | "
 
 /** Wide enough for a sidebar, and used with a mouse or trackpad: the desktop layouts. */
 export const DESK_QUERY = "(min-width: 600px) and (pointer: fine)";
-/** A narrow computer window, like half of a laptop's screen: the same layout with everything a bit tighter (useTight). */
-export const TIGHT_QUERY = "(max-width: 999.95px)";
+/** A narrow computer window, like half of a laptop's screen: the same layout with everything a bit tighter (useTight). Not phones. */
+export const TIGHT_QUERY = "(max-width: 999.95px) and (pointer: fine)";
 export const TIGHT = `@media ${TIGHT_QUERY}`;
 const deskAtStart = typeof matchMedia === "function" && !isAndroidApp && matchMedia(DESK_QUERY).matches;
 

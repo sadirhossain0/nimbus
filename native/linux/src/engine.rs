@@ -66,6 +66,10 @@ pub mod keep {
                 _ => break,
             }
         }
+        #[cfg(test)]
+        if let Err(e) = &last {
+            println!("the wallet: {e:?}");
+        }
         last
     }
     pub fn read() -> Option<String> {
