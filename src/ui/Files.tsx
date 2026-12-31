@@ -1,4 +1,5 @@
 import { WorkspacesRounded } from "@mui/icons-material";
+import { haptic } from "../core/haptics";
 import { spacesAvailable } from "../core/spaces";
 import {
   ArchiveRounded, ArrowBackRounded, CloseRounded, ContentCopyRounded, ContentCutRounded, ContentPasteRounded,
@@ -250,7 +251,7 @@ function FileBrowser() {
   const selFiles = list.filter((f) => selected.includes(f.key));
   const toggleSel = (f: CloudFile) => setUI({ selected: selected.includes(f.key) ? selected.filter((k) => k !== f.key) : [...selected, f.key] });
   const open = (f: CloudFile) => {
-    if (selecting || mode === "trash") return toggleSel(f);
+    if (selecting || mode === "trash") { haptic(); return toggleSel(f); }
     if (query.trim()) addRecentSearch(query);
     openFile(f, list);
   };

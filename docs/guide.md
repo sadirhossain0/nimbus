@@ -65,6 +65,8 @@ Everything about installing and using Nimbus. For a short overview, see the [REA
 **File manager**
 - All / Photos / Videos / Audio / Documents / Archives / Other
 - Search, sort (date, name, size, type), grid and list views
+- On phones, pull down on Home, Files or Media to check Telegram for changes. Android phones give a
+  light tap when you pick, move or delete something (it follows the phone's touch feedback setting)
 - **One search for everything:** files, folders and #tags, plus settings ("dark mode", "PIN"),
   things to do ("empty trash", "storage insights", "new folder") and your Telegram chats. Settings
   open on their section; arrow keys and Enter pick a result. Small typos are forgiven.

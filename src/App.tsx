@@ -71,6 +71,8 @@ import { toggle as toggleAudio, useAudio } from "./ui/viewers/audio";
 import { Viewer } from "./ui/viewers/Viewer";
 import { useState } from "react";
 import { APP_NAME, NS } from "./config";
+import { EASE_OUT, MID, MOTION_CSS } from "./core/motion";
+import { PullRefresh } from "./ui/PullRefresh";
 import { TILE_CSS, tileVars } from "./ui/tileCss";
 import { DeskShell } from "./ui/desk/DeskShell";
 import { macInset } from "./ui/desk/data";
@@ -78,16 +80,17 @@ import { macInset } from "./ui/desk/data";
 /** Room above full-screen views: the phone's notch, or the window buttons of the Mac app (which has no title bar). */
 /** A tab's icon gives a small bounce when it becomes the open one; pressing one dips it a little. */
 const NAV_POP_CSS = `
+${MOTION_CSS}
 @keyframes navPop{0%{transform:scale(1)}35%{transform:scale(.84)}70%{transform:scale(1.1)}100%{transform:scale(1)}}
-.Mui-selected .nav-pill svg,[aria-current=page] .ico svg{animation:navPop .38s cubic-bezier(.3,.7,.4,1)}
-.nav-pill svg,.ico svg{transition:transform .12s ease}
+.Mui-selected .nav-pill svg,[aria-current=page] .ico svg{animation:navPop var(--go-slow)}
+.nav-pill svg,.ico svg{transition:transform var(--go-fast)}
 .MuiBottomNavigationAction-root:active .nav-pill svg,button:active>.ico svg{transform:scale(.88)}
 @keyframes navGrow{from{transform:scaleX(.45);opacity:0}}
 @media (prefers-reduced-motion:reduce){.Mui-selected .nav-pill svg,.Mui-selected .nav-pill::before,[aria-current=page] .ico svg{animation:none!important}}
-img.nb-fade{opacity:0;transition:opacity .28s ease}
+img.nb-fade{opacity:0;transition:opacity var(--go-slow)}
 img.nb-fade.on{opacity:1}
 @keyframes nbTabIn{from{opacity:0}to{opacity:1}}
-.nb-tab,.nb-view{animation:nbTabIn .18s ease-out both}
+.nb-tab,.nb-view{animation:nbTabIn var(--go-mid) both}
 @media (prefers-reduced-motion:reduce){img.nb-fade{transition:none}.nb-tab{animation:none}}
 `;
 
@@ -221,7 +224,7 @@ function Shell() {
   const firstTab = useRef(true);
   useEffect(() => {
     if (firstTab.current) { firstTab.current = false; return; }
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) mainRef.current?.animate?.([{ opacity: 0.4 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) mainRef.current?.animate?.([{ opacity: 0.4 }, { opacity: 1 }], { duration: MID, easing: EASE_OUT });
   }, [tab]);
   // Opened from the stopped-backup notification or a home-screen widget button.
   useEffect(() => {
@@ -439,13 +442,12 @@ function Shell() {
         </Box>
       </Box>
       {(tab === "home" || tab === "files") && !viewer && !page && (!inVault || vaultStatus === "unlocked") && (
-        <Fab color="primary" variant={tab === "home" ? "extended" : "circular"} aria-label={tab === "home" ? "New" : "Upload"}
-          onClick={() => (inVault ? pickUpload("/", "main", false, true) : setUI({ uploadMenu: true }))} data-testid="upload-fab"
-          sx={{ position: "fixed", right: 20, bottom: `calc(${hasAudio ? 156 : 92}px + var(--activity-h, 0px) + env(safe-area-inset-bottom))`, height: 60, borderRadius: 5,
-            ...(tab === "home" ? { px: 2.5, gap: 1, fontSize: 16, fontWeight: 700, textTransform: "none" } : { width: 64, height: 64 }) }}>
-          {tab === "home" ? <><AddRounded />New</> : <UploadFileRounded />}
+        <Fab color="primary" variant="extended" onClick={() => (inVault ? pickUpload("/", "main", false, true) : setUI({ uploadMenu: true }))} data-testid="upload-fab"
+          sx={{ position: "fixed", right: 20, bottom: `calc(${hasAudio ? 156 : 92}px + var(--activity-h, 0px) + env(safe-area-inset-bottom))`, height: 60, borderRadius: 5, px: 2.5, gap: 1, fontSize: 16, fontWeight: 700, textTransform: "none" }}>
+          {inVault ? <><UploadFileRounded />Upload</> : <><AddRounded />New</>}
         </Fab>
       )}
+      <PullRefresh on={(tab === "home" || tab === "files" || tab === "media") && !viewer && !page} />
       <MiniPlayer />
       <FullPlayer />
       <Box sx={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 1050, pb: "env(safe-area-inset-bottom)", bgcolor: "background.paper", borderTop: 1, borderColor: "divider" }}>

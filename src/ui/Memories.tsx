@@ -15,7 +15,7 @@ function MemoryCard({ items, label, sub, big }: { items: CloudFile[]; label: str
     <Box component="button" onClick={(e) => { e.stopPropagation(); openFile(cover, items); }} data-testid="memory-card" data-pic={cover.key}
       sx={{ all: "unset", cursor: "pointer", position: "relative", flex: "0 0 auto", width: big ? 300 : 220, height: big ? 190 : 150, borderRadius: "16px", overflow: "hidden", bgcolor: "action.hover",
         "&:hover img": { transform: "scale(1.04)" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } }}>
-      {url && <Box component="img" src={url} alt="" sx={{ width: "100%", height: "100%", objectFit: "cover", transition: "transform .4s" }} />}
+      {url && <Box component="img" src={url} alt="" sx={{ width: "100%", height: "100%", objectFit: "cover", transition: "transform var(--go-slow)" }} />}
       <Box sx={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,.72) 100%)" }} />
       <Box sx={{ position: "absolute", left: 14, right: 14, bottom: 12, color: "#fff" }}>
         <Typography fontWeight={800} fontSize={big ? 19 : 16} lineHeight={1.2}>{label}</Typography>

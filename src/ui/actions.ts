@@ -1,3 +1,4 @@
+import { haptic } from "../core/haptics";
 import { plainText } from "../core/plainError";
 import { dropLinks, linkList, moveLinks } from "../core/uploadLinks";
 import { moveAlbumLinks } from "../core/albumLinks";
@@ -47,6 +48,7 @@ export async function actDelete(files: CloudFile[]) {
   if (!(await requireAuth(`Delete ${plural(files.length, "file")}`))) return;
   if (!(await busyOk("Moving to trash…", () => trashFiles(files)))) return;
   setUI({ selected: [] });
+  haptic("done");
   notify(`${plural(files.length, "file")} moved to trash`, { label: "Undo", run: () => busy("Restoring…", () => restoreFiles(files)) });
 }
 
@@ -54,6 +56,7 @@ export async function actDeleteForever(files: CloudFile[]) {
   if (!(await confirm("Delete forever?", `${plural(files.length, "file")} will be deleted from Telegram. This can't be undone.`, "Delete forever", true))) return;
   if (!(await requireAuth("Delete forever"))) return;
   if (!(await busyOk("Deleting…", () => deleteForever(files)))) return;
+  haptic("done");
   setUI({ selected: [] });
 }
 
@@ -68,6 +71,7 @@ export async function actEmptyTrash() {
 export async function actRestore(files: CloudFile[]) {
   if (!(await busyOk("Restoring…", () => restoreFiles(files)))) return;
   setUI({ selected: [] });
+  haptic("done");
   notify(`${plural(files.length, "file")} restored`);
 }
 
@@ -76,6 +80,7 @@ export async function actMove(files: CloudFile[]) {
   if (dest == null) return;
   if (!(await busyOk("Moving…", () => moveFiles(files, dest)))) return;
   setUI({ selected: [] });
+  haptic("done");
   notify(`Moved to ${dest === "/" ? "Home" : dest}`);
 }
 

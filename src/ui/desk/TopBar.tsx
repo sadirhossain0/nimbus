@@ -109,7 +109,7 @@ export function SearchBox({ small }: { small?: boolean }) {
   return (
     <Box sx={{ position: "relative", width: tight ? "clamp(100px, calc(100vw - 500px), 260px)" : "clamp(240px, 32vw, 440px)", WebkitAppRegion: "no-drag",
       ...(small && (icon ? { width: 38, flexShrink: 0 } : { position: "absolute", left: 10, right: 10, width: "auto", zIndex: 9, borderRadius: "11px", bgcolor: d.main })) } as any}>
-      <Box onClick={icon ? () => input.current?.focus() : undefined} sx={{ display: "flex", alignItems: "center", gap: 1, height: 38, px: icon ? 1.125 : 1.5, overflow: icon ? "hidden" : undefined, cursor: icon ? "pointer" : undefined, borderRadius: "11px", bgcolor: icon ? "transparent" : d.field, "&:hover": icon ? { bgcolor: "action.hover" } : undefined, border: 1, borderColor: focused ? "primary.main" : "transparent", transition: "border-color .15s" }}>
+      <Box onClick={icon ? () => input.current?.focus() : undefined} sx={{ display: "flex", alignItems: "center", gap: 1, height: 38, px: icon ? 1.125 : 1.5, overflow: icon ? "hidden" : undefined, cursor: icon ? "pointer" : undefined, borderRadius: "11px", bgcolor: icon ? "transparent" : d.field, "&:hover": icon ? { bgcolor: "action.hover" } : undefined, border: 1, borderColor: focused ? "primary.main" : "transparent", transition: "border-color var(--go-fast)" }}>
         <SearchRounded sx={{ fontSize: 20, color: "text.secondary" }} />
         <InputBase inputRef={input} fullWidth value={query} placeholder={tight && !small ? "Search" : "Search files, settings, chats…"}
           onChange={(e) => { clearActive(sugg.current); setQuery(e.target.value); }} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}

@@ -1,4 +1,5 @@
 import { alpha, createTheme, darken } from "@mui/material/styles";
+import { MOTION_THEME } from "./core/motion";
 import type { Category } from "./core/types";
 
 /**
@@ -38,6 +39,7 @@ export function makeTheme(mode: "light" | "dark", accent: string, desk = false) 
       error: { main: dark ? "#ffb4ab" : "#ba1a1a" },
     },
     shape: { borderRadius: 16 },
+    transitions: MOTION_THEME,
     typography: {
       fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Bengali", sans-serif',
       h5: { fontWeight: 700 },
@@ -61,7 +63,7 @@ export function makeTheme(mode: "light" | "dark", accent: string, desk = false) 
       MuiBottomNavigation: { styleOverrides: { root: { height: 72, backgroundColor: dark ? "#161a20" : "#eef2f7" } } },
       MuiBottomNavigationAction: {
         styleOverrides: {
-          root: { minWidth: 0, paddingTop: 6, "& .nav-pill": { position: "relative", isolation: "isolate" }, "&.Mui-selected .nav-pill::before": { content: '""', position: "absolute", inset: 0, zIndex: -1, borderRadius: "inherit", backgroundColor: alpha(primary, dark ? 0.22 : 0.16), animation: "navGrow .26s cubic-bezier(.2,.8,.2,1)" } },
+          root: { minWidth: 0, paddingTop: 6, "& .nav-pill": { position: "relative", isolation: "isolate" }, "&.Mui-selected .nav-pill::before": { content: '""', position: "absolute", inset: 0, zIndex: -1, borderRadius: "inherit", backgroundColor: alpha(primary, dark ? 0.22 : 0.16), animation: "navGrow var(--go-mid)" } },
           label: { fontSize: "0.75rem", "&.Mui-selected": { fontSize: "0.75rem", fontWeight: 700 } },
         },
       },

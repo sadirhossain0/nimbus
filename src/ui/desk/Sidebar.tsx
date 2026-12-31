@@ -13,7 +13,7 @@ import { Logo } from "../Logo";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { APP_NAME } from "../../config";
-import { EASE_OUT, still } from "../../core/motion";
+import { EASE_OUT, MID, still } from "../../core/motion";
 import { createFolder, useLibrary } from "../../core/library";
 import { baseName, isUnder, joinPath } from "../../core/meta";
 import { useTransfers } from "../../core/transfers";
@@ -45,7 +45,7 @@ function NavItem({ icon, label, count, active, onClick, testid, end, onContextMe
     if (!active || !el) return;
     const item = el.parentElement!, by = highlightWas === null ? 0 : highlightWas - item.getBoundingClientRect().top;
     highlightWas = null;
-    if (by && !still()) el.animate?.([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: 300, easing: EASE_OUT });
+    if (by && !still()) el.animate?.([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: MID, easing: EASE_OUT });
     return () => { highlightWas = item.isConnected ? item.getBoundingClientRect().top : null; };
   }, [active]);
   return (
@@ -82,7 +82,7 @@ function Brand() {
   return (
     <Box component="button" data-testid="brand-home" aria-label={`${APP_NAME}: Home`} onClick={() => go("home")}
       sx={{ all: "unset", boxSizing: "border-box", cursor: "pointer", display: "flex", alignItems: "center", gap: 1.25, px: 1.25, pt: 2, pb: 1.5, borderRadius: "9px",
-        "& img": { transition: "transform .2s ease" }, "&:hover img": { transform: "rotate(-6deg) scale(1.06)" }, "&:active img": { transform: "scale(.92)" },
+        "& img": { transition: "transform var(--go-fast)" }, "&:hover img": { transform: "rotate(-6deg) scale(1.06)" }, "&:active img": { transform: "scale(.92)" },
         "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } }}>
       <Logo sx={{ width: 28, height: 28, borderRadius: "8px" }} />
       <Typography fontWeight={800} fontSize={17} letterSpacing="-.01em">{APP_NAME}</Typography>

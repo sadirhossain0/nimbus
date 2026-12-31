@@ -9,6 +9,24 @@ export const EASE_OUT = "cubic-bezier(.22,1,.36,1)";
 /** Things leaving, or sliding from one place to another. */
 export const EASE_MOVE = "cubic-bezier(.3,.7,.2,1)";
 
+/**
+ * The only three speeds in both apps (milliseconds). Small answers to a finger or mouse, and anything
+ * closing, are FAST; things arriving are MID; only what crosses the screen is SLOW. So closing is always
+ * quicker than opening. Endless ones (spinners, progress, countdowns) keep their own time.
+ */
+export const FAST = 140;
+export const MID = 220;
+export const SLOW = 320;
+
+/** The same for stylesheets: `transition: "opacity var(--go-fast)"`. Each app puts this on its page once. */
+export const MOTION_CSS = `:root{--go-fast:${FAST}ms ${EASE_OUT};--go-mid:${MID}ms ${EASE_OUT};--go-slow:${SLOW}ms ${EASE_OUT}}`;
+
+/** And for the ready-made parts (dialogs, menus, sheets, switches), through each app's theme. */
+export const MOTION_THEME = {
+  easing: { easeInOut: EASE_MOVE, easeOut: EASE_OUT, easeIn: EASE_MOVE, sharp: EASE_MOVE },
+  duration: { shortest: FAST, shorter: FAST, short: MID, standard: MID, complex: SLOW, enteringScreen: MID, leavingScreen: FAST },
+};
+
 /** The person asked their system for less movement: fade in place instead. */
 export const still = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 

@@ -1,15 +1,18 @@
 import {
-  ArchiveRounded, AudioFileRounded, ChevronRightRounded, DescriptionRounded, FolderRounded, ImageRounded,
+  ArchiveRounded, AudioFileRounded, BookmarkRounded, ChevronRightRounded, DescriptionRounded, FolderRounded, ImageRounded,
   InsertDriveFileRounded, MoreVertRounded, StarBorderRounded, StarRounded, VideoFileRounded, WarningAmberRounded,
   CheckCircleRounded, RadioButtonUncheckedRounded, OfflinePinRounded, CreateNewFolderRounded, ArrowBackRounded, HomeRounded, CloudOffRounded,
 } from "@mui/icons-material";
+import { alpha } from "@mui/material/styles";
+import { haptic } from "../core/haptics";
+import { QUICK_SAVE, folderTint } from "./desk/data";
 import { formatDate } from "../core/dates";
 import { plainText } from "../core/plainError";
 import {
   Alert, Backdrop, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, List,
   ListItemButton, ListItemIcon, ListItemText, Skeleton, Snackbar, TextField, Typography, useTheme,
 } from "@mui/material";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode, useRef } from "react";
 import { createFolder, sync, useLibrary } from "../core/library";
 import { baseName, joinPath, normPath, parentPath } from "../core/meta";
 import { cachedThumb, thumbUrl } from "../core/thumbs";
@@ -156,11 +159,15 @@ export function CategoryIcon({ cat, size = 44, radius = 12 }: { cat: Category; s
   );
 }
 
-export function FolderIcon({ size = 44 }: { size?: number }) {
-  const dark = useTheme().palette.mode === "dark";
+/** A folder in its own colour, the same one as on Home and in the sidebar. */
+export function FolderIcon({ path, size = 44 }: { path: string; size?: number }) {
+  const quick = path === QUICK_SAVE;
+  const main = useTheme().palette.primary.main;
+  const color = quick ? main : folderTint(path);
+  const Icon = quick ? BookmarkRounded : FolderRounded;
   return (
-    <Box sx={{ width: size, height: size, borderRadius: "12px", bgcolor: dark ? "#2b3340" : "#e3e9f3", color: dark ? "#a9c8ff" : "#1d5aa8", display: "grid", placeItems: "center", flexShrink: 0 }}>
-      <FolderRounded sx={{ fontSize: size * 0.55 }} />
+    <Box data-testid="folder-icon" sx={{ width: size, height: size, borderRadius: "12px", bgcolor: alpha(color, 0.16), color, display: "grid", placeItems: "center", flexShrink: 0 }}>
+      <Icon sx={{ fontSize: size * 0.6 }} />
     </Box>
   );
 }
@@ -202,18 +209,26 @@ interface RowProps {
 }
 
 function useLongPress(cb?: () => void) {
+  const now = useRef(cb);
+  now.current = cb;
   return useMemo(() => {
-    let timer: any;
-    const start = () => {
-      if (!cb) return;
-      timer = setTimeout(() => {
-        timer = null;
-        cb();
-      }, 500);
+    let timer: any, held = 0, down = false, picked = false;
+    // Android tells us about a long press as well (as a right click): one press counts once.
+    const hold = () => {
+      clearTimeout(timer);
+      if (!now.current || Date.now() - held < 700) return;
+      held = Date.now();
+      picked = down;
+      haptic("hold");
+      now.current();
     };
-    const stop = () => timer && clearTimeout(timer);
-    return { onTouchStart: start, onTouchEnd: stop, onTouchMove: stop, onContextMenu: (e: any) => { if (cb) { e.preventDefault(); cb(); } } };
-  }, [cb]);
+    const start = () => { clearTimeout(timer); down = true; picked = false; if (now.current) timer = setTimeout(hold, 500); };
+    const stop = () => clearTimeout(timer);
+    const end = () => { stop(); down = false; };
+    // Lifting the finger afterwards may still arrive as a tap, which would unpick it again.
+    const click = (e: any) => { if (picked) { picked = false; e.preventDefault(); e.stopPropagation(); } };
+    return { onTouchStart: start, onTouchEnd: end, onTouchCancel: end, onClickCapture: click, onTouchMove: stop, onContextMenu: (e: any) => { if (now.current) { e.preventDefault(); hold(); } } };
+  }, []);
 }
 
 export function fileSecondary(f: CloudFile, showFolder = false) {
@@ -294,7 +309,7 @@ export function FileTile({ file, onOpen, onMore, selecting, selected, onLongPres
 export function FolderRow({ path, count, onOpen, onMore }: { path: string; count: number; onOpen: () => void; onMore?: (anchor: HTMLElement) => void }) {
   return (
     <ListItemButton onClick={onOpen} sx={{ py: 1, px: 1.5, gap: 1.5 }} data-testid="folder-row">
-      <FolderIcon />
+      <FolderIcon path={path} />
       <ListItemText primary={baseName(path)} secondary={`${count} item${count === 1 ? "" : "s"}`} primaryTypographyProps={{ noWrap: true, fontWeight: 600 }} />
       {onMore ? (
         <IconButton edge="end" onClick={(e) => { e.stopPropagation(); onMore(e.currentTarget); }} aria-label="Folder actions"><MoreVertRounded /></IconButton>

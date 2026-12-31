@@ -10,6 +10,8 @@
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icon-192.png" />
     <title>Nimbus Cloud</title>
+    <!-- The app has its own pull down to refresh; without this the browser would reload the page as well. -->
+    <style>html, body { overscroll-behavior-y: contain; }</style>
   </head>
   <body>
     <div id="root"></div>
