@@ -1,3 +1,13 @@
+**Nimbus 1.15.0**
+- **Half a screen:** Nimbus now fits on half of a Mac's screen, and on every computer a narrow window keeps the full menu, search and details.
+- **Photos and Files open faster**, most of all with a big library.
+- **Photos grow out of their thumbnail** and go back into it. Swipe between them with your finger, pull down to close.
+- **Lists move instead of jumping** when you sort or delete.
+- **Faster screens:** on Android phones and tablets with a 90, 120 or 144 Hz screen, Nimbus asks for the full speed. Battery saver or your screen settings can still hold it at 60.
+- **Fixed:** with Telegram chats, Shared spaces or Library health open, the rest of the menu seemed to do nothing.
+- **Fixed on Android:** if the page inside the app crashes, or Android takes back its memory, it starts again instead of the whole app closing.
+- **This is a full update**, bigger than usual. On a Mac with 1.14.0 it installs itself: restart Nimbus when it says it's ready. With an older version, download it and drag it to Applications one last time.
+
 **Nimbus 1.14.0**
 - **Mac updates install themselves:** full updates used to open your browser. From the next one on, Nimbus downloads and checks a full update itself, and swaps it in when you restart or close the app. **On a Mac, install this version by hand one last time:** download it, open it, and drag Nimbus to Applications, replacing the old one.
 - **Fixed on Mac:** in dark mode the logo in the Dock turned light for a moment when Nimbus closed. (On macOS 26 and newer.)
